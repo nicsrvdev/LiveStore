@@ -17,6 +17,9 @@ public struct LiveStoreApp: App {
 
     public init() {
         AppDelegate.bind(container: container)
+        // 宿主保活只在启动时装一次：装静默音频循环 + 后台任务通道 +
+        // 看门狗定时器（默认开，见 `Configuration.lcKeepAliveWatchdogEnabled`）。
+        container.keepAlive.install()
     }
 
     public var body: some Scene {
@@ -25,6 +28,12 @@ public struct LiveStoreApp: App {
                 .environmentObject(container)
                 .environmentObject(container.appState)
                 .environmentObject(container.router)
+                .task {
+                    // 启动入口分支：上一次退出前记录的 `selected` Guest
+                    // （经典单任务重启动路径）。无记录时静默跳过；失败时
+                    // 错误可见地记进 `AppState.lastLaunchError`。
+                    await container.runtimeManagerStore.handleLaunchEntry()
+                }
         }
     }
 }

@@ -3,7 +3,7 @@
 - **基准**：`~/workspace/goals/sideone-merged-lc-ss-app/refactor/phase0/FEATURE_INVENTORY.md`（190 项，全部 Pending）。
 - **决策**：Bundle ID `com.livestore.app`；回环通用接口、不硬编码具体回环工具；网络不做 Native、只走回环；最低 iOS 17.5。
 - **归属说明**：§9 Data 与 §10 Shell 的行归属到 Core / App（另一 agent 负责），本表注明归属，不由本接口层实现；其中与本层有交集的行同时列出本层接口。
-- **状态**：全部 Pending（只有真机验证过的才能标 Verified，现在没有）。
+- **状态**：Phase 3 完成后 Runtime/Container 行部分 Implemented / In Progress，其余 Pending（只有真机验证过的才能标 Verified，现在没有）。
 - **接口文件位置**：`~/workspace/LiveStore-unified/` 下的 `Services/`、`Network/`、`Runtime/`、`Signing/`、`Automation/`、`Features/`。
 
 | 接口名 | 对应功能行 | 负责模块 | 状态 |
@@ -73,10 +73,10 @@
 | LoopbackProvider.isLoopbackReady | FEATURE_INVENTORY §3 Network · 设备端点探测 / 网络接口扫描 / 网络变化监听 | Network | Pending |
 | NetworkProvider（设备网关后端） | FEATURE_INVENTORY §3 Network · usbmuxd 代理服务器 / EMProxy（设备网关） | Network | Pending |
 | NetworkProvider（注：D-7 tvOS 不迁移） | FEATURE_INVENTORY §3 Network · tvOS 配对网页上传 / 文件传输服务器 | Network | Pending |
-| ContainerManagerStore + RuntimeService.listGuests | FEATURE_INVENTORY §4 Container · Guest 列表（网格 / 列表、搜索、自定义排序） | Container | Pending |
+| RuntimeManagerStoreImpl + RuntimeService.listGuests | FEATURE_INVENTORY §4 Container · Guest 列表（网格 / 列表、搜索、自定义排序） | Container | Implemented |
 | InstallationService.install（InstallationTarget.guest）+ ContainerManagerStore.importGuestIPA | FEATURE_INVENTORY §4 Container · Guest 导入 IPA（文件选择 / URL 安装 / 解压 / 替换选项） | Container | Pending |
-| RuntimeService（GuestApp / ContainerState） | FEATURE_INVENTORY §4 Container · Guest 模型（运行状态、签名状态、隐藏/锁定、语言） | Container | Pending |
-| ContainerService | FEATURE_INVENTORY §4 Container · 多容器（容器创建 / 选择 / 切换，数据隔离） | Container | Pending |
+| RuntimeService（GuestApp / ContainerState） | FEATURE_INVENTORY §4 Container · Guest 模型（运行状态、签名状态、隐藏/锁定、语言） | Container | Implemented |
+| ContainerServiceImpl | FEATURE_INVENTORY §4 Container · 多容器（容器创建 / 选择 / 切换，数据隔离） | Container | Implemented |
 | ContainerManagerStore | FEATURE_INVENTORY §4 Container · Guest 设置页（每应用偏好：容器、签名、JIT 等） | Container | Pending |
 | AppLibraryStore.resignApp + InstallationService | FEATURE_INVENTORY §4 Container · Guest 更新 / 重签（网格内重签） | Container | Pending |
 | ContainerManagerStore.uninstallGuest | FEATURE_INVENTORY §4 Container · Guest 删除 / 卸载（可选择是否删除数据） | Container | Pending |
@@ -85,33 +85,33 @@
 | ContainerManagerStore + IPAService.exportSignedIPA | FEATURE_INVENTORY §4 Container · 分享 IPA / 保存图标 / 复制启动 URL / 打开数据文件夹 | Container | Pending |
 | ContainerManagerStore | FEATURE_INVENTORY §4 Container · 创建 App Clip | Container | Pending |
 | ContainerService | FEATURE_INVENTORY §4 Container · 多 LC 实例管理 | Container | Pending |
-| ContainerService.containerStorageSize | FEATURE_INVENTORY §4 Container · 数据管理 / 存储管理（容器占用、清理） | Container | Pending |
+| ContainerServiceImpl.containerStorageSize | FEATURE_INVENTORY §4 Container · 数据管理 / 存储管理（容器占用、清理） | Container | Implemented |
 | AppLibraryStore | FEATURE_INVENTORY §4 Container · 已安装应用列表（活动 / 非活动 / 可更新分组，Core Data） | Container | Pending |
 | AppLibraryStore.activateApp / deactivateApp | FEATURE_INVENTORY §4 Container · 应用停用 / 重新激活 | Container | Pending |
 | AppLibraryStore.deleteApp | FEATURE_INVENTORY §4 Container · 应用删除（含已停用应用删除） | Container | Pending |
 | AppLibraryStore（备份/恢复服务协议待 Phase 2） | FEATURE_INVENTORY §4 Container · 应用备份 / 恢复（备份数据随重装恢复） | Container | Pending |
 | AppLibraryStore.reinstallApp / resignApp | FEATURE_INVENTORY §4 Container · 应用重装 / 重新签名（reinstall / resign 入口） | Container | Pending |
 | AppLibraryStore + SettingsStore.clearCache | FEATURE_INVENTORY §4 Container · 应用缓存清理 | Container | Pending |
-| RuntimeService.launchGuest | FEATURE_INVENTORY §5 Runtime · Guest 启动：dlopen 可执行文件并跳入 main（经典单任务） | Runtime | Pending |
+| RuntimeServiceImpl.launchGuest（编排已实现，dlopen 跳入 main 在 Wave L） | FEATURE_INVENTORY §5 Runtime · Guest 启动：dlopen 可执行文件并跳入 main（经典单任务） | Runtime | In Progress |
 | RuntimeService（实现层） | FEATURE_INVENTORY §5 Runtime · dyld 绕过验证（linkedit 检查绕过） | Runtime | Pending |
-| RuntimeService + MultitaskService | FEATURE_INVENTORY §5 Runtime · LiveProcess 宿主：插件进程启动 / 退出 / 状态（多任务后端） | Runtime | Pending |
-| MultitaskService | FEATURE_INVENTORY §5 Runtime · 多任务模式（虚拟窗口 / 原生窗口、启动即多任务、最大化、单应用舞台） | Runtime | Pending |
-| MultitaskService + RuntimeManagerStore | FEATURE_INVENTORY §5 Runtime · [FORK] 三阶段风扇快速切换（A 按距离渐显+轻震动、B 上下选择松手打开、C 越过弧边重震动回 LC） | Runtime | Pending |
-| MultitaskService + RuntimeManagerStore | FEATURE_INVENTORY §5 Runtime · 多任务 Dock（边缘药丸 ↔ 完整 Dock 变形） | Runtime | Pending |
+| MultitaskServiceImpl + MultitaskManager（舞台注册已实现，进程宿主在 Wave L） | FEATURE_INVENTORY §5 Runtime · LiveProcess 宿主：插件进程启动 / 退出 / 状态（多任务后端） | Runtime | In Progress |
+| MultitaskServiceImpl | FEATURE_INVENTORY §5 Runtime · 多任务模式（虚拟窗口 / 原生窗口、启动即多任务、最大化、单应用舞台） | Runtime | Implemented |
+| FanQuickSwitchMachine + RuntimeManagerStoreImpl | FEATURE_INVENTORY §5 Runtime · [FORK] 三阶段风扇快速切换（A 按距离渐显+轻震动、B 上下选择松手打开、C 越过弧边重震动回 LC） | Runtime | Implemented |
+| MultitaskManager + RuntimeManagerStoreImpl（Dock 视图在 Phase 7） | FEATURE_INVENTORY §5 Runtime · 多任务 Dock（边缘药丸 ↔ 完整 Dock 变形） | Runtime | In Progress |
 | MultitaskService | FEATURE_INVENTORY §5 Runtime · 浮动窗口 / PiP（画中画、窗口大小手柄、状态栏管理） | Runtime | Pending |
-| JITService | FEATURE_INVENTORY §5 Runtime · JIT 启用方式选择（SideJITServer / StikDebug / StosDebug / 内置 / JITStreamer-EB） | Runtime | Pending |
-| RuntimeService.launchGuest + JITService | FEATURE_INVENTORY §5 Runtime · JIT-less 启动（无 JIT 时以脚本/PID 方式启动） | Runtime | Pending |
-| JITService.jitStatus + DeviceService | FEATURE_INVENTORY §5 Runtime · JIT-less 诊断页（Bundle ID / Team ID / App Group 可达性） | Runtime | Pending |
-| RuntimeService（实现层） | FEATURE_INVENTORY §5 Runtime · TweakLoader：启动时加载 Tweaks 文件夹内 dylib | Runtime | Pending |
+| JITServiceImpl（内置 JIT 在 Phase 4，LC 变体在 Wave L） | FEATURE_INVENTORY §5 Runtime · JIT 启用方式选择（SideJITServer / StikDebug / StosDebug / 内置 / JITStreamer-EB） | Runtime | In Progress |
+| RuntimeServiceImpl.launchGuest + JITServiceImpl（脚本/PID 启动在 Wave L） | FEATURE_INVENTORY §5 Runtime · JIT-less 启动（无 JIT 时以脚本/PID 方式启动） | Runtime | In Progress |
+| JITServiceImpl.jitStatus（entitlement 检查在 Wave L） | FEATURE_INVENTORY §5 Runtime · JIT-less 诊断页（Bundle ID / Team ID / App Group 可达性） | Runtime | In Progress |
+| TweakLoader 目标已建并嵌入（启动时加载在 Wave L） | FEATURE_INVENTORY §5 Runtime · TweakLoader：启动时加载 Tweaks 文件夹内 dylib | Runtime | In Progress |
 | RuntimeService（实现层） | FEATURE_INVENTORY §5 Runtime · 注入 Tweaks 到 LC 自身（开发者模式） | Runtime | Pending |
-| RuntimeService（实现层） | FEATURE_INVENTORY §5 Runtime · Guest hooks：NSBundle / NSFileManager / NSURLSession / NSUserDefaults / SecItem / IDFV / CydiaSubstrate 兼容 | Runtime | Pending |
-| BackgroundTaskService + RuntimeManagerStore | FEATURE_INVENTORY §5 Runtime · [FORK] 保活（静默音频 + 后台任务 + 看门狗，防宿主被杀） | Runtime | Pending |
+| TweakLoader dylib（随 Guest 启动生效，启动本身在 Wave L） | FEATURE_INVENTORY §5 Runtime · Guest hooks：NSBundle / NSFileManager / NSURLSession / NSUserDefaults / SecItem / IDFV / CydiaSubstrate 兼容 | Runtime | In Progress |
+| CZFHostKeepAlive（宿主侧；Guest 模块签名在 Wave L） | FEATURE_INVENTORY §5 Runtime · [FORK] 保活（静默音频 + 后台任务 + 看门狗，防宿主被杀） | Runtime | Implemented |
 | JITService（32 位模拟器选择归入 JIT 配置） | FEATURE_INVENTORY §5 Runtime · 32 位模拟器选择 | Runtime | Pending |
 | RuntimeManagerStore | FEATURE_INVENTORY §5 Runtime · 实验性功能 / 开发者选项 | Runtime | Pending |
-| InstallationService.receive + DashboardStore（downloadProgress） | FEATURE_INVENTORY §5 Runtime · 下载（URL 下载、断点续传、暂停/恢复、后台会话） | Runtime | Pending |
-| DashboardStore（downloadProgress） | FEATURE_INVENTORY §5 Runtime · [FORK] 下载圆圈（固定 44pt 可拖动圆形进度，可吸附边缘、展开为胶囊，位置持久化） | Runtime | Pending |
-| RuntimeManagerStore（记录由 Core DatabaseStack 承载） | FEATURE_INVENTORY §5 Runtime · 下载记录管理 / 安装 URL 历史 | Runtime | Pending |
-| RuntimeManagerStore | FEATURE_INVENTORY §5 Runtime · 源内安装状态跟踪（源安装进度 phases） | Runtime | Pending |
+| DownloadHelper + LCDownloadStore | FEATURE_INVENTORY §5 Runtime · 下载（URL 下载、断点续传、暂停/恢复、后台会话） | Runtime | Implemented |
+| DownloadCircleState（圆圈视图在 Phase 7） | FEATURE_INVENTORY §5 Runtime · [FORK] 下载圆圈（固定 44pt 可拖动圆形进度，可吸附边缘、展开为胶囊，位置持久化） | Runtime | Implemented |
+| LCDownloadStore（安装 URL 历史在 Phase 7） | FEATURE_INVENTORY §5 Runtime · 下载记录管理 / 安装 URL 历史 | Runtime | In Progress |
+| DownloadHelper.sourceInstallStates | FEATURE_INVENTORY §5 Runtime · 源内安装状态跟踪（源安装进度 phases） | Runtime | Implemented |
 | RuntimeManagerStore | FEATURE_INVENTORY §5 Runtime · 网页打开（内置 WebView） | Runtime | Pending |
 | RuntimeManagerStore | FEATURE_INVENTORY §5 Runtime · 帮助页 / 多任务引导 | Runtime | Pending |
 | InstallationService（整条管线） | FEATURE_INVENTORY §5 Runtime · IPA 安装 pipeline（预检 → 下载 → 取描述文件 → 重签 → 发送 → 安装 → 验证） | Runtime | Pending |
@@ -120,7 +120,7 @@
 | SigningOptions + InstallationService | FEATURE_INVENTORY §5 Runtime · Info.plist / Entitlements 自定义（安装时改写） | Runtime | Pending |
 | SigningOptions.replaceAppIcon + InstallationService | FEATURE_INVENTORY §5 Runtime · 应用图标更换（安装时替换图标） | Runtime | Pending |
 | InstallationService.record | FEATURE_INVENTORY §5 Runtime · 应用缓存 / 签名证书 / 重签元数据缓存 | Runtime | Pending |
-| BackgroundTaskService | FEATURE_INVENTORY §5 Runtime · TweakLoader guest 内后台任务 / 通知 / 文件选择器 | Runtime | Pending |
+| TweakLoader dylib（随 Guest 启动生效，启动本身在 Wave L） | FEATURE_INVENTORY §5 Runtime · TweakLoader guest 内后台任务 / 通知 / 文件选择器 | Runtime | In Progress |
 | CertificateService.exportCertificate（注：S2——新导出不得写明文 pass.txt） | FEATURE_INVENTORY §5 Runtime · 证书导出到 Documents（LC 侧读取 certData / certPassword 写出 cert.p12 与 pass.txt） | Runtime | Pending |
 | SourceManagerStore | FEATURE_INVENTORY §6 SourceManager · 源列表 / 添加源 / 删除源 | SourceManager | Pending |
 | SourceManagerStore | FEATURE_INVENTORY §6 SourceManager · 源详情 / 源内应用浏览 | SourceManager | Pending |
@@ -231,6 +231,16 @@
 | Runtime/ContainerService.swift | ContainerService（容器 CRUD / 数据隔离 / 迁移钩子）、ContainerInfo、ContainerMigrationHook |
 | Runtime/JITService.swift | JITService（enableJIT / jitStatus / disableJIT）、JITTool（占位枚举，无具体工具实现）、JITStatus |
 | Runtime/MultitaskService.swift | MultitaskService（windowMode / setWindowMode / isMultitasking / openAppOnStage / closeAppOnStage）、MultitaskWindowMode（virtual / native——LCMultitaskMode 窗口模式，与网络无关） |
+| Runtime/RuntimeServiceImpl.swift | RuntimeServiceImpl（启动编排：证书门 → 写 selected → JIT → 多任务/经典；dlopen 在 Wave L）、GuestLaunchEntry（selected 交接键） |
+| Runtime/ContainerServiceImpl.swift | ContainerServiceImpl（容器 CRUD / 占用统计 / S4 遍历防护）、GuestAppRecord（Info.plist + LCAppInfo.plist + LCContainerInfo.plist） |
+| Runtime/MultitaskServiceImpl.swift | MultitaskServiceImpl（窗口模式持久化 / 三级启动决策）、MultitaskManager（舞台注册表 + 通知）、FanQuickSwitchMachine（三阶段风扇状态机） |
+| Runtime/JITServiceImpl.swift | JITServiceImpl（JITEnabler 0–6、csops 状态检查 JITCheck.c、SideJITServer / StikJIT / StosDebug / JITStreamer-EB 启用流） |
+| Runtime/DownloadHelper.swift | DownloadHelper（后台会话 / 断点续传 / 源内安装状态）、LCSourceInstallPhase、InstallCompletion |
+| Runtime/LCDownloadStore.swift | LCDownloadStore（下载记录 JSON 库 / 同版本替换 / 续传 sidecar） |
+| Runtime/DownloadCircleState.swift | DownloadCircleState（44pt 圆圈几何 / 边缘吸附 / 位置持久化） |
+| Runtime/CZFHostKeepAlive.swift | CZFHostKeepAlive（静默音频 + 后台任务 + 自适应看门狗 + Guest 配置/state JSON） |
+| Runtime/TweakLoader/ | TweakLoader dylib 目标（5 个 vendored .m + CydiaSubstrate.framework 嵌入） |
+| Features/RuntimeManager/RuntimeManagerStoreImpl.swift | RuntimeManagerStoreImpl（快照刷新 + 动作委托 + selected 启动入口分支） |
 
 ### Signing/（2 个文件）
 

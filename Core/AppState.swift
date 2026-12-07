@@ -53,5 +53,9 @@ public final class AppState: ObservableObject {
     /// 最近一次刷新失败的错误码（与 `AppError.code` 同一套取值）；成功时为 nil。
     @Published public var lastRefreshErrorCode: String?
 
+    /// 启动时 `selected` 入口分支失败时记录的可见错误（启动记录过期或
+    /// Guest 启动失败）；成功时为 nil。Phase 7 由界面以提示方式呈现。
+    @Published public var lastLaunchError: String?
+
     public init() {}
 }

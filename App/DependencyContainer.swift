@@ -42,6 +42,32 @@ public final class DependencyContainer: ObservableObject {
     /// IPA 解析服务。
     public let ipaService: any IPAService
 
+    /// 容器服务（多容器 CRUD / 数据隔离）。
+    public let containerService: any ContainerService
+
+    /// 容器运行时服务（Guest 启动 / 退出 / 列表）。
+    public let runtimeService: any RuntimeService
+
+    /// 多任务服务（窗口模式 / 舞台注册 / 风扇状态机）。
+    public let multitaskService: any MultitaskService
+
+    /// JIT 服务（启用方式选择 / 状态检查）。
+    public let jitService: any JITService
+
+    /// 下载记录库（`LCDownloadStore` 单例；后台会话的完成回调也走它，
+    /// 只能有一份内存中的记录表）。
+    public let downloadStore: LCDownloadStore
+
+    /// 下载引擎（后台会话 + 源内安装状态）。
+    public let downloadHelper: DownloadHelper
+
+    /// 宿主保活（静默音频 + 后台任务 + 看门狗；单例，与
+    /// `MultitaskManager` 调用的同一实例）。
+    public let keepAlive: CZFHostKeepAlive
+
+    /// 运行时管理 Store（快照 + 动作委托 + 启动入口分支）。
+    public let runtimeManagerStore: any RuntimeManagerStore
+
     /// 默认组装：Phase 2 的真实实现。
     ///
     /// 尚未接线的部分（诚实说明，不填占位）：
@@ -101,6 +127,31 @@ public final class DependencyContainer: ObservableObject {
             )
         }
 
+        // 运行时服务图（Phase 3）：容器 / 多任务 / JIT / 运行时 / 下载 /
+        // 保活 / 运行时管理 Store。`RuntimeServiceImpl` 的启动在 Wave L
+        // 之前总是在经典/多任务路由处抛 core-not-linked（见
+        // `Runtime/RuntimeServiceImpl.swift`），不假装启动成功。
+        let paths = RuntimePaths.standard
+        let containerService: any ContainerService = ContainerServiceImpl(paths: paths)
+        let multitaskService: any MultitaskService = MultitaskServiceImpl(configuration: configuration)
+        let jitService: any JITService = JITServiceImpl(configuration: configuration)
+        let runtimeService: any RuntimeService = RuntimeServiceImpl(
+            paths: paths,
+            signingEngine: signingEngine,
+            multitaskService: multitaskService,
+            jitService: jitService
+        )
+        let downloadStore = LCDownloadStore.shared
+        let downloadHelper = DownloadHelper(store: downloadStore)
+        let keepAlive = CZFHostKeepAlive.shared
+        let runtimeManagerStore: any RuntimeManagerStore = RuntimeManagerStoreImpl(
+            runtimeService: runtimeService,
+            multitaskService: multitaskService,
+            jitService: jitService,
+            paths: paths,
+            appState: appState
+        )
+
         // 自动化：真实分发；刷新服务与网络 Provider 尚无实现，传 nil。
         let automation = LiveStoreAutomationService(
             refreshService: nil,
@@ -133,7 +184,15 @@ public final class DependencyContainer: ObservableObject {
             certificateService: certificateService,
             signingEngine: signingEngine,
             installationService: installationService,
-            ipaService: ipaService
+            ipaService: ipaService,
+            containerService: containerService,
+            runtimeService: runtimeService,
+            multitaskService: multitaskService,
+            jitService: jitService,
+            downloadStore: downloadStore,
+            downloadHelper: downloadHelper,
+            keepAlive: keepAlive,
+            runtimeManagerStore: runtimeManagerStore
         )
     }
 
@@ -150,7 +209,15 @@ public final class DependencyContainer: ObservableObject {
         certificateService: any CertificateService,
         signingEngine: any SigningEngine,
         installationService: (any InstallationService)?,
-        ipaService: any IPAService
+        ipaService: any IPAService,
+        containerService: any ContainerService,
+        runtimeService: any RuntimeService,
+        multitaskService: any MultitaskService,
+        jitService: any JITService,
+        downloadStore: LCDownloadStore,
+        downloadHelper: DownloadHelper,
+        keepAlive: CZFHostKeepAlive,
+        runtimeManagerStore: any RuntimeManagerStore
     ) {
         self.appState = appState
         self.eventBus = eventBus
@@ -165,6 +232,14 @@ public final class DependencyContainer: ObservableObject {
         self.signingEngine = signingEngine
         self.installationService = installationService
         self.ipaService = ipaService
+        self.containerService = containerService
+        self.runtimeService = runtimeService
+        self.multitaskService = multitaskService
+        self.jitService = jitService
+        self.downloadStore = downloadStore
+        self.downloadHelper = downloadHelper
+        self.keepAlive = keepAlive
+        self.runtimeManagerStore = runtimeManagerStore
     }
 }
 

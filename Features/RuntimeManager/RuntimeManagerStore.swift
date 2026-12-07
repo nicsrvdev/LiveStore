@@ -94,4 +94,12 @@ public protocol RuntimeManagerStore: AnyObject, ObservableObject {
     ///   - tool: 使用的 JIT 工具形态。
     /// - Throws: 启用失败时抛出 Core 的 `AppError`。
     func enableJIT(bundleID: String, tool: JITTool) async throws
+
+    /// 处理启动时记录的 Guest 启动入口（`selected` 交接键）。
+    ///
+    /// 无记录时什么也不做。记录指向的 Guest 不存在或启动失败时，把可见
+    /// 错误写进 `AppState.lastLaunchError` 并清除该条 stale 记录，避免
+    /// 下次启动再次尝试同一条记录而陷入启动循环。启动成功时保留记录
+    /// （base 行为：跨重启动的 Guest 由该记录驱动）。
+    func handleLaunchEntry() async
 }

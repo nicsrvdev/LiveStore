@@ -1,0 +1,111 @@
+// RuntimeManagerStoreImpl.swift — LiveStore Phase 3 Wave 8
+//
+// RuntimeManagerStore 的真实实现：把 Store 动作委托给 Phase 3 的
+// Runtime / Multitask / JIT 服务，动作成功后刷新快照。
+//
+// - 快照只从服务层重读（`RuntimeService.listGuests` 的运行状态、
+//   `MultitaskService.windowMode` / `isMultitasking`），不维护第二份
+//   Guest 状态副本。
+// - `handleLaunchEntry` 是启动时的 `selected` 入口分支（见
+//   `Runtime/GuestLaunchEntry.swift`）：无记录时静默跳过；记录过期或
+//   启动失败时把可见错误写进 `AppState.lastLaunchError` 并清除记录，
+//   避免下次启动再次尝试同一条记录而陷入启动循环。
+// - 启动成功时保留 `selected` 记录（base 行为：跨重启动的 Guest 由
+//   该记录驱动；`LiveContainer/LCBootstrap.m:750-755`）。
+// - Track A 说明：`RuntimeService.launchGuest` 在 Wave L 之前总是在
+//   经典/多任务路由处抛 core-not-linked，所以当前入口分支在有记录时
+//   总是走失败路径——错误可见、记录被清除，不假装启动成功。
+
+import Combine
+import Foundation
+
+/// 运行时管理 Store 的真实实现。
+@MainActor
+public final class RuntimeManagerStoreImpl: RuntimeManagerStore {
+
+    @Published public var snapshot: RuntimeManagerSnapshot
+
+    private let runtimeService: any RuntimeService
+    private let multitaskService: any MultitaskService
+    private let jitService: any JITService
+    private let launchEntry: GuestLaunchEntry
+    private let paths: RuntimePaths
+    private let appState: AppState
+
+    /// - Parameters:
+    ///   - runtimeService: Guest 启动/退出/列表服务。
+    ///   - multitaskService: 多任务窗口模式服务。
+    ///   - jitService: JIT 启用服务。
+    ///   - launchEntry: `selected` 交接键（默认标准路径；测试注入）。
+    ///   - paths: 运行时文件系统路径（默认标准路径；测试注入）。
+    ///   - appState: 全局 UI 状态（入口分支的可见错误写在这里）。
+    public init(
+        runtimeService: any RuntimeService,
+        multitaskService: any MultitaskService,
+        jitService: any JITService,
+        launchEntry: GuestLaunchEntry? = nil,
+        paths: RuntimePaths = .standard,
+        appState: AppState
+    ) {
+        self.runtimeService = runtimeService
+        self.multitaskService = multitaskService
+        self.jitService = jitService
+        self.paths = paths
+        self.launchEntry = launchEntry ?? GuestLaunchEntry(paths: paths)
+        self.appState = appState
+        self.snapshot = RuntimeManagerSnapshot()
+    }
+
+    /// 从服务层重读快照。列表失败时保留上一次的 Guest 列表（不把
+    /// 快照清成空列表伪装成“没有应用”）。
+    public func refresh() async {
+        if let guests = try? await runtimeService.listGuests() {
+            snapshot.guestApps = guests
+        }
+        snapshot.windowMode = await multitaskService.windowMode
+        snapshot.isMultitasking = await multitaskService.isMultitasking()
+    }
+
+    public func launchGuest(bundleID: String) async throws {
+        try await runtimeService.launchGuest(bundleID: bundleID)
+        await refresh()
+    }
+
+    public func terminateGuest(bundleID: String) async throws {
+        try await runtimeService.terminateGuest(bundleID: bundleID)
+        await refresh()
+    }
+
+    public func setWindowMode(_ mode: MultitaskWindowMode) async throws {
+        try await multitaskService.setWindowMode(mode)
+        await refresh()
+    }
+
+    public func enableJIT(bundleID: String, tool: JITTool) async throws {
+        try await jitService.enableJIT(bundleID: bundleID, tool: tool)
+    }
+
+    public func handleLaunchEntry() async {
+        guard let selectedPath = launchEntry.selectedRelativePath else {
+            return
+        }
+        guard let record = GuestAppRecord.scanAll(paths: paths)
+            .first(where: { $0.relativeBundlePath == selectedPath })
+        else {
+            appState.lastLaunchError = String(
+                format: NSLocalizedString("runtime.launchEntry.stale", comment: ""),
+                selectedPath
+            )
+            launchEntry.clear()
+            await refresh()
+            return
+        }
+        do {
+            try await runtimeService.launchGuest(bundleID: record.id)
+        } catch {
+            appState.lastLaunchError = error.localizedDescription
+            launchEntry.clear()
+        }
+        await refresh()
+    }
+}

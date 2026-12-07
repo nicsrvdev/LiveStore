@@ -102,6 +102,18 @@ public struct GuestLaunchEntry: Sendable {
         return nil
     }
 
+    /// The raw `selected` value (relative bundle path), even when the bundle
+    /// is gone. `read()` returns nil for a stale selection; this accessor
+    /// lets the launch-entry branch tell "nothing was selected" apart from
+    /// "the recorded app no longer exists" so it can surface the stale
+    /// case instead of silently ignoring it.
+    public var selectedRelativePath: String? {
+        guard let selected = defaults.string(forKey: Keys.selected), !selected.isEmpty else {
+            return nil
+        }
+        return selected
+    }
+
     /// Clear the handoff keys (after a launch attempt finished or the
     /// selection went stale).
     public func clear() {

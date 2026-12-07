@@ -3329,6 +3329,22 @@
     }
    }
   },
+  "runtime.launchEntry.stale": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "The recorded launch is stale: app %@ no longer exists."
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "启动记录已过期：找不到应用 %@。"
+     }
+    }
+   }
+  },
   "settings.about.row": {
    "localizations": {
     "en": {
