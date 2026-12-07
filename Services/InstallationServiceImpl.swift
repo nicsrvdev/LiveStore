@@ -409,7 +409,9 @@ public actor InstallationServiceImpl: InstallationService {
         if let displayName = options.displayName, !displayName.isEmpty {
             plist["CFBundleDisplayName"] = displayName
         }
-        guard plist.write(to: infoPlistURL) else {
+        do {
+            try plist.write(to: infoPlistURL)
+        } catch {
             throw AppError.storage(reason: "改写 Info.plist 失败：无法写回 \(appURL.lastPathComponent)/Info.plist。")
         }
         guard let newBundleID = options.newBundleIdentifier else { return }
@@ -456,7 +458,9 @@ public actor InstallationServiceImpl: InstallationService {
                   extBundleID == oldID || extBundleID.hasPrefix(oldID + ".") else { continue }
             plist["CFBundleIdentifier"] = newID + extBundleID.dropFirst(oldID.count)
             rewriteTaskSchedulerIdentifiers(in: plist, from: oldID, to: newID)
-            guard plist.write(to: infoPlistURL) else {
+            do {
+                try plist.write(to: infoPlistURL)
+            } catch {
                 throw AppError.storage(reason: "改写扩展 Info.plist 失败：无法写回 \(extensionURL.lastPathComponent)/Info.plist。")
             }
             removeEmbeddedProvisioningProfile(from: extensionURL)

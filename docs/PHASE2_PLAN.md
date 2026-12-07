@@ -1,6 +1,7 @@
 # Phase 2 Plan — Signing and Installation
 
-Status: in progress. Base: Phase 1 skeleton, commit `4372894` (CI green).
+Status: code complete through Wave 7 (commit `db431b6`) + `plist.write`
+throwing-API fix; CI pending. Base: Phase 1 skeleton, commit `4372894` (CI green).
 Repo: `nicsrvdev/LiveStore`, local `~/workspace/LiveStore-unified`, branch `main`.
 Guide: `~/workspace/goals/sideone-merged-lc-ss-app/refactor/phase0/` (audit, feature
 inventory, dependency map, data migration plan, risk register).
