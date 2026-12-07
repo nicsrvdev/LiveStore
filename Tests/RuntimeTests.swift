@@ -1027,4 +1027,268 @@ final class RuntimeTests: XCTestCase {
         let service = makeJITService()
         try await service.disableJIT(bundleID: "com.example.guest")
     }
+
+    // MARK: - Wave 5: LCDownloadStore
+
+    private func makeStore() -> LCDownloadStore {
+        LCDownloadStore(paths: paths)
+    }
+
+    func testStoreBeginDownloadFileNameAndRecord() {
+        let store = makeStore()
+        let record = store.beginDownload(
+            sourceURL: "https://example.com/Guest-1.2.ipa",
+            name: "Guest", bundleID: "com.example.guest", version: "1.2", iconURL: nil
+        )
+        XCTAssertEqual(record.fileName, "com.example.guest_1.2.ipa")
+        XCTAssertFalse(record.isComplete)
+        XCTAssertEqual(record.sourceURL, "https://example.com/Guest-1.2.ipa")
+        XCTAssertEqual(store.count, 1)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: store.folderURL.path))
+    }
+
+    func testStoreSameVersionRedownloadRefreshesRecord() {
+        let store = makeStore()
+        let first = store.beginDownload(sourceURL: "https://example.com/g.ipa", name: "Guest", bundleID: "com.example.guest", version: "1.0", iconURL: nil)
+        let second = store.beginDownload(sourceURL: "https://example.com/g.ipa", name: "Guest", bundleID: "com.example.guest", version: "1.0", iconURL: nil)
+        XCTAssertEqual(first.id, second.id)
+        XCTAssertEqual(store.count, 1)
+        // 不同版本共存。
+        _ = store.beginDownload(sourceURL: "https://example.com/g2.ipa", name: "Guest", bundleID: "com.example.guest", version: "2.0", iconURL: nil)
+        XCTAssertEqual(store.count, 2)
+    }
+
+    func testStoreBeginImportCopiesFile() throws {
+        let store = makeStore()
+        let source = tempRoot.appendingPathComponent("picked.ipa")
+        try "fake-ipa".write(to: source, atomically: true, encoding: .utf8)
+        let record = store.beginImport(sourceFileURL: source)
+        XCTAssertNotNil(record)
+        XCTAssertTrue(record!.isComplete)
+        XCTAssertEqual(record!.size, 8)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: store.fileURL(for: record!).path))
+    }
+
+    func testStoreMarkCompletedReplacesSameVersion() throws {
+        let store = makeStore()
+        let old = store.beginDownload(sourceURL: "https://example.com/a.ipa", name: "Guest", bundleID: "com.example.guest", version: "1.0", iconURL: nil)
+        try "old".write(to: store.fileURL(for: old), atomically: true, encoding: .utf8)
+        store.markCompleted(old)
+        let new = store.beginDownload(sourceURL: "https://example.com/b.ipa", name: "Guest", bundleID: "com.example.guest", version: "1.0", iconURL: nil)
+        try "new".write(to: store.fileURL(for: new), atomically: true, encoding: .utf8)
+        store.markCompleted(new)
+        XCTAssertEqual(store.count, 1)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: store.fileURL(for: old).path))
+    }
+
+    func testStoreMarkPartialAndProgress() {
+        let store = makeStore()
+        let record = store.beginDownload(sourceURL: "https://example.com/g.ipa", name: "Guest", bundleID: "com.example.guest", version: "1.0", iconURL: nil)
+        let resume = Data([1, 2, 3])
+        store.markPartial(id: record.id, downloadedBytes: 100, totalBytes: 1000, resumeData: resume)
+        let partial = store.packages.first(where: { $0.id == record.id })!
+        XCTAssertFalse(partial.isComplete)
+        XCTAssertEqual(partial.downloadedBytes, 100)
+        XCTAssertTrue(partial.hasResumeData)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: store.resumeDataURL(for: record).path))
+        store.updateProgress(id: record.id, downloadedBytes: 400, totalBytes: 1000)
+        XCTAssertEqual(store.packages.first(where: { $0.id == record.id })!.downloadedBytes, 400)
+    }
+
+    func testStoreRemoveAllKeepsExcepted() {
+        let store = makeStore()
+        let a = store.beginDownload(sourceURL: "https://example.com/a.ipa", name: "A", bundleID: "com.example.a", version: "1.0", iconURL: nil)
+        _ = store.beginDownload(sourceURL: "https://example.com/b.ipa", name: "B", bundleID: "com.example.b", version: "1.0", iconURL: nil)
+        store.removeAll(exceptingID: a.id)
+        XCTAssertEqual(store.count, 1)
+        XCTAssertEqual(store.packages.first?.id, a.id)
+    }
+
+    func testStorePersistenceAndMissingFileDrop() throws {
+        let store = makeStore()
+        let record = store.beginDownload(sourceURL: "https://example.com/g.ipa", name: "Guest", bundleID: "com.example.guest", version: "1.0", iconURL: nil)
+        try "x".write(to: store.fileURL(for: record), atomically: true, encoding: .utf8)
+        store.markCompleted(record)
+        // 重新打开：完整记录读回。
+        let reopened = LCDownloadStore(paths: paths)
+        XCTAssertEqual(reopened.count, 1)
+        XCTAssertTrue(reopened.packages.first!.isComplete)
+        // 包文件被外部删掉：重读时丢弃该记录。
+        try FileManager.default.removeItem(at: store.fileURL(for: record))
+        let reopened2 = LCDownloadStore(paths: paths)
+        XCTAssertEqual(reopened2.count, 0)
+    }
+
+    // MARK: - Wave 5: DownloadHelper
+
+    private func makeDownloadHelper() -> (DownloadHelper, LCDownloadStore) {
+        let store = makeStore()
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [StubURLProtocol.self]
+        return (DownloadHelper(store: store, sessionConfiguration: config), store)
+    }
+
+    func testHelperSourceInstallStates() {
+        let (helper, _) = makeDownloadHelper()
+        helper.setSourceInstallState("com.example.a", .queued)
+        helper.setSourceInstallState("com.example.b", .downloading)
+        XCTAssertEqual(helper.sourceInstallStates["com.example.a"], .queued)
+        helper.activeSourceBundleID = "com.example.a"
+        helper.clearSourceInstallState("com.example.a")
+        XCTAssertNil(helper.sourceInstallStates["com.example.a"])
+        XCTAssertNil(helper.activeSourceBundleID)
+        helper.clearAllSourceInstallStates()
+        XCTAssertTrue(helper.sourceInstallStates.isEmpty)
+    }
+
+    func testHelperRemainingTasksAndPendingLabel() {
+        let (helper, _) = makeDownloadHelper()
+        XCTAssertEqual(helper.remainingTasks, 0)
+        XCTAssertNil(helper.pendingPhaseLabel)
+        helper.isDownloading = true
+        XCTAssertEqual(helper.remainingTasks, 1)
+        XCTAssertEqual(helper.pendingPhaseLabel, LS("download.fetching"))
+        helper.totalSize = 100
+        XCTAssertNil(helper.pendingPhaseLabel)
+        helper.isDownloading = false
+        helper.isInstallingPhase = true
+        XCTAssertEqual(helper.pendingPhaseLabel, LS("download.importing"))
+        helper.installProgressPercentage = 0.5
+        XCTAssertNil(helper.pendingPhaseLabel)
+        helper.isInstallingPhase = false
+        helper.isInstallSessionActive = true
+        helper.queuedInstallCount = 2
+        XCTAssertEqual(helper.remainingTasks, 3)
+        XCTAssertEqual(helper.pendingPhaseLabel, LS("download.fetching"))
+    }
+
+    func testHelperCancelCurrentJobFlagAndConsume() {
+        let (helper, _) = makeDownloadHelper()
+        // 无活动下载时是 no-op。
+        helper.cancelCurrentJob()
+        XCTAssertFalse(helper.consumeCurrentJobCancelled())
+        helper.isDownloading = true
+        helper.cancelCurrentJob()
+        XCTAssertTrue(helper.currentJobCancelled)
+        XCTAssertTrue(helper.consumeCurrentJobCancelled())
+        XCTAssertFalse(helper.currentJobCancelled)
+    }
+
+    func testHelperCancelPostsCancelAllNotification() {
+        let (helper, _) = makeDownloadHelper()
+        let posted = expectation(forNotification: NSNotification.InstallCancelAllNotification, object: nil)
+        helper.cancel()
+        wait(for: [posted], timeout: 2.0)
+        XCTAssertTrue(helper.cancelled)
+        XCTAssertFalse(helper.isDownloading)
+    }
+
+    func testHelperDownloadLandsFile() async throws {
+        StubURLProtocol.handler = { request in
+            let body = Data("hello-ipa".utf8)
+            var response = self.httpResponse(url: request.url!, status: 200)
+            response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: ["Content-Length": "\(body.count)"])!
+            return (body, response)
+        }
+        defer { StubURLProtocol.handler = nil }
+        let (helper, store) = makeDownloadHelper()
+        let record = store.beginDownload(sourceURL: "https://example.com/g.ipa", name: "Guest", bundleID: "com.example.guest", version: "1.0", iconURL: nil)
+        try await helper.download(
+            url: URL(string: "https://example.com/g.ipa")!,
+            to: store.fileURL(for: record),
+            recordID: record.id
+        )
+        XCTAssertFalse(helper.isDownloading)
+        let landed = try Data(contentsOf: store.fileURL(for: record))
+        XCTAssertEqual(landed, Data("hello-ipa".utf8))
+    }
+
+    func testHelperDownloadHTTPErrorThrows() async throws {
+        StubURLProtocol.handler = { request in
+            (Data(), self.httpResponse(url: request.url!, status: 404))
+        }
+        defer { StubURLProtocol.handler = nil }
+        let (helper, store) = makeDownloadHelper()
+        let record = store.beginDownload(sourceURL: "https://example.com/missing.ipa", name: "Guest", bundleID: "com.example.guest", version: "1.0", iconURL: nil)
+        do {
+            try await helper.download(
+                url: URL(string: "https://example.com/missing.ipa")!,
+                to: store.fileURL(for: record),
+                recordID: record.id
+            )
+            XCTFail("HTTP 404 应抛错")
+        } catch {
+            XCTAssertFalse(helper.isDownloading)
+        }
+    }
+
+    func testInstallCompletionFactories() {
+        let single = InstallCompletion.single(name: "Guest", isUpdate: false, version: nil, bundleID: "com.example.guest")
+        XCTAssertEqual(single.kind, .installed)
+        XCTAssertEqual(single.title, LS("download.completedTitle"))
+        let updated = InstallCompletion.single(name: "Guest", isUpdate: true, version: "2.0", bundleID: nil)
+        XCTAssertEqual(updated.kind, .updated)
+        XCTAssertTrue(updated.subtitle.contains("2.0"))
+        let local = InstallCompletion.localFile(name: "picked.ipa")
+        XCTAssertEqual(local.title, LS("download.installCompleteTitle"))
+        let batch = InstallCompletion.batch(done: 3, failed: 1, updates: 2, installs: 1)
+        XCTAssertEqual(batch.kind, .batch)
+        XCTAssertTrue(batch.persistent)
+        XCTAssertTrue(batch.hasFailures)
+        let clean = InstallCompletion.batch(done: 2, failed: 0, updates: 0, installs: 2)
+        XCTAssertFalse(clean.persistent)
+        XCTAssertEqual(clean.title, LS("download.batchCompletedTitle"))
+    }
+
+    // MARK: - Wave 5: DownloadCircleState
+
+    func testCircleSnapTargets() {
+        let size = CGSize(width: 390, height: 844)
+        let insets = UIEdgeInsets(top: 47, left: 0, bottom: 34, right: 0)
+        let left = DownloadCircleState.snapTarget(for: CGPoint(x: 30, y: 400), in: size, safeAreaInsets: insets)
+        XCTAssertEqual(left.edge, "left")
+        XCTAssertEqual(left.center.x, 26)
+        let right = DownloadCircleState.snapTarget(for: CGPoint(x: 370, y: 400), in: size, safeAreaInsets: insets)
+        XCTAssertEqual(right.edge, "right")
+        XCTAssertEqual(right.center.x, 364)
+        let middle = DownloadCircleState.snapTarget(for: CGPoint(x: 200, y: 400), in: size, safeAreaInsets: insets)
+        XCTAssertEqual(middle.edge, "")
+        XCTAssertEqual(middle.center.x, 200)
+        // Y 夹在状态栏之下、标签栏之上。
+        let top = DownloadCircleState.snapTarget(for: CGPoint(x: 200, y: 10), in: size, safeAreaInsets: insets)
+        XCTAssertEqual(top.center.y, 91)
+        let bottom = DownloadCircleState.snapTarget(for: CGPoint(x: 200, y: 900), in: size, safeAreaInsets: insets)
+        XCTAssertEqual(bottom.center.y, 844 - 34 - 49 - 44)
+    }
+
+    func testCircleDefaultCenterIsBottomRight() {
+        let state = DownloadCircleState()
+        let size = CGSize(width: 390, height: 844)
+        let insets = UIEdgeInsets(top: 47, left: 0, bottom: 34, right: 0)
+        let center = state.center(in: size, safeAreaInsets: insets)
+        XCTAssertEqual(center.x, 342)
+        XCTAssertEqual(center.y, 844 - 34 - 49 - 48)
+    }
+
+    func testCirclePersistenceRoundTrip() {
+        var state = DownloadCircleState(relX: 0.1, relY: 0.5, snappedEdge: "left")
+        state.save(to: testDefaults)
+        let restored = DownloadCircleState(defaults: testDefaults)
+        XCTAssertEqual(restored, state)
+        // 未设置过时 relX/relY 为 -1（不是 double(forKey:) 的 0）。
+        testDefaults.removePersistentDomain(forName: "LiveStoreRuntimeTests")
+        let fresh = DownloadCircleState(defaults: testDefaults)
+        XCTAssertEqual(fresh.relX, -1)
+        XCTAssertEqual(fresh.relY, -1)
+        XCTAssertFalse(fresh.hasSavedPosition)
+    }
+
+    func testCircleDragOffsetAndPillWidth() {
+        XCTAssertEqual(DownloadCircleState.dragOffset(for: CGSize(width: 5, height: 0)), .zero)
+        let offset = DownloadCircleState.dragOffset(for: CGSize(width: 28, height: 0))
+        XCTAssertEqual(offset.width, 20, accuracy: 0.001)
+        XCTAssertEqual(DownloadCircleState.pillWidth(in: CGSize(width: 390, height: 844)), 183)
+        XCTAssertEqual(DownloadCircleState.snappedCenterX(edge: "left", in: CGSize(width: 390, height: 844)), 26)
+        XCTAssertEqual(DownloadCircleState.snappedCenterX(edge: "right", in: CGSize(width: 390, height: 844)), 364)
+    }
 }
