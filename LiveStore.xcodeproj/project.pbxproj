@@ -73,6 +73,7 @@
 				Frameworks/CydiaSubstrate.framework = (
 					CodeSignOnCopy,
 					RemoveHeadersOnCopy,
+					Weak,
 				);
 			};
 			buildPhase = EF91789A45FEB6BB76CFEB27 /* Embed Frameworks */;
