@@ -171,7 +171,8 @@ final class MigrationTests: XCTestCase {
         let applied = try await runner.runIfNeeded()
         XCTAssertEqual(applied, [1, 2])
         // 幂等：第二次运行跳过已应用步骤，不产生重复行。
-        XCTAssertEqual(try await runner.runIfNeeded(), [])
+        let secondRun = try await runner.runIfNeeded()
+        XCTAssertEqual(secondRun, [])
 
         let report = try XCTUnwrap(step.lastReport)
         XCTAssertTrue(report.legacyStoreFound)
@@ -259,7 +260,8 @@ final class MigrationTests: XCTestCase {
         )
         let stack = try DatabaseStack(inMemory: true)
         let runner = MigrationRunner(stack: stack, steps: [IdentityMigrationStep(), step])
-        XCTAssertEqual(try await runner.runIfNeeded(), [1, 2])
+        let applied = try await runner.runIfNeeded()
+        XCTAssertEqual(applied, [1, 2])
 
         let report = try XCTUnwrap(step.lastReport)
         XCTAssertEqual(report.migratedInstalledApps, 1)
@@ -284,7 +286,8 @@ final class MigrationTests: XCTestCase {
         )
         let stack = try DatabaseStack(inMemory: true)
         let runner = MigrationRunner(stack: stack, steps: [IdentityMigrationStep(), step])
-        XCTAssertEqual(try await runner.runIfNeeded(), [1, 2])
+        let applied = try await runner.runIfNeeded()
+        XCTAssertEqual(applied, [1, 2])
 
         let report = try XCTUnwrap(step.lastReport)
         XCTAssertFalse(report.legacyStoreFound)
@@ -364,7 +367,8 @@ final class MigrationTests: XCTestCase {
         )
         let stack = try DatabaseStack(inMemory: true)
         let runner = MigrationRunner(stack: stack, steps: [IdentityMigrationStep(), step])
-        XCTAssertEqual(try await runner.runIfNeeded(), [1, 2])
+        let applied = try await runner.runIfNeeded()
+        XCTAssertEqual(applied, [1, 2])
 
         XCTAssertEqual(stub.saved.count, 1)
         XCTAssertEqual(stub.saved.first?.data, p12)
@@ -393,7 +397,8 @@ final class MigrationTests: XCTestCase {
         )
         let stack = try DatabaseStack(inMemory: true)
         let runner = MigrationRunner(stack: stack, steps: [IdentityMigrationStep(), step])
-        XCTAssertEqual(try await runner.runIfNeeded(), [1, 2])
+        let applied = try await runner.runIfNeeded()
+        XCTAssertEqual(applied, [1, 2])
         XCTAssertEqual(stub.saved.count, 0)
         XCTAssertFalse(try XCTUnwrap(step.lastReport).certificateImported)
     }
