@@ -146,7 +146,7 @@
 | CertificateCenterStore | FEATURE_INVENTORY §7 Settings · 证书管理页（本地证书增删改查入口） | Settings | Pending |
 | NetworkCenterStore | FEATURE_INVENTORY §7 Settings · 配对文件管理页（查看/编辑/删除/导入） | Settings | Pending |
 | JITService + SettingsStore | FEATURE_INVENTORY §7 Settings · SideJITServer 配置页 | Settings | Pending |
-| SettingsStore（备份/恢复引擎由 Core MigrationRunner 承载） | FEATURE_INVENTORY §7 Settings · 备份与恢复页（导出/导入加密备份） | Settings | Pending |
+| SettingsStore（备份/恢复引擎待定，不由 MigrationRunner 承载，见 D-12） | FEATURE_INVENTORY §7 Settings · 备份与恢复页（导出/导入加密备份） | Settings | Pending |
 | SettingsStore | FEATURE_INVENTORY §7 Settings · 许可证页 | Settings | Pending |
 | SettingsStore | FEATURE_INVENTORY §7 Settings · 关于页 / 赞助头（Patreon） | Settings | Pending |
 | SettingsStore | FEATURE_INVENTORY §7 Settings · LiveStore 设置页（容器设置 + 签名设置两大默认展开分类，子分类为独立页） | Settings | Pending |
@@ -174,14 +174,14 @@
 | BackgroundTaskService + CertificateService.nextCertificateExpiry | FEATURE_INVENTORY §8 Automation · 到期警告通知调度 | Automation | Pending |
 | AutomationService.handleDeepLink | FEATURE_INVENTORY §8 Automation · 续签完成通知（蜂窝分支由程序在 pipeline 完成时发送） | Automation | Pending |
 | AutomationService（前台展示策略归入 App 侧通知代理） | FEATURE_INVENTORY §8 Automation · 通知前台展示策略（willPresent） | Automation | Pending |
-| Core DatabaseStack（归属 Core/App，在此注明） | FEATURE_INVENTORY §9 Data · Core Data 数据层（InstalledApp / Source / StoreApp / Team / AppID / NewsItem / RefreshAttempt 等 17+ 模型版本） | Data → Core | Pending |
-| Core MigrationRunner（归属 Core/App，在此注明） | FEATURE_INVENTORY §9 Data · 数据库迁移 / 维护（旧缓存包、旧证书、配对文件迁移） | Data → Core | Pending |
-| Core MigrationRunner + DatabaseStack（归属 Core/App，在此注明） | FEATURE_INVENTORY §9 Data · 应用数据备份 / 恢复（SideBackup 独立应用 + 引擎） | Data → Core | Pending |
-| Core DatabaseStack（归属 Core/App，在此注明） | FEATURE_INVENTORY §9 Data · 导入 / 导出工具（文件导入导出、加密备份） | Data → Core | Pending |
-| Core DatabaseStack + SettingsStore.clearCache | FEATURE_INVENTORY §9 Data · 缓存管理（CacheManager） | Data → Core | Pending |
-| Core DatabaseStack（归属 Core/App，在此注明） | FEATURE_INVENTORY §9 Data · Widget 数据同步（Core Data → Widget） | Data → Core | Pending |
-| Core DatabaseStack + Signing CertificateStore（归属 Core/App，在此注明） | FEATURE_INVENTORY §9 Data · App Group / Keychain 共享容器（LiveStore 独立 group，与 LC/SS 不共享） | Data → Core | Pending |
-| App（AppState 启动序列）+ NetworkProvider（归属 App，在此注明） | FEATURE_INVENTORY §9 Data · 启动引导 / 配对提示 / Minimuxer 启动序列 | Data → App | Pending |
+| Core DatabaseStack（归属 Core/App，在此注明） | FEATURE_INVENTORY §9 Data · Core Data 数据层（InstalledApp / Source / StoreApp / Team / AppID / NewsItem / RefreshAttempt 等 17+ 模型版本） | Data → Core | Cancelled |
+| Core MigrationRunner（归属 Core/App，在此注明） | FEATURE_INVENTORY §9 Data · 数据库迁移 / 维护（旧缓存包、旧证书、配对文件迁移） | Data → Core | Cancelled |
+| Core MigrationRunner + DatabaseStack（归属 Core/App，在此注明） | FEATURE_INVENTORY §9 Data · 应用数据备份 / 恢复（SideBackup 独立应用 + 引擎） | Data → Core | Cancelled |
+| Core DatabaseStack（归属 Core/App，在此注明） | FEATURE_INVENTORY §9 Data · 导入 / 导出工具（文件导入导出、加密备份） | Data → Core | Cancelled |
+| Core DatabaseStack + SettingsStore.clearCache | FEATURE_INVENTORY §9 Data · 缓存管理（CacheManager） | Data → Core | Cancelled |
+| Core DatabaseStack（归属 Core/App，在此注明） | FEATURE_INVENTORY §9 Data · Widget 数据同步（Core Data → Widget） | Data → Core | Cancelled |
+| Core DatabaseStack + Signing CertificateStore（归属 Core/App，在此注明） | FEATURE_INVENTORY §9 Data · App Group / Keychain 共享容器（LiveStore 独立 group，与 LC/SS 不共享） | Data → Core | Cancelled |
+| App（AppState 启动序列）+ NetworkProvider（归属 App，在此注明） | FEATURE_INVENTORY §9 Data · 启动引导 / 配对提示 / Minimuxer 启动序列 | Data → App | Cancelled |
 | App（AppState 单页壳）+ DashboardStore | FEATURE_INVENTORY §10 Shell · 单页壳（无底栏：首页 + 顶部设置，健康 pill 居中置顶） | Shell → App | Pending |
 | App（旧 TabBar 壳，保留作对照，不迁移） | FEATURE_INVENTORY §10 Shell · 旧 TabBar 壳（My Apps / News / Sources / Settings，保留作对照） | Shell → App | Pending |
 | App（启动页 / Onboarding） | FEATURE_INVENTORY §10 Shell · 启动页 / Onboarding / 首次启动引导 | Shell → App | Pending |

@@ -1,7 +1,8 @@
 # Phase 2 Plan — Signing and Installation
 
-Status: code complete through Wave 7 (commit `db431b6`) + `plist.write`
-throwing-API fix; CI pending. Base: Phase 1 skeleton, commit `4372894` (CI green).
+Status: Wave 7 done; D-12 migration removal + test fixes (validator edge case,
+Keychain skip on unsigned CI host) in close-out; CI pending. Base: Phase 1
+skeleton, commit `4372894` (CI green).
 Repo: `nicsrvdev/LiveStore`, local `~/workspace/LiveStore-unified`, branch `main`.
 Guide: `~/workspace/goals/sideone-merged-lc-ss-app/refactor/phase0/` (audit, feature
 inventory, dependency map, data migration plan, risk register).
@@ -45,18 +46,17 @@ inventory, dependency map, data migration plan, risk register).
    the file cannot forge a valid HMAC; worst case the host re-issues group IDs.
 6. **S2 (plaintext certificates)**: certificates live ONLY in the host
    Keychain (`CertificateStore`, access group `TEAM.com.livestore.app`,
-   `ThisDeviceOnly`). The old plaintext LC storage (`LCCertificateData` /
-   `LCCertificatePassword` in App Group UserDefaults) is never copied as-is:
-   migration reads it once, imports the P12 into the Keychain, then deletes
-   both plaintext copies. UserDefaults keeps only an "imported" boolean.
+   `ThisDeviceOnly`). D-12: no migration — the old plaintext LC storage
+   (`LCCertificateData` / `LCCertificatePassword` in App Group UserDefaults)
+   is never read or imported; the user re-imports the .p12 fresh in the new
+   app. UserDefaults keeps no certificate material at all.
 7. **No demo/fake data, no hardcoded fake state.** Every placeholder replaced
    in this phase wires to a real service. Portal-dependent methods
    (generate/revoke certificate) use SideSign's DeveloperPortal; if a portal
    call is not coverable they throw a clear error, not a stub.
 8. **Database**: Core Data model v2 adds the install/refresh entities (see
-   Wave 5). Migration steps move the old SideStore store into the new store
-   (scenario A, same bundle ID, in-place). The old `AltStore.xcdatamodeld` is
-   vendored read-only as the legacy model for the migration read.
+   Wave 5). D-12: no migration steps — the new store starts empty and the
+   user reconfigures fresh; the old store file is never read.
 
 ## Waves (one commit + push + CI per wave)
 
@@ -66,7 +66,7 @@ inventory, dependency map, data migration plan, risk register).
 | 2 | Signing core: `SideSignAdapter` impl, `KeychainCertificateStore`, `CertificateService` impl, `SigningEngine` impl, unit tests | `Signing/SideSignAdapterImpl.swift`, `Signing/KeychainCertificateStore.swift`, `Services/CertificateServiceImpl.swift`, `Services/SigningEngineImpl.swift`, `Tests/SigningTests.swift` |
 | 3 | Secure install primitives: `SecureArchive` (S3), `BundleIDValidator` (S4), `KeychainGroupRegistry` (S5), `IPAService` impl, unit tests | `Services/SecureArchive.swift`, `Services/BundleIDValidator.swift`, `Runtime/KeychainGroupRegistry.swift`, `Services/IPAServiceImpl.swift`, `Tests/SecureInstallTests.swift` |
 | 4 | `InstallationService` impl (guest end-to-end; sideloaded through sign+stage+record), TaskManager persistence, unit tests | `Services/InstallationServiceImpl.swift`, `Core/PersistentTaskManager.swift`, `Tests/InstallationTests.swift` |
-| 5 | Core Data model v2 + migration steps (old store → new store, S2 cert migration) | `Core/Database/LiveStore.xcdatamodeld/`, `Core/Database/LegacyAltStore.xcdatamodeld/` (vendored read-only), `Core/Database/MigrationSteps.swift`, `Core/Database/LegacyStoreReader.swift`, `Tests/MigrationTests.swift` |
+| 5 | Core Data model v2, fresh store (D-12: no migration steps) | `Core/Database/LiveStore.xcdatamodeld/` |
 | 6 | AutomationService real dispatch, real Install/MyApps/Home views wired to services, real AppIcon | `App/LiveStoreAutomationService.swift`, `Features/*` (real views), `Resources/Assets.xcassets/AppIcon.appiconset/` |
 | 7 | Integration: DI wiring + ContentRootView, final validate + CI green | `App/DependencyContainer.swift`, `App/ContentRootView.swift` (coordinator only) |
 

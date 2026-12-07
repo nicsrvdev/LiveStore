@@ -7,9 +7,9 @@ import Foundation
 ///（`AltStore.xcdatamodeld`，19 个实体），沿用它迁移成本最低。
 ///
 /// 存储位置：App Group 容器内 `Database/LiveStore.sqlite`，与 base 的
-/// `Database/SideStore.sqlite` 同目录（DATA_MIGRATION_PLAN §2.9）。
-/// 注意：这是新库，不是直接复用旧库文件——Phase 2 的 `MigrationRunner` 负责
-/// 把旧库（`SideStore.sqlite`）的数据迁入新库；本阶段只建空库，不迁真实数据。
+/// `Database/SideStore.sqlite` 同目录（DATA_MIGRATION_PLAN §2.9，该计划已
+/// 按 D-12 作废，仅留档）。注意：这是新库，不复用旧库文件，也不读旧库——
+/// D-12 取消数据迁移，新 App 从空库启动，用户重新配置。
 /// 无 App Group 时拒绝建库、不回落到沙盒私库（与 base `PersistentContainer`
 /// 的 `missingAppGroup` 行为一致），调用方必须处理该错误。
 public final class DatabaseStack: @unchecked Sendable {
@@ -80,9 +80,7 @@ public final class DatabaseStack: @unchecked Sendable {
     /// bundleIdentifier，`version` 暂为空串，后续由元数据回填。
     /// 非法 bundle ID 直接拒绝，不落盘。
     public func recordInstallation(_ record: InstallationRecord) async throws {
-        guard BundleIDWhitelist.isValid(record.bundleIdentifier) else {
-            throw AppError.validation(reason: "非法的 bundleIdentifier：\(record.bundleIdentifier)")
-        }
+        try BundleIDValidator.validate(record.bundleIdentifier)
         let context = newBackgroundContext()
         try await context.perform {
             let request = NSFetchRequest<NSManagedObject>(entityName: "InstalledApp")

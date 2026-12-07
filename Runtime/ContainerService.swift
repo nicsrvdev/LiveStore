@@ -3,8 +3,9 @@
 // 容器服务接口。对应 FEATURE_INVENTORY §4 Container · 多容器 / 数据管理 /
 // 存储管理，以及 §9 Data · App Group / Keychain 共享容器（容器侧）。
 // 本文件只定义协议与轻量值类型，不含实现；实现在 Phase 2。
-// 依赖约定：错误类型为 Core 的 `AppError`，迁移由 Core 的 `MigrationRunner`
-// 承载（本文件不重定义）。全部方法均为 async / async throws，不用 completion 回调。
+// 依赖约定：错误类型为 Core 的 `AppError`，模型版本步骤由 Core 的
+// `MigrationRunner` 承载（本文件不重定义；D-12：不做旧数据迁移）。
+// 全部方法均为 async / async throws，不用 completion 回调。
 // 状态：Pending.
 
 import Foundation
@@ -33,8 +34,8 @@ public struct ContainerInfo: Sendable, Equatable, Identifiable {
 
 /// 容器迁移钩子。
 ///
-/// 容器数据迁移（Phase 2 / Core MigrationRunner）前后调用的钩子；
-/// 钩子只做容器侧的准备与收尾，不直接搬运数据。
+/// 模型版本迁移前后调用的钩子；钩子只做容器侧的准备与收尾，不直接搬运
+/// 数据。D-12：不做旧数据迁移，本钩子保留给未来的模型版本迁移。
 public protocol ContainerMigrationHook: AnyObject, Sendable {
     /// 迁移前准备（如停止运行中的 Guest、关闭打开的文件句柄）。
     ///

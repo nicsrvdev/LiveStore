@@ -3,7 +3,7 @@
 > 基线：`~/workspace/LiveStore-rename`（HEAD `bba2709`，只读参考，未修改）。
 > Phase 0 文档：`~/workspace/goals/sideone-merged-lc-ss-app/refactor/phase0/`。
 > 决策：见 `../goals/sideone-merged-lc-ss-app/refactor/DECISIONS.md`——Bundle ID
-> 保持 `com.livestore.app`（D-04，迁移情形 A）；回环通用接口，不硬编码 Loon
+> 保持 `com.livestore.app`（D-04）；D-12：不做数据迁移，用户重新配置；回环通用接口，不硬编码 Loon
 > （D-01）；网络不做 Native 模式（D-02）；最低 iOS 17.5；单 App、单 Bundle ID。
 
 ## 1. 目录结构
@@ -75,7 +75,7 @@ LiveStore-unified/
 - **与 base 的有意差异**：base 的 `Global.xcconfig` 给 Debug 的 bundle id / app group
   加了 `.AAAAA11111` 后缀（`DEVELOPMENT_TEAM_SUFFIX`）；新工程两配置一律用裸值
   `com.livestore.app` / `group.com.nicsrvdev.livestore`，避免 Debug 与 Release
-  身份不一致导致 App Group / Keychain / 快捷指令在迁移验证时分裂。
+  身份不一致导致 App Group / Keychain / 快捷指令在真机验证时分裂。
 
 ## 3. 依赖方向
 
@@ -163,13 +163,13 @@ LiveStore-unified/
 | `router` | `AppRouter` | `AppRouter(automationService:)` | 不替换（App 类型） |
 | `automationService` | `any AutomationService` | `LiveStoreAutomationService(...)`（Phase 2 Wave 6/7 已替换真实实现） | AppIntents 实体留 Phase 5 |
 | `databaseStack` | `DatabaseStack?` | `try DatabaseStack()`，失败记日志并置 nil | Phase 2 必须在 UI 上显性提示数据库不可用，不得静默降级 |
-| `migrationRunner` | `MigrationRunner?` | `databaseStack.map(MigrationRunner.init)` | Phase 2 增加真实步骤 |
+| `migrationRunner` | `MigrationRunner?` | `databaseStack.map(MigrationRunner.init)` | 仅 1→1 空步骤；D-12 不增加旧数据迁移步骤 |
 
 ## 6. 数据库选型理由：Core Data，而不是 SQLite 直调
 
 - **迁移成本最低**：SS 已用 Core Data（`AltStore.xcdatamodeld`，当前版 `17_8`，
-  19 个实体）；新架构沿用同一套模型演进路线，Phase 2 的迁移步骤只需做
-  “旧库 → 新库”的实体搬运，不用重写查询层与关系语义。
+  19 个实体）；新架构沿用同一套模型演进路线。D-12：不做旧库搬运，新库用
+  全新 v2 模型，用户重新配置。
 - **已有迁移机制可复用**：base 的 `PersistentContainer` 已有渐进式迁移
   （显式 mapping model → 推断 mapping，降级拒绝）；新栈沿用
   `shouldMigrateStoreAutomatically` / `shouldInferMappingModelAutomatically`。
@@ -181,8 +181,7 @@ LiveStore-unified/
   （跨形态记录归位、外来 feed 清理）难以一一对应，回归风险更高。
 - **新库与旧库的关系**：新库是 `Database/LiveStore.sqlite`（与 base 的
   `Database/SideStore.sqlite` 同目录、不同文件名）。不直接复用旧库文件——
-  Phase 2 的 `MigrationRunner` 步骤负责把旧库数据迁入新库；旧库文件在迁移
-  验证完成前保留不动（回滚铁律：验证完成前不删旧数据）。
+  D-12：不做数据迁移，旧库文件不读不动，新库从空库启动。
 
 ## 7. 资源与配置的来源说明
 
@@ -217,8 +216,9 @@ LiveStore-unified/
   不编造应用列表、证书、健康数据。
 - 不留无作用的空函数：占位实现必须明确表态——`LiveStoreAutomationService` 在依赖缺失时明确抛“服务尚未接线”、后台 fetch 报告 `.noData`、`MigrationRunner` 的空步骤有文档说明其验证闭环的作用；禁止静默成功。
 - 敏感数据禁令：`Configuration` 不暴露明文证书键；`UnifiedLogger` 禁止记录凭据；
-  迁移时 `LCCertificateData` / `LCCertificatePassword` 必须转入宿主专属 Keychain
-  并删除明文副本（S2），不得原样迁入新架构。
+  D-12：旧明文证书（`LCCertificateData` / `LCCertificatePassword`）不读取、
+  不导入，用户在新 App 里重新导入 .p12；证书只存宿主专属 Keychain（S2），
+  不得原样迁入新架构。
 
 ## 9. Phase 2 入口
 

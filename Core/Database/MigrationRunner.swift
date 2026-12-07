@@ -28,8 +28,8 @@ public protocol MigrationStep: Sendable {
 }
 
 /// 1 → 1 空步骤：Phase 1 的占位步骤，不迁移任何真实数据，只验证 runner
-/// 的“执行 → 记录 → 跳过已应用”闭环。Phase 2 起按 `FEATURE_INVENTORY` 增加
-/// 真实步骤（旧库 `SideStore.sqlite` → 新库 `LiveStore.sqlite` 的数据搬运）。
+/// 的“执行 → 记录 → 跳过已应用”闭环。D-12：不做旧数据迁移，不再增加
+/// 旧库搬运步骤；新 App 从空库启动，用户重新配置。
 public struct IdentityMigrationStep: MigrationStep {
 
     public let fromVersion = 1
@@ -76,19 +76,11 @@ public final class MigrationRunner: Sendable {
         self.init(stack: stack, steps: Self.defaultSteps())
     }
 
-    /// 默认步骤：恒含 1 → 1 占位步骤；当设备上存在旧库文件或明文证书时，
-    /// 追加 1 → 2 旧数据迁移步骤（`LegacyMigrationStep`）。
-    ///
-    /// 条件注册的原因：无旧数据时 1 → 2 步骤本就是空操作，且共享测试
-    /// `testMigrationRunnerAppliesIdentityStepOnce` 冻结了默认行为
-    /// （全新安装首次运行只应用 [1]）；依赖注入接入真实 `CertificateStore`
-    /// 时应显式传入步骤（Wave 7 的依赖注入装配负责）。
+    /// 默认步骤：恒含 1 → 1 占位步骤。D-12：不做旧数据迁移，不再追加
+    /// 旧库搬运步骤；共享测试 `testMigrationRunnerAppliesIdentityStepOnce`
+    /// 冻结了默认行为（全新安装首次运行只应用 [1]）。
     public static func defaultSteps() -> [MigrationStep] {
-        var steps: [MigrationStep] = [IdentityMigrationStep()]
-        if LegacyStoreReader().hasLegacyStore || CertificateMigrator.hasPlaintextCertificate() {
-            steps.append(LegacyMigrationStep())
-        }
-        return steps
+        [IdentityMigrationStep()]
     }
 
     /// 已应用的版本号列表（升序）。

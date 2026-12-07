@@ -219,7 +219,7 @@ check("Swift 大括号/圆括号平衡", not bad, f"{len(files)} 文件" +
 # await 绝不能写进 XCTAssert*/XCTUnwrap 的参数里：这些参数是
 # autoclosure，不支持并发，编译直接报错 "'async' call in an autoclosure
 # that does not support concurrency"。本机无 Xcode，这类错误此前三次
-# （LiveStoreTests、MigrationTests、SigningTests）都是推上去才在 CI
+# （LiveStoreTests、SigningTests）都是推上去才在 CI
 # 的 Test 步骤暴露，每次烧掉一次 macOS 排队。在本地 validate 里提前拦下。
 ASSERT_START = re.compile(r"XCT(?:Assert\w*|Unwrap)\b")
 

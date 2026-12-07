@@ -2,19 +2,19 @@ import Foundation
 
 /// 类型化配置：读写 App Group suite 与标准 suite 的唯一入口。
 ///
-/// 键名冻结规则（DATA_MIGRATION_PLAN §2.8）：新架构读取旧设置时，键名必须与
-/// base（5620f55 / bba2709）完全一致——含 `betaUdpatesTrack` 的拼写错误。
-/// 任何改名都必须配显式的“旧键 → 新键”一次性迁移，否则视为丢数据。
-/// 本文件只做键值读写，不做业务解释；默认值取自迁移计划，未注明的以 base
-/// 代码的 `registerDefaults` 为准，计划与代码均未给默认值的用可选值表示。
+/// 键名冻结：与 base（5620f55 / bba2709）完全一致——含 `betaUdpatesTrack` 的
+/// 拼写错误。D-12：不做旧数据迁移，不读旧设置；新 App 从默认值启动，用户
+/// 重新配置。键名保持冻结只是为了与 base 行为一致，避免无故改名。
+/// 本文件只做键值读写，不做业务解释；未注明的默认值以 base 代码的
+/// `registerDefaults` 为准，未给默认值的用可选值表示。
 ///
-/// 两套 suite 的分工（DATA_MIGRATION_PLAN 卷首约定）：
+/// 两套 suite 的分工（与 base 一致）：
 /// - 标准 suite（`UserDefaults.standard`）：SS 侧全部设置键。
 /// - App Group suite（`group.com.nicsrvdev.livestore`）：LC 侧全部设置键。
 ///
 /// 安全缺口（S2）：`LCCertificateData` / `LCCertificatePassword`（明文证书与
-/// 密码）故意不在这里提供访问器——迁移后它们必须只存在于宿主专属 Keychain，
-/// 配置层不得再读写明文副本。
+/// 密码）故意不在这里提供访问器——D-12 取消迁移后，旧明文证书不再导入；
+/// 证书只存在于宿主专属 Keychain，配置层不得再读写明文副本。
 public final class Configuration: @unchecked Sendable {
 
     public static let appGroupIdentifier = "group.com.nicsrvdev.livestore"
