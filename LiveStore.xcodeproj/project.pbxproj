@@ -56,7 +56,11 @@
 		072B96257AAF67F0733189C9 /* Exceptions for PBXNativeTarget "LiveStore" */ = {
 			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
 			membershipExceptions = (
-				TweakLoader,
+				TweakLoader/BackgroundTasks.m,
+				TweakLoader/DocumentPicker.m,
+				TweakLoader/Notification.m,
+				TweakLoader/TweakLoader.m,
+				"TweakLoader/UIKit+GuestHooks.m",
 			);
 			target = 409D96BF50C8140FCE7C3D42 /* LiveStore */;
 		};
