@@ -243,7 +243,6 @@ struct CategoryDetailView: View {
             } else {
                 AppGroupCard {
                     AppListRow(title: LS("cat.cert.delete"), style: .danger, trailing: .none, isDisabled: true, showsDivider: true)
-                    AppListRow(title: LS("cat.cert.refresh"), style: .link, trailing: .none, isDisabled: true, showsDivider: true)
                     AppListRow(title: LS("cat.cert.jitless.diagnose"), trailing: .none, pending: true, showsDivider: true)
                     AppListRow(title: LS("cat.cert.no.sign.new"), trailing: .toggle(viewModel.binding("cert.noSignNew")))
                 }

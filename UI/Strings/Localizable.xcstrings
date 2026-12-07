@@ -753,22 +753,6 @@
     }
    }
   },
-  "cat.cert.refresh": {
-   "localizations": {
-    "en": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "Refresh Certificate from SideStore"
-     }
-    },
-    "zh-Hans": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "刷新来自SideStore的证书"
-     }
-    }
-   }
-  },
   "cat.cert.title": {
    "localizations": {
     "en": {
