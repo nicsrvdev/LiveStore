@@ -28,8 +28,9 @@ final class LiveStoreTests: XCTestCase {
         XCTAssertEqual(updated?.stage, .downloading)
         XCTAssertNotNil(updated?.startedAt)
         await manager.setSuccess(id: task.id)
-        XCTAssertEqual(await manager.task(id: task.id)?.status, .completed)
-        XCTAssertEqual(await manager.task(id: task.id)?.result, .success)
+        let completed = await manager.task(id: task.id)
+        XCTAssertEqual(completed?.status, .completed)
+        XCTAssertEqual(completed?.result, .success)
     }
 
     func testTaskManagerCancelIsTerminal() async {
@@ -37,10 +38,12 @@ final class LiveStoreTests: XCTestCase {
         let task = await manager.submit(type: .install)
         await manager.setStatus(id: task.id, status: .running)
         await manager.cancel(id: task.id)
-        XCTAssertEqual(await manager.task(id: task.id)?.status, .cancelled)
+        let cancelled = await manager.task(id: task.id)
+        XCTAssertEqual(cancelled?.status, .cancelled)
         // 终态任务不再接受状态变更。
         await manager.setSuccess(id: task.id)
-        XCTAssertEqual(await manager.task(id: task.id)?.status, .cancelled)
+        let stillCancelled = await manager.task(id: task.id)
+        XCTAssertEqual(stillCancelled?.status, .cancelled)
     }
 
     func testTaskManagerFailureRecordsErrorCode() async {
