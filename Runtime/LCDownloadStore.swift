@@ -78,7 +78,7 @@ public final class LCDownloadStore: @unchecked Sendable {
     public private(set) var packages: [LCDownloadedPackage] = []
 
     public var folderURL: URL {
-        paths.documents.appendingPathComponent("Downloads")
+        paths.docPath.appendingPathComponent("Downloads")
     }
     private var indexURL: URL {
         folderURL.appendingPathComponent("index.json")
