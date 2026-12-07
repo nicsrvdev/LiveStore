@@ -528,7 +528,7 @@ public final class LiveStoreAutomationService: AutomationService, @unchecked Sen
             if case .failure(let failureMessage) = task.result {
                 message = failureMessage
             } else {
-                message = "刷新失败（\(task.errorCode ?? "未知错误"）。"
+                message = "刷新失败（\(task.errorCode ?? "未知错误")）。"
             }
             throw AppError.runtime(reason: message)
         }

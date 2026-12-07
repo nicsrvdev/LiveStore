@@ -90,7 +90,7 @@ public protocol CertificateService: AnyObject, Sendable {
     ///     UserDefaults 或日志；内存中的入参在调用结束后即丢弃。
     /// - Returns: 导入后证书的记录。
     /// - Throws: 解析或保存失败时抛出 Core 的 `AppError`。
-    func importCertificate(from fileURL: URL, password: String? = nil) async throws -> CertificateRecord
+    func importCertificate(from fileURL: URL, password: String?) async throws -> CertificateRecord
 
     /// 导出一张证书为 .p12 文件。
     ///
@@ -116,4 +116,12 @@ public protocol CertificateService: AnyObject, Sendable {
     /// - Parameter certificateID: 证书标识（序列号）。
     /// - Throws: 吊销失败时抛出 Core 的 `AppError`。
     func revokeCertificate(certificateID: String) async throws
+}
+
+// MARK: - 无密码重载（协议方法不允许默认参数，默认值由扩展提供）
+
+public extension CertificateService {
+    func importCertificate(from fileURL: URL) async throws -> CertificateRecord {
+        try await importCertificate(from: fileURL, password: nil)
+    }
 }

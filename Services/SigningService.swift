@@ -119,7 +119,7 @@ public protocol SigningEngine: AnyObject, Sendable {
     /// - Throws: 解析或保存失败时抛出 Core 的 `AppError`。
     /// - Note: 证书字节只写入 Keychain（见 `Signing/CertificateStore.swift` 的 S2 规则），
     ///   绝不写入 UserDefaults。
-    func importCertificate(from fileURL: URL, password: String? = nil) async throws -> CertificateStatus
+    func importCertificate(from fileURL: URL, password: String?) async throws -> CertificateStatus
 
     /// 刷新（重签）一个已安装应用。
     ///
@@ -128,4 +128,12 @@ public protocol SigningEngine: AnyObject, Sendable {
     /// - Throws: 刷新失败时抛出 Core 的 `AppError`。
     /// - Note: `RefreshResult` 的正式定义在 `Services/RefreshService.swift`，此处只引用，不重定义。
     func refreshApplication(bundleID: String) async throws -> RefreshResult
+}
+
+// MARK: - 无密码重载（协议方法不允许默认参数，默认值由扩展提供）
+
+public extension SigningEngine {
+    func importCertificate(from fileURL: URL) async throws -> CertificateStatus {
+        try await importCertificate(from: fileURL, password: nil)
+    }
 }

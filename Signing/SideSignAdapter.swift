@@ -38,5 +38,13 @@ public protocol SideSignServiceProvider: AnyObject, Sendable {
     ///   - password: .p12 文件密码；为 nil 时只尝试空密码（与旧行为一致）。
     /// - Returns: 解析出的证书状态。
     /// - Throws: 解析失败时抛出 Core 的 `AppError`。
-    func parseCertificate(p12Data: Data, password: String? = nil) async throws -> CertificateStatus
+    func parseCertificate(p12Data: Data, password: String?) async throws -> CertificateStatus
+}
+
+// MARK: - 无密码重载（协议方法不允许默认参数，默认值由扩展提供）
+
+public extension SideSignServiceProvider {
+    func parseCertificate(p12Data: Data) async throws -> CertificateStatus {
+        try await parseCertificate(p12Data: p12Data, password: nil)
+    }
 }
