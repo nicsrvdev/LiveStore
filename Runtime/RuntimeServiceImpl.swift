@@ -108,8 +108,13 @@ public final class RuntimeServiceImpl: RuntimeService, @unchecked Sendable {
             }
         }
 
-        // Multitask stage, when a stage is already active.
-        if let multitaskService, await multitaskService.isMultitasking() {
+        // Multitask stage, when this app should launch there (base
+        // `LCAppModel.runApp`: classicMode == 0 && shouldLaunchInMultitaskMode;
+        // `defaultClassicMode` is 0 exactly when the app's `classicMode`
+        // flag is off).
+        if !record.classicMode,
+           let multitaskService,
+           await multitaskService.shouldLaunchInMultitaskMode(bundleID: bundleID) {
             try await multitaskService.openAppOnStage(bundleID: bundleID)
             setState(.running, for: bundleID)
             didLaunch = true

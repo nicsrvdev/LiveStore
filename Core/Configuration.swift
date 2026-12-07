@@ -85,6 +85,9 @@ public final class Configuration: @unchecked Sendable {
         public static let lcKeepAliveWatchdogEnabled = "LCKeepAliveWatchdogEnabled"
         public static let lcKeepAliveLimitMinutes = "LCKeepAliveLimitMinutes"
         public static let lcMultitaskMode = "LCMultitaskMode"
+        /// 全局“在多任务舞台启动”开关（标准 suite；base `LCAppModel.shouldLaunchInMultitaskMode`）。
+        /// Phase 1 的键表漏了它，Phase 3 补上。
+        public static let lcLaunchInMultitaskMode = "LCLaunchInMultitaskMode"
 
         // MARK: - App Group suite：证书元数据（非敏感部分）
         public static let lcCertificateTeamId = "LCCertificateTeamId"
@@ -380,6 +383,12 @@ public final class Configuration: @unchecked Sendable {
     public var lcMultitaskMode: Int? {
         get { optionalInteger(Keys.lcMultitaskMode, in: appGroup) }
         set { setOptionalInteger(newValue, forKey: Keys.lcMultitaskMode, in: appGroup) }
+    }
+
+    /// 全局“在多任务舞台启动”开关（标准 suite）；默认关。
+    public var lcLaunchInMultitaskMode: Bool {
+        get { bool(Keys.lcLaunchInMultitaskMode, in: standard, default: false) }
+        set { standard.set(newValue, forKey: Keys.lcLaunchInMultitaskMode) }
     }
 
     // MARK: - 证书元数据（App Group suite，非敏感部分）

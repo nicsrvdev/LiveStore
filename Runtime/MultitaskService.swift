@@ -39,6 +39,14 @@ public protocol MultitaskService: AnyObject, Sendable {
     /// - Returns: 处于多任务状态为 true。
     func isMultitasking() async -> Bool
 
+    /// 该应用是否应在多任务舞台上启动（Phase 3 补：Phase 1 接口漏了这个
+    /// 启动决策；对应 base `LCAppModel.shouldLaunchInMultitaskMode`——
+    /// 应用级 `MultitaskSpecified` 覆盖全局 `LCLaunchInMultitaskMode` 开关）。
+    ///
+    /// - Parameter bundleID: 应用的 Bundle ID。
+    /// - Returns: 应在舞台上启动为 true。
+    func shouldLaunchInMultitaskMode(bundleID: String) async -> Bool
+
     /// 打开一个应用到多任务舞台。
     ///
     /// - Parameter bundleID: 应用的 Bundle ID。

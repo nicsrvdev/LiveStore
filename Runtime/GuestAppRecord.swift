@@ -23,6 +23,14 @@
 
 import Foundation
 
+/// 应用级多任务偏好（base `MultitaskSpecified`，`LCAppInfo.plist` 的
+/// `MultitaskSpecified` 键：0 跟随全局，1 不进舞台，2 进舞台）。
+public enum AppMultitaskPreference: Int, Sendable, Equatable {
+    case `default` = 0
+    case no = 1
+    case yes = 2
+}
+
 /// A guest container record (one data-isolation unit).
 public struct GuestContainerRecord: Sendable, Equatable {
     /// Folder name under `Data/Application/` (the container identifier).
@@ -141,6 +149,8 @@ public struct GuestAppRecord: Sendable, Equatable, Identifiable {
     public var isLocked: Bool
     /// Classic single-task launch mode.
     public var classicMode: Bool
+    /// Per-app multitask preference (`MultitaskSpecified`).
+    public var multitaskSpecified: AppMultitaskPreference
     /// Use the LiveContainer Bundle ID instead of the original.
     public var doUseLCBundleId: Bool
     /// Skip signing on launch.
@@ -171,6 +181,7 @@ public struct GuestAppRecord: Sendable, Equatable, Identifiable {
         isHidden: Bool = false,
         isLocked: Bool = false,
         classicMode: Bool = false,
+        multitaskSpecified: AppMultitaskPreference = .default,
         doUseLCBundleId: Bool = false,
         dontSign: Bool = false,
         tweakFolder: String? = nil,
@@ -191,6 +202,7 @@ public struct GuestAppRecord: Sendable, Equatable, Identifiable {
         self.isHidden = isHidden
         self.isLocked = isLocked
         self.classicMode = classicMode
+        self.multitaskSpecified = multitaskSpecified
         self.doUseLCBundleId = doUseLCBundleId
         self.dontSign = dontSign
         self.tweakFolder = tweakFolder
@@ -256,6 +268,9 @@ public struct GuestAppRecord: Sendable, Equatable, Identifiable {
             isHidden: appInfo["isHidden"] as? Bool ?? false,
             isLocked: appInfo["isLocked"] as? Bool ?? false,
             classicMode: appInfo["classicMode"] as? Bool ?? false,
+            multitaskSpecified: AppMultitaskPreference(
+                rawValue: appInfo["MultitaskSpecified"] as? Int ?? 0
+            ) ?? .default,
             doUseLCBundleId: appInfo["doUseLCBundleId"] as? Bool ?? false,
             dontSign: appInfo["dontSign"] as? Bool ?? false,
             tweakFolder: appInfo["LCTweakFolder"] as? String,
