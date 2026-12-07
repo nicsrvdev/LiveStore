@@ -58,12 +58,22 @@ public final class MigrationRunner: Sendable {
 
     /// - Parameters:
     ///   - stack: 数据库栈。
-    ///   - steps: 要执行的步骤；默认 `defaultSteps()`（见下）。
-    public init(stack: DatabaseStack, steps: [MigrationStep] = Self.defaultSteps()) {
+    ///   - steps: 要执行的步骤。
+    public init(stack: DatabaseStack, steps: [MigrationStep]) {
         self.stack = stack
         self.steps = steps.sorted {
             ($0.fromVersion, $0.toVersion) < ($1.fromVersion, $1.toVersion)
         }
+    }
+
+    /// 使用默认步骤的便捷初始化（`defaultSteps()`）。
+    ///
+    /// 注意：不能把 `Self.defaultSteps()` 写成默认参数——Swift 不允许在默认
+    /// 参数表达式里引用 covariant `Self`，编译会报
+    /// "covariant 'Self' type cannot be referenced from a default argument
+    /// expression"。因此默认步骤在这里的 init 体内求值。
+    public convenience init(stack: DatabaseStack) {
+        self.init(stack: stack, steps: Self.defaultSteps())
     }
 
     /// 默认步骤：恒含 1 → 1 占位步骤；当设备上存在旧库文件或明文证书时，
