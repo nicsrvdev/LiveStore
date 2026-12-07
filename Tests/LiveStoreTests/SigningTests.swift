@@ -44,7 +44,9 @@ final class SigningTests: XCTestCase {
         let identifier = "test-\(UUID().uuidString)"
         let p12Data = Data("fake-p12-bytes".utf8)
         let password = "test-password"
-        defer { Task { try? await store.deleteCertificate(identifier: identifier) } }
+        // 清理必须被等待：defer 在 async 上下文里可以直接 await；包一层
+        // Task 会让删除在测试结束后才跑（甚至跑不完），证书就残留在 Keychain 里。
+        defer { try? await store.deleteCertificate(identifier: identifier) }
 
         try await store.saveCertificate(p12Data: p12Data, password: password, identifier: identifier)
         let loadedData = try await store.loadCertificate(identifier: identifier)
@@ -60,7 +62,9 @@ final class SigningTests: XCTestCase {
     func testKeychainStoreSaveOverwritesExistingIdentifier() async throws {
         let store = makeStore()
         let identifier = "test-\(UUID().uuidString)"
-        defer { Task { try? await store.deleteCertificate(identifier: identifier) } }
+        // 清理必须被等待：defer 在 async 上下文里可以直接 await；包一层
+        // Task 会让删除在测试结束后才跑（甚至跑不完），证书就残留在 Keychain 里。
+        defer { try? await store.deleteCertificate(identifier: identifier) }
 
         try await store.saveCertificate(p12Data: Data("first".utf8), password: "one", identifier: identifier)
         try await store.saveCertificate(p12Data: Data("second".utf8), password: "two", identifier: identifier)
