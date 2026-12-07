@@ -240,21 +240,22 @@ public struct FanQuickSwitchMachine: Sendable {
         case .ended:
             guard isActive else { return event(haptics: [], outcome: .none, reveal: progress) }
             // Stage C: released at the arc edge — the ONLY release that
-            // returns Home.
+            // returns Home. The terminal event reports the post-dismiss
+            // state (session closed, no highlight); dismiss first so
+            // `isActive`/`highlightIndex` in the returned event are
+            // already settled.
             if inward >= arcEdgeDistance {
-                let result = event(haptics: [], outcome: .returnHome, reveal: progress)
                 dismiss()
-                return result
+                return event(haptics: [], outcome: .returnHome, reveal: progress)
             }
             // Stage A: released before the fan distance — spring back.
             // Never Home.
             guard inward >= Self.summonPullTravel else {
+                dismiss()
                 let outcome: FanOutcome = .springBack(
                     inwardVelocity: onRight ? -velocity.x : velocity.x
                 )
-                let result = event(haptics: [], outcome: outcome, reveal: progress)
-                dismiss()
-                return result
+                return event(haptics: [], outcome: outcome, reveal: progress)
             }
             // Stage B: summoned — release on the selected app. Flick
             // projection: a fast release commits the stop the slide was
@@ -265,15 +266,13 @@ public struct FanQuickSwitchMachine: Sendable {
                 lastStep = min(max(Int(projected.rounded()), 0), stops.count - 1)
             }
             let stop = stops[lastStep]
-            let result = event(haptics: [], outcome: .openApp(uuid: stop.uuid), reveal: progress)
             dismiss()
             // Releasing on the app already in front is a no-op by design
             // (the caller no-ops it); anything else comes forward.
-            return result
+            return event(haptics: [], outcome: .openApp(uuid: stop.uuid), reveal: progress)
         case .cancelled:
-            let result = event(haptics: [], outcome: .springBack(inwardVelocity: 0), reveal: progress)
             dismiss()
-            return result
+            return event(haptics: [], outcome: .springBack(inwardVelocity: 0), reveal: progress)
         }
     }
 
