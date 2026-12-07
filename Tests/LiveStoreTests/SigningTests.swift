@@ -40,6 +40,7 @@ final class SigningTests: XCTestCase {
     // MARK: - KeychainCertificateStore
 
     func testKeychainStoreSaveLoadDeleteRoundTrip() async throws {
+        try requireKeychainAvailable()
         let store = makeStore()
         let identifier = "test-\(UUID().uuidString)"
         let p12Data = Data("fake-p12-bytes".utf8)
@@ -61,6 +62,7 @@ final class SigningTests: XCTestCase {
     }
 
     func testKeychainStoreSaveOverwritesExistingIdentifier() async throws {
+        try requireKeychainAvailable()
         let store = makeStore()
         let identifier = "test-\(UUID().uuidString)"
         // 清理必须被等待：defer 体内不能 await，改用 async teardown block，
@@ -91,6 +93,7 @@ final class SigningTests: XCTestCase {
     }
 
     func testKeychainStoreListIdentifiersDoesNotContainUnknownIdentifier() async throws {
+        try requireKeychainAvailable()
         let store = makeStore()
         let identifiers = try await store.listCertificateIdentifiers()
         XCTAssertFalse(identifiers.contains("no-such-\(UUID().uuidString)"))
@@ -185,6 +188,7 @@ final class SigningTests: XCTestCase {
     }
 
     func testCertificateServiceListDoesNotThrow() async throws {
+        try requireKeychainAvailable()
         let store = makeStore()
         let service = makeCertificateService(store: store, adapter: makeAdapter(store: store))
         let certificates = try await service.listCertificates()

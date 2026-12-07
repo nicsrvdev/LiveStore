@@ -28,6 +28,11 @@ public enum BundleIDValidator {
         guard !bundleID.contains("..") else {
             throw AppError.validation(reason: "Bundle ID 含路径穿越片段：\(bundleID)")
         }
+        // 点号分隔的每一段都不能为空："."、".com"、"com." 都不是合法 Bundle ID；
+        // 单个 "." 作路径成分还是当前目录，绝不能用作安装路径。
+        guard !bundleID.hasPrefix("."), !bundleID.hasSuffix(".") else {
+            throw AppError.validation(reason: NSLocalizedString("error.bundleid.empty.label", comment: ""))
+        }
     }
 
     /// 返回可安全用作路径成分的 Bundle ID。

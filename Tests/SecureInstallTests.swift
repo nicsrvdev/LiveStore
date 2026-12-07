@@ -216,6 +216,7 @@ final class SecureInstallTests: XCTestCase {
     // MARK: - KeychainGroupRegistry
 
     func testKeychainGroupRegistryRoundTrip() throws {
+        try requireKeychainAvailable()
         let registry = makeRegistry()
         try registry.register(bundleID: "com.example.app", groupID: "TEAMID.com.example.app")
         try registry.register(bundleID: "com.example.other", groupID: "TEAMID.com.example.other")
@@ -226,6 +227,7 @@ final class SecureInstallTests: XCTestCase {
     }
 
     func testKeychainGroupRegistryRejectsTamperedFile() throws {
+        try requireKeychainAvailable()
         let registry = makeRegistry()
         try registry.register(bundleID: "com.example.app", groupID: "TEAMID.com.example.app")
         XCTAssertEqual(registry.groupID(for: "com.example.app"), "TEAMID.com.example.app")
