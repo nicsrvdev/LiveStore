@@ -1,0 +1,226 @@
+import XCTest
+@testable import LiveStore
+
+/// Wave 2 签名核心的单元测试：Keychain 存储往返，以及适配器 / 证书服务 /
+// 签名引擎的错误路径（无门户会话、无证书、无效数据、缺失文件）。
+/// 不用真实证书与门户会话；Keychain 测试用一次性 UUID 标识，用后删除。
+final class SigningTests: XCTestCase {
+
+    /// 始终返回“未登录”的门户会话提供方。
+    private final class NoPortalSessionProvider: PortalSessionProvider {
+        func currentPortalSession() async throws -> PortalSession? { nil }
+    }
+
+    private func makeStore() -> KeychainCertificateStore {
+        KeychainCertificateStore()
+    }
+
+    private func makeAdapter(store: any CertificateStore) -> SideSignAdapterImpl {
+        SideSignAdapterImpl(store: store)
+    }
+
+    private func makeCertificateService(
+        store: any CertificateStore,
+        adapter: any SideSignServiceProvider
+    ) -> CertificateServiceImpl {
+        CertificateServiceImpl(
+            store: store,
+            adapter: adapter,
+            portalSessionProvider: NoPortalSessionProvider()
+        )
+    }
+
+    private func makeEngine(
+        service: any CertificateService,
+        adapter: any SideSignServiceProvider
+    ) -> SigningEngineImpl {
+        SigningEngineImpl(certificateService: service, adapter: adapter)
+    }
+
+    // MARK: - KeychainCertificateStore
+
+    func testKeychainStoreSaveLoadDeleteRoundTrip() async throws {
+        let store = makeStore()
+        let identifier = "test-\(UUID().uuidString)"
+        let p12Data = Data("fake-p12-bytes".utf8)
+        let password = "test-password"
+        defer { Task { try? await store.deleteCertificate(identifier: identifier) } }
+
+        try await store.saveCertificate(p12Data: p12Data, password: password, identifier: identifier)
+        let loadedData = try await store.loadCertificate(identifier: identifier)
+        XCTAssertEqual(loadedData, p12Data)
+        let loadedPassword = try await store.loadCertificatePassword(identifier: identifier)
+        XCTAssertEqual(loadedPassword, password)
+
+        try await store.deleteCertificate(identifier: identifier)
+        let identifiers = try await store.listCertificateIdentifiers()
+        XCTAssertFalse(identifiers.contains(identifier))
+    }
+
+    func testKeychainStoreSaveOverwritesExistingIdentifier() async throws {
+        let store = makeStore()
+        let identifier = "test-\(UUID().uuidString)"
+        defer { Task { try? await store.deleteCertificate(identifier: identifier) } }
+
+        try await store.saveCertificate(p12Data: Data("first".utf8), password: "one", identifier: identifier)
+        try await store.saveCertificate(p12Data: Data("second".utf8), password: "two", identifier: identifier)
+        XCTAssertEqual(try await store.loadCertificate(identifier: identifier), Data("second".utf8))
+        XCTAssertEqual(try await store.loadCertificatePassword(identifier: identifier), "two")
+    }
+
+    func testKeychainStoreLoadUnknownIdentifierThrowsStorageError() async {
+        let store = makeStore()
+        await XCTAssertThrowsError(try await store.loadCertificate(identifier: "no-such-\(UUID().uuidString)")) { error in
+            guard let appError = error as? AppError else {
+                XCTFail("应抛出 AppError，实际为 \(error)")
+                return
+            }
+            XCTAssertEqual(appError.code, "storage")
+        }
+    }
+
+    func testKeychainStoreListIdentifiersDoesNotContainUnknownIdentifier() async throws {
+        let store = makeStore()
+        let identifiers = try await store.listCertificateIdentifiers()
+        XCTAssertFalse(identifiers.contains("no-such-\(UUID().uuidString)"))
+    }
+
+    // MARK: - SideSignAdapterImpl
+
+    func testAdapterParseInvalidP12ThrowsSigningError() async {
+        let adapter = makeAdapter(store: makeStore())
+        await XCTAssertThrowsError(try await adapter.parseCertificate(p12Data: Data("not-a-p12".utf8))) { error in
+            guard let appError = error as? AppError else {
+                XCTFail("应抛出 AppError，实际为 \(error)")
+                return
+            }
+            XCTAssertEqual(appError.code, "signing")
+        }
+    }
+
+    func testAdapterValidateUnknownCertificateThrows() async {
+        let adapter = makeAdapter(store: makeStore())
+        await XCTAssertThrowsError(
+            try await adapter.validateCertificate(certificateIdentifier: "no-such-\(UUID().uuidString)")
+        ) { error in
+            XCTAssertTrue(error is AppError)
+        }
+    }
+
+    // MARK: - CertificateServiceImpl
+
+    func testCertificateServiceGenerateWithoutSessionThrows() async {
+        let store = makeStore()
+        let service = makeCertificateService(store: store, adapter: makeAdapter(store: store))
+        await XCTAssertThrowsError(try await service.generateCertificate()) { error in
+            guard let appError = error as? AppError else {
+                XCTFail("应抛出 AppError，实际为 \(error)")
+                return
+            }
+            XCTAssertEqual(appError.code, "signing")
+            XCTAssertTrue(appError.message.contains("Apple"), "错误应说明需要 Apple 开发者账号会话，实际：\(appError.message)")
+        }
+    }
+
+    func testCertificateServiceRevokeWithoutSessionThrows() async {
+        let store = makeStore()
+        let service = makeCertificateService(store: store, adapter: makeAdapter(store: store))
+        await XCTAssertThrowsError(try await service.revokeCertificate(certificateID: "no-such")) { error in
+            XCTAssertTrue(error is AppError)
+        }
+    }
+
+    func testCertificateServiceSetActiveUnknownThrows() async {
+        let store = makeStore()
+        let service = makeCertificateService(store: store, adapter: makeAdapter(store: store))
+        await XCTAssertThrowsError(
+            try await service.setActiveCertificate(certificateID: "no-such-\(UUID().uuidString)")
+        ) { error in
+            XCTAssertTrue(error is AppError)
+        }
+    }
+
+    func testCertificateServiceStatusUnknownThrows() async {
+        let store = makeStore()
+        let service = makeCertificateService(store: store, adapter: makeAdapter(store: store))
+        await XCTAssertThrowsError(
+            try await service.certificateStatus(certificateID: "no-such-\(UUID().uuidString)")
+        ) { error in
+            XCTAssertTrue(error is AppError)
+        }
+    }
+
+    func testCertificateServiceExportUnknownThrows() async {
+        let store = makeStore()
+        let service = makeCertificateService(store: store, adapter: makeAdapter(store: store))
+        await XCTAssertThrowsError(
+            try await service.exportCertificate(certificateID: "no-such-\(UUID().uuidString)")
+        ) { error in
+            XCTAssertTrue(error is AppError)
+        }
+    }
+
+    func testCertificateServiceListDoesNotThrow() async throws {
+        let store = makeStore()
+        let service = makeCertificateService(store: store, adapter: makeAdapter(store: store))
+        let certificates = try await service.listCertificates()
+        XCTAssertFalse(certificates.contains { $0.id == "no-such-\(UUID().uuidString)" })
+        let signable = try await service.listSignableCertificates()
+        XCTAssertTrue(signable.count <= certificates.count)
+    }
+
+    // MARK: - SigningEngineImpl
+
+    func testSigningEngineSignIPAMissingFileThrows() async {
+        let store = makeStore()
+        let adapter = makeAdapter(store: store)
+        let engine = makeEngine(
+            service: makeCertificateService(store: store, adapter: adapter),
+            adapter: adapter
+        )
+        let missing = FileManager.default.temporaryDirectory
+            .appendingPathComponent("missing-\(UUID().uuidString).ipa")
+        await XCTAssertThrowsError(try await engine.signIPA(input: missing, options: SigningOptions())) { error in
+            XCTAssertTrue(error is AppError)
+        }
+    }
+
+    func testSigningEngineSignIPAUnsupportedExtensionThrows() async throws {
+        let store = makeStore()
+        let adapter = makeAdapter(store: store)
+        let engine = makeEngine(
+            service: makeCertificateService(store: store, adapter: adapter),
+            adapter: adapter
+        )
+        let fileURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("dummy-\(UUID().uuidString).txt")
+        try Data("dummy".utf8).write(to: fileURL)
+        defer { try? FileManager.default.removeItem(at: fileURL) }
+        await XCTAssertThrowsError(try await engine.signIPA(input: fileURL, options: SigningOptions())) { error in
+            guard let appError = error as? AppError else {
+                XCTFail("应抛出 AppError，实际为 \(error)")
+                return
+            }
+            XCTAssertEqual(appError.code, "validation")
+        }
+    }
+
+    func testSigningEngineValidateWithoutActiveCertificateThrows() async {
+        let store = makeStore()
+        let adapter = makeAdapter(store: store)
+        // 用独立的 UserDefaults suite 存活动标识，与本机真实状态隔离：
+        // 该 suite 里没有活动证书，校验必须失败而不是静默通过。
+        let testDefaults = UserDefaults(suiteName: "com.livestore.tests.signing") ?? .standard
+        testDefaults.removeObject(forKey: "activeCertificateIdentifier")
+        let service = CertificateServiceImpl(
+            store: store,
+            adapter: adapter,
+            portalSessionProvider: NoPortalSessionProvider(),
+            activeIdentifierDefaults: testDefaults
+        )
+        let engine = SigningEngineImpl(certificateService: service, adapter: adapter)
+        await XCTAssertThrowsError(try await engine.validateCertificate()) { error in
+            XCTAssertTrue(error is AppError)
+        }
+    }
+}
