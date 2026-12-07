@@ -216,6 +216,131 @@ bad = [str(p.relative_to(ROOT)) for p in files if not balanced(p.read_text())]
 check("Swift 大括号/圆括号平衡", not bad, f"{len(files)} 文件" +
       (f"，不平衡：{bad}" if bad else ""))
 
+# await 绝不能写进 XCTAssert*/XCTUnwrap 的参数里：这些参数是
+# autoclosure，不支持并发，编译直接报错 "'async' call in an autoclosure
+# that does not support concurrency"。本机无 Xcode，这类错误此前三次
+# （LiveStoreTests、MigrationTests、SigningTests）都是推上去才在 CI
+# 的 Test 步骤暴露，每次烧掉一次 macOS 排队。在本地 validate 里提前拦下。
+ASSERT_START = re.compile(r"XCT(?:Assert\w*|Unwrap)\b")
+
+
+def await_in_assert_lines(text):
+    """返回 XCTAssert*/XCTUnwrap 参数内出现 await 的行号。
+
+    逐字符扫描：跳过注释与字符串字面量（字符串插值 \\(...) 内视为
+    字符串，不展开——该写法罕见，漏检时仍由 CI 兜底）；Task { ... }
+    异步闭包内的 await 不算违规。"""
+    bad_lines = []
+    i, n = 0, len(text)
+    line = 1
+    stack = []  # 元素：("assert"|"task"|"other", 开符号）
+    state = "code"  # code | line_comment | block_comment | str | ml_str | raw
+    raw_hashes = 0
+    raw_ml = False
+    while i < n:
+        c = text[i]
+        nxt = text[i + 1] if i + 1 < n else ""
+        if c == "\n":
+            line += 1
+        if state == "line_comment":
+            if c == "\n":
+                state = "code"
+        elif state == "block_comment":
+            if c == "*" and nxt == "/":
+                state = "code"
+                i += 1
+        elif state == "raw":
+            q = '"""' if raw_ml else '"'
+            if text[i:i + len(q)] == q and \
+                    text[i + len(q):i + len(q) + raw_hashes] == "#" * raw_hashes:
+                state = "code"
+                i += len(q) + raw_hashes - 1
+        elif state == "ml_str":
+            if text[i:i + 3] == '"""':
+                state = "code"
+                i += 2
+            elif c == "\\" and nxt:
+                i += 1  # 跳过转义字符（含插值开头，视为字符串）
+        elif state == "str":
+            if c == "\\" and nxt:
+                i += 1
+            elif c == '"':
+                state = "code"
+        else:  # code
+            if c == "/" and nxt == "/":
+                state = "line_comment"
+            elif c == "/" and nxt == "*":
+                state = "block_comment"
+            elif c == "#":
+                j = i
+                while j < n and text[j] == "#":
+                    j += 1
+                if j < n and text[j] == '"':
+                    raw_hashes = j - i
+                    if text[j:j + 3] == '"""':
+                        state = "raw"
+                        raw_ml = True
+                        i = j + 2
+                    else:
+                        state = "raw"
+                        raw_ml = False
+                        i = j
+            elif text[i:i + 3] == '"""':
+                state = "ml_str"
+                i += 2
+            elif c == '"':
+                state = "str"
+            elif c == "(":
+                # 紧贴在前面的标识符决定这一层是不是断言调用
+                j = i - 1
+                while j >= 0 and text[j] in " \t\n":
+                    j -= 1
+                k = j
+                while k >= 0 and (text[k].isalnum() or text[k] == "_"):
+                    k -= 1
+                ident = text[k + 1:j + 1]
+                stack.append(("assert" if ASSERT_START.fullmatch(ident)
+                              else "other", "("))
+            elif c == "[":
+                stack.append(("other", "["))
+            elif c == "{":
+                j = i - 1
+                while j >= 0 and text[j] in " \t\n":
+                    j -= 1
+                k = j
+                while k >= 0 and (text[k].isalnum() or text[k] in "_."):
+                    k -= 1
+                ident = text[k + 1:j + 1]
+                stack.append(("task" if ident in ("Task", "Task.detached")
+                              else "other", "{"))
+            elif c in ")]}":
+                want = {"(": ")", "[": "]", "{": "}"}
+                if stack and want.get(stack[-1][1]) == c:
+                    stack.pop()
+            elif text[i:i + 5] == "await" and \
+                    (i == 0 or not (text[i - 1].isalnum() or text[i - 1] == "_")) and \
+                    (i + 5 >= n or not (text[i + 5].isalnum() or text[i + 5] == "_")):
+                # 违规条件：栈里有断言调用，且它上面没有 Task 异步闭包
+                top_assert = -1
+                for s in range(len(stack) - 1, -1, -1):
+                    if stack[s][0] == "assert":
+                        top_assert = s
+                        break
+                if top_assert >= 0 and not any(
+                        kind == "task" for kind, _ in stack[top_assert + 1:]):
+                    bad_lines.append(line)
+                i += 4
+        i += 1
+    return bad_lines
+
+
+bad_await = []
+for p in files:
+    for ln in await_in_assert_lines(p.read_text()):
+        bad_await.append(f"{p.relative_to(ROOT)}:{ln}")
+check("XCTAssert 参数内无 await", not bad_await,
+      "; ".join(bad_await[:5]))
+
 for p in files:
     t = p.read_text()
     if "DispatchQueue.main.async" in t:
