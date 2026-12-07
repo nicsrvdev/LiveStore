@@ -202,6 +202,13 @@ public struct GuestAppRecord: Sendable, Equatable, Identifiable {
         self.remark = remark
     }
 
+    /// Path of this bundle relative to its Applications root
+    /// (e.g. `Guest.app`). This is what the base writes as the `selected`
+    /// UserDefaults key on launch (`LCAppModel.runApp`).
+    public var relativeBundlePath: String {
+        bundlePath.lastPathComponent
+    }
+
     /// Load a guest record from a bundle folder. Returns nil when the folder
     /// is not a readable guest bundle (no `Info.plist`).
     public static func load(bundlePath: URL, isShared: Bool, paths: RuntimePaths) -> GuestAppRecord? {

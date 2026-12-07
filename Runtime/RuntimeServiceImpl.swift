@@ -1,0 +1,175 @@
+// RuntimeServiceImpl.swift — LiveStore Phase 3 Wave 2
+//
+// Guest launch / terminate / state, orchestrating the Phase 2 signing
+// engine and the Wave 3/4 services. Order mirrors base `LCAppModel.runApp`
+// (`LiveContainerSwiftUI/Models/LCAppModel.swift:236-403`):
+// resolve guest → certificate gate (unless `dontSign`) → record the
+// `selected` handoff → JIT → multitask/classic launch.
+//
+// Track A limitation (see `docs/PHASE3_PLAN.md` §1): the actual launch
+// core — exec-slice patch + in-place sign (`patchExecAndSignIfNeed`) and
+// the classic relaunch / dlopen guest entry (`LCBootstrap`) — is Wave L
+// (litehook). Until then, `launchGuest` throws a clear
+// `AppError.runtime` ("runtime core not linked") instead of pretending
+// the guest launched. The `selected` keys are still written first (base
+// behavior), so the next cold start sees the pending launch and the app
+// entry (Wave 8) can surface the error instead of silently showing UI.
+//
+// In-memory state only: without the core there is no process registry to
+// query, so `guestState` returns `.notRunning` for anything this service
+// did not just start, and `terminateGuest` fails for guests it cannot see.
+// `isSigned` in `listGuests` reports the presence of a `_CodeSignature`
+// folder — a proxy until Wave L can check validity (`LCMachOUtils`).
+
+import Foundation
+
+/// Guest launch orchestration.
+public final class RuntimeServiceImpl: RuntimeService, @unchecked Sendable {
+
+    /// The launch core is not linked until Wave L (litehook).
+    public static let coreNotLinkedReason =
+        "运行时核心尚未链接：Guest 启动需要 litehook（Wave L），等待用户确认后接入。"
+
+    private let paths: RuntimePaths
+    private let signingEngine: any SigningEngine
+    private let multitaskService: (any MultitaskService)?
+    private let jitService: (any JITService)?
+    private let launchEntry: GuestLaunchEntry
+    private let lock = NSLock()
+    private var states: [String: ContainerState] = [:]
+
+    /// - Parameters:
+    ///   - paths: Runtime filesystem paths.
+    ///   - signingEngine: Phase 2 signing engine (certificate gate only;
+    ///     the in-place launch sign is Wave L).
+    ///   - multitaskService: Wave 3 service; nil until wired.
+    ///   - jitService: Wave 4 service; nil until wired.
+    ///   - launchEntry: `selected` handoff keys (injectable for tests).
+    public init(
+        paths: RuntimePaths = .standard,
+        signingEngine: any SigningEngine,
+        multitaskService: (any MultitaskService)? = nil,
+        jitService: (any JITService)? = nil,
+        launchEntry: GuestLaunchEntry? = nil
+    ) {
+        self.paths = paths
+        self.signingEngine = signingEngine
+        self.multitaskService = multitaskService
+        self.jitService = jitService
+        self.launchEntry = launchEntry ?? GuestLaunchEntry(paths: paths)
+    }
+
+    // MARK: - RuntimeService
+
+    public func launchGuest(bundleID: String) async throws {
+        try BundleIDValidator.validate(bundleID)
+        guard let record = GuestAppRecord.scanAll(paths: paths).first(where: { $0.id == bundleID }) else {
+            throw AppError.validation(reason: "应用未找到：\(bundleID)")
+        }
+        lock.lock()
+        let current = states[bundleID] ?? .notRunning
+        lock.unlock()
+        // Base `runApp`: an already-running app is a silent no-op.
+        if current == .launching || current == .running {
+            return
+        }
+        guard let container = record.containers.first else {
+            throw AppError.validation(reason: "应用没有容器，请先为应用指定容器")
+        }
+        setState(.launching, for: bundleID)
+        var didLaunch = false
+        defer {
+            if !didLaunch {
+                setState(.notRunning, for: bundleID)
+            }
+        }
+
+        // Certificate gate (base `signApp`, before the selection is written).
+        // The in-place sign + exec patch itself is Wave L.
+        if !record.dontSign {
+            _ = try await signingEngine.validateCertificate()
+        }
+
+        // Record the selection first (base behavior): a failure below still
+        // leaves a pending launch for the next cold start.
+        launchEntry.write(
+            relativeBundlePath: record.relativeBundlePath,
+            containerFolderName: container.folderName
+        )
+
+        // JIT, when the guest needs it.
+        if record.isJITNeeded {
+            guard let jitService else {
+                throw AppError.runtime(reason: "JIT 服务尚未接线（Phase 4），无法为需要 JIT 的应用启用 JIT")
+            }
+            let status = try await jitService.jitStatus(bundleID: bundleID)
+            if !status.isEnabled {
+                try await jitService.enableJIT(bundleID: bundleID, tool: status.tool)
+            }
+        }
+
+        // Multitask stage, when a stage is already active.
+        if let multitaskService, await multitaskService.isMultitasking() {
+            try await multitaskService.openAppOnStage(bundleID: bundleID)
+            setState(.running, for: bundleID)
+            didLaunch = true
+            return
+        }
+
+        // Classic launch needs the Wave L core (LCBootstrap + LCSharedUtils).
+        throw AppError.runtime(reason: Self.coreNotLinkedReason)
+    }
+
+    public func terminateGuest(bundleID: String) async throws {
+        try BundleIDValidator.validate(bundleID)
+        lock.lock()
+        let current = states[bundleID] ?? .notRunning
+        lock.unlock()
+        guard current == .launching || current == .running || current == .suspended else {
+            throw AppError.runtime(reason: "应用未在运行：\(bundleID)")
+        }
+        // Interim: forget the in-memory state. Killing the guest process
+        // needs the Wave L core (process registry).
+        setState(.terminated, for: bundleID)
+    }
+
+    public func guestState(bundleID: String) async throws -> ContainerState {
+        try BundleIDValidator.validate(bundleID)
+        lock.lock()
+        defer { lock.unlock() }
+        return states[bundleID] ?? .notRunning
+    }
+
+    public func listGuests() async throws -> [GuestApp] {
+        GuestAppRecord.scanAll(paths: paths).map { record in
+            lock.lock()
+            let state = states[record.id] ?? .notRunning
+            lock.unlock()
+            return GuestApp(
+                id: record.id,
+                displayName: record.displayName,
+                state: state,
+                isSigned: hasCodeSignature(record.bundlePath),
+                isHidden: record.isHidden,
+                isLocked: record.isLocked,
+                containerIdentifier: record.containers.first?.folderName
+            )
+        }
+    }
+
+    // MARK: - Helpers
+
+    private func setState(_ state: ContainerState, for bundleID: String) {
+        lock.lock()
+        defer { lock.unlock() }
+        states[bundleID] = state
+    }
+
+    /// Presence of a `_CodeSignature` folder. Interim proxy for "signed"
+    /// until Wave L can check signature validity (`LCMachOUtils`).
+    private func hasCodeSignature(_ bundlePath: URL) -> Bool {
+        FileManager.default.fileExists(
+            atPath: bundlePath.appendingPathComponent("_CodeSignature", isDirectory: true).path
+        )
+    }
+}

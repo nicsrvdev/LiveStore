@@ -12,6 +12,7 @@ final class RuntimeTests: XCTestCase {
 
     private var tempRoot: URL!
     private var paths: RuntimePaths!
+    private var testDefaults: UserDefaults!
 
     override func setUp() {
         super.setUp()
@@ -24,14 +25,18 @@ final class RuntimeTests: XCTestCase {
         )
         try! FileManager.default.createDirectory(at: paths.docRoot, withIntermediateDirectories: true)
         try! FileManager.default.createDirectory(at: paths.groupRoot!, withIntermediateDirectories: true)
+        testDefaults = UserDefaults(suiteName: "LiveStoreRuntimeTests")!
+        testDefaults.removePersistentDomain(forName: "LiveStoreRuntimeTests")
     }
 
     override func tearDown() {
         if let tempRoot {
             try? FileManager.default.removeItem(at: tempRoot)
         }
+        testDefaults?.removePersistentDomain(forName: "LiveStoreRuntimeTests")
         tempRoot = nil
         paths = nil
+        testDefaults = nil
         super.tearDown()
     }
 
@@ -52,7 +57,9 @@ final class RuntimeTests: XCTestCase {
         displayName: String = "Guest",
         containerID: String = "11111111-1111-1111-1111-111111111111",
         shared: Bool = false,
-        legacyDataUUID: String? = nil
+        legacyDataUUID: String? = nil,
+        jitNeeded: Bool = true,
+        dontSign: Bool = false
     ) throws -> (bundlePath: URL, containerDir: URL) {
         let root = shared ? paths.lcGroupBundlePath : paths.bundlePath
         let bundlePath = root.appendingPathComponent("Guest.app", isDirectory: true)
@@ -63,10 +70,11 @@ final class RuntimeTests: XCTestCase {
         )
         var appInfo: [String: Any] = [
             "LCBundleIdentifier": bundleID,
-            "isJITNeeded": true,
+            "isJITNeeded": jitNeeded,
             "isHidden": false,
             "isLocked": true,
             "classicMode": false,
+            "dontSign": dontSign,
         ]
         if let legacyDataUUID {
             appInfo["LCDataUUID"] = legacyDataUUID
@@ -287,5 +295,225 @@ final class RuntimeTests: XCTestCase {
             func finishMigration(containerID: String) async throws {}
         }
         service.registerMigrationHook(Hook())
+    }
+
+    // MARK: - Wave 2: test doubles (test-only, never shipped)
+
+    /// Test-only SigningEngine: always reports a valid certificate.
+    private final class StubSigningEngine: SigningEngine, @unchecked Sendable {
+        var validateCalls = 0
+        func signIPA(input: URL, options: SigningOptions) async throws -> URL {
+            throw AppError.unknown(reason: "test double: signIPA not stubbed")
+        }
+        func validateCertificate() async throws -> CertificateStatus {
+            validateCalls += 1
+            return CertificateStatus(
+                isValid: true, serialNumber: "test", teamIdentifier: "TEAMID",
+                expiryDate: Date().addingTimeInterval(86400 * 30), daysRemaining: 30
+            )
+        }
+        func importCertificate(from fileURL: URL, password: String?) async throws -> CertificateStatus {
+            throw AppError.unknown(reason: "test double: importCertificate not stubbed")
+        }
+        func refreshApplication(bundleID: String) async throws -> RefreshResult {
+            throw AppError.unknown(reason: "test double: refreshApplication not stubbed")
+        }
+    }
+
+    /// Test-only MultitaskService with a controllable stage state.
+    private final class StubMultitaskService: MultitaskService, @unchecked Sendable {
+        var multitasking = false
+        var opened: [String] = []
+        var closed: [String] = []
+        var windowMode: MultitaskWindowMode { .virtual }
+        func setWindowMode(_ mode: MultitaskWindowMode) async throws {}
+        func isMultitasking() async -> Bool { multitasking }
+        func openAppOnStage(bundleID: String) async throws { opened.append(bundleID) }
+        func closeAppOnStage(bundleID: String) async throws { closed.append(bundleID) }
+    }
+
+    /// Test-only JITService with a controllable enabled flag.
+    private final class StubJITService: JITService, @unchecked Sendable {
+        var enabled = true
+        var enableCalls: [(bundleID: String, tool: JITTool)] = []
+        func enableJIT(bundleID: String, tool: JITTool) async throws {
+            enableCalls.append((bundleID, tool))
+            enabled = true
+        }
+        func jitStatus(bundleID: String) async throws -> JITStatus {
+            JITStatus(isEnabled: enabled, tool: .remoteServer)
+        }
+        func disableJIT(bundleID: String) async throws { enabled = false }
+    }
+
+    private func makeRuntimeService(
+        signingEngine: StubSigningEngine = StubSigningEngine(),
+        multitask: StubMultitaskService? = nil,
+        jit: StubJITService? = nil
+    ) -> (RuntimeServiceImpl, StubSigningEngine) {
+        let entry = GuestLaunchEntry(defaults: testDefaults, paths: paths)
+        let service = RuntimeServiceImpl(
+            paths: paths,
+            signingEngine: signingEngine,
+            multitaskService: multitask,
+            jitService: jit,
+            launchEntry: entry
+        )
+        return (service, signingEngine)
+    }
+
+    // MARK: - Wave 2: GuestLaunchEntry
+
+    func testGuestLaunchEntryWriteReadClear() throws {
+        try makeGuest()
+        let entry = GuestLaunchEntry(defaults: testDefaults, paths: paths)
+        XCTAssertNil(entry.read())
+        entry.write(relativeBundlePath: "Guest.app", containerFolderName: "11111111-1111-1111-1111-111111111111", launchURLScheme: "guest://open")
+        let pending = try XCTUnwrap(entry.read())
+        XCTAssertEqual(pending.relativeBundlePath, "Guest.app")
+        XCTAssertEqual(pending.containerFolderName, "11111111-1111-1111-1111-111111111111")
+        XCTAssertEqual(pending.launchURLScheme, "guest://open")
+        XCTAssertFalse(pending.isShared)
+        entry.clear()
+        XCTAssertNil(entry.read())
+    }
+
+    func testGuestLaunchEntryReadMissingBundleReturnsNil() {
+        let entry = GuestLaunchEntry(defaults: testDefaults, paths: paths)
+        entry.write(relativeBundlePath: "Missing.app", containerFolderName: nil)
+        XCTAssertNil(entry.read())
+    }
+
+    func testGuestLaunchEntryReadSharedBundle() throws {
+        try makeGuest(bundleID: "com.example.shared", shared: true)
+        let entry = GuestLaunchEntry(defaults: testDefaults, paths: paths)
+        entry.write(relativeBundlePath: "Guest.app", containerFolderName: "11111111-1111-1111-1111-111111111111")
+        let pending = try XCTUnwrap(entry.read())
+        XCTAssertTrue(pending.isShared)
+    }
+
+    // MARK: - Wave 2: RuntimeServiceImpl
+
+    func testLaunchGuestWritesSelectionThenThrowsCoreNotLinked() async throws {
+        try makeGuest(jitNeeded: false, dontSign: true)
+        let (service, signing) = makeRuntimeService()
+        do {
+            try await service.launchGuest(bundleID: "com.example.guest")
+            XCTFail("launch without the Wave L core should throw")
+        } catch let error as AppError {
+            XCTAssertEqual(error.code, "runtime")
+            XCTAssertTrue(error.message.contains("Wave L"))
+        }
+        XCTAssertEqual(signing.validateCalls, 0, "dontSign skips the certificate gate")
+        let entry = GuestLaunchEntry(defaults: testDefaults, paths: paths)
+        let pending = try XCTUnwrap(entry.read())
+        XCTAssertEqual(pending.relativeBundlePath, "Guest.app")
+        XCTAssertEqual(pending.containerFolderName, "11111111-1111-1111-1111-111111111111")
+        let state = try await service.guestState(bundleID: "com.example.guest")
+        XCTAssertEqual(state, .notRunning)
+    }
+
+    func testLaunchGuestChecksCertificateWhenSigningNeeded() async throws {
+        try makeGuest(jitNeeded: false, dontSign: false)
+        let (service, signing) = makeRuntimeService()
+        do {
+            try await service.launchGuest(bundleID: "com.example.guest")
+            XCTFail("launch without the Wave L core should throw")
+        } catch let error as AppError {
+            XCTAssertEqual(error.code, "runtime")
+        }
+        XCTAssertEqual(signing.validateCalls, 1)
+    }
+
+    func testLaunchGuestUnknownBundleThrowsValidation() async throws {
+        let (service, _) = makeRuntimeService()
+        do {
+            try await service.launchGuest(bundleID: "com.example.missing")
+            XCTFail("unknown bundle should throw")
+        } catch let error as AppError {
+            XCTAssertEqual(error.code, "validation")
+        }
+        XCTAssertNil(GuestLaunchEntry(defaults: testDefaults, paths: paths).read())
+    }
+
+    func testLaunchGuestJITNeededWithoutServiceThrows() async throws {
+        try makeGuest(jitNeeded: true, dontSign: true)
+        let (service, _) = makeRuntimeService()
+        do {
+            try await service.launchGuest(bundleID: "com.example.guest")
+            XCTFail("JIT-needed launch without a JIT service should throw")
+        } catch let error as AppError {
+            XCTAssertEqual(error.code, "runtime")
+            XCTAssertTrue(error.message.contains("JIT"))
+        }
+        // Selection is written before the JIT step (base order).
+        XCTAssertNotNil(GuestLaunchEntry(defaults: testDefaults, paths: paths).read())
+    }
+
+    func testLaunchGuestEnablesJITWhenDisabled() async throws {
+        try makeGuest(jitNeeded: true, dontSign: true)
+        let jit = StubJITService()
+        jit.enabled = false
+        let (service, _) = makeRuntimeService(jit: jit)
+        do {
+            try await service.launchGuest(bundleID: "com.example.guest")
+            XCTFail("launch without the Wave L core should throw")
+        } catch let error as AppError {
+            XCTAssertEqual(error.code, "runtime")
+        }
+        XCTAssertEqual(jit.enableCalls.count, 1)
+        XCTAssertEqual(jit.enableCalls[0].bundleID, "com.example.guest")
+    }
+
+    func testLaunchGuestMultitaskStagePath() async throws {
+        try makeGuest(jitNeeded: false, dontSign: true)
+        let multitask = StubMultitaskService()
+        multitask.multitasking = true
+        let (service, _) = makeRuntimeService(multitask: multitask)
+        try await service.launchGuest(bundleID: "com.example.guest")
+        XCTAssertEqual(multitask.opened, ["com.example.guest"])
+        let state = try await service.guestState(bundleID: "com.example.guest")
+        XCTAssertEqual(state, .running)
+        try await service.terminateGuest(bundleID: "com.example.guest")
+        let terminated = try await service.guestState(bundleID: "com.example.guest")
+        XCTAssertEqual(terminated, .terminated)
+    }
+
+    func testGuestStateDefaultsNotRunning() async throws {
+        let (service, _) = makeRuntimeService()
+        let state = try await service.guestState(bundleID: "com.example.guest")
+        XCTAssertEqual(state, .notRunning)
+    }
+
+    func testTerminateGuestNotRunningThrows() async throws {
+        let (service, _) = makeRuntimeService()
+        do {
+            try await service.terminateGuest(bundleID: "com.example.guest")
+            XCTFail("terminating a non-running guest should throw")
+        } catch let error as AppError {
+            XCTAssertEqual(error.code, "runtime")
+        }
+    }
+
+    func testListGuestsSignedProxy() async throws {
+        let (bundlePath, _) = try makeGuest(jitNeeded: false, dontSign: true)
+        try FileManager.default.createDirectory(
+            at: bundlePath.appendingPathComponent("_CodeSignature", isDirectory: true),
+            withIntermediateDirectories: true
+        )
+        let (service, _) = makeRuntimeService()
+        let guests = try await service.listGuests()
+        XCTAssertEqual(guests.count, 1)
+        XCTAssertEqual(guests[0].id, "com.example.guest")
+        XCTAssertTrue(guests[0].isSigned)
+        XCTAssertEqual(guests[0].containerIdentifier, "11111111-1111-1111-1111-111111111111")
+    }
+
+    func testListGuestsUnsignedWithoutSignatureFolder() async throws {
+        try makeGuest(jitNeeded: false, dontSign: true)
+        let (service, _) = makeRuntimeService()
+        let guests = try await service.listGuests()
+        XCTAssertEqual(guests.count, 1)
+        XCTAssertFalse(guests[0].isSigned)
     }
 }
