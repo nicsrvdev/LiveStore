@@ -1,48 +1,89 @@
 import SwiftUI
 
-/// 根视图：Phase 1 骨架的占位首页。
+/// 根视图：真实首页 + 路由表。
 ///
-/// 只有一个 `NavigationStack` + 路由表；10 个逻辑屏的真实视图由 Phase 2
-/// 的各 Features 模块提供，这里按路由显示明确的“Pending — Phase 2”占位，
-/// 不写任何模拟业务数据。
+/// 根为 `HomeView`（服务由 `DependencyContainer` 注入）；10 个逻辑屏的
+/// 路由目标均为 Phase 2 落地的真实视图，不再有 Pending 占位。
+/// 数据库不可用时顶部显性提示（不得静默降级，见 `docs/ARCHITECTURE.md` §5）。
 public struct ContentRootView: View {
 
+    @EnvironmentObject private var container: DependencyContainer
     @EnvironmentObject private var router: AppRouter
 
     public init() {}
 
     public var body: some View {
-        NavigationStack(path: $router.path) {
-            VStack(spacing: 16) {
-                Text("LiveStore")
-                    .font(.largeTitle)
-                Text("Phase 1 工程骨架")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
+        VStack(spacing: 0) {
+            if container.databaseStack == nil {
+                databaseUnavailableBanner
             }
-            .navigationDestination(for: AppRouter.Route.self) { route in
-                pendingView(for: route)
+            NavigationStack(path: $router.path) {
+                HomeView(
+                    certificateService: container.certificateService,
+                    installationService: container.installationService,
+                    refreshService: nil,
+                    database: container.databaseStack
+                )
+                .navigationDestination(for: AppRouter.Route.self) { route in
+                    destinationView(for: route)
+                }
             }
         }
     }
 
-    private func pendingView(for route: AppRouter.Route) -> some View {
-        Text("\(routeTitle(route)) — Pending (Phase 2)")
-            .foregroundStyle(.secondary)
+    /// 数据库不可用时的显性横幅：应用列表与刷新记录无法加载。
+    private var databaseUnavailableBanner: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "exclamationmark.triangle.fill")
+            Text(LS("app.database.unavailable"))
+                .font(.system(size: 13))
+                .multilineTextAlignment(.leading)
+            Spacer()
+        }
+        .foregroundStyle(.white)
+        .padding(.init(top: 10, leading: 16, bottom: 10, trailing: 16))
+        .background(AppColors.warning)
     }
 
-    private func routeTitle(_ route: AppRouter.Route) -> String {
+    @ViewBuilder
+    private func destinationView(for route: AppRouter.Route) -> some View {
         switch route {
-        case .home: return "Home"
-        case .apps: return "Apps"
-        case .settings: return "Settings"
-        case .categoryDetail(let id): return "Category \(id)"
-        case .about: return "About"
-        case .health: return "Health"
-        case .sources: return "Sources"
-        case .install: return "Install"
-        case .history: return "History"
-        case .account: return "Account"
+        case .home:
+            HomeView(
+                certificateService: container.certificateService,
+                installationService: container.installationService,
+                refreshService: nil,
+                database: container.databaseStack
+            )
+        case .apps:
+            MyAppsView(
+                database: container.databaseStack,
+                refreshService: nil,
+                installationService: container.installationService
+            )
+        case .settings:
+            SettingsView(certificateService: container.certificateService)
+        case .categoryDetail(let id):
+            if let kind = CategoryDetailKind(rawValue: id) {
+                CategoryDetailView(kind: kind, certificateService: container.certificateService)
+            } else {
+                AppEmptyState(title: LS("app.unknown.route"), detail: id)
+            }
+        case .about:
+            AboutView()
+        case .health:
+            HealthView()
+        case .sources:
+            SourcesView()
+        case .install:
+            InstallView(
+                installationService: container.installationService,
+                certificateService: container.certificateService
+            )
+        case .history:
+            HistoryView()
+        case .account:
+            CategoryDetailView(kind: .account, certificateService: container.certificateService)
         }
     }
 }

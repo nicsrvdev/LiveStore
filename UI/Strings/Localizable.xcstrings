@@ -97,6 +97,38 @@
     }
    }
   },
+  "app.database.unavailable": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Database unavailable. Installed apps and refresh history are not loaded."
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "数据库不可用，已安装应用与刷新记录无法加载。"
+     }
+    }
+   }
+  },
+  "app.unknown.route": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Unknown page"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "未知页面"
+     }
+    }
+   }
+  },
   "cat.account.empty.detail": {
    "localizations": {
     "en": {

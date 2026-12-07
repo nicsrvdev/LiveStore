@@ -23,22 +23,49 @@ public final class DependencyContainer: ObservableObject {
     public let automationService: any AutomationService
 
     /// 数据库栈。App Group 不可用时为 nil（启动日志会记录失败原因）；
-    /// Phase 2 必须在 UI 上显性提示数据库不可用，不得静默降级。
+    /// UI 上由 `ContentRootView` 显性提示数据库不可用，不得静默降级。
     public let databaseStack: DatabaseStack?
 
     /// 迁移执行器；`databaseStack` 为 nil 时同样为 nil。
     public let migrationRunner: MigrationRunner?
 
-    /// 默认组装：全部用 Phase 1 的实现。
-    /// `automationService` 目前是 `NoopAutomationService` 占位；
-    /// Phase 2 替换点见 `App/Navigation/NoopAutomationService.swift`。
+    /// 证书服务（Keychain-only 存储 + SideSign 解析 + 门户操作）。
+    public let certificateService: any CertificateService
+
+    /// 签名引擎（证书服务 + SideSign 适配器）。
+    public let signingEngine: any SigningEngine
+
+    /// 安装服务；数据库不可用时为 nil（安装管线需落盘安装记录），
+    /// 各视图按 nil 显示门控空态，不做假安装。
+    public let installationService: (any InstallationService)?
+
+    /// IPA 解析服务。
+    public let ipaService: any IPAService
+
+    /// 默认组装：Phase 2 的真实实现。
+    ///
+    /// 尚未接线的部分（诚实说明，不填占位）：
+    /// - `RefreshService` 尚无实现（Phase 5 范围）：自动化与各视图的刷新
+    ///   依赖为 nil，对应动作明确抛“服务尚未接线”，不做假刷新；
+    /// - 设备网络 Provider 尚无 Phase 2 实现（Phase 4 接线）：安装服务的
+    ///   设备步为 nil 时明确报错（Phase 2 决策 2），不静默成功；
+    /// - 门户会话提供方为 nil：生成 / 吊销证书等门户操作在未登录时以
+    ///   “未登录 Apple 开发者账号”失败，不伪造会话。
     public static func makeDefault() -> DependencyContainer {
         let logger = UnifiedLogger.shared
         let eventBus = EventBus()
-        let taskManager: any TaskManager = InMemoryTaskManager()
+        let appState = AppState()
         let configuration = Configuration()
-        let automationService: any AutomationService = NoopAutomationService()
-        let router = AppRouter(automationService: automationService)
+
+        // 任务管理器：优先持久化；App Group 不可用时回落内存实现并记日志
+        //（与数据库栈同款策略；内存回落只影响重启恢复，不伪装成功）。
+        let taskManager: any TaskManager
+        do {
+            taskManager = try PersistentTaskManager()
+        } catch {
+            logger.error("任务持久化不可用（\(error.localizedDescription)），回落内存任务。", category: .core)
+            taskManager = InMemoryTaskManager()
+        }
 
         var databaseStack: DatabaseStack?
         do {
@@ -49,16 +76,64 @@ public final class DependencyContainer: ObservableObject {
         }
         let migrationRunner = databaseStack.map { MigrationRunner(stack: $0) }
 
+        // 签名 / 安装服务图。证书只走宿主 Keychain（Phase 2 决策 6）：
+        // `KeychainCertificateStore` 默认不设访问组，条目落入宿主专属组。
+        let certificateStore = KeychainCertificateStore()
+        let sideSignAdapter = SideSignAdapterImpl(store: certificateStore, configuration: configuration)
+        let certificateService: any CertificateService = CertificateServiceImpl(
+            store: certificateStore,
+            adapter: sideSignAdapter,
+            configuration: configuration
+        )
+        let signingEngine: any SigningEngine = SigningEngineImpl(
+            certificateService: certificateService,
+            adapter: sideSignAdapter
+        )
+        let ipaService: any IPAService = IPAServiceImpl()
+        let installationService: (any InstallationService)? = databaseStack.map { stack in
+            InstallationServiceImpl(
+                ipaService: ipaService,
+                signingEngine: signingEngine,
+                certificateService: certificateService,
+                database: stack,
+                taskManager: taskManager,
+                networkProvider: nil
+            )
+        }
+
+        // 自动化：真实分发；刷新服务与网络 Provider 尚无实现，传 nil。
+        let automation = LiveStoreAutomationService(
+            refreshService: nil,
+            installationService: installationService,
+            certificateService: certificateService,
+            networkProvider: nil,
+            database: databaseStack,
+            appState: appState,
+            logger: logger
+        )
+        let router = AppRouter(automationService: automation)
+        // 深链导航回调：自动化只描述“去哪”，实际跳转由路由层执行。
+        // 弱引用路由器：路由器持有自动化服务，强引用会成环。
+        automation.setNavigator { [weak router] destination in
+            Task { @MainActor [weak router] in
+                router?.navigate(to: destination.route)
+            }
+        }
+
         return DependencyContainer(
-            appState: AppState(),
+            appState: appState,
             eventBus: eventBus,
             taskManager: taskManager,
             configuration: configuration,
             logger: logger,
             router: router,
-            automationService: automationService,
+            automationService: automation,
             databaseStack: databaseStack,
-            migrationRunner: migrationRunner
+            migrationRunner: migrationRunner,
+            certificateService: certificateService,
+            signingEngine: signingEngine,
+            installationService: installationService,
+            ipaService: ipaService
         )
     }
 
@@ -71,7 +146,11 @@ public final class DependencyContainer: ObservableObject {
         router: AppRouter,
         automationService: any AutomationService,
         databaseStack: DatabaseStack?,
-        migrationRunner: MigrationRunner?
+        migrationRunner: MigrationRunner?,
+        certificateService: any CertificateService,
+        signingEngine: any SigningEngine,
+        installationService: (any InstallationService)?,
+        ipaService: any IPAService
     ) {
         self.appState = appState
         self.eventBus = eventBus
@@ -82,5 +161,28 @@ public final class DependencyContainer: ObservableObject {
         self.automationService = automationService
         self.databaseStack = databaseStack
         self.migrationRunner = migrationRunner
+        self.certificateService = certificateService
+        self.signingEngine = signingEngine
+        self.installationService = installationService
+        self.ipaService = ipaService
+    }
+}
+
+/// `AutomationDestination` → `AppRouter.Route`（深链导航回调用）。
+private extension AutomationDestination {
+    var route: AppRouter.Route {
+        switch self {
+        case .home: return .home
+        case .apps: return .apps
+        case .settings: return .settings
+        case .categoryDetail(let id): return .categoryDetail(id)
+        case .install: return .install
+        case .sources: return .sources
+        case .history: return .history
+        case .health: return .health
+        case .account: return .account
+        // 无应用详情路由：只打开我的应用列表页。
+        case .openApp: return .apps
+        }
     }
 }
