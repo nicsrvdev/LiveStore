@@ -1419,17 +1419,25 @@ final class RuntimeTests: XCTestCase {
 
     func testTweakLoaderEmbeddedInAppBundle() {
         // TweakLoader.dylib 由独立 target 产出，经 Embed Frameworks
-        // 嵌进 App 包；CydiaSubstrate.framework 同样嵌进 Frameworks/
-        // （TweakLoader 在运行时 dlopen 它）。只验存在与非空——
+        // 嵌进 App 包；CydiaSubstrate.framework 只在真机包里嵌进
+        // Frameworks/（模拟器构建用 EXCLUDED_SOURCE_FILE_NAMES 排除它，
+        // 见下方 #if）。只验存在与非空——
         // 绝不在测试里 dlopen 它（constructor 会加载 tweak）。
         let frameworks = Bundle.main.bundleURL.appendingPathComponent("Frameworks", isDirectory: true)
         let dylib = frameworks.appendingPathComponent("TweakLoader.dylib")
         XCTAssertTrue(FileManager.default.fileExists(atPath: dylib.path), "TweakLoader.dylib 未嵌进 App 包")
         let dylibSize = (try? FileManager.default.attributesOfItem(atPath: dylib.path)[.size] as? NSNumber)?.intValue ?? 0
         XCTAssertGreaterThan(dylibSize, 0)
+        #if targetEnvironment(simulator)
+        // 模拟器构建有意不嵌 CydiaSubstrate：它是纯真机 framework，
+        // 链接进模拟器包会在 arm64 上报 "built for 'iOS'" 而失败
+        //（app target 用 EXCLUDED_SOURCE_FILE_NAMES[sdk=iphonesimulator*]
+        // 排除它）。真机包里它必须存在。
+        #else
         let substrate = frameworks.appendingPathComponent("CydiaSubstrate.framework/CydiaSubstrate")
         XCTAssertTrue(FileManager.default.fileExists(atPath: substrate.path), "CydiaSubstrate.framework 未嵌进 App 包")
         let substrateSize = (try? FileManager.default.attributesOfItem(atPath: substrate.path)[.size] as? NSNumber)?.intValue ?? 0
         XCTAssertGreaterThan(substrateSize, 0)
+        #endif
     }
 }

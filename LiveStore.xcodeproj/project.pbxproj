@@ -73,7 +73,6 @@
 				Frameworks/CydiaSubstrate.framework = (
 					CodeSignOnCopy,
 					RemoveHeadersOnCopy,
-					Weak,
 				);
 			};
 			buildPhase = EF91789A45FEB6BB76CFEB27 /* Embed Frameworks */;
@@ -384,6 +383,7 @@
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = "$(DEVELOPMENT_TEAM)";
+				EXCLUDED_SOURCE_FILE_NAMES[sdk=iphonesimulator*] = CydiaSubstrate.framework;
 				ENABLE_DEBUG_DYLIB = YES;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = Resources/Info.plist;
@@ -417,6 +417,7 @@
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = "$(DEVELOPMENT_TEAM)";
+				EXCLUDED_SOURCE_FILE_NAMES[sdk=iphonesimulator*] = CydiaSubstrate.framework;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = Resources/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = LiveStore;
