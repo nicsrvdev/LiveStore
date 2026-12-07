@@ -11,11 +11,11 @@ import SwiftUI
 
 struct AppInstallNote: View {
     let title: String
-    let body: String
+    let text: String
 
-    init(title: String, body: String) {
+    init(title: String, text: String) {
         self.title = title
-        self.body = body
+        self.text = text
     }
 
     var body: some View {
@@ -23,7 +23,7 @@ struct AppInstallNote: View {
             Text(title)
                 .font(AppFont.bodySmallSemibold())
                 .foregroundStyle(AppColors.label)
-            Text(body)
+            Text(text)
                 .font(AppFont.secondary())
                 .foregroundStyle(AppColors.secondaryLabel)
         }

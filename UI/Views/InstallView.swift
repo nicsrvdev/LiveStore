@@ -58,7 +58,7 @@ struct InstallView: View {
                 if let expanded = viewModel.expandedNoteIndex {
                     AppInstallNote(
                         title: LS(entries[expanded].noteTitleKey),
-                        body: LS(entries[expanded].noteBodyKey)
+                        text: LS(entries[expanded].noteBodyKey)
                     )
                     .padding(.top, 12)
                 }

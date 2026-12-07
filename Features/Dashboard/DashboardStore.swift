@@ -20,8 +20,8 @@ import Foundation
 
 /// 首页状态快照（只读）。
 public struct DashboardSnapshot: Sendable, Equatable {
-    /// 健康结论。
-    public var healthVerdict: HealthVerdict
+    /// 健康结论（横幅颜色）。
+    public var healthVerdict: HealthBannerVerdict
     /// 证书最近过期日期（nil 表示无证书或无到期风险）。
     public var nextCertificateExpiry: Date?
     /// 首页应用列表（Guest 应用）。
@@ -31,7 +31,7 @@ public struct DashboardSnapshot: Sendable, Equatable {
 
     /// 创建一个首页状态快照。
     public init(
-        healthVerdict: HealthVerdict = .grey,
+        healthVerdict: HealthBannerVerdict = .grey,
         nextCertificateExpiry: Date? = nil,
         guestApps: [GuestApp] = [],
         downloadProgress: Double? = nil

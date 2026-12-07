@@ -73,8 +73,11 @@ public struct HealthCheckItemResult: Sendable, Equatable {
     }
 }
 
-/// 健康结论。
-public enum HealthVerdict: String, Sendable, Equatable, CaseIterable {
+/// 健康横幅结论（显示用：绿 / 红 / 橙 / 灰）。
+/// 与 `Core/AppState.swift` 的语义 verdict `HealthVerdict`（unknown / healthy /
+/// degraded / unhealthy）是两个不同的类型：前者是横幅颜色，后者是四核评估
+/// 的语义结论；Phase 2 由真实探针把语义结论映射到横幅颜色。
+public enum HealthBannerVerdict: String, Sendable, Equatable, CaseIterable {
     /// 全绿：核心项全部通过。
     case green
     /// 红：有核心项明确失败。
@@ -88,14 +91,14 @@ public enum HealthVerdict: String, Sendable, Equatable, CaseIterable {
 /// 健康检查汇总结果。
 public struct HealthCheckResult: Sendable, Equatable {
     /// 健康结论。
-    public var verdict: HealthVerdict
+    public var verdict: HealthBannerVerdict
     /// 各检查项结果。
     public var items: [HealthCheckItemResult]
     /// 检查时间。
     public var checkedAt: Date
 
     /// 创建一个健康检查汇总结果。
-    public init(verdict: HealthVerdict, items: [HealthCheckItemResult], checkedAt: Date) {
+    public init(verdict: HealthBannerVerdict, items: [HealthCheckItemResult], checkedAt: Date) {
         self.verdict = verdict
         self.items = items
         self.checkedAt = checkedAt
@@ -122,5 +125,5 @@ public protocol HealthCheckService: AnyObject, Sendable {
     ///
     /// - Parameter items: 各检查项结果。
     /// - Returns: 评估出的健康结论。
-    func evaluateOverallHealth(items: [HealthCheckItemResult]) -> HealthVerdict
+    func evaluateOverallHealth(items: [HealthCheckItemResult]) -> HealthBannerVerdict
 }
