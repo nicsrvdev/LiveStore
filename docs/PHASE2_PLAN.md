@@ -71,7 +71,7 @@ inventory, dependency map, data migration plan, risk register).
 
 ## Implementation contract (type names — do not rename without telling the coordinator)
 
-- `SideSignAdapterImpl: SideSignAdapter` — wraps `AppBundleSigner` + `CertificateParser` + `PKCS12Parser`.
+- `SideSignAdapterImpl: SideSignServiceProvider` — wraps `AppBundleSigner` + `CertificateParser` + `PKCS12Parser`. (Note: the Phase 1 SPI protocol is actually named `SideSignServiceProvider`, not `SideSignAdapter`; the class keeps the `SideSignAdapterImpl` name.)
 - `KeychainCertificateStore: CertificateStore` — SecItem-based, host-only access group.
 - `CertificateServiceImpl: CertificateService` — local list/status/import/export/delete/setActive; generate/revoke via `DeveloperPortal`.
 - `SigningEngineImpl: SigningEngine` — `signIPA` / `validateCertificate` / `importCertificate` / `refreshApplication` over the adapter + certificate service.

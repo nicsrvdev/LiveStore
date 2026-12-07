@@ -71,4 +71,44 @@ public final class DatabaseStack: @unchecked Sendable {
     public func newBackgroundContext() -> NSManagedObjectContext {
         container.newBackgroundContext()
     }
+
+    /// 落盘一条安装记录（管线 `record` 阶段，Wave 4 调用）。
+    ///
+    /// 按 `bundleIdentifier` 幂等 upsert：已存在则只刷新 `refreshedDate`
+    ///（与证书过期日、`target`），不产生重复行；不存在则新建一行。
+    /// `InstallationRecord` 不带应用名与版本号，新建行的 `name` 暂用
+    /// bundleIdentifier，`version` 暂为空串，后续由元数据回填。
+    /// 非法 bundle ID 直接拒绝，不落盘。
+    public func recordInstallation(_ record: InstallationRecord) async throws {
+        guard BundleIDWhitelist.isValid(record.bundleIdentifier) else {
+            throw AppError.validation(reason: "非法的 bundleIdentifier：\(record.bundleIdentifier)")
+        }
+        let context = newBackgroundContext()
+        try await context.perform {
+            let request = NSFetchRequest<NSManagedObject>(entityName: "InstalledApp")
+            request.predicate = NSPredicate(format: "%K == %@", "bundleIdentifier", record.bundleIdentifier)
+            request.fetchLimit = 1
+            let existing = try context.fetch(request).first
+            if let existing {
+                existing.setValue(record.installedAt, forKey: "refreshedDate")
+                existing.setValue(record.target.rawValue, forKey: "target")
+                if let expiry = record.certificateExpiryDate {
+                    existing.setValue(expiry, forKey: "expirationDate")
+                }
+            } else {
+                let object = NSEntityDescription.insertNewObject(forEntityName: "InstalledApp", into: context)
+                object.setValue(record.bundleIdentifier, forKey: "bundleIdentifier")
+                object.setValue(record.bundleIdentifier, forKey: "name")
+                object.setValue("", forKey: "version")
+                object.setValue(record.installedAt, forKey: "installedDate")
+                object.setValue(record.installedAt, forKey: "refreshedDate")
+                object.setValue(record.target.rawValue, forKey: "target")
+                object.setValue(true, forKey: "isActive")
+                if let expiry = record.certificateExpiryDate {
+                    object.setValue(expiry, forKey: "expirationDate")
+                }
+            }
+            try context.save()
+        }
+    }
 }

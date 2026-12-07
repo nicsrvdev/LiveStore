@@ -6,6 +6,11 @@ import Foundation
 /// 约定：步骤按版本号顺序执行；每个步骤只负责自己的版本区间；
 /// `isReversible` 标记该步骤是否可回滚（不可回滚的步骤在执行前必须由
 /// 调用方确认，`MigrationRunner` 只记录标记，不自动回滚数据）。
+///
+/// 步骤是异步的：需要访问 Core Data 上下文的阶段用 `context.perform`
+/// 自行进队列；需要异步服务（如 Keychain 导入）在队列外做。
+/// 保存仍由 `MigrationRunner` 统一做，不要在步骤里 `save()`——某阶段
+/// 失败时上下文不保存，下次启动整体重试。
 public protocol MigrationStep: Sendable {
 
     /// 起始版本号（执行前数据库的版本）。
@@ -17,9 +22,9 @@ public protocol MigrationStep: Sendable {
     /// 是否可回滚。
     var isReversible: Bool { get }
 
-    /// 在给定上下文里执行迁移。由 `MigrationRunner` 在后台上下文的队列上调用；
-    /// 不要在这里 `save()`——保存由 `MigrationRunner` 统一做。
-    func migrate(in context: NSManagedObjectContext) throws
+    /// 在给定上下文里执行迁移。由 `MigrationRunner` 调用；不要在这里 `save()`——
+    /// 保存由 `MigrationRunner` 统一做。
+    func migrate(in context: NSManagedObjectContext) async throws
 }
 
 /// 1 → 1 空步骤：Phase 1 的占位步骤，不迁移任何真实数据，只验证 runner
@@ -33,7 +38,7 @@ public struct IdentityMigrationStep: MigrationStep {
 
     public init() {}
 
-    public func migrate(in context: NSManagedObjectContext) throws {
+    public func migrate(in context: NSManagedObjectContext) async throws {
         // 空步骤：无数据要搬运。
     }
 }
@@ -46,16 +51,34 @@ public struct IdentityMigrationStep: MigrationStep {
 public final class MigrationRunner: Sendable {
 
     /// 当前模型版本。Phase 2 增加实体 / 步骤时同步递增。
-    public static let currentVersion = 1
+    public static let currentVersion = 2
 
     private let stack: DatabaseStack
     private let steps: [MigrationStep]
 
-    public init(stack: DatabaseStack, steps: [MigrationStep] = [IdentityMigrationStep()]) {
+    /// - Parameters:
+    ///   - stack: 数据库栈。
+    ///   - steps: 要执行的步骤；默认 `defaultSteps()`（见下）。
+    public init(stack: DatabaseStack, steps: [MigrationStep] = Self.defaultSteps()) {
         self.stack = stack
         self.steps = steps.sorted {
             ($0.fromVersion, $0.toVersion) < ($1.fromVersion, $1.toVersion)
         }
+    }
+
+    /// 默认步骤：恒含 1 → 1 占位步骤；当设备上存在旧库文件或明文证书时，
+    /// 追加 1 → 2 旧数据迁移步骤（`LegacyMigrationStep`）。
+    ///
+    /// 条件注册的原因：无旧数据时 1 → 2 步骤本就是空操作，且共享测试
+    /// `testMigrationRunnerAppliesIdentityStepOnce` 冻结了默认行为
+    /// （全新安装首次运行只应用 [1]）；依赖注入接入真实 `CertificateStore`
+    /// 时应显式传入步骤（Wave 7 的依赖注入装配负责）。
+    public static func defaultSteps() -> [MigrationStep] {
+        var steps: [MigrationStep] = [IdentityMigrationStep()]
+        if LegacyStoreReader().hasLegacyStore || CertificateMigrator.hasPlaintextCertificate() {
+            steps.append(LegacyMigrationStep())
+        }
+        return steps
     }
 
     /// 已应用的版本号列表（升序）。
@@ -78,8 +101,10 @@ public final class MigrationRunner: Sendable {
         for step in steps where !applied.contains(step.toVersion) {
             let context = stack.newBackgroundContext()
             do {
+                // 步骤自行管理上下文队列与异步服务；这里只负责记录与保存。
+                // 步骤失败时上下文不保存，下次启动整体重试。
+                try await step.migrate(in: context)
                 try await context.perform {
-                    try step.migrate(in: context)
                     let record = NSEntityDescription.insertNewObject(
                         forEntityName: "MigrationRecord",
                         into: context
