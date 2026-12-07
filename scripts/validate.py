@@ -464,6 +464,16 @@ for d in ("App", "Automation", "Core", "Features", "Network", "Resources",
 check("pbxproj 同步组均挂到 LiveStore target",
       pbx.count("fileSystemSynchronizedGroups") >= 2)
 
+# ---------------------------------------------------------------- 预编译二进制校验（S16）
+# CydiaSubstrate.framework 是 base Resources/Frameworks 里唯一的预编译
+# 二进制；SHA-256 必须与审计记录一致，换了就说明被篡改。
+import hashlib
+_substrate = ROOT / "Resources/Frameworks/CydiaSubstrate.framework/CydiaSubstrate"
+_substrate_sha = hashlib.sha256(_substrate.read_bytes()).hexdigest() if _substrate.exists() else ""
+check("CydiaSubstrate SHA-256 与审计一致",
+      _substrate_sha == "bca859c9413cb85ca0d3ecfca494c61d67e4acd5846660e618526a152963965b",
+      _substrate_sha[:16] if _substrate_sha else "文件缺失")
+
 # ---------------------------------------------------------------- 禁用内容
 all_swift = "\n".join(p.read_text() for p in files)
 loons = [(str(p.relative_to(ROOT)), i + 1)

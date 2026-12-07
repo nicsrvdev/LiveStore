@@ -8,6 +8,7 @@
 
 /* Begin PBXBuildFile section */
 		296CA6577F7F47D7A615C32E /* SideSign in Frameworks */ = {isa = PBXBuildFile; productRef = 83B7E7EE6D314935B62506B4 /* SideSign */; };
+		3BB1897AFF9E25A119C25867 /* TweakLoader.dylib in Embed Frameworks */ = {isa = PBXBuildFile; fileRef = 77C71FE6FDDD4F2D0F6EF905 /* TweakLoader.dylib */; settings = {ATTRIBUTES = (CodeSignOnCopy, ); }; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -18,12 +19,30 @@
 			remoteGlobalIDString = 409D96BF50C8140FCE7C3D42;
 			remoteInfo = LiveStore;
 		};
+		11FF814CC3F0B3820C20D37D /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = CED1C0A4B1B37D407079EBE6 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = A79F0E7BE7E587B8C65158BE;
+			remoteInfo = TweakLoader;
+		};
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXFileReference section */
 		E8613C15AA3D261D46668DFB /* LiveStore.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = LiveStore.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		4695D13A433577E47EC3D6F8 /* LiveStoreTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = LiveStoreTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		77C71FE6FDDD4F2D0F6EF905 /* TweakLoader.dylib */ = {isa = PBXFileReference; explicitFileType = "compiled.mach-o.dylib"; includeInIndex = 0; path = TweakLoader.dylib; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
+
+/* Begin PBXHeadersBuildPhase section */
+		D9CFADC5BF5EA1B6B0296B3B /* Headers */ = {
+			isa = PBXHeadersBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXHeadersBuildPhase section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
 		49F57FBD8409BAA0B29B0D70 /* Exceptions for PBXNativeTarget "LiveStore" */ = {
@@ -34,22 +53,60 @@
 			);
 			target = 409D96BF50C8140FCE7C3D42 /* LiveStore */;
 		};
+		072B96257AAF67F0733189C9 /* Exceptions for PBXNativeTarget "LiveStore" */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				TweakLoader,
+			);
+			target = 409D96BF50C8140FCE7C3D42 /* LiveStore */;
+		};
 /* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
+
+/* Begin PBXFileSystemSynchronizedGroupBuildPhaseMembershipExceptionSet section */
+		CA86508A4F2504BACECFA241 /* PBXFileSystemSynchronizedGroupBuildPhaseMembershipExceptionSet */ = {
+			isa = PBXFileSystemSynchronizedGroupBuildPhaseMembershipExceptionSet;
+			attributesByRelativePath = {
+				Frameworks/CydiaSubstrate.framework = (
+					CodeSignOnCopy,
+					RemoveHeadersOnCopy,
+				);
+			};
+			buildPhase = EF91789A45FEB6BB76CFEB27 /* Embed Frameworks */;
+			membershipExceptions = (
+				Frameworks/CydiaSubstrate.framework,
+			);
+		};
+/* End PBXFileSystemSynchronizedGroupBuildPhaseMembershipExceptionSet section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
 		814A54513BF05BAE4863DC61 /* App */ = {isa = PBXFileSystemSynchronizedRootGroup; explicitFileTypes = {}; explicitFolders = (); path = App; sourceTree = "<group>"; };
 		B0A6C6E3A9CE46D5923C9FA5 /* Core */ = {isa = PBXFileSystemSynchronizedRootGroup; explicitFileTypes = {}; explicitFolders = (); path = Core; sourceTree = "<group>"; };
-		DA8EBBB1BFB4F6E542210329 /* Resources */ = {isa = PBXFileSystemSynchronizedRootGroup; exceptions = (49F57FBD8409BAA0B29B0D70 /* Exceptions for PBXNativeTarget "LiveStore" */, ); explicitFileTypes = {}; explicitFolders = (); path = Resources; sourceTree = "<group>"; };
+		DA8EBBB1BFB4F6E542210329 /* Resources */ = {isa = PBXFileSystemSynchronizedRootGroup; exceptions = (49F57FBD8409BAA0B29B0D70 /* Exceptions for PBXNativeTarget "LiveStore" */, CA86508A4F2504BACECFA241 /* PBXFileSystemSynchronizedGroupBuildPhaseMembershipExceptionSet */, ); explicitFileTypes = {}; explicitFolders = (); path = Resources; sourceTree = "<group>"; };
 		C3B29E6F201F5F434DCE7F48 /* Tests */ = {isa = PBXFileSystemSynchronizedRootGroup; explicitFileTypes = {}; explicitFolders = (); path = Tests; sourceTree = "<group>"; };
 		1B3178B1504F585E15971B85 /* Automation */ = {isa = PBXFileSystemSynchronizedRootGroup; explicitFileTypes = {}; explicitFolders = (); path = Automation; sourceTree = "<group>"; };
 		DA04D0E791DF52D3AC8CA3C4 /* Features */ = {isa = PBXFileSystemSynchronizedRootGroup; explicitFileTypes = {}; explicitFolders = (); path = Features; sourceTree = "<group>"; };
 		102CFD74793F0E187A1F1150 /* Network */ = {isa = PBXFileSystemSynchronizedRootGroup; explicitFileTypes = {}; explicitFolders = (); path = Network; sourceTree = "<group>"; };
-		DE1C8E37A62C8BD364910519 /* Runtime */ = {isa = PBXFileSystemSynchronizedRootGroup; explicitFileTypes = {}; explicitFolders = (); path = Runtime; sourceTree = "<group>"; };
+		DE1C8E37A62C8BD364910519 /* Runtime */ = {isa = PBXFileSystemSynchronizedRootGroup; exceptions = (072B96257AAF67F0733189C9 /* Exceptions for PBXNativeTarget "LiveStore" */, ); explicitFileTypes = {}; explicitFolders = (); path = Runtime; sourceTree = "<group>"; };
+		5C0986C92A3950A4D4283B7E /* TweakLoader */ = {isa = PBXFileSystemSynchronizedRootGroup; explicitFileTypes = {}; explicitFolders = (); path = Runtime/TweakLoader; sourceTree = "<group>"; };
 		0A62C38FB97DD94DBDC22BBF /* Services */ = {isa = PBXFileSystemSynchronizedRootGroup; explicitFileTypes = {}; explicitFolders = (); path = Services; sourceTree = "<group>"; };
 		EEEE2462EA1C6B76E8CA698F /* Signing */ = {isa = PBXFileSystemSynchronizedRootGroup; explicitFileTypes = {}; explicitFolders = (); path = Signing; sourceTree = "<group>"; };
 		B8BE293093F1CC8586C746C1 /* UI */ = {isa = PBXFileSystemSynchronizedRootGroup; explicitFileTypes = {}; explicitFolders = (); path = UI; sourceTree = "<group>"; };
 		2F31CBA9C1DE34738B2711F8 /* xcconfigs */ = {isa = PBXFileSystemSynchronizedRootGroup; explicitFileTypes = {}; explicitFolders = (); path = xcconfigs; sourceTree = "<group>"; };
 /* End PBXFileSystemSynchronizedRootGroup section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		EF91789A45FEB6BB76CFEB27 /* Embed Frameworks */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 12;
+			dstPath = "";
+			dstSubfolderSpec = 10;
+			files = (
+				3BB1897AFF9E25A119C25867 /* TweakLoader.dylib in Embed Frameworks */,
+			);
+			name = "Embed Frameworks";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFrameworksBuildPhase section */
 		400825D5DA4884D1F1D3D13D /* Frameworks */ = {
@@ -61,6 +118,13 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		F1D5740A9563C2DCE4E011D6 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		0B53EEE1D628628D4280F438 /* Frameworks */ = {
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -80,6 +144,7 @@
 				102CFD74793F0E187A1F1150 /* Network */,
 				DA8EBBB1BFB4F6E542210329 /* Resources */,
 				DE1C8E37A62C8BD364910519 /* Runtime */,
+				5C0986C92A3950A4D4283B7E /* TweakLoader */,
 				0A62C38FB97DD94DBDC22BBF /* Services */,
 				EEEE2462EA1C6B76E8CA698F /* Signing */,
 				C3B29E6F201F5F434DCE7F48 /* Tests */,
@@ -94,6 +159,7 @@
 			children = (
 				E8613C15AA3D261D46668DFB /* LiveStore.app */,
 				4695D13A433577E47EC3D6F8 /* LiveStoreTests.xctest */,
+				77C71FE6FDDD4F2D0F6EF905 /* TweakLoader.dylib */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -107,11 +173,13 @@
 			buildPhases = (
 				A3F4BDBD23D65154E7A6096D /* Sources */,
 				400825D5DA4884D1F1D3D13D /* Frameworks */,
+				EF91789A45FEB6BB76CFEB27 /* Embed Frameworks */,
 				E359E6978684CE41575AB3D7 /* Resources */,
 			);
 			buildRules = (
 			);
 			dependencies = (
+				D02E25C7635BCF99BAE45614 /* PBXTargetDependency */,
 			);
 			fileSystemSynchronizedGroups = (
 				814A54513BF05BAE4863DC61 /* App */,
@@ -132,6 +200,28 @@
 			productName = LiveStore;
 			productReference = E8613C15AA3D261D46668DFB /* LiveStore.app */;
 			productType = "com.apple.product-type.application";
+		};
+		A79F0E7BE7E587B8C65158BE /* TweakLoader */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = A2D03F9C9926FC1EDAF8F559 /* Build configuration list for PBXNativeTarget "TweakLoader" */;
+			buildPhases = (
+				D9CFADC5BF5EA1B6B0296B3B /* Headers */,
+				526E056D743755A50532EA25 /* Sources */,
+				0B53EEE1D628628D4280F438 /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				5C0986C92A3950A4D4283B7E /* TweakLoader */,
+			);
+			name = TweakLoader;
+			packageProductDependencies = (
+			);
+			productName = TweakLoader;
+			productReference = 77C71FE6FDDD4F2D0F6EF905 /* TweakLoader.dylib */;
+			productType = "com.apple.product-type.library.dynamic";
 		};
 		9152A59A31F0F1B8D94567DC /* LiveStoreTests */ = {
 			isa = PBXNativeTarget;
@@ -171,6 +261,9 @@
 					9152A59A31F0F1B8D94567DC = {
 						CreatedOnToolsVersion = 16.0;
 					};
+					A79F0E7BE7E587B8C65158BE = {
+						CreatedOnToolsVersion = 16.0;
+					};
 				};
 			};
 			buildConfigurationList = 7D2811BDE7CEF7224D362561 /* Build configuration list for PBXProject "LiveStore" */;
@@ -191,6 +284,7 @@
 			targets = (
 				409D96BF50C8140FCE7C3D42 /* LiveStore */,
 				9152A59A31F0F1B8D94567DC /* LiveStoreTests */,
+				A79F0E7BE7E587B8C65158BE /* TweakLoader */,
 			);
 		};
 /* End PBXProject section */
@@ -227,6 +321,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		526E056D743755A50532EA25 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
@@ -234,6 +335,11 @@
 			isa = PBXTargetDependency;
 			target = 409D96BF50C8140FCE7C3D42 /* LiveStore */;
 			targetProxy = 6E58337D26FB6253443AC514 /* PBXContainerItemProxy */;
+		};
+		D02E25C7635BCF99BAE45614 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = A79F0E7BE7E587B8C65158BE /* TweakLoader */;
+			targetProxy = 11FF814CC3F0B3820C20D37D /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
 
@@ -383,6 +489,56 @@
 			};
 			name = Release;
 		};
+
+		C7D488A2CC85D93935DE5598 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				DEVELOPMENT_TEAM = "$(DEVELOPMENT_TEAM)";
+				DYLIB_COMPATIBILITY_VERSION = 1;
+				DYLIB_CURRENT_VERSION = 1;
+				EXECUTABLE_PREFIX = "";
+				IPHONEOS_DEPLOYMENT_TARGET = 17.5;
+				MACOSX_DEPLOYMENT_TARGET = 15.2;
+				OTHER_LDFLAGS = (
+					"-Wl,-U,_OBJC_CLASS_$_FBSSceneParameters",
+					"-Wl,-U,_OBJC_CLASS_$_LSApplicationWorkspace",
+					"-Wl,-U,_OBJC_CLASS_$_DOCConfiguration",
+				);
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+
+		731914BBA9F51D89BAE97AB5 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_STYLE = Automatic;
+				DEVELOPMENT_TEAM = "$(DEVELOPMENT_TEAM)";
+				DYLIB_COMPATIBILITY_VERSION = 1;
+				DYLIB_CURRENT_VERSION = 1;
+				EXECUTABLE_PREFIX = "";
+				IPHONEOS_DEPLOYMENT_TARGET = 17.5;
+				MACOSX_DEPLOYMENT_TARGET = 15.2;
+				OTHER_LDFLAGS = (
+					"-Wl,-U,_OBJC_CLASS_$_FBSSceneParameters",
+					"-Wl,-U,_OBJC_CLASS_$_LSApplicationWorkspace",
+					"-Wl,-U,_OBJC_CLASS_$_DOCConfiguration",
+				);
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -409,6 +565,15 @@
 			buildConfigurations = (
 				115DB73B636BD9930B7FE382 /* Debug */,
 				1F0C7EA5EA5BCF5F518A8A06 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		A2D03F9C9926FC1EDAF8F559 /* Build configuration list for PBXNativeTarget "TweakLoader" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				C7D488A2CC85D93935DE5598 /* Debug */,
+				731914BBA9F51D89BAE97AB5 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;

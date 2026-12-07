@@ -1414,4 +1414,22 @@ final class RuntimeTests: XCTestCase {
         CZFHostKeepAlive.syncGuestModule(enabled: true, paths: paths, configuration: configuration)
         XCTAssertFalse(FileManager.default.fileExists(atPath: paths.tweakPath.appendingPathComponent("CZFKeepAlive.dylib").path))
     }
+
+    // MARK: - Wave 7: TweakLoader bundle presence
+
+    func testTweakLoaderEmbeddedInAppBundle() {
+        // TweakLoader.dylib 由独立 target 产出，经 Embed Frameworks
+        // 嵌进 App 包；CydiaSubstrate.framework 同样嵌进 Frameworks/
+        // （TweakLoader 在运行时 dlopen 它）。只验存在与非空——
+        // 绝不在测试里 dlopen 它（constructor 会加载 tweak）。
+        let frameworks = Bundle.main.bundleURL.appendingPathComponent("Frameworks", isDirectory: true)
+        let dylib = frameworks.appendingPathComponent("TweakLoader.dylib")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: dylib.path), "TweakLoader.dylib 未嵌进 App 包")
+        let dylibSize = (try? FileManager.default.attributesOfItem(atPath: dylib.path)[.size] as? NSNumber)?.intValue ?? 0
+        XCTAssertGreaterThan(dylibSize, 0)
+        let substrate = frameworks.appendingPathComponent("CydiaSubstrate.framework/CydiaSubstrate")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: substrate.path), "CydiaSubstrate.framework 未嵌进 App 包")
+        let substrateSize = (try? FileManager.default.attributesOfItem(atPath: substrate.path)[.size] as? NSNumber)?.intValue ?? 0
+        XCTAssertGreaterThan(substrateSize, 0)
+    }
 }
