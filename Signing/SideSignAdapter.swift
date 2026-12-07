@@ -33,8 +33,10 @@ public protocol SideSignServiceProvider: AnyObject, Sendable {
 
     /// 从 .p12 数据解析证书信息（不保存，只解析）。
     ///
-    /// - Parameter p12Data: .p12 文件数据。
+    /// - Parameters:
+    ///   - p12Data: .p12 文件数据。
+    ///   - password: .p12 文件密码；为 nil 时只尝试空密码（与旧行为一致）。
     /// - Returns: 解析出的证书状态。
     /// - Throws: 解析失败时抛出 Core 的 `AppError`。
-    func parseCertificate(p12Data: Data) async throws -> CertificateStatus
+    func parseCertificate(p12Data: Data, password: String? = nil) async throws -> CertificateStatus
 }

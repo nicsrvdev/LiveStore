@@ -733,7 +733,7 @@ private final class StubSigningEngine: SigningEngine, @unchecked Sendable {
         )
     }
 
-    func importCertificate(from fileURL: URL) async throws -> CertificateStatus {
+    func importCertificate(from fileURL: URL, password: String? = nil) async throws -> CertificateStatus {
         CertificateStatus(
             isValid: true,
             expiryDate: Date().addingTimeInterval(7 * 24 * 60 * 60),
@@ -786,7 +786,7 @@ private final class StubCertificateService: CertificateService, @unchecked Senda
         throw AppError.validation(reason: "测试桩不支持生成证书")
     }
 
-    func importCertificate(from fileURL: URL) async throws -> CertificateRecord {
+    func importCertificate(from fileURL: URL, password: String? = nil) async throws -> CertificateRecord {
         throw AppError.validation(reason: "测试桩不支持导入证书")
     }
 

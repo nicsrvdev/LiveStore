@@ -16,6 +16,12 @@ public struct SigningOptions: Sendable, Equatable {
     public var certificateIdentifier: String?
     /// 是否在签名时改写 Info.plist。
     public var customizeInfoPlist: Bool
+    /// 改写 Info.plist 时的新 Bundle ID（仅 `customizeInfoPlist` 为 true 时使用；
+    /// 为 nil 时表示不改 Bundle ID）。
+    public var newBundleIdentifier: String?
+    /// 改写 Info.plist 时的新显示名称（仅 `customizeInfoPlist` 为 true 时使用；
+    /// 为 nil 或空串时表示不改显示名称）。
+    public var displayName: String?
     /// 是否在签名时改写 Entitlements。
     public var customizeEntitlements: Bool
     /// 是否移除应用扩展（扩展处理见 FEATURE_INVENTORY §5 扩展处理）。
@@ -29,6 +35,8 @@ public struct SigningOptions: Sendable, Equatable {
     public init(
         certificateIdentifier: String? = nil,
         customizeInfoPlist: Bool = false,
+        newBundleIdentifier: String? = nil,
+        displayName: String? = nil,
         customizeEntitlements: Bool = false,
         removeAppExtensions: Bool = false,
         replaceAppIcon: Bool = false,
@@ -36,6 +44,8 @@ public struct SigningOptions: Sendable, Equatable {
     ) {
         self.certificateIdentifier = certificateIdentifier
         self.customizeInfoPlist = customizeInfoPlist
+        self.newBundleIdentifier = newBundleIdentifier
+        self.displayName = displayName
         self.customizeEntitlements = customizeEntitlements
         self.removeAppExtensions = removeAppExtensions
         self.replaceAppIcon = replaceAppIcon
@@ -102,12 +112,14 @@ public protocol SigningEngine: AnyObject, Sendable {
 
     /// 从一个 .p12 文件导入证书，并设为活动证书。
     ///
-    /// - Parameter fileURL: .p12 文件的本地 URL。
+    /// - Parameters:
+    ///   - fileURL: .p12 文件的本地 URL。
+    ///   - password: .p12 文件密码；为 nil 时只尝试空密码（与旧行为一致）。
     /// - Returns: 导入后证书的状态。
     /// - Throws: 解析或保存失败时抛出 Core 的 `AppError`。
     /// - Note: 证书字节只写入 Keychain（见 `Signing/CertificateStore.swift` 的 S2 规则），
     ///   绝不写入 UserDefaults。
-    func importCertificate(from fileURL: URL) async throws -> CertificateStatus
+    func importCertificate(from fileURL: URL, password: String? = nil) async throws -> CertificateStatus
 
     /// 刷新（重签）一个已安装应用。
     ///

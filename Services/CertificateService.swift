@@ -83,10 +83,14 @@ public protocol CertificateService: AnyObject, Sendable {
 
     /// 导入一张证书（.p12 解析 / 保存 / 设为活动证书）。
     ///
-    /// - Parameter fileURL: .p12 文件的本地 URL。
+    /// - Parameters:
+    ///   - fileURL: .p12 文件的本地 URL。
+    ///   - password: .p12 文件密码；为 nil 时只尝试空密码（与旧行为一致）。
+    ///     密码随证书一起只存 Keychain（供后续取回密钥用），绝不写入
+    ///     UserDefaults 或日志；内存中的入参在调用结束后即丢弃。
     /// - Returns: 导入后证书的记录。
     /// - Throws: 解析或保存失败时抛出 Core 的 `AppError`。
-    func importCertificate(from fileURL: URL) async throws -> CertificateRecord
+    func importCertificate(from fileURL: URL, password: String? = nil) async throws -> CertificateRecord
 
     /// 导出一张证书为 .p12 文件。
     ///

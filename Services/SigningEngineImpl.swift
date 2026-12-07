@@ -119,8 +119,8 @@ public final class SigningEngineImpl: SigningEngine, Sendable {
     }
 
     /// 从一个 .p12 文件导入证书，并设为活动证书。
-    public func importCertificate(from fileURL: URL) async throws -> CertificateStatus {
-        let record = try await certificateService.importCertificate(from: fileURL)
+    public func importCertificate(from fileURL: URL, password: String? = nil) async throws -> CertificateStatus {
+        let record = try await certificateService.importCertificate(from: fileURL, password: password)
         let now = Date()
         let isValid = !record.isRevoked && (record.expiryDate == nil || record.expiryDate! > now)
         let daysRemaining = record.expiryDate.map { max(0, Calendar.current.dateComponents([.day], from: now, to: $0).day ?? 0) }

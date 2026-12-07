@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
 // MARK: - CategoryDetailView（设置详情，动态单屏，14 分类）
 //
@@ -132,6 +133,10 @@ final class CategoryDetailViewModel: ObservableObject {
     @Published var jitSelection: Int = 0
     @Published var showHealth: Bool = false
     @Published var showHistory: Bool = false
+    /// 账户页真实数据：团队 ID（无团队信息时为 nil）与已导入证书数
+    ///（nil = 证书服务未接线或尚未查询）。
+    @Published var accountTeamID: String? = nil
+    @Published var accountCertCount: Int? = nil
 
     func binding(_ key: String, defaultValue: Bool = false) -> Binding<Bool> {
         Binding(
@@ -139,12 +144,36 @@ final class CategoryDetailViewModel: ObservableObject {
             set: { self.toggles[key] = $0 }
         )
     }
+
+    /// 加载账户页数据：已导入证书数与团队 ID（真实值，无数据时不填）。
+    ///
+    /// 证书服务未接线时直接返回，账户页保持空态。
+    @MainActor
+    func loadAccount(certificateService: (any CertificateService)?) async {
+        guard let certificateService else { return }
+        do {
+            let certificates = try await certificateService.listCertificates()
+            accountCertCount = certificates.count
+            accountTeamID = certificates.compactMap(\.teamIdentifier).first
+        } catch {
+            // 查询失败不填假数据：账户页保持空态。
+        }
+    }
 }
 
 struct CategoryDetailView: View {
     let kind: CategoryDetailKind
     @StateObject private var viewModel = CategoryDetailViewModel()
     @Environment(\.dismiss) private var dismiss
+
+    private let certificateService: (any CertificateService)?
+
+    /// 创建设置详情视图。证书服务为可选注入（Wave 7 接线真实服务），
+    /// 供证书页与账户页使用；未注入时相关页显示真实空态。
+    init(kind: CategoryDetailKind, certificateService: (any CertificateService)? = nil) {
+        self.kind = kind
+        self.certificateService = certificateService
+    }
 
     var body: some View {
         ScrollView {
@@ -171,6 +200,11 @@ struct CategoryDetailView: View {
         .navigationDestination(isPresented: $viewModel.showHistory) {
             HistoryView()
         }
+        .task {
+            if kind == .account {
+                await viewModel.loadAccount(certificateService: certificateService)
+            }
+        }
     }
 
     // MARK: - 各分类内容（边界以 SCREEN_INVENTORY §4 为准）
@@ -196,16 +230,32 @@ struct CategoryDetailView: View {
     }
 
     // MARK: 4.1 证书
+    //
+    // 真实接线（Wave 6）：证书列表 / 导入 / 设为活动 / 删除 / 刷新均接
+    // 证书服务（`CertManagementSection`）；证书服务未接线时保留原 disabled
+    // 行 + 门控说明，不填演示数据。“不签名新App”开关与免 JIT 诊断行
+    // 保持原样（前者为本地 UI 态，后者无服务）。
 
     private var certContent: some View {
         Group {
-            AppGroupCard {
-                AppListRow(title: LS("cat.cert.delete"), style: .danger, trailing: .none, isDisabled: true, showsDivider: true)
-                AppListRow(title: LS("cat.cert.refresh"), style: .link, trailing: .none, isDisabled: true, showsDivider: true)
-                AppListRow(title: LS("cat.cert.jitless.diagnose"), trailing: .none, pending: true, showsDivider: true)
-                AppListRow(title: LS("cat.cert.no.sign.new"), trailing: .toggle(viewModel.binding("cert.noSignNew")))
+            if certificateService != nil {
+                CertManagementSection(certificateService: certificateService)
+            } else {
+                AppGroupCard {
+                    AppListRow(title: LS("cat.cert.delete"), style: .danger, trailing: .none, isDisabled: true, showsDivider: true)
+                    AppListRow(title: LS("cat.cert.refresh"), style: .link, trailing: .none, isDisabled: true, showsDivider: true)
+                    AppListRow(title: LS("cat.cert.jitless.diagnose"), trailing: .none, pending: true, showsDivider: true)
+                    AppListRow(title: LS("cat.cert.no.sign.new"), trailing: .toggle(viewModel.binding("cert.noSignNew")))
+                }
+                AppFootnote(LS("cat.cert.gate.note"))
             }
-            AppFootnote(LS("cat.cert.gate.note"))
+            if certificateService != nil {
+                AppGroupCard {
+                    AppListRow(title: LS("cat.cert.jitless.diagnose"), trailing: .none, pending: true, showsDivider: true)
+                    AppListRow(title: LS("cat.cert.no.sign.new"), trailing: .toggle(viewModel.binding("cert.noSignNew")))
+                }
+                .padding(.top, 12)
+            }
             AppFootnote(LS("cat.cert.footnote"))
         }
     }
@@ -348,14 +398,34 @@ struct CategoryDetailView: View {
     }
 
     // MARK: 4.9 账户（第 10 逻辑屏；账户信息为业务数据，Phase 1 不填演示值）
+    //
+    // 真实接线（Wave 6）：证书服务已接线时显示真实的团队 ID 与已导入
+    // 证书数；未接线或查询失败时保持原空态。登录 / 登出无会话服务，
+    // 仍为禁用态 + 门控说明，不假装已登录。
 
     private var accountContent: some View {
         Group {
-            AppEmptyState(
-                title: LS("cat.account.empty.title"),
-                detail: LS("cat.account.empty.detail"),
-                featureRef: "FEATURE_INVENTORY §1 · 账号状态行（名称/团队/邮箱/类型）与账号验证提示"
-            )
+            if let certCount = viewModel.accountCertCount {
+                AppGroupCard {
+                    AppListRow(
+                        title: LS("cat.account.team"),
+                        style: .keyValue,
+                        trailing: .value(viewModel.accountTeamID ?? "—"),
+                        showsDivider: true
+                    )
+                    AppListRow(
+                        title: LS("cat.account.certificates"),
+                        style: .keyValue,
+                        trailing: .value(LS("cert.list.count").replacingOccurrences(of: "%lld", with: "\(certCount)"))
+                    )
+                }
+            } else {
+                AppEmptyState(
+                    title: LS("cat.account.empty.title"),
+                    detail: LS("cat.account.empty.detail"),
+                    featureRef: "FEATURE_INVENTORY §1 · 账号状态行（名称/团队/邮箱/类型）与账号验证提示"
+                )
+            }
             AppGroupCard {
                 AppListRow(title: LS("cat.account.verify"), trailing: .none, pending: true, showsDivider: true)
                 AppListRow(title: LS("cat.account.signout"), style: .danger, trailing: .none, isDisabled: true)
@@ -449,5 +519,250 @@ struct CategoryDetailView: View {
             }
             AppFootnote(LS("cat.diag.footnote"))
         }
+    }
+}
+
+// MARK: - 证书管理（设置 · 证书分类的真实接线，Wave 6）
+//
+// 证书列表 / 导入 / 设为活动 / 删除 / 刷新均接证书服务；
+// 导入 .p12 时弹出密码框（SecureField），密码只在本次导入调用期间持有，
+// 不做任何持久化。删除只删活动证书，且须经确认框确认。
+// 证书服务未接线时本组件不被渲染（见 certContent），不填演示数据。
+
+final class CertManagementViewModel: ObservableObject {
+    /// 本地证书列表（真实值）。
+    @Published var certificates: [CertificateRecord] = []
+    /// 是否正在加载列表。
+    @Published var isLoading: Bool = false
+    /// 操作失败时的真实错误说明；nil 表示未失败。
+    @Published var errorMessage: String? = nil
+    /// 是否展示失败弹窗。
+    @Published var showError: Bool = false
+    /// 是否展示文件选择器（导入 .p12）。
+    @Published var showImporter: Bool = false
+    /// 待输入密码的证书文件；非 nil 时弹出密码框。
+    @Published var passwordPromptURL: URL? = nil
+    /// 用户输入的 .p12 密码（仅本次导入调用期间持有，不持久化）。
+    @Published var certPassword: String = ""
+    /// 待删除的证书（活动证书）；非 nil 时弹出删除确认框。
+    @Published var certToDelete: CertificateRecord? = nil
+
+    /// 当前活动证书；nil 表示无活动证书。
+    var activeCertificate: CertificateRecord? {
+        certificates.first(where: { $0.isActive })
+    }
+
+    /// 刷新证书列表。
+    @MainActor
+    func load(certificateService: (any CertificateService)?) async {
+        guard let certificateService else { return }
+        isLoading = true
+        do {
+            certificates = try await certificateService.listCertificates()
+        } catch {
+            fail(with: error)
+        }
+        isLoading = false
+    }
+
+    /// 把一张证书设为活动证书，成功后重读列表。
+    @MainActor
+    func setActive(
+        certificateID: String,
+        certificateService: (any CertificateService)?
+    ) async {
+        guard let certificateService else { return }
+        do {
+            try await certificateService.setActiveCertificate(certificateID: certificateID)
+            await load(certificateService: certificateService)
+        } catch {
+            fail(with: error)
+        }
+    }
+
+    /// 导入一张证书（.p12 解析 / 保存 / 设为活动证书），成功后重读列表。
+    ///
+    /// `password` 为空串时传 nil（只尝试空密码，与旧行为一致）。
+    @MainActor
+    func importCertificate(
+        fileURL: URL,
+        password: String?,
+        certificateService: (any CertificateService)?
+    ) async {
+        guard let certificateService else { return }
+        let didStartAccessing = fileURL.startAccessingSecurityScopedResource()
+        defer {
+            if didStartAccessing { fileURL.stopAccessingSecurityScopedResource() }
+        }
+        do {
+            _ = try await certificateService.importCertificate(
+                from: fileURL,
+                password: password?.isEmpty == true ? nil : password
+            )
+            await load(certificateService: certificateService)
+        } catch {
+            fail(with: error)
+        }
+    }
+
+    /// 删除活动证书，成功后重读列表。
+    @MainActor
+    func deleteActive(certificateService: (any CertificateService)?) async {
+        guard let certificateService, let active = activeCertificate else { return }
+        do {
+            try await certificateService.deleteCertificate(certificateID: active.id)
+            certToDelete = nil
+            await load(certificateService: certificateService)
+        } catch {
+            fail(with: error)
+        }
+    }
+
+    private func fail(with error: Error) {
+        errorMessage = error.localizedDescription
+        showError = true
+    }
+}
+
+struct CertManagementSection: View {
+    @StateObject private var viewModel = CertManagementViewModel()
+
+    private let certificateService: (any CertificateService)?
+
+    init(certificateService: (any CertificateService)?) {
+        self.certificateService = certificateService
+    }
+
+    var body: some View {
+        Group {
+            if viewModel.isLoading && viewModel.certificates.isEmpty {
+                ProgressView()
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 20)
+            } else if viewModel.certificates.isEmpty {
+                AppEmptyState(
+                    title: LS("cert.empty.title"),
+                    detail: LS("cert.empty.detail")
+                )
+            } else {
+                AppGroupCard {
+                    ForEach(Array(viewModel.certificates.enumerated()), id: \.element.id) { index, cert in
+                        AppListRow(
+                            title: cert.name ?? cert.id,
+                            subtitle: expiryText(for: cert),
+                            trailing: .check(cert.isActive),
+                            showsDivider: index < viewModel.certificates.count - 1
+                        ) {
+                            Task {
+                                await viewModel.setActive(
+                                    certificateID: cert.id,
+                                    certificateService: certificateService
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+            AppGroupCard {
+                AppListRow(title: LS("cert.import.title"), style: .link, trailing: .none, showsDivider: true) {
+                    viewModel.showImporter = true
+                }
+                AppListRow(title: LS("cert.list.refresh"), style: .link, trailing: .none, showsDivider: true) {
+                    Task {
+                        await viewModel.load(certificateService: certificateService)
+                    }
+                }
+                AppListRow(
+                    title: LS("cat.cert.delete"),
+                    style: .danger,
+                    trailing: .none,
+                    isDisabled: viewModel.activeCertificate == nil
+                ) {
+                    viewModel.certToDelete = viewModel.activeCertificate
+                }
+            }
+            .padding(.top, 12)
+            AppFootnote(
+                LS("cert.list.count").replacingOccurrences(of: "%lld", with: "\(viewModel.certificates.count)")
+            )
+        }
+        .task {
+            await viewModel.load(certificateService: certificateService)
+        }
+        .fileImporter(
+            isPresented: $viewModel.showImporter,
+            allowedContentTypes: [UTType(filenameExtension: "p12") ?? .data],
+            allowsMultipleSelection: false
+        ) { result in
+            switch result {
+            case .success(let urls):
+                guard let url = urls.first else { return }
+                viewModel.certPassword = ""
+                viewModel.passwordPromptURL = url
+            case .failure(let error):
+                viewModel.errorMessage = error.localizedDescription
+                viewModel.showError = true
+            }
+        }
+        .alert(
+            LS("cert.import.password.title"),
+            isPresented: Binding(
+                get: { viewModel.passwordPromptURL != nil },
+                set: { if !$0 { viewModel.passwordPromptURL = nil } }
+            ),
+            presenting: viewModel.passwordPromptURL
+        ) { fileURL in
+            SecureField(LS("cert.import.password.placeholder"), text: $viewModel.certPassword)
+            Button(LS("cert.import.password.import")) {
+                let password = viewModel.certPassword
+                viewModel.certPassword = ""
+                viewModel.passwordPromptURL = nil
+                Task {
+                    await viewModel.importCertificate(
+                        fileURL: fileURL,
+                        password: password,
+                        certificateService: certificateService
+                    )
+                }
+            }
+            Button(LS("common.cancel"), role: .cancel) {
+                viewModel.certPassword = ""
+            }
+        } message: { _ in
+            Text(LS("cert.import.password.message"))
+        }
+        .appConfirmationDialog(
+            title: LS("cert.delete.confirm.title"),
+            isPresented: Binding(
+                get: { viewModel.certToDelete != nil },
+                set: { if !$0 { viewModel.certToDelete = nil } }
+            ),
+            message: LS("cert.delete.confirm.message"),
+            actions: [
+                AppAlertAction(title: LS("cert.delete.confirm.button"), role: .destructive) {
+                    Task {
+                        await viewModel.deleteActive(certificateService: certificateService)
+                    }
+                },
+                AppAlertAction(title: LS("common.cancel"), role: .cancel) {
+                    viewModel.certToDelete = nil
+                },
+            ]
+        )
+        .appAlert(
+            title: LS("cert.error.title"),
+            isPresented: $viewModel.showError,
+            message: viewModel.errorMessage
+        )
+    }
+
+    /// 证书行副标题：真实到期日（已过期 / 无到期日均如实展示）。
+    private func expiryText(for cert: CertificateRecord) -> String? {
+        guard let expiry = cert.expiryDate else { return LS("cert.row.no.expiry") }
+        if expiry <= Date() { return LS("cert.row.expired") }
+        return LS("cert.row.expiry").replacingOccurrences(
+            of: "%@",
+            with: expiry.formatted(date: .abbreviated, time: .omitted)
+        )
     }
 }

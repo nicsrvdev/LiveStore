@@ -151,23 +151,27 @@ public final class CertificateServiceImpl: CertificateService, @unchecked Sendab
 
     /// 导入一张证书（.p12 解析 / 保存 / 设为活动证书）。
     ///
-    /// 只支持无密码的 .p12 文件（本接口没有密码入参）；受密码保护的
-    /// 文件会明确失败。导入后原样存入 Keychain，密码记为空字符串。
-    public func importCertificate(from fileURL: URL) async throws -> CertificateRecord {
+    /// `password` 为 nil 时只尝试空密码；受密码保护的文件须传入正确密码。
+    /// 导入后原样存入 Keychain，密码随证书一起存入 Keychain（无密码时记
+    /// 空字符串），绝不写入 UserDefaults。
+    public func importCertificate(from fileURL: URL, password: String? = nil) async throws -> CertificateRecord {
         let p12Data: Data
         do {
             p12Data = try Data(contentsOf: fileURL)
         } catch {
             throw AppError.signing(reason: "无法读取证书文件：\(fileURL.lastPathComponent)。")
         }
-        let parsed = try await adapter.parseCertificate(p12Data: p12Data)
+        let effectivePassword = password ?? ""
+        let parsed = try await adapter.parseCertificate(p12Data: p12Data, password: effectivePassword)
         guard let serial = parsed.serialNumber, !serial.isEmpty else {
             throw AppError.signing(reason: "无法从该 .p12 文件中读取证书序列号。")
         }
-        try await store.saveCertificate(p12Data: p12Data, password: "", identifier: serial)
+        // 存入 Keychain 的密码必须是该 P12 的真实密码，否则后续取回
+        // 密钥时会解析失败；无密码导入时记空字符串（与旧行为一致）。
+        try await store.saveCertificate(p12Data: p12Data, password: effectivePassword, identifier: serial)
         activeCertificateIdentifier = serial
 
-        let keyStore = try? KeyStore(p12Data: p12Data, password: "")
+        let keyStore = try? KeyStore(p12Data: p12Data, password: effectivePassword)
         let name = keyStore?.certificate.commonName ?? keyStore?.certificate.subjectSummary
         logger.debug("已导入证书并设为活动：\(serial)", category: .signing)
         return CertificateRecord(
