@@ -378,8 +378,10 @@ final class InstallationTests: XCTestCase {
         try JSONSerialization.data(withJSONObject: json).write(to: fileURL)
 
         let reloaded = PersistentTaskManager(directory: dir)
-        XCTAssertNil(await reloaded.task(id: oldTask.id), "8 天前已完成的任务应被清理")
-        XCTAssertNotNil(await reloaded.task(id: recentTask.id), "刚完成的任务应保留")
+        let oldTaskReloaded = await reloaded.task(id: oldTask.id)
+        XCTAssertNil(oldTaskReloaded, "8 天前已完成的任务应被清理")
+        let recentTaskReloaded = await reloaded.task(id: recentTask.id)
+        XCTAssertNotNil(recentTaskReloaded, "刚完成的任务应保留")
     }
 
     // MARK: - 辅助

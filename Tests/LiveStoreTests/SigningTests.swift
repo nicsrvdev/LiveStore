@@ -64,13 +64,18 @@ final class SigningTests: XCTestCase {
 
         try await store.saveCertificate(p12Data: Data("first".utf8), password: "one", identifier: identifier)
         try await store.saveCertificate(p12Data: Data("second".utf8), password: "two", identifier: identifier)
-        XCTAssertEqual(try await store.loadCertificate(identifier: identifier), Data("second".utf8))
-        XCTAssertEqual(try await store.loadCertificatePassword(identifier: identifier), "two")
+        let loadedData = try await store.loadCertificate(identifier: identifier)
+        XCTAssertEqual(loadedData, Data("second".utf8))
+        let loadedPassword = try await store.loadCertificatePassword(identifier: identifier)
+        XCTAssertEqual(loadedPassword, "two")
     }
 
     func testKeychainStoreLoadUnknownIdentifierThrowsStorageError() async {
         let store = makeStore()
-        await XCTAssertThrowsError(try await store.loadCertificate(identifier: "no-such-\(UUID().uuidString)")) { error in
+        do {
+            _ = try await store.loadCertificate(identifier: "no-such-\(UUID().uuidString)")
+            XCTFail("应抛出 AppError，实际未抛出")
+        } catch {
             guard let appError = error as? AppError else {
                 XCTFail("应抛出 AppError，实际为 \(error)")
                 return
@@ -89,7 +94,10 @@ final class SigningTests: XCTestCase {
 
     func testAdapterParseInvalidP12ThrowsSigningError() async {
         let adapter = makeAdapter(store: makeStore())
-        await XCTAssertThrowsError(try await adapter.parseCertificate(p12Data: Data("not-a-p12".utf8))) { error in
+        do {
+            _ = try await adapter.parseCertificate(p12Data: Data("not-a-p12".utf8))
+            XCTFail("应抛出 AppError，实际未抛出")
+        } catch {
             guard let appError = error as? AppError else {
                 XCTFail("应抛出 AppError，实际为 \(error)")
                 return
@@ -100,9 +108,10 @@ final class SigningTests: XCTestCase {
 
     func testAdapterValidateUnknownCertificateThrows() async {
         let adapter = makeAdapter(store: makeStore())
-        await XCTAssertThrowsError(
-            try await adapter.validateCertificate(certificateIdentifier: "no-such-\(UUID().uuidString)")
-        ) { error in
+        do {
+            _ = try await adapter.validateCertificate(certificateIdentifier: "no-such-\(UUID().uuidString)")
+            XCTFail("应抛出错误，实际未抛出")
+        } catch {
             XCTAssertTrue(error is AppError)
         }
     }
@@ -112,7 +121,10 @@ final class SigningTests: XCTestCase {
     func testCertificateServiceGenerateWithoutSessionThrows() async {
         let store = makeStore()
         let service = makeCertificateService(store: store, adapter: makeAdapter(store: store))
-        await XCTAssertThrowsError(try await service.generateCertificate()) { error in
+        do {
+            _ = try await service.generateCertificate()
+            XCTFail("应抛出 AppError，实际未抛出")
+        } catch {
             guard let appError = error as? AppError else {
                 XCTFail("应抛出 AppError，实际为 \(error)")
                 return
@@ -125,7 +137,10 @@ final class SigningTests: XCTestCase {
     func testCertificateServiceRevokeWithoutSessionThrows() async {
         let store = makeStore()
         let service = makeCertificateService(store: store, adapter: makeAdapter(store: store))
-        await XCTAssertThrowsError(try await service.revokeCertificate(certificateID: "no-such")) { error in
+        do {
+            _ = try await service.revokeCertificate(certificateID: "no-such")
+            XCTFail("应抛出错误，实际未抛出")
+        } catch {
             XCTAssertTrue(error is AppError)
         }
     }
@@ -133,9 +148,10 @@ final class SigningTests: XCTestCase {
     func testCertificateServiceSetActiveUnknownThrows() async {
         let store = makeStore()
         let service = makeCertificateService(store: store, adapter: makeAdapter(store: store))
-        await XCTAssertThrowsError(
-            try await service.setActiveCertificate(certificateID: "no-such-\(UUID().uuidString)")
-        ) { error in
+        do {
+            _ = try await service.setActiveCertificate(certificateID: "no-such-\(UUID().uuidString)")
+            XCTFail("应抛出错误，实际未抛出")
+        } catch {
             XCTAssertTrue(error is AppError)
         }
     }
@@ -143,9 +159,10 @@ final class SigningTests: XCTestCase {
     func testCertificateServiceStatusUnknownThrows() async {
         let store = makeStore()
         let service = makeCertificateService(store: store, adapter: makeAdapter(store: store))
-        await XCTAssertThrowsError(
-            try await service.certificateStatus(certificateID: "no-such-\(UUID().uuidString)")
-        ) { error in
+        do {
+            _ = try await service.certificateStatus(certificateID: "no-such-\(UUID().uuidString)")
+            XCTFail("应抛出错误，实际未抛出")
+        } catch {
             XCTAssertTrue(error is AppError)
         }
     }
@@ -153,9 +170,10 @@ final class SigningTests: XCTestCase {
     func testCertificateServiceExportUnknownThrows() async {
         let store = makeStore()
         let service = makeCertificateService(store: store, adapter: makeAdapter(store: store))
-        await XCTAssertThrowsError(
-            try await service.exportCertificate(certificateID: "no-such-\(UUID().uuidString)")
-        ) { error in
+        do {
+            _ = try await service.exportCertificate(certificateID: "no-such-\(UUID().uuidString)")
+            XCTFail("应抛出错误，实际未抛出")
+        } catch {
             XCTAssertTrue(error is AppError)
         }
     }
@@ -180,7 +198,10 @@ final class SigningTests: XCTestCase {
         )
         let missing = FileManager.default.temporaryDirectory
             .appendingPathComponent("missing-\(UUID().uuidString).ipa")
-        await XCTAssertThrowsError(try await engine.signIPA(input: missing, options: SigningOptions())) { error in
+        do {
+            _ = try await engine.signIPA(input: missing, options: SigningOptions())
+            XCTFail("应抛出错误，实际未抛出")
+        } catch {
             XCTAssertTrue(error is AppError)
         }
     }
@@ -196,7 +217,10 @@ final class SigningTests: XCTestCase {
             .appendingPathComponent("dummy-\(UUID().uuidString).txt")
         try Data("dummy".utf8).write(to: fileURL)
         defer { try? FileManager.default.removeItem(at: fileURL) }
-        await XCTAssertThrowsError(try await engine.signIPA(input: fileURL, options: SigningOptions())) { error in
+        do {
+            _ = try await engine.signIPA(input: fileURL, options: SigningOptions())
+            XCTFail("应抛出 AppError，实际未抛出")
+        } catch {
             guard let appError = error as? AppError else {
                 XCTFail("应抛出 AppError，实际为 \(error)")
                 return
@@ -219,7 +243,10 @@ final class SigningTests: XCTestCase {
             activeIdentifierDefaults: testDefaults
         )
         let engine = SigningEngineImpl(certificateService: service, adapter: adapter)
-        await XCTAssertThrowsError(try await engine.validateCertificate()) { error in
+        do {
+            _ = try await engine.validateCertificate()
+            XCTFail("应抛出错误，实际未抛出")
+        } catch {
             XCTAssertTrue(error is AppError)
         }
     }
