@@ -273,6 +273,15 @@ public actor InstallationServiceImpl: InstallationService {
     /// 开关已清掉，引擎只做签名本身。
     /// 注意：Guest 安装不走 sign 阶段（见 `install(_:)`），这些开关只对
     /// ID 签名安装生效。
+    /// Info.plist 改写（Wave 6）：`customizeInfoPlist` 为 true 且请求携带了
+    /// `newBundleIdentifier` / `displayName` 时，把改写内容写进解包出的
+    /// .app（见 `applyInfoPlistCustomization`）；只开开关、不带改写内容
+    /// 时仍报精确错误。
+    /// Entitlements 改写未落地：旧流程把自定义 Entitlements 合并进签名器
+    /// 的描述文件派生 Entitlements，新适配器没有外部 Entitlements 注入
+    /// 入口（`SideSignAdapterImpl.signAppBundle` 收到外部数据即抛错），
+    /// 合并语义无法在不猜测的前提下复现，故 `customizeEntitlements`
+    /// 仍按旧行为报精确错误。
     public func sign(ipaURL: URL, options: SigningOptions) async throws -> URL {
         guard options.customizeInfoPlist || options.customizeEntitlements
                 || options.removeAppExtensions || options.replaceAppIcon else {
@@ -280,7 +289,7 @@ public actor InstallationServiceImpl: InstallationService {
         }
         // 先校验能否兑现：缺数据的开关直接报精确错误，不动包体；
         // 绝不把引擎的 throw 当作用户看到的结果。
-        if options.customizeInfoPlist {
+        if options.customizeInfoPlist && options.newBundleIdentifier == nil && options.displayName == nil {
             throw AppError.validation(reason: "改写 Info.plist 需要新的 Bundle ID / 显示名称，但本次签名请求未携带这些值（SigningOptions 只有开关，没有改写内容）。请在请求中提供改写内容后再试。")
         }
         if options.customizeEntitlements {
@@ -296,6 +305,9 @@ public actor InstallationServiceImpl: InstallationService {
             throw AppError.storage(reason: "解压 IPA 失败：\(error.localizedDescription)")
         }
         let appURL = try findSingleAppBundle(in: extractDir)
+        if options.customizeInfoPlist {
+            try applyInfoPlistCustomization(to: appURL, options: options)
+        }
         if options.removeAppExtensions {
             try removeAppExtensions(from: appURL)
         }
@@ -365,8 +377,89 @@ public actor InstallationServiceImpl: InstallationService {
               let manifest = NSMutableDictionary(contentsOf: manifestURL),
               let paths = manifest["SinfReplicationPaths"] as? [String] else { return }
         manifest["SinfReplicationPaths"] = paths.filter { !$0.hasPrefix("PlugIns/") }
-        guard manifest.write(to: manifestURL) else {
+        do {
+            try manifest.write(to: manifestURL)
+        } catch {
             throw AppError.storage(reason: "无法更新 SC_Info/Manifest.plist")
+        }
+    }
+
+    /// 把 SigningOptions 的改写内容写进已解包的 .app（Info.plist 改写）。
+    ///
+    /// 语义与旧流程 ResignAppOperation.prepare 一致：CFBundleIdentifier 取
+    /// 新值；BGTaskSchedulerPermittedIdentifiers 中属于旧 Bundle ID 前缀的
+    /// 条目同步改写；显示名称只写 CFBundleDisplayName。
+    /// Bundle ID 改变后旧的 embedded.mobileprovision 失效：主包与各扩展的
+    /// 旧描述文件一并删除，签名引擎会按新 Bundle ID 从门户取新的描述文件
+    ///（无门户会话时签名阶段明确报错，不用错配的旧描述文件静默签名）。
+    /// 扩展（PlugIns/*.appex）的 Bundle ID 按同一前缀规则改写。
+    private func applyInfoPlistCustomization(to appURL: URL, options: SigningOptions) throws {
+        let infoPlistURL = appURL.appendingPathComponent("Info.plist")
+        guard let plist = NSMutableDictionary(contentsOf: infoPlistURL) else {
+            throw AppError.validation(reason: "改写 Info.plist 失败：无法读取 \(appURL.lastPathComponent)/Info.plist。")
+        }
+        guard let originalBundleID = plist["CFBundleIdentifier"] as? String, !originalBundleID.isEmpty else {
+            throw AppError.validation(reason: "改写 Info.plist 失败：应用缺少 CFBundleIdentifier。")
+        }
+        if let newBundleID = options.newBundleIdentifier {
+            try validateBundleID(newBundleID)
+            plist["CFBundleIdentifier"] = newBundleID
+            rewriteTaskSchedulerIdentifiers(in: plist, from: originalBundleID, to: newBundleID)
+        }
+        if let displayName = options.displayName, !displayName.isEmpty {
+            plist["CFBundleDisplayName"] = displayName
+        }
+        guard plist.write(to: infoPlistURL) else {
+            throw AppError.storage(reason: "改写 Info.plist 失败：无法写回 \(appURL.lastPathComponent)/Info.plist。")
+        }
+        guard let newBundleID = options.newBundleIdentifier else { return }
+        removeEmbeddedProvisioningProfile(from: appURL)
+        try rewriteExtensionBundleIDs(in: appURL, from: originalBundleID, to: newBundleID)
+    }
+
+    /// 改写 Info.plist 字典中的 BGTaskSchedulerPermittedIdentifiers：
+    /// 与旧 Bundle ID 相等或以旧 Bundle ID 开头的条目改写为新前缀，
+    /// 其余条目不动（与旧流程 ResignAppOperation 一致）。
+    private func rewriteTaskSchedulerIdentifiers(in plist: NSMutableDictionary, from oldID: String, to newID: String) {
+        guard let taskIDs = plist["BGTaskSchedulerPermittedIdentifiers"] as? [String] else { return }
+        plist["BGTaskSchedulerPermittedIdentifiers"] = taskIDs.map { taskID in
+            if taskID == oldID || taskID.hasPrefix(oldID + ".") {
+                return newID + taskID.dropFirst(oldID.count)
+            }
+            return taskID
+        }
+    }
+
+    /// 删除一个包内失效的 embedded.mobileprovision（不存在时不报错）。
+    private func removeEmbeddedProvisioningProfile(from bundleURL: URL) {
+        try? FileManager.default.removeItem(at: bundleURL.appendingPathComponent("embedded.mobileprovision"))
+    }
+
+    /// 改写各扩展的 Bundle ID：PlugIns/*.appex 的 CFBundleIdentifier 中
+    /// 以旧主 Bundle ID 为前缀的部分替换为新 Bundle ID，并同步改写其
+    /// BGTaskSchedulerPermittedIdentifiers、删除其旧描述文件；
+    /// 不属于该前缀的扩展不动。
+    private func rewriteExtensionBundleIDs(in appURL: URL, from oldID: String, to newID: String) throws {
+        let plugInsDir = appURL.appendingPathComponent("PlugIns", isDirectory: true)
+        guard FileManager.default.fileExists(atPath: plugInsDir.path) else { return }
+        let extensionURLs: [URL]
+        do {
+            extensionURLs = try FileManager.default.contentsOfDirectory(at: plugInsDir, includingPropertiesForKeys: nil)
+                .filter { $0.pathExtension == "appex" }
+        } catch {
+            throw AppError.storage(reason: "无法列出应用扩展：\(error.localizedDescription)")
+        }
+        for extensionURL in extensionURLs {
+            let infoPlistURL = extensionURL.appendingPathComponent("Info.plist")
+            guard let plist = NSMutableDictionary(contentsOf: infoPlistURL),
+                  let extBundleID = plist["CFBundleIdentifier"] as? String,
+                  extBundleID == oldID || extBundleID.hasPrefix(oldID + ".") else { continue }
+            plist["CFBundleIdentifier"] = newID + extBundleID.dropFirst(oldID.count)
+            rewriteTaskSchedulerIdentifiers(in: plist, from: oldID, to: newID)
+            guard plist.write(to: infoPlistURL) else {
+                throw AppError.storage(reason: "改写扩展 Info.plist 失败：无法写回 \(extensionURL.lastPathComponent)/Info.plist。")
+            }
+            removeEmbeddedProvisioningProfile(from: extensionURL)
         }
     }
 
@@ -516,7 +609,13 @@ public actor InstallationServiceImpl: InstallationService {
         try validateBundleID(bundleID)
         // 分步驱动时若没有管线任务，为本次记录新建一个任务，保证
         // InstallationRecord.taskIdentifier 始终对应一个真实任务。
-        let taskID = activeTaskID ?? (await taskManager.submit(type: .install)).id
+        // 注意：`??` 右侧是 autoclosure，不能在里面 `await`，先把 await 提出来。
+        let taskID: UUID
+        if let activeTaskID {
+            taskID = activeTaskID
+        } else {
+            taskID = (await taskManager.submit(type: .install)).id
+        }
         let target = activeRequest?.target ?? inferredTarget(bundleID: bundleID)
         let record = InstallationRecord(
             taskIdentifier: taskID.uuidString,

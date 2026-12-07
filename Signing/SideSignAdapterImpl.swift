@@ -12,13 +12,17 @@ import SideSign
 /// 门户会话：一次 DeveloperPortal 调用需要的会话与团队。
 ///
 /// 由账号模块提供（Wave 6/7 接线）；本层只消费，不负责登录与刷新。
+/// 注意：`Team` / `AppID` / `Session` 必须写 `SideSign.` 前缀——
+/// 应用自身的 Core Data 模型里也有同名的 `Team` / `AppID` 实体
+/// （`LiveStore.Team` 是 NSManagedObject），不加前缀会解析到应用侧类型，
+/// 导致与 SideSign API 的类型不匹配。
 public struct PortalSession: Sendable {
     /// 已登录的 Apple 开发者账号会话。
-    public let session: Session
+    public let session: SideSign.Session
     /// 会话所属的开发团队。
-    public let team: Team
+    public let team: SideSign.Team
 
-    public init(session: Session, team: Team) {
+    public init(session: SideSign.Session, team: SideSign.Team) {
         self.session = session
         self.team = team
     }
@@ -92,7 +96,8 @@ public final class SideSignAdapterImpl: SideSignServiceProvider, Sendable {
 
         let signer = AppBundleSigner(team: team, keyStore: keyStore)
         do {
-            try await signer.signApp(at: appURL, provisioningProfiles: profiles, progress: nil)
+            // 不传 progress：用协议扩展提供的无进度重载，避免 `nil` 的上下文推断问题。
+            try await signer.signApp(at: appURL, provisioningProfiles: profiles)
         } catch {
             logger.debug("签名失败：\(error.localizedDescription)", category: .signing)
             throw mapError(error)
@@ -115,15 +120,15 @@ public final class SideSignAdapterImpl: SideSignServiceProvider, Sendable {
 
     /// 从 .p12 数据解析证书信息（不保存，只解析）。
     ///
-    /// 只尝试空密码：本接口没有密码入参；受密码保护的 P12 会明确失败，
-    /// 调用方需改用无密码导出的 P12 文件。
-    public func parseCertificate(p12Data: Data) async throws -> CertificateStatus {
+    /// 密码为 nil 时只尝试空密码（与旧行为一致）；密码错误时明确失败，
+    /// 不静默回落到空密码。
+    public func parseCertificate(p12Data: Data, password: String? = nil) async throws -> CertificateStatus {
         let extracted: (cert: Data, key: Data)
         do {
-            extracted = try PKCS12Parser.extract(p12Data, password: "")
+            extracted = try PKCS12Parser.extract(p12Data, password: password ?? "")
         } catch {
             logger.debug("解析 .p12 失败：\(error.localizedDescription)", category: .signing)
-            throw AppError.signing(reason: "无法解析该 .p12 文件：文件损坏，或受密码保护（请使用无密码导出的 .p12 文件）。")
+            throw AppError.signing(reason: "无法解析该 .p12 文件：文件损坏，或密码不正确（无密码的证书请留空密码）。")
         }
         guard let parsed = CertificateParser.parseCertificate(extracted.cert) else {
             throw AppError.signing(reason: "无法解析该 .p12 文件中的证书。")
@@ -200,7 +205,7 @@ public final class SideSignAdapterImpl: SideSignServiceProvider, Sendable {
     }
 
     /// 取回门户上的 App ID，没有则新建。
-    private func appID(for bundleIdentifier: String, name: String, portalSession: PortalSession) async throws -> AppID {
+    private func appID(for bundleIdentifier: String, name: String, portalSession: PortalSession) async throws -> SideSign.AppID {
         do {
             let existing = try await portal.fetchAppIDs(for: portalSession.team, session: portalSession.session)
             if let match = existing.first(where: { $0.bundleIdentifier == bundleIdentifier }) {
@@ -235,17 +240,17 @@ public final class SideSignAdapterImpl: SideSignServiceProvider, Sendable {
     ///
     /// 底层签名器实际只用团队标识改写钥匙串组前缀（且取自描述文件），
     /// 此处组装的 Team 主要用于携带团队身份；类型未知时填 `.unknown`。
-    private func resolveTeam(profiles: [ProvisioningProfile], portalSession: PortalSession?) -> Team {
+    private func resolveTeam(profiles: [ProvisioningProfile], portalSession: PortalSession?) -> SideSign.Team {
         if let portalSession {
             return portalSession.team
         }
         if let profile = profiles.first {
-            return Team(identifier: profile.teamIdentifier, name: profile.teamName, type: .unknown)
+            return SideSign.Team(identifier: profile.teamIdentifier, name: profile.teamName, type: .unknown)
         }
         if let teamIdentifier = configuration.lcCertificateTeamId, !teamIdentifier.isEmpty {
-            return Team(identifier: teamIdentifier, name: teamIdentifier, type: .unknown)
+            return SideSign.Team(identifier: teamIdentifier, name: teamIdentifier, type: .unknown)
         }
-        return Team(identifier: "", name: "", type: .unknown)
+        return SideSign.Team(identifier: "", name: "", type: .unknown)
     }
 
     // MARK: - 状态与错误映射

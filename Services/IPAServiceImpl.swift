@@ -72,7 +72,7 @@ public final class IPAServiceImpl: IPAService, @unchecked Sendable {
         guard let appURL = contents.first(where: { $0.pathExtension == "app" }) else {
             throw AppError.validation(reason: "IPA 内未找到 .app 包：\(ipaURL.lastPathComponent)")
         }
-        return try parseAppBundle(at: appURL)
+        return try await parseAppBundle(at: appURL)
     }
 
     public func parseAppBundle(at appURL: URL) async throws -> IPAMetadata {
