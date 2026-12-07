@@ -1,0 +1,172 @@
+# Phase 3 Plan — LiveContainer Runtime
+
+Status: Track A in progress (Waves 1–8); Wave L blocked on a user decision (litehook, see §1).
+Base: Phase 2 close-out, commit `6ed2fa9` (CI green). Repo: `nicsrvdev/LiveStore`, local `~/workspace/LiveStore-unified`, branch `main`.
+Guide: `~/workspace/goals/sideone-merged-lc-ss-app/refactor/phase0/` (audit, feature inventory, dependency map, risk register).
+Decisions: `refactor/DECISIONS.md` D-01–D-13 (+ D-13 amendment, see §5).
+
+## 1. Blocker — litehook (Wave L, needs user approval)
+
+The mature launch core (`LCBootstrap.m`, `LCMachOUtils.m`, `dyld_bypass_validation.m`,
+`Tweaks/Dyld.m`, `Tweaks/NSFileManager+GuestHooks.m`, `Tweaks/NSUserDefaults.m`,
+`Tweaks/SecItem.m`) imports `litehook` (`LiveContainer/litehook`, a git submodule of the
+base repo, `https://github.com/LiveContainer/litehook`). The base project's own CI fetches
+it with `actions/checkout submodules: recursive`; the local base clone has it empty, and no
+copy exists anywhere else in `~/workspace`. `fishhook` is NOT needed (zero references in
+the base; only a leftover `FISHHOOK_EXPORT` preprocessor define).
+
+Fetching litehook into this environment failed an execution-risk check: the fetched
+content can run code during ordinary processing. Do NOT clone, vendor, build, or test it
+from a fresh fetch without the user's explicit go-ahead. The compliant path (same as the
+base project's own setup) is to declare it as a git submodule in `nicsrvdev/LiveStore`
+(`.gitmodules` + CI workflow `submodules: recursive`) — that is a user decision, not a
+coordinator decision. It is flagged in the Phase 3 completion report.
+
+Consequences (honest, no workaround):
+- Guest launch on device (dlopen + jump to main), the dyld validation bypass, the exec-path
+  overwrite, and the LiveProcess extension process cannot be built until Wave L lands.
+- Track A therefore ships everything else with CI green and marks the launch core as
+  **not linked**: `RuntimeService.launchGuest` takes the classic path only as far as
+  signing + selection, then throws a clear `AppError.runtime` ("runtime core not linked")
+  instead of pretending success. The `selected` app-entry branch (Wave 2) records the
+  pending launch as a visible error state; it never silently shows the UI and swallows it.
+- Nothing in Track A stubs, mocks, or fakes the launch core (D-09 rule 3).
+
+## 2. Decisions (locked before implementation)
+
+1. **Vendor the mature cores, don't rewrite them (D-09 rule 7).** ObjC/C launch, hook,
+   and tweak-loader sources are vendored verbatim from `~/workspace/LiveStore-rename`
+   (HEAD `bba2709`), with only the boundary adaptations listed per wave. Swift runtime
+   files (`MultitaskManager.swift`, `LCDownloadStore.swift`, `CZFHostKeepAlive.swift`,
+   `LCFanQuickSwitch.swift`) are vendored with data-source rewiring only.
+2. **S2 (plaintext certificates):** `LCSharedUtils.certificatePassword` reads plaintext
+   UserDefaults in the base. The vendored copy (Wave L) MUST NOT keep that read: the
+   password comes only from the Phase 2 `KeychainCertificateStore` (D-10, single unified
+   Keychain store). `LCUtils.certificateData` / `setCertificatePassword:` (plaintext) are
+   NOT vendored at all; the new `signTweaks` equivalent reads cert presence from
+   `CertificateService`. Certificate export (FEATURE_INVENTORY §5, `pass.txt`) is NOT
+   implemented in Phase 3: a future export must never write a plaintext password file (S10).
+3. **S5 (keychain-group confusion):** already fixed in Phase 2 (`KeychainGroupRegistry`,
+   host-side mapping + HMAC). `LCContainerInfo.plist`'s `keychainGroupId` is a hint only;
+   container creation goes through the registry. Never trust the guest-writable file.
+4. **S1 (guest inherits host permissions):** architectural, unfixable (audit). No action;
+   do not claim isolation the architecture doesn't provide.
+5. **S8 (keep-alive default):** the audit suggests default OFF; the user kept the fork
+   behavior. Keep-alive default stays ON as in the base. Do not change it unilaterally.
+6. **S6 (hidden-app auth fail-open), S9 (install URL without confirmation):** not Phase 3
+   scope; do not silently change. Flagged as open items in the completion report.
+7. **JIT `.SideStore` enabler type dropped (derived from D-10, to confirm with the user
+   in the Phase 3 report):** the base's 7th `JITEnablerType` opens `sidestore://enable-jit`,
+   which has no handler in the unified app (no embedded SideStore). The function (enable
+   JIT) is preserved via the minimuxer debugserver path (`JITService` → `NetworkProvider`
+   seam, Phase 4); only the dead mechanism goes. Remaining types: SideJITServer,
+   StikJIT (+LC variant), JITStreamer-EB, StosDebug (+LC variant), built-in.
+8. **D-11 deferred to Phase 7** (sideload-vs-container choice UI + count query + Settings
+   switch). The install pipeline already branches on `InstallationTarget`; Phase 3 does
+   not build the prompt.
+9. **D-12: no data migration.** Phase 6 is cancelled. The new store starts empty; the
+   user reconfigures fresh. Do not reintroduce any legacy migration code.
+10. **No demo/fake data, no hardcoded fake state.** Every service method either does the
+    real work or throws a clear error. Device-only steps fail loudly when no device
+    connection is available (same seam rule as Phase 2 decision 2).
+
+## 3. i18n (D-13)
+
+- All NEW UI copy (labels, buttons, prompts, sheet titles) uses `String(localized:)` with
+  keys added to `UI/Strings/Localizable.xcstrings` in both `en` and `zh-Hans`. New
+  language = add a locale, never change code.
+- `AppError` reason strings follow the existing codebase convention (Chinese reasons,
+  same as every Phase 2 service, e.g. `KeychainGroupRegistry`): they are user-visible
+  via `localizedDescription` and are owned by the Phase 7 i18n pass along with the
+  existing ~300 lines. Do not invent a parallel error-localization system in Phase 3.
+- KNOWN GAP, DO NOT FIX IN PHASE 3: ~300 hardcoded Chinese lines already exist in
+  `Services/` / `Signing/` / `Core/` / `Runtime/` error-reason strings (they surface via
+  `localizedDescription` in error alerts). D-13's recorded claim ("no hardcoded Chinese
+  in Swift") was wrong (bad grep, 2026-12-08 05:10). The cleanup is the Phase 7 i18n
+  pass. Phase 3 adds no new hardcoded user-visible strings; ObjC vendored strings stay
+  as-is (runtime diagnostics, not UI copy).
+
+## 4. Waves (one commit + push + CI per wave)
+
+Track A — no litehook dependency; every wave must leave CI green.
+
+| Wave | Work | Owner files |
+|---|---|---|
+| 1 | `RuntimePaths` (LCPath layout via FileManager, no ObjC) + `ContainerServiceImpl` (guest scan from `LCAppInfo.plist`, container CRUD, `LCContainerInfo.plist` via registry) + tests | `Runtime/RuntimePaths.swift`, `Runtime/ContainerServiceImpl.swift`, `Tests/RuntimeTests.swift` |
+| 2 | `RuntimeServiceImpl` orchestration (sign via `SigningEngine` → select container → JIT/multitask/classic routing; classic + patch paths throw core-not-linked) + app-entry `selected` branch (interim visible error) + tests | `Runtime/RuntimeServiceImpl.swift`, `App/LiveStoreApp.swift`, `Tests/RuntimeTests.swift` |
+| 3 | `MultitaskServiceImpl` (vendored `MultitaskManager.swift`, window-mode persistence, stage open/close; LiveProcess-missing loud error) + fan state machine (3-stage, from `LCFanQuickSwitch.swift`, dock/pill behind protocols) + tests | `Runtime/MultitaskServiceImpl.swift`, `Runtime/MultitaskManager.swift`, `Runtime/FanQuickSwitch.swift`, `Tests/RuntimeTests.swift` |
+| 4 | `JITServiceImpl` (C helper `LiveStoreJITCheck` for the csops-based status; 6 enabler types; selection persistence; enable routing to the `NetworkProvider` seam with loud errors; diagnose checks that don't need `LCMachOUtils`) + tests | `Runtime/JITCheck.c`, `Runtime/JITCheck.h`, `Runtime/JITServiceImpl.swift`, `Tests/RuntimeTests.swift` |
+| 5 | Download engine (vendored `LCDownloadStore.swift` on `RuntimePaths` + `DownloadHelper` extracted + circle state/snap geometry incl. `lc.downloadCircle.*` persistence) + tests | `Runtime/LCDownloadStore.swift`, `Runtime/DownloadHelper.swift`, `Runtime/DownloadCircleState.swift`, `Tests/RuntimeTests.swift` |
+| 6 | Keep-alive (vendored `CZFHostKeepAlive.swift` on `RuntimePaths`/`MultitaskManager`; guest-module tweak signing deferred to Wave L with a note) + tests (state machine; no real audio in tests) | `Runtime/CZFHostKeepAlive.swift`, `Tests/RuntimeTests.swift` |
+| 7 | `TweakLoader` dylib target (new `PBXNativeTarget` + synced group + vendored 5 `.m` files + `CydiaSubstrate.framework` vendored with SHA-256 check + embed in app) + bundle-presence test | `Runtime/TweakLoader/` (new dir), `Resources/Frameworks/CydiaSubstrate.framework/`, `LiveStore.xcodeproj/project.pbxproj`, `Tests/RuntimeTests.swift` |
+| 8 | `RuntimeManagerStore` real impl + DI wiring (runtime/container/multitask/JIT) + `FEATURE_MAPPING.md` status updates + validate + CI green + Phase 3 report | `Features/RuntimeManager/RuntimeManagerStoreImpl.swift`, `App/DependencyContainer.swift`, `docs/FEATURE_MAPPING.md` |
+
+Wave L — blocked on litehook (see §1). One wave per bullet when unblocked; do not start
+before the user approves the submodule:
+- L1: vendor `LCBootstrap.m` (entry replaced by `LiveStoreRunGuestIfSelected`; the
+  `LiveContainerSwiftUI.framework` dlopen tail is dropped — the new app IS the UI),
+  `LCMachOUtils.m/.h`, `dyld_bypass_validation.m/.h`, `LCSharedUtils.m/.h`
+  (certificatePassword via Keychain, §2.2), `utils.m/.h`, `FoundationPrivate.h`,
+  `UIKitPrivate.h`, `Localization.m/.h`, `Tweaks/` litehook files; bridging header;
+  `litehook` submodule + workflow `submodules: recursive`.
+- L2: `LiveProcess` appex target (new `PBXNativeTarget` + `LiveProcess/Info.plist` +
+  entitlements + embed) + `LivePlugInServer.m` + multitask window hosting
+  (`DecoratedAppSceneViewController.m`, `MultitaskWindowManager`, `PiPManager.m`,
+  `LCStatusBarManager.m`, `UIKitHooks.m`, `VirtualWindowsHostView.m`).
+- L3: `LCAppInfo.m/.h` (guest model + patch/sign), `signTweaks` via `SigningEngine`,
+  JIT-less entitlement diagnose (`getExecutableEntitlementXML`), dock view rewire
+  (`MultitaskDockView.swift` data source → `RuntimeService`, no `DataManager.shared`),
+  fan UIKit view wiring.
+
+## 5. D-13 amendment (recorded 2026-12-08, Phase 3 coordinator)
+
+D-13 as recorded claims "Swift 代码里未见硬编码中文文案". That claim was wrong: the
+grep that produced it errored and scanned nothing; the real count is ~300 hardcoded
+Chinese lines, mostly error-reason strings in `Services/` / `Signing/` / `Core/` /
+`Runtime/`. The Phase 7 i18n pass owns the cleanup. Phase 3 follows §3 above.
+
+## 6. Implementation contract (type names — do not rename without telling the coordinator)
+
+- `RuntimePaths` — static paths (`docPath`, `bundlePath`, `dataPath`, `lcGroupDocPath`,
+  `lcGroupBundlePath`, `lcGroupDataPath`, `lcGroupTweakPath`, `tweakPath`); App Group
+  via `FileManager.containerURL(forSecurityApplicationGroupIdentifier:)` with the
+  `group.com.nicsrvdev.livestore` constant; no ObjC dependency.
+- `ContainerServiceImpl: ContainerService` — filesystem-backed; containers are
+  `LCContainerInfo.plist` folders under `Data/Application/` (+ shared under App Group);
+  guest list scans `Applications/` (+ shared) for `LCAppInfo.plist`.
+- `RuntimeServiceImpl: RuntimeService` — `launchGuest` = resolve container → sign if
+  needed (`SigningEngine`) → set `selected`/`selectedContainer` → JIT check → multitask
+  (LiveProcess) or classic relaunch (`LCSharedUtils`, Wave L). `guestState` via the
+  container-lock registry (`LCSharedUtils` after Wave L; interim: process-registry file).
+- `MultitaskServiceImpl: MultitaskService` — window mode persisted in `Configuration`
+  (`LCMultitaskMode` key); stage registry is `MultitaskManager`.
+- `JITServiceImpl: JITService` — status from `LiveStoreJITCheck()` (C, csops); tool
+  selection persisted in `Configuration` (`LCJITEnablerType`, `LCSideJITServerAddress`);
+  enable flows that need a device go through `NetworkProvider` (nil until Phase 4 →
+  loud error).
+- `LCDownloadStore` — JSON index at `Downloads/index.json` under `RuntimePaths.docPath`;
+  no UserDefaults. `DownloadHelper` — background `URLSession` (`com.livecontainer.download`).
+- `CZFHostKeepAlive` — silent audio + background task + watchdog; defaults as in base
+  (enabled ON, §2.5); state/logs under App Group `CZFKeepAlive/`.
+- `FanQuickSwitch` — pure state machine: stages A (summon, 32pt) / B (select, 45pt/stop)
+  / C (arc edge, ~259pt); emits open-app / return-home / spring-back; haptic points
+  (light arrival, heavy arc edge). No UIKit view dependency.
+- Tests: `Tests/RuntimeTests.swift` (+ `Tests/LiveStoreTests/` for store tests). No await
+  inside XCTAssert autoclosures (validate.py lint). Simulator-safe: no dlopen, no audio,
+  no JIT device calls in tests.
+
+## 7. Commit / CI rules
+
+- Author `nicsrvdev <320732419+nicsrvdev@users.noreply.github.com>`; English messages;
+  never name borrowed sources in messages. One commit per wave; `scripts/validate.py`
+  (79 checks) before every push; CI is the compiler (no Xcode on this VM). If a push
+  does not trigger a run, manually `workflow_dispatch`. If a run is cancelled by macOS
+  queue timeout, re-run it and report it. Never touch `~/workspace/LiveStore-rename`
+  or any replycore repo; never touch the SideStore nightly run 47859739130.
+- Status vocabulary: Pending / In Progress / Implemented / Verified. Nothing is marked
+  Verified by the coordinator — only the user can verify on a real device.
+- When Phase 3 Track A is complete and CI is green: send the completion report (what
+  was built, commit SHAs, CI runs and results, finished-product progress estimate
+  measured by installable/usable/device-verified product — NOT by phase count — and open
+  items, with litehook first) and start Phase 4 (loopback-only network; D-02, no Native
+  mode) directly, same rules, no confirmation.

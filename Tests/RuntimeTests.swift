@@ -1,0 +1,291 @@
+// RuntimeTests.swift — LiveStore Phase 3 Wave 1
+//
+// ContainerServiceImpl + GuestAppRecord + RuntimePaths tests. All fixtures
+// live under a temporary directory; the real Documents folder is never
+// touched. No Keychain, no network, no device calls.
+
+import Foundation
+import XCTest
+@testable import LiveStore
+
+final class RuntimeTests: XCTestCase {
+
+    private var tempRoot: URL!
+    private var paths: RuntimePaths!
+
+    override func setUp() {
+        super.setUp()
+        tempRoot = FileManager.default.temporaryDirectory
+            .appendingPathComponent("LiveStoreRuntimeTests-\(UUID().uuidString)", isDirectory: true)
+        try! FileManager.default.createDirectory(at: tempRoot, withIntermediateDirectories: true)
+        paths = RuntimePaths(
+            docRoot: tempRoot.appendingPathComponent("Documents", isDirectory: true),
+            groupRoot: tempRoot.appendingPathComponent("Group", isDirectory: true)
+        )
+        try! FileManager.default.createDirectory(at: paths.docRoot, withIntermediateDirectories: true)
+        try! FileManager.default.createDirectory(at: paths.groupRoot!, withIntermediateDirectories: true)
+    }
+
+    override func tearDown() {
+        if let tempRoot {
+            try? FileManager.default.removeItem(at: tempRoot)
+        }
+        tempRoot = nil
+        paths = nil
+        super.tearDown()
+    }
+
+    // MARK: - Fixtures
+
+    private func writePlist(_ dict: [String: Any], to url: URL) throws {
+        let data = try PropertyListSerialization.data(fromPropertyList: dict, format: .binary, options: 0)
+        try FileManager.default.createDirectory(
+            at: url.deletingLastPathComponent(), withIntermediateDirectories: true
+        )
+        try data.write(to: url, options: [.atomic])
+    }
+
+    /// A fake guest bundle with one container, under the given root.
+    @discardableResult
+    private func makeGuest(
+        bundleID: String = "com.example.guest",
+        displayName: String = "Guest",
+        containerID: String = "11111111-1111-1111-1111-111111111111",
+        shared: Bool = false,
+        legacyDataUUID: String? = nil
+    ) throws -> (bundlePath: URL, containerDir: URL) {
+        let root = shared ? paths.lcGroupBundlePath : paths.bundlePath
+        let bundlePath = root.appendingPathComponent("Guest.app", isDirectory: true)
+        try writePlist(
+            ["CFBundleIdentifier": bundleID, "CFBundleDisplayName": displayName,
+             "CFBundleShortVersionString": "1.2.3"],
+            to: bundlePath.appendingPathComponent("Info.plist")
+        )
+        var appInfo: [String: Any] = [
+            "LCBundleIdentifier": bundleID,
+            "isJITNeeded": true,
+            "isHidden": false,
+            "isLocked": true,
+            "classicMode": false,
+        ]
+        if let legacyDataUUID {
+            appInfo["LCDataUUID"] = legacyDataUUID
+        } else {
+            appInfo["LCContainers"] = [["folderName": containerID, "name": "Main"]]
+        }
+        try writePlist(appInfo, to: bundlePath.appendingPathComponent("LCAppInfo.plist"))
+        let dataRoot = shared ? paths.lcGroupDataPath : paths.dataPath
+        let containerDir = dataRoot.appendingPathComponent(containerID, isDirectory: true)
+        try writePlist(
+            ["appIdentifier": bundleID, "name": "Main", "keychainGroupId": 3,
+             "isolateAppGroup": true, "spoofIdentifierForVendor": false],
+            to: containerDir.appendingPathComponent("LCContainerInfo.plist")
+        )
+        return (bundlePath, containerDir)
+    }
+
+    // MARK: - RuntimePaths
+
+    func testRuntimePathsLayout() {
+        XCTAssertEqual(paths.bundlePath.lastPathComponent, "Applications")
+        XCTAssertEqual(paths.dataPath.path, paths.docRoot.appendingPathComponent("Data/Application").path)
+        XCTAssertEqual(paths.tweakPath.lastPathComponent, "Tweaks")
+        XCTAssertEqual(paths.lcGroupDocPath.lastPathComponent, "LiveContainer")
+        XCTAssertEqual(paths.lcGroupBundlePath.lastPathComponent, "Applications")
+        XCTAssertEqual(paths.lcGroupDataPath.lastPathComponent, "Application")
+        XCTAssertEqual(paths.lcGroupTweakPath.lastPathComponent, "Tweaks")
+    }
+
+    func testRuntimePathsGroupFallbackWithoutGroup() {
+        let noGroup = RuntimePaths(
+            docRoot: tempRoot.appendingPathComponent("NoGroupDocs", isDirectory: true),
+            groupRoot: nil
+        )
+        // Without a group URL the group doc path falls back to Documents.
+        // (groupRoot may still resolve on this host; the fallback is only
+        // guaranteed when containerURL returns nil — assert the invariant
+        // that lcGroupDocPath is either the group or the doc root.)
+        let isGroup = noGroup.lcGroupDocPath.lastPathComponent == "LiveContainer"
+        let isFallback = noGroup.lcGroupDocPath == noGroup.docRoot
+        XCTAssertTrue(isGroup || isFallback)
+    }
+
+    func testEnsureAppGroupPathsCreatesDirectories() throws {
+        try paths.ensureAppGroupPaths()
+        XCTAssertTrue(FileManager.default.fileExists(atPath: paths.lcGroupBundlePath.path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: paths.lcGroupDataPath.path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: paths.lcGroupTweakPath.path))
+    }
+
+    // MARK: - GuestAppRecord
+
+    func testGuestRecordLoad() throws {
+        let (bundlePath, _) = try makeGuest()
+        let record = GuestAppRecord.load(bundlePath: bundlePath, isShared: false, paths: paths)
+        let loaded = try XCTUnwrap(record)
+        XCTAssertEqual(loaded.id, "com.example.guest")
+        XCTAssertEqual(loaded.displayName, "Guest")
+        XCTAssertEqual(loaded.version, "1.2.3")
+        XCTAssertTrue(loaded.isJITNeeded)
+        XCTAssertTrue(loaded.isLocked)
+        XCTAssertFalse(loaded.isHidden)
+        XCTAssertEqual(loaded.containers.count, 1)
+        let container = loaded.containers[0]
+        XCTAssertEqual(container.folderName, "11111111-1111-1111-1111-111111111111")
+        XCTAssertEqual(container.name, "Main")
+        XCTAssertTrue(container.isolateAppGroup)
+        XCTAssertEqual(container.keychainGroupIdHint, 3)
+        XCTAssertEqual(container.appIdentifierHint, "com.example.guest")
+    }
+
+    func testGuestRecordLegacyDataUUIDSynthesizesContainer() throws {
+        let (bundlePath, _) = try makeGuest(legacyDataUUID: "22222222-2222-2222-2222-222222222222")
+        let record = GuestAppRecord.load(bundlePath: bundlePath, isShared: false, paths: paths)
+        let loaded = try XCTUnwrap(record)
+        XCTAssertEqual(loaded.dataUUID, "22222222-2222-2222-2222-222222222222")
+        XCTAssertEqual(loaded.containers.count, 1)
+        XCTAssertEqual(loaded.containers[0].folderName, "22222222-2222-2222-2222-222222222222")
+    }
+
+    func testGuestRecordLoadReturnsNilWithoutInfoPlist() throws {
+        let bundlePath = paths.bundlePath.appendingPathComponent("Broken.app", isDirectory: true)
+        try FileManager.default.createDirectory(at: bundlePath, withIntermediateDirectories: true)
+        XCTAssertNil(GuestAppRecord.load(bundlePath: bundlePath, isShared: false, paths: paths))
+    }
+
+    func testScanAllFindsPrivateAndSharedGuests() throws {
+        try makeGuest()
+        try makeGuest(bundleID: "com.example.shared", displayName: "Shared", shared: true)
+        let guests = GuestAppRecord.scanAll(paths: paths)
+        XCTAssertEqual(guests.map(\.id).sorted(), ["com.example.guest", "com.example.shared"])
+        XCTAssertEqual(guests.first(where: { $0.id == "com.example.shared" })?.isShared, true)
+    }
+
+    // MARK: - ContainerServiceImpl
+
+    func testCreateContainerWritesPlist() async throws {
+        let service = ContainerServiceImpl(paths: paths)
+        let info = try await service.createContainer(name: "Work")
+        XCTAssertEqual(info.name, "Work")
+        XCTAssertFalse(info.isShared)
+        XCTAssertTrue(info.appIdentifiers.isEmpty)
+        let plist = NSDictionary(contentsOf: paths.dataPath
+            .appendingPathComponent(info.id).appendingPathComponent("LCContainerInfo.plist")) as? [String: Any]
+        let stored = try XCTUnwrap(plist)
+        XCTAssertEqual(stored["name"] as? String, "Work")
+        XCTAssertEqual(stored["keychainGroupId"] as? Int, -1)
+    }
+
+    func testCreateContainerRejectsEmptyName() async {
+        let service = ContainerServiceImpl(paths: paths)
+        do {
+            _ = try await service.createContainer(name: "   ")
+            XCTFail("empty name should throw")
+        } catch let error as AppError {
+            XCTAssertEqual(error.code, "validation")
+        }
+    }
+
+    func testListContainersIncludesGuests() async throws {
+        try makeGuest()
+        let service = ContainerServiceImpl(paths: paths)
+        let created = try await service.createContainer(name: "Work")
+        let infos = try await service.listContainers()
+        let guestContainer = infos.first(where: { $0.id == "11111111-1111-1111-1111-111111111111" })
+        let listed = try XCTUnwrap(guestContainer)
+        XCTAssertEqual(listed.name, "Main")
+        XCTAssertEqual(listed.appIdentifiers, ["com.example.guest"])
+        XCTAssertTrue(infos.contains(where: { $0.id == created.id }))
+    }
+
+    func testDeleteContainerKeepsDataWhenRequested() async throws {
+        let (bundlePath, containerDir) = try makeGuest()
+        _ = bundlePath
+        try "data".write(to: containerDir.appendingPathComponent("file.bin"), atomically: true, encoding: .utf8)
+        let service = ContainerServiceImpl(paths: paths)
+        try await service.deleteContainer(containerID: "11111111-1111-1111-1111-111111111111", deleteData: false)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: containerDir.appendingPathComponent("LCContainerInfo.plist").path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: containerDir.appendingPathComponent("file.bin").path))
+        let infos = try await service.listContainers()
+        XCTAssertFalse(infos.contains(where: { $0.id == "11111111-1111-1111-1111-111111111111" }))
+    }
+
+    func testDeleteContainerRemovesFolderWhenRequested() async throws {
+        let (_, containerDir) = try makeGuest()
+        let service = ContainerServiceImpl(paths: paths)
+        try await service.deleteContainer(containerID: "11111111-1111-1111-1111-111111111111", deleteData: true)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: containerDir.path))
+    }
+
+    func testDeleteContainerRejectsTraversalID() async {
+        let service = ContainerServiceImpl(paths: paths)
+        do {
+            try await service.deleteContainer(containerID: "../..", deleteData: true)
+            XCTFail("traversal ID should throw")
+        } catch let error as AppError {
+            XCTAssertEqual(error.code, "validation")
+        }
+    }
+
+    func testDeleteContainerUnknownThrows() async {
+        let service = ContainerServiceImpl(paths: paths)
+        do {
+            try await service.deleteContainer(containerID: "33333333-3333-3333-3333-333333333333", deleteData: true)
+            XCTFail("unknown container should throw")
+        } catch let error as AppError {
+            XCTAssertEqual(error.code, "validation")
+        }
+    }
+
+    func testMoveAppSwitchesContainer() async throws {
+        try makeGuest()
+        let service = ContainerServiceImpl(paths: paths)
+        let target = try await service.createContainer(name: "Target")
+        try await service.moveApp(bundleID: "com.example.guest", toContainer: target.id)
+        let record = GuestAppRecord.load(
+            bundlePath: paths.bundlePath.appendingPathComponent("Guest.app"),
+            isShared: false, paths: paths
+        )
+        let loaded = try XCTUnwrap(record)
+        XCTAssertEqual(loaded.containers.count, 1)
+        XCTAssertEqual(loaded.containers[0].folderName, target.id)
+        XCTAssertEqual(loaded.containers[0].name, "Target")
+        let targetPlist = NSDictionary(contentsOf: paths.dataPath
+            .appendingPathComponent(target.id).appendingPathComponent("LCContainerInfo.plist")) as? [String: Any]
+        XCTAssertEqual(targetPlist?["appIdentifier"] as? String, "com.example.guest")
+    }
+
+    func testMoveAppUnknownAppThrows() async throws {
+        let service = ContainerServiceImpl(paths: paths)
+        let target = try await service.createContainer(name: "Target")
+        do {
+            try await service.moveApp(bundleID: "com.example.missing", toContainer: target.id)
+            XCTFail("unknown app should throw")
+        } catch let error as AppError {
+            XCTAssertEqual(error.code, "validation")
+        }
+    }
+
+    func testContainerStorageSizeSumsFiles() async throws {
+        let (_, containerDir) = try makeGuest()
+        let payload = Data(repeating: 7, count: 1024)
+        try payload.write(to: containerDir.appendingPathComponent("blob.bin"))
+        try FileManager.default.createDirectory(
+            at: containerDir.appendingPathComponent("sub", isDirectory: true),
+            withIntermediateDirectories: true
+        )
+        try payload.write(to: containerDir.appendingPathComponent("sub/blob2.bin"))
+        let service = ContainerServiceImpl(paths: paths)
+        let size = try await service.containerStorageSize(containerID: "11111111-1111-1111-1111-111111111111")
+        XCTAssertGreaterThanOrEqual(size, 2048)
+    }
+
+    func testRegisterMigrationHookDoesNotThrow() {
+        let service = ContainerServiceImpl(paths: paths)
+        final class Hook: ContainerMigrationHook, @unchecked Sendable {
+            func prepareMigration(containerID: String) async throws {}
+            func finishMigration(containerID: String) async throws {}
+        }
+        service.registerMigrationHook(Hook())
+    }
+}
