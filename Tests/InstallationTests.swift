@@ -1,0 +1,841 @@
+import XCTest
+@testable import LiveStore
+
+/// Wave 4 单元测试：安装管线与持久化任务管理器。
+///
+/// 全部桩实现都定义在本文件内；桩只实现协议所需的最小行为，
+/// 不支持的操作明确抛错，不伪装成功。
+/// 测试只写临时目录（`FileManager.temporaryDirectory` 下的唯一子目录），
+/// 不碰 App Group 容器与真实数据库（数据库用内存模式）。
+final class InstallationTests: XCTestCase {
+
+    private var tempDirs: [URL] = []
+
+    override func tearDown() {
+        for dir in tempDirs {
+            try? FileManager.default.removeItem(at: dir)
+        }
+        tempDirs.removeAll()
+        super.tearDown()
+    }
+
+    // MARK: - Guest 安装端到端
+
+    func testGuestInstallEndToEnd() async throws {
+        let root = try makeTempDir()
+        let appsDir = root.appendingPathComponent("Applications", isDirectory: true)
+        let stagingRoot = root.appendingPathComponent("Staging", isDirectory: true)
+        let taskManager = PersistentTaskManager(directory: root.appendingPathComponent("Tasks", isDirectory: true))
+        let service = try makeService(appsDir: appsDir, stagingRoot: stagingRoot, taskManager: taskManager)
+
+        let ipaURL = try makeTestIPA(bundleID: "com.example.testguest")
+        let record = try await service.install(InstallationRequest(sourceURL: ipaURL, target: .guest))
+
+        XCTAssertEqual(record.bundleIdentifier, "com.example.testguest")
+        XCTAssertEqual(record.target, .guest)
+        XCTAssertNil(record.certificateExpiryDate)
+        // .app 已落到应用目录，且 Info.plist 的 Bundle ID 与记录一致。
+        let installedApp = appsDir.appendingPathComponent("com.example.testguest.app", isDirectory: true)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: installedApp.path))
+        let plist = try readPlist(at: installedApp.appendingPathComponent("Info.plist"))
+        XCTAssertEqual(plist["CFBundleIdentifier"] as? String, "com.example.testguest")
+        // 任务已完成，记录的任务标识与之对应。
+        let tasks = await taskManager.allTasks()
+        XCTAssertEqual(tasks.count, 1)
+        XCTAssertEqual(tasks.first?.status, .completed)
+        XCTAssertEqual(record.taskIdentifier, tasks.first?.id.uuidString)
+    }
+
+    // MARK: - 非法 Bundle ID 拒绝
+
+    func testInstallRejectsHostileBundleID() async throws {
+        let root = try makeTempDir()
+        let appsDir = root.appendingPathComponent("Applications", isDirectory: true)
+        let stagingRoot = root.appendingPathComponent("Staging", isDirectory: true)
+        let taskManager = PersistentTaskManager(directory: root.appendingPathComponent("Tasks", isDirectory: true))
+        let service = try makeService(appsDir: appsDir, stagingRoot: stagingRoot, taskManager: taskManager)
+
+        let ipaURL = try makeTestIPA(bundleID: "../evil")
+        do {
+            _ = try await service.install(InstallationRequest(sourceURL: ipaURL, target: .guest))
+            XCTFail("应拒绝非法 Bundle ID")
+        } catch let error as AppError {
+            XCTAssertEqual(error.code, "validation")
+        }
+        // 恶意路径未落盘，任务已标记失败。
+        XCTAssertFalse(FileManager.default.fileExists(atPath: appsDir.appendingPathComponent("evil.app").path))
+        let tasks = await taskManager.allTasks()
+        XCTAssertEqual(tasks.first?.status, .failed)
+        XCTAssertEqual(tasks.first?.errorCode, "validation")
+    }
+
+    // MARK: - ID 签名安装：无证书 → 账号缺失
+
+    func testSideloadedInstallWithoutCertificateThrowsAccountRequired() async throws {
+        let root = try makeTempDir()
+        let appsDir = root.appendingPathComponent("Applications", isDirectory: true)
+        let stagingRoot = root.appendingPathComponent("Staging", isDirectory: true)
+        let taskManager = PersistentTaskManager(directory: root.appendingPathComponent("Tasks", isDirectory: true))
+        let service = try makeService(
+            appsDir: appsDir,
+            stagingRoot: stagingRoot,
+            taskManager: taskManager,
+            certificateService: StubCertificateService(certificates: []),
+            networkProvider: nil
+        )
+
+        let ipaURL = try makeTestIPA(bundleID: "com.example.testside")
+        do {
+            _ = try await service.install(InstallationRequest(
+                sourceURL: ipaURL,
+                target: .sideloaded,
+                signingOptions: SigningOptions()
+            ))
+            XCTFail("无证书时应拒绝 ID 签名安装")
+        } catch let error as AppError {
+            XCTAssertTrue(error.message.contains("Apple ID") || error.message.contains("登录"))
+        }
+    }
+
+    // MARK: - ID 签名安装：无设备连接 → Phase 4 报错
+
+    func testSideloadedInstallWithoutDeviceProviderThrowsPhase4Error() async throws {
+        let root = try makeTempDir()
+        let appsDir = root.appendingPathComponent("Applications", isDirectory: true)
+        let stagingRoot = root.appendingPathComponent("Staging", isDirectory: true)
+        let taskManager = PersistentTaskManager(directory: root.appendingPathComponent("Tasks", isDirectory: true))
+        let service = try makeService(
+            appsDir: appsDir,
+            stagingRoot: stagingRoot,
+            taskManager: taskManager,
+            certificateService: StubCertificateService(certificates: [validTestCertificate()]),
+            networkProvider: nil
+        )
+
+        let ipaURL = try makeTestIPA(bundleID: "com.example.testside")
+        do {
+            _ = try await service.install(InstallationRequest(
+                sourceURL: ipaURL,
+                target: .sideloaded,
+                signingOptions: SigningOptions()
+            ))
+            XCTFail("无设备连接时应拒绝 ID 签名安装")
+        } catch let error as AppError {
+            XCTAssertEqual(error.code, "network")
+            XCTAssertTrue(error.message.contains("Phase 4"))
+        }
+    }
+
+    // MARK: - ID 签名安装：经 Provider 的设备步成功
+
+    func testSideloadedInstallWithProviderSucceeds() async throws {
+        let root = try makeTempDir()
+        let appsDir = root.appendingPathComponent("Applications", isDirectory: true)
+        let stagingRoot = root.appendingPathComponent("Staging", isDirectory: true)
+        let taskManager = PersistentTaskManager(directory: root.appendingPathComponent("Tasks", isDirectory: true))
+        let provider = StubNetworkProvider()
+        let service = try makeService(
+            appsDir: appsDir,
+            stagingRoot: stagingRoot,
+            taskManager: taskManager,
+            certificateService: StubCertificateService(certificates: [validTestCertificate()]),
+            networkProvider: provider
+        )
+
+        let ipaURL = try makeTestIPA(bundleID: "com.example.testside")
+        let record = try await service.install(InstallationRequest(
+            sourceURL: ipaURL,
+            target: .sideloaded,
+            signingOptions: SigningOptions()
+        ))
+
+        XCTAssertEqual(record.bundleIdentifier, "com.example.testside")
+        XCTAssertEqual(record.target, .sideloaded)
+        XCTAssertNotNil(record.certificateExpiryDate)
+        XCTAssertTrue(provider.executedRequests.contains { $0.command == "installIpa" })
+        XCTAssertTrue(provider.executedRequests.contains { $0.command == "isAppInstalled" })
+    }
+
+    // MARK: - sign 预定制：移除应用扩展
+
+    func testSignRemovesAppExtensions() async throws {
+        let root = try makeTempDir()
+        let appsDir = root.appendingPathComponent("Applications", isDirectory: true)
+        let stagingRoot = root.appendingPathComponent("Staging", isDirectory: true)
+        let taskManager = PersistentTaskManager(directory: root.appendingPathComponent("Tasks", isDirectory: true))
+        let engine = StubSigningEngine()
+        let stack = try DatabaseStack(inMemory: true)
+        let service = InstallationServiceImpl(
+            ipaService: StubIPAService(),
+            signingEngine: engine,
+            certificateService: StubCertificateService(),
+            database: stack,
+            taskManager: taskManager,
+            networkProvider: nil,
+            appsDirectory: appsDir,
+            stagingRoot: stagingRoot
+        )
+
+        let extPlist = try PropertyListSerialization.data(
+            fromPropertyList: ["CFBundleIdentifier": "com.example.testguest.ext", "CFBundleName": "TestExt"],
+            format: .xml,
+            options: 0
+        )
+        let ipaURL = try makeTestIPA(bundleID: "com.example.testguest", extraEntries: [
+            ("Payload/TestApp.app/PlugIns/TestExt.appex/Info.plist", extPlist),
+            ("Payload/TestApp.app/PlugIns/TestExt.appex/TestExt", Data("fake-ext-binary".utf8)),
+            ("Payload/TestApp.app/SC_Info/Manifest.plist", try makeManifestData(paths: [
+                "PlugIns/TestExt.appex/TestExt",
+                "TestApp",
+            ])),
+        ])
+        var options = SigningOptions()
+        options.removeAppExtensions = true
+        let signedURL = try await service.sign(ipaURL: ipaURL, options: options)
+
+        // 重打包后的产物里已无扩展条目，清单里也已去掉 PlugIns/ 路径。
+        let entries = try TestZip.readEntries(from: signedURL)
+        XCTAssertFalse(entries.keys.contains { $0.hasPrefix("Payload/TestApp.app/PlugIns/") })
+        let manifestData = try XCTUnwrap(entries["Payload/TestApp.app/SC_Info/Manifest.plist"])
+        let manifest = try XCTUnwrap(
+            PropertyListSerialization.propertyList(from: manifestData, format: nil) as? [String: Any]
+        )
+        let paths = try XCTUnwrap(manifest["SinfReplicationPaths"] as? [String])
+        XCTAssertFalse(paths.contains { $0.hasPrefix("PlugIns/") })
+        XCTAssertTrue(paths.contains("TestApp"))
+        // 委托给引擎时开关已清掉，引擎只做签名。
+        XCTAssertEqual(engine.receivedOptions.count, 1)
+        XCTAssertFalse(engine.receivedOptions[0].removeAppExtensions)
+    }
+
+    // MARK: - sign 预定制：改写 Info.plist 缺数据 → 管线自己的精确错误
+
+    func testSignWithCustomizeInfoPlistThrowsPreciseError() async throws {
+        let root = try makeTempDir()
+        let appsDir = root.appendingPathComponent("Applications", isDirectory: true)
+        let stagingRoot = root.appendingPathComponent("Staging", isDirectory: true)
+        let taskManager = PersistentTaskManager(directory: root.appendingPathComponent("Tasks", isDirectory: true))
+        let engine = StubSigningEngine()
+        let stack = try DatabaseStack(inMemory: true)
+        let service = InstallationServiceImpl(
+            ipaService: StubIPAService(),
+            signingEngine: engine,
+            certificateService: StubCertificateService(),
+            database: stack,
+            taskManager: taskManager,
+            networkProvider: nil,
+            appsDirectory: appsDir,
+            stagingRoot: stagingRoot
+        )
+
+        let ipaURL = try makeTestIPA(bundleID: "com.example.testguest")
+        var options = SigningOptions()
+        options.customizeInfoPlist = true
+        do {
+            _ = try await service.sign(ipaURL: ipaURL, options: options)
+            XCTFail("改写 Info.plist 缺数据时应抛错")
+        } catch let error as AppError {
+            XCTAssertEqual(error.code, "validation")
+            XCTAssertTrue(error.message.contains("Bundle ID"))
+        }
+        // 根本没委托给引擎：这是管线自己的错误，不是引擎的 throw。
+        XCTAssertTrue(engine.receivedOptions.isEmpty)
+    }
+
+    // MARK: - sign 预定制：改写 Entitlements 缺数据 → 管线自己的精确错误
+
+    func testSignWithCustomizeEntitlementsThrowsPreciseError() async throws {
+        let root = try makeTempDir()
+        let appsDir = root.appendingPathComponent("Applications", isDirectory: true)
+        let stagingRoot = root.appendingPathComponent("Staging", isDirectory: true)
+        let taskManager = PersistentTaskManager(directory: root.appendingPathComponent("Tasks", isDirectory: true))
+        let engine = StubSigningEngine()
+        let stack = try DatabaseStack(inMemory: true)
+        let service = InstallationServiceImpl(
+            ipaService: StubIPAService(),
+            signingEngine: engine,
+            certificateService: StubCertificateService(),
+            database: stack,
+            taskManager: taskManager,
+            networkProvider: nil,
+            appsDirectory: appsDir,
+            stagingRoot: stagingRoot
+        )
+
+        let ipaURL = try makeTestIPA(bundleID: "com.example.testguest")
+        var options = SigningOptions()
+        options.customizeEntitlements = true
+        do {
+            _ = try await service.sign(ipaURL: ipaURL, options: options)
+            XCTFail("改写 Entitlements 缺数据时应抛错")
+        } catch let error as AppError {
+            XCTAssertEqual(error.code, "validation")
+            XCTAssertTrue(error.message.contains("Entitlements"))
+        }
+        XCTAssertTrue(engine.receivedOptions.isEmpty)
+    }
+
+    // MARK: - sign 预定制：更换图标无图标可用 → 保持原图标，不失败
+
+    func testSignWithReplaceAppIconKeepsOriginalIcon() async throws {
+        let root = try makeTempDir()
+        let appsDir = root.appendingPathComponent("Applications", isDirectory: true)
+        let stagingRoot = root.appendingPathComponent("Staging", isDirectory: true)
+        let taskManager = PersistentTaskManager(directory: root.appendingPathComponent("Tasks", isDirectory: true))
+        let engine = StubSigningEngine()
+        let stack = try DatabaseStack(inMemory: true)
+        let service = InstallationServiceImpl(
+            ipaService: StubIPAService(),
+            signingEngine: engine,
+            certificateService: StubCertificateService(),
+            database: stack,
+            taskManager: taskManager,
+            networkProvider: nil,
+            appsDirectory: appsDir,
+            stagingRoot: stagingRoot
+        )
+
+        let originalIcon = Data("original-icon-bytes".utf8)
+        let ipaURL = try makeTestIPA(bundleID: "com.example.testguest", extraEntries: [
+            ("Payload/TestApp.app/AppIcon60x60@2x.png", originalIcon),
+        ])
+        var options = SigningOptions()
+        options.replaceAppIcon = true
+        let signedURL = try await service.sign(ipaURL: ipaURL, options: options)
+
+        // 安装成功，且原图标原样保留。
+        let entries = try TestZip.readEntries(from: signedURL)
+        XCTAssertEqual(entries["Payload/TestApp.app/AppIcon60x60@2x.png"], originalIcon)
+        XCTAssertEqual(engine.receivedOptions.count, 1)
+        XCTAssertFalse(engine.receivedOptions[0].replaceAppIcon)
+    }
+
+    // MARK: - sign 无定制开关 → 直接委托引擎
+
+    func testSignWithoutCustomizationFlagsDelegatesDirectly() async throws {
+        let root = try makeTempDir()
+        let appsDir = root.appendingPathComponent("Applications", isDirectory: true)
+        let stagingRoot = root.appendingPathComponent("Staging", isDirectory: true)
+        let taskManager = PersistentTaskManager(directory: root.appendingPathComponent("Tasks", isDirectory: true))
+        let engine = StubSigningEngine()
+        let stack = try DatabaseStack(inMemory: true)
+        let service = InstallationServiceImpl(
+            ipaService: StubIPAService(),
+            signingEngine: engine,
+            certificateService: StubCertificateService(),
+            database: stack,
+            taskManager: taskManager,
+            networkProvider: nil,
+            appsDirectory: appsDir,
+            stagingRoot: stagingRoot
+        )
+
+        let ipaURL = try makeTestIPA(bundleID: "com.example.testguest")
+        let signedURL = try await service.sign(ipaURL: ipaURL, options: SigningOptions())
+
+        XCTAssertTrue(FileManager.default.fileExists(atPath: signedURL.path))
+        XCTAssertEqual(engine.receivedOptions.count, 1)
+        XCTAssertFalse(engine.receivedOptions[0].customizeInfoPlist)
+        XCTAssertFalse(engine.receivedOptions[0].customizeEntitlements)
+        XCTAssertFalse(engine.receivedOptions[0].removeAppExtensions)
+        XCTAssertFalse(engine.receivedOptions[0].replaceAppIcon)
+    }
+
+    // MARK: - PersistentTaskManager：重建后任务仍在
+
+    func testPersistentTaskManagerSurvivesReinit() async throws {
+        let dir = try makeTempDir()
+        let first = PersistentTaskManager(directory: dir)
+        let task = await first.submit(type: .install)
+        await first.setStatus(id: task.id, status: .running)
+        await first.setProgress(id: task.id, progress: 0.5, stage: .installing)
+
+        let second = PersistentTaskManager(directory: dir)
+        let restored = await second.task(id: task.id)
+        XCTAssertEqual(restored?.status, .running)
+        XCTAssertEqual(restored?.progress, 0.5)
+        XCTAssertEqual(restored?.stage, .installing)
+        XCTAssertEqual(restored?.type, .install)
+    }
+
+    // MARK: - PersistentTaskManager：7 天前已完成任务被清理
+
+    func testPersistentTaskManagerPrunesCompletedTasksOlderThan7Days() async throws {
+        let dir = try makeTempDir()
+        let manager = PersistentTaskManager(directory: dir)
+        let oldTask = await manager.submit(type: .download)
+        await manager.setSuccess(id: oldTask.id)
+        let recentTask = await manager.submit(type: .download)
+        await manager.setSuccess(id: recentTask.id)
+
+        // 把旧任务文件的创建时间改到 8 天前（直接改 JSON，不动其它字段）。
+        let fileURL = dir.appendingPathComponent(oldTask.id.uuidString).appendingPathExtension("json")
+        guard var json = try JSONSerialization.jsonObject(with: Data(contentsOf: fileURL)) as? [String: Any] else {
+            XCTFail("任务文件不是 JSON 字典")
+            return
+        }
+        json["createdAt"] = ISO8601DateFormatter().string(from: Date().addingTimeInterval(-8 * 24 * 60 * 60))
+        try JSONSerialization.data(withJSONObject: json).write(to: fileURL)
+
+        let reloaded = PersistentTaskManager(directory: dir)
+        XCTAssertNil(await reloaded.task(id: oldTask.id), "8 天前已完成的任务应被清理")
+        XCTAssertNotNil(await reloaded.task(id: recentTask.id), "刚完成的任务应保留")
+    }
+
+    // MARK: - 辅助
+
+    private func makeTempDir() throws -> URL {
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("livestore-test-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        tempDirs.append(dir)
+        return dir
+    }
+
+    private func validTestCertificate() -> CertificateRecord {
+        CertificateRecord(
+            id: "test-cert-1",
+            name: "Test Certificate",
+            teamIdentifier: "TESTTEAMID",
+            expiryDate: Date().addingTimeInterval(7 * 24 * 60 * 60),
+            isActive: true,
+            isRevoked: false
+        )
+    }
+
+    private func makeService(
+        appsDir: URL,
+        stagingRoot: URL,
+        taskManager: TaskManager,
+        certificateService: CertificateService = StubCertificateService(),
+        networkProvider: NetworkProvider? = nil
+    ) throws -> InstallationServiceImpl {
+        let stack = try DatabaseStack(inMemory: true)
+        return InstallationServiceImpl(
+            ipaService: StubIPAService(),
+            signingEngine: StubSigningEngine(),
+            certificateService: certificateService,
+            database: stack,
+            taskManager: taskManager,
+            networkProvider: networkProvider,
+            appsDirectory: appsDir,
+            stagingRoot: stagingRoot
+        )
+    }
+
+    /// 构造一个真实的最小 IPA：Payload/TestApp.app/Info.plist + 一个假可执行文件，
+    /// 用 stored 条目写入 ZIP（不压缩）。`extraEntries` 可追加扩展、清单、
+    /// 图标等条目（路径为 IPA 内完整路径）。
+    private func makeTestIPA(
+        bundleID: String,
+        minimumOSVersion: String? = "12.0",
+        extraEntries: [(path: String, data: Data)] = []
+    ) throws -> URL {
+        var plist: [String: Any] = [
+            "CFBundleIdentifier": bundleID,
+            "CFBundleName": "TestApp",
+            "CFBundleDisplayName": "TestApp",
+            "CFBundleShortVersionString": "1.0",
+            "CFBundleVersion": "1",
+            "CFBundleExecutable": "TestApp",
+        ]
+        if let minimumOSVersion {
+            plist["MinimumOSVersion"] = minimumOSVersion
+        }
+        let plistData = try PropertyListSerialization.data(fromPropertyList: plist, format: .xml, options: 0)
+        let ipaURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("test-\(UUID().uuidString).ipa")
+        var entries: [(path: String, data: Data)] = [
+            ("Payload/TestApp.app/Info.plist", plistData),
+            ("Payload/TestApp.app/TestApp", Data("fake-binary".utf8)),
+        ]
+        entries.append(contentsOf: extraEntries)
+        try TestZip.write(entries: entries, to: ipaURL)
+        return ipaURL
+    }
+
+    /// 构造 SC_Info/Manifest.plist 数据（SinfReplicationPaths 为给定路径列表）。
+    private func makeManifestData(paths: [String]) throws -> Data {
+        try PropertyListSerialization.data(
+            fromPropertyList: ["SinfReplicationPaths": paths],
+            format: .xml,
+            options: 0
+        )
+    }
+
+    private func readPlist(at url: URL) throws -> [String: Any] {
+        let data = try Data(contentsOf: url)
+        guard let plist = try PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any] else {
+            throw AppError.validation(reason: "测试辅助：Info.plist 不是字典")
+        }
+        return plist
+    }
+}
+
+// MARK: - 最小 ZIP 读写（仅 stored 条目，供测试构造与解析真实 IPA 用）
+
+private enum TestZip {
+
+    static func write(entries: [(path: String, data: Data)], to url: URL) throws {
+        var local = Data()
+        var central = Data()
+        var offset: UInt32 = 0
+        for entry in entries {
+            let name = Data(entry.path.utf8)
+            let crc = TestCRC32.checksum(entry.data)
+            let size = UInt32(entry.data.count)
+            local.appendLE(UInt32(0x04034b50))
+            local.appendLE(UInt16(20))
+            local.appendLE(UInt16(0))
+            local.appendLE(UInt16(0))
+            local.appendLE(UInt16(0))
+            local.appendLE(UInt16(0x21))
+            local.appendLE(crc)
+            local.appendLE(size)
+            local.appendLE(size)
+            local.appendLE(UInt16(name.count))
+            local.appendLE(UInt16(0))
+            local.append(name)
+            local.append(entry.data)
+            central.appendLE(UInt32(0x02014b50))
+            central.appendLE(UInt16(20))
+            central.appendLE(UInt16(20))
+            central.appendLE(UInt16(0))
+            central.appendLE(UInt16(0))
+            central.appendLE(UInt16(0))
+            central.appendLE(UInt16(0x21))
+            central.appendLE(crc)
+            central.appendLE(size)
+            central.appendLE(size)
+            central.appendLE(UInt16(name.count))
+            central.appendLE(UInt16(0))
+            central.appendLE(UInt16(0))
+            central.appendLE(UInt16(0))
+            central.appendLE(UInt16(0))
+            central.appendLE(UInt32(0))
+            central.appendLE(offset)
+            central.append(name)
+            offset += UInt32(30 + name.count + entry.data.count)
+        }
+        var out = local
+        let centralOffset = UInt32(out.count)
+        out.append(central)
+        out.appendLE(UInt32(0x06054b50))
+        out.appendLE(UInt16(0))
+        out.appendLE(UInt16(0))
+        out.appendLE(UInt16(entries.count))
+        out.appendLE(UInt16(entries.count))
+        out.appendLE(UInt32(central.count))
+        out.appendLE(centralOffset)
+        out.appendLE(UInt16(0))
+        try out.write(to: url)
+    }
+
+    static func readEntries(from url: URL) throws -> [String: Data] {
+        let data: Data
+        do {
+            data = try Data(contentsOf: url)
+        } catch {
+            throw AppError.validation(reason: "无法读取文件：\(error.localizedDescription)")
+        }
+        guard data.count >= 22 else {
+            throw AppError.validation(reason: "不是有效的 ZIP 文件")
+        }
+        var eocdOffset: Int?
+        var i = data.count - 22
+        while i >= max(0, data.count - 65557) {
+            if data.readUInt32(at: i) == 0x06054b50 {
+                eocdOffset = i
+                break
+            }
+            i -= 1
+        }
+        guard let eocd = eocdOffset else {
+            throw AppError.validation(reason: "ZIP 文件缺少 End of Central Directory")
+        }
+        let count = Int(data.readUInt16(at: eocd + 10))
+        let centralOffset = Int(data.readUInt32(at: eocd + 16))
+        var result: [String: Data] = [:]
+        var cursor = centralOffset
+        for _ in 0..<count {
+            guard data.readUInt32(at: cursor) == 0x02014b50 else {
+                throw AppError.validation(reason: "ZIP 中央目录损坏")
+            }
+            let method = data.readUInt16(at: cursor + 10)
+            let compressedSize = Int(data.readUInt32(at: cursor + 20))
+            let nameLength = Int(data.readUInt16(at: cursor + 28))
+            let extraLength = Int(data.readUInt16(at: cursor + 30))
+            let commentLength = Int(data.readUInt16(at: cursor + 32))
+            let localOffset = Int(data.readUInt32(at: cursor + 42))
+            guard let name = String(
+                data: data.subdata(in: cursor + 46 ..< cursor + 46 + nameLength),
+                encoding: .utf8
+            ) else {
+                throw AppError.validation(reason: "ZIP 条目名不是 UTF-8")
+            }
+            guard method == 0 else {
+                throw AppError.validation(reason: "测试 ZIP 读器仅支持 stored 条目：\(name)")
+            }
+            let localNameLength = Int(data.readUInt16(at: localOffset + 26))
+            let localExtraLength = Int(data.readUInt16(at: localOffset + 28))
+            let dataStart = localOffset + 30 + localNameLength + localExtraLength
+            result[name] = data.subdata(in: dataStart ..< dataStart + compressedSize)
+            cursor += 46 + nameLength + extraLength + commentLength
+        }
+        return result
+    }
+}
+
+private enum TestCRC32 {
+
+    static let table: [UInt32] = {
+        var table = [UInt32](repeating: 0, count: 256)
+        for i in 0..<256 {
+            var c = UInt32(i)
+            for _ in 0..<8 {
+                c = (c & 1) != 0 ? 0xEDB88320 ^ (c >> 1) : c >> 1
+            }
+            table[i] = c
+        }
+        return table
+    }()
+
+    static func checksum(_ data: Data) -> UInt32 {
+        var crc: UInt32 = 0xFFFFFFFF
+        for byte in data {
+            crc = table[Int((crc ^ UInt32(byte)) & 0xFF)] ^ (crc >> 8)
+        }
+        return crc ^ 0xFFFFFFFF
+    }
+}
+
+private extension Data {
+
+    mutating func appendLE<T: FixedWidthInteger>(_ value: T) {
+        var v = value.littleEndian
+        withUnsafeBytes(of: &v) { append(contentsOf: $0) }
+    }
+
+    func readUInt16(at offset: Int) -> UInt16 {
+        subdata(in: offset ..< offset + 2).withUnsafeBytes { $0.load(as: UInt16.self) }.littleEndian
+    }
+
+    func readUInt32(at offset: Int) -> UInt32 {
+        subdata(in: offset ..< offset + 4).withUnsafeBytes { $0.load(as: UInt32.self) }.littleEndian
+    }
+}
+
+// MARK: - 桩实现（本文件内）
+
+/// IPA 服务桩：用最小 ZIP 读器真实解析测试 IPA 的 Info.plist，
+/// 打包时真实写 ZIP；不支持导出。
+private final class StubIPAService: IPAService, @unchecked Sendable {
+
+    func parseIPA(at ipaURL: URL) async throws -> IPAMetadata {
+        let entries: [String: Data]
+        do {
+            entries = try TestZip.readEntries(from: ipaURL)
+        } catch let error as AppError {
+            throw error
+        } catch {
+            throw AppError.validation(reason: "解析 IPA 失败：\(error.localizedDescription)")
+        }
+        guard let plistData = entries.first(where: {
+            $0.key.hasPrefix("Payload/") && $0.key.hasSuffix(".app/Info.plist")
+        })?.value else {
+            throw AppError.validation(reason: "IPA 内没有 Payload/*.app/Info.plist")
+        }
+        return try metadata(fromPlistData: plistData)
+    }
+
+    func parseAppBundle(at appURL: URL) async throws -> IPAMetadata {
+        let plistURL = appURL.appendingPathComponent("Info.plist")
+        let data: Data
+        do {
+            data = try Data(contentsOf: plistURL)
+        } catch {
+            throw AppError.validation(reason: "无法读取 Info.plist：\(error.localizedDescription)")
+        }
+        return try metadata(fromPlistData: data)
+    }
+
+    func createIPA(from appURL: URL) async throws -> URL {
+        var entries: [(path: String, data: Data)] = []
+        let enumerator = FileManager.default.enumerator(at: appURL, includingPropertiesForKeys: [.isDirectoryKey])
+        while let fileURL = enumerator?.nextObject() as? URL {
+            let isDirectory = (try? fileURL.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) ?? false
+            if isDirectory { continue }
+            let relative = fileURL.path.replacingOccurrences(of: appURL.path + "/", with: "")
+            let data = try Data(contentsOf: fileURL)
+            entries.append(("Payload/\(appURL.lastPathComponent)/\(relative)", data))
+        }
+        let ipaURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("test-\(UUID().uuidString).ipa")
+        try TestZip.write(entries: entries, to: ipaURL)
+        return ipaURL
+    }
+
+    func exportSignedIPA(bundleID: String) async throws -> URL {
+        throw AppError.validation(reason: "测试桩不支持导出已签名 IPA")
+    }
+
+    private func metadata(fromPlistData data: Data) throws -> IPAMetadata {
+        let plist: [String: Any]
+        do {
+            guard let parsed = try PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any] else {
+                throw AppError.validation(reason: "Info.plist 不是字典")
+            }
+            plist = parsed
+        } catch let error as AppError {
+            throw error
+        } catch {
+            throw AppError.validation(reason: "Info.plist 解析失败：\(error.localizedDescription)")
+        }
+        guard let bundleID = plist["CFBundleIdentifier"] as? String else {
+            throw AppError.validation(reason: "Info.plist 缺少 CFBundleIdentifier")
+        }
+        return IPAMetadata(
+            bundleIdentifier: bundleID,
+            displayName: plist["CFBundleDisplayName"] as? String ?? plist["CFBundleName"] as? String,
+            version: plist["CFBundleShortVersionString"] as? String,
+            buildNumber: plist["CFBundleVersion"] as? String,
+            minimumOSVersion: plist["MinimumOSVersion"] as? String
+        )
+    }
+}
+
+/// 签名引擎桩：不做真实签名，只复制一份带 -signed 后缀的产物返回；
+/// 证书校验恒返回有效（有效期 7 天）。记录每次收到的选项，
+/// 供测试验证定制开关是否在委托前被清掉。
+private final class StubSigningEngine: SigningEngine, @unchecked Sendable {
+
+    var receivedOptions: [SigningOptions] = []
+
+    func signIPA(input: URL, options: SigningOptions) async throws -> URL {
+        receivedOptions.append(options)
+        let signedURL = input.deletingLastPathComponent()
+            .appendingPathComponent(input.deletingPathExtension().lastPathComponent + "-signed")
+            .appendingPathExtension("ipa")
+        try? FileManager.default.removeItem(at: signedURL)
+        do {
+            try FileManager.default.copyItem(at: input, to: signedURL)
+        } catch {
+            throw AppError.signing(reason: "测试桩复制 IPA 失败：\(error.localizedDescription)")
+        }
+        return signedURL
+    }
+
+    func validateCertificate() async throws -> CertificateStatus {
+        CertificateStatus(
+            isValid: true,
+            expiryDate: Date().addingTimeInterval(7 * 24 * 60 * 60),
+            daysRemaining: 7
+        )
+    }
+
+    func importCertificate(from fileURL: URL) async throws -> CertificateStatus {
+        CertificateStatus(
+            isValid: true,
+            expiryDate: Date().addingTimeInterval(7 * 24 * 60 * 60),
+            daysRemaining: 7
+        )
+    }
+
+    func refreshApplication(bundleID: String) async throws -> RefreshResult {
+        RefreshResult(bundleIdentifier: bundleID, isSuccess: true, method: .inAppManual, finishedAt: Date())
+    }
+}
+
+/// 证书服务桩：以内存中的证书列表作答；生成 / 导入 / 导出 / 删除 /
+/// 设为活动 / 吊销均不支持，明确抛错。
+private final class StubCertificateService: CertificateService, @unchecked Sendable {
+
+    private var certificates: [CertificateRecord]
+
+    init(certificates: [CertificateRecord] = []) {
+        self.certificates = certificates
+    }
+
+    func listCertificates() async throws -> [CertificateRecord] {
+        certificates
+    }
+
+    func listSignableCertificates() async throws -> [CertificateRecord] {
+        certificates.filter { !$0.isRevoked }
+    }
+
+    func certificateStatus(certificateID: String) async throws -> CertificateStatus {
+        guard let record = certificates.first(where: { $0.id == certificateID }) else {
+            throw AppError.validation(reason: "证书不存在：\(certificateID)")
+        }
+        let valid = !record.isRevoked && (record.expiryDate ?? .distantPast) > Date()
+        return CertificateStatus(
+            isValid: valid,
+            serialNumber: record.id,
+            teamIdentifier: record.teamIdentifier,
+            expiryDate: record.expiryDate,
+            reason: valid ? nil : "证书已过期或已吊销"
+        )
+    }
+
+    func nextCertificateExpiry() async throws -> Date? {
+        certificates.compactMap { $0.expiryDate }.min()
+    }
+
+    func generateCertificate() async throws -> CertificateRecord {
+        throw AppError.validation(reason: "测试桩不支持生成证书")
+    }
+
+    func importCertificate(from fileURL: URL) async throws -> CertificateRecord {
+        throw AppError.validation(reason: "测试桩不支持导入证书")
+    }
+
+    func exportCertificate(certificateID: String) async throws -> URL {
+        throw AppError.validation(reason: "测试桩不支持导出证书")
+    }
+
+    func deleteCertificate(certificateID: String) async throws {
+        throw AppError.validation(reason: "测试桩不支持删除证书")
+    }
+
+    func setActiveCertificate(certificateID: String) async throws {
+        throw AppError.validation(reason: "测试桩不支持设置活动证书")
+    }
+
+    func revokeCertificate(certificateID: String) async throws {
+        throw AppError.validation(reason: "测试桩不支持吊销证书")
+    }
+}
+
+/// 设备网络桩：记录收到的命令；`installIpa` 记下已装 Bundle ID，
+/// `isAppInstalled` 按记录作答；其它命令明确失败。
+private final class StubNetworkProvider: NetworkProvider, @unchecked Sendable {
+
+    var identifier: String = "stub"
+    var executedRequests: [DeviceRequest] = []
+    var installedBundleIDs: Set<String> = []
+
+    func connect() async throws {}
+
+    func disconnect() async throws {}
+
+    func healthCheck() async -> NetworkStatus {
+        .connected
+    }
+
+    func execute(request: DeviceRequest) async throws -> DeviceResponse {
+        executedRequests.append(request)
+        switch request.command {
+        case "installIpa":
+            if let bundleID = request.parameters["bundleID"] {
+                installedBundleIDs.insert(bundleID)
+            }
+            return DeviceResponse(isSuccess: true, payload: ["bundleID": request.parameters["bundleID"] ?? ""])
+        case "isAppInstalled":
+            let installed = installedBundleIDs.contains(request.parameters["bundleID"] ?? "")
+            return DeviceResponse(isSuccess: true, payload: ["installed": installed ? "true" : "false"])
+        default:
+            return DeviceResponse(isSuccess: false, errorDescription: "未知命令：\(request.command)")
+        }
+    }
+}

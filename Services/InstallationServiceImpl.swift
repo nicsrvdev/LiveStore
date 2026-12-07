@@ -1,0 +1,694 @@
+// InstallationServiceImpl.swift — LiveStore Phase 2 Wave 4
+//
+// 统一安装管线实现。对应 FEATURE_INVENTORY §5 Runtime · IPA 安装 pipeline，
+// 以及 §4 Container · Guest 导入 IPA / 已安装应用列表。
+// 管线顺序 receive → parse → check → sign → install → verify → record，
+// 每阶段进度经 Core `TaskManager` 上报；任一阶段失败即抛 `AppError`，
+// 绝不静默成功、不写假记录。
+// Guest 与 ID 签名安装走同一条管线，差异见各阶段注释：
+// Guest 不重签、直接落盘到应用目录；ID 签名安装重签后经设备层安装
+// （设备步是 Phase 4 的 seam，见 `installSideloaded`）。
+// 依赖约定：`SecureArchive` / `BundleIDValidator` 由 Wave 3 提供，
+// `DatabaseStack.recordInstallation` 由 Wave 5 提供，均按约定名调用。
+
+import Foundation
+
+/// 统一安装服务实现。
+public actor InstallationServiceImpl: InstallationService {
+
+    /// 免费 Apple ID 在 7 天内最多注册的 App ID 数量（base `Team.maximumFreeAppIDs`）。
+    ///
+    /// 注意：门户 App ID 总数只能通过 DeveloperPortal 的 `fetchAppIDs` 查到，
+    /// Phase 2 的协议层没有向安装层暴露该查询（`CertificateService` /
+    /// `SigningEngine` 均无 App ID 列表方法），因此 `check(metadata:target:)`
+    /// 只能验证门户会话与证书这两个前置条件；真正的上限在重签配给阶段由
+    /// 签名引擎（DeveloperPortal 配给）强制执行，超限时门户返回 9120 错误，
+    /// 由 `sign(ipaURL:options:)` 原样抛出，绝不静默成功、不写假记录。
+    /// 若后续协议补上 App ID 列表查询，`check` 应在此处补齐计数校验：
+    /// 已注册数达到上限时抛出点名 10 个 / 7 天上限的 `AppError`。
+    public static let maximumFreeAppIDs = 10
+
+    private let ipaService: IPAService
+    private let signingEngine: SigningEngine
+    private let certificateService: CertificateService
+    private let database: DatabaseStack
+    private let taskManager: TaskManager
+    private let networkProvider: NetworkProvider?
+
+    /// 测试注入：Guest 应用落盘目录（生产用 App Group 容器内目录，见 `appsDirectory()`）。
+    private let appsDirectoryOverride: URL?
+    /// 测试注入：临时 staging 根目录（生产用系统 tmp，见 `stagingRoot()`）。
+    private let stagingRootOverride: URL?
+
+    /// 是否已有一次安装正在进行中（`install(_:)` 单飞守卫，见 `install(_:)`）。
+    private var installInFlight = false
+    /// 当前管线（`install(_:)` 或分步驱动）的任务标识。
+    private var activeTaskID: UUID?
+    /// 当前管线（`install(_:)` 或分步驱动）的安装请求。
+    private var activeRequest: InstallationRequest?
+    /// 当前管线解析出的 IPA 元数据。
+    private var activeMetadata: IPAMetadata?
+    /// 当前管线（ID 签名安装）的活动证书过期日期，供 `record` 写记录用。
+    private var activeCertificateExpiry: Date?
+
+    /// 创建一个安装服务。
+    ///
+    /// - Parameters:
+    ///   - ipaService: IPA 解析 / 打包服务。
+    ///   - signingEngine: 签名引擎（仅 ID 签名安装使用）。
+    ///   - certificateService: 证书服务（ID 签名安装的检查用）。
+    ///   - database: 数据库栈（`record` 阶段落盘安装记录）。
+    ///   - taskManager: 任务管理器（管线进度上报）。
+    ///   - networkProvider: 设备网络 Provider（仅 ID 签名安装的设备步使用；
+    ///     为 nil 时设备步明确报错，见 Phase 2 决策 2）。
+    public init(
+        ipaService: IPAService,
+        signingEngine: SigningEngine,
+        certificateService: CertificateService,
+        database: DatabaseStack,
+        taskManager: TaskManager,
+        networkProvider: NetworkProvider?
+    ) {
+        self.ipaService = ipaService
+        self.signingEngine = signingEngine
+        self.certificateService = certificateService
+        self.database = database
+        self.taskManager = taskManager
+        self.networkProvider = networkProvider
+        self.appsDirectoryOverride = nil
+        self.stagingRootOverride = nil
+    }
+
+    /// 测试专用初始化：应用目录与 staging 根目录均注入临时目录，
+    /// 使测试完全 hermetic（只写 tmp，不碰 App Group 容器）。
+    init(
+        ipaService: IPAService,
+        signingEngine: SigningEngine,
+        certificateService: CertificateService,
+        database: DatabaseStack,
+        taskManager: TaskManager,
+        networkProvider: NetworkProvider?,
+        appsDirectory: URL,
+        stagingRoot: URL
+    ) {
+        self.ipaService = ipaService
+        self.signingEngine = signingEngine
+        self.certificateService = certificateService
+        self.database = database
+        self.taskManager = taskManager
+        self.networkProvider = networkProvider
+        self.appsDirectoryOverride = appsDirectory
+        self.stagingRootOverride = stagingRoot
+    }
+
+    // MARK: - 整条管线
+
+    public func install(_ request: InstallationRequest) async throws -> InstallationRecord {
+        // 单飞守卫：标志位在第一次 await 之前同步置位，杜绝两个 install
+        // 在 submit 的挂起点交错通过检查。
+        guard !installInFlight else {
+            throw AppError.runtime(reason: "已有一次安装正在进行中，请等待其完成后再开始新的安装。")
+        }
+        installInFlight = true
+        defer {
+            installInFlight = false
+            activeTaskID = nil
+            activeRequest = nil
+            activeMetadata = nil
+            activeCertificateExpiry = nil
+        }
+        let task = await taskManager.submit(type: .install)
+        activeTaskID = task.id
+        activeRequest = request
+        await taskManager.setStatus(id: task.id, status: .running)
+        do {
+            await taskManager.setProgress(id: task.id, progress: 0.10, stage: TaskStage(rawValue: InstallationStage.receive.rawValue))
+            let receivedURL = try await receive(request)
+            // receive 的 staging 目录在管线结束时清理（安装产物已移出）。
+            let receiveStagingDir = receivedURL.deletingLastPathComponent()
+            defer { removeStagingDirectoryIfOurs(receiveStagingDir) }
+
+            await taskManager.setProgress(id: task.id, progress: 0.25, stage: TaskStage(rawValue: InstallationStage.parse.rawValue))
+            let metadata = try await parse(ipaURL: receivedURL)
+
+            await taskManager.setProgress(id: task.id, progress: 0.40, stage: TaskStage(rawValue: InstallationStage.check.rawValue))
+            try await check(metadata: metadata, target: request.target)
+
+            await taskManager.setProgress(id: task.id, progress: 0.55, stage: TaskStage(rawValue: InstallationStage.sign.rawValue))
+            let signedURL: URL
+            if request.target == .guest {
+                // Guest 安装不重签：Guest 应用运行在 LiveContainer 容器内，
+                // 由容器自身的启动机制加载，不经过系统安装器，因此不需要
+                // Apple 签名；重签只会白白消耗证书与 App ID 名额。
+                signedURL = receivedURL
+            } else {
+                signedURL = try await sign(ipaURL: receivedURL, options: request.signingOptions ?? SigningOptions())
+            }
+
+            await taskManager.setProgress(id: task.id, progress: 0.75, stage: TaskStage(rawValue: InstallationStage.install.rawValue))
+            let bundleID = try await installSignedIPA(signedURL, target: request.target)
+
+            await taskManager.setProgress(id: task.id, progress: 0.90, stage: TaskStage(rawValue: InstallationStage.verify.rawValue))
+            try await verify(bundleID: bundleID)
+
+            await taskManager.setProgress(id: task.id, progress: 1.0, stage: TaskStage(rawValue: InstallationStage.record.rawValue))
+            let record = try await record(bundleID: bundleID)
+
+            await taskManager.setSuccess(id: task.id)
+            return record
+        } catch {
+            let appError = asAppError(error)
+            await taskManager.setFailure(id: task.id, errorCode: appError.code, message: appError.message)
+            throw appError
+        }
+    }
+
+    // MARK: - 阶段：receive
+
+    public func receive(_ request: InstallationRequest) async throws -> URL {
+        activeRequest = request
+        let staging = try makeStagingDirectory()
+        let stagedURL = staging.appendingPathComponent("received.ipa")
+        switch request.sourceURL.scheme?.lowercased() {
+        case "file":
+            guard FileManager.default.isReadableFile(atPath: request.sourceURL.path) else {
+                throw AppError.validation(reason: "本地 IPA 文件不可读：\(request.sourceURL.path)")
+            }
+            do {
+                try FileManager.default.copyItem(at: request.sourceURL, to: stagedURL)
+            } catch {
+                throw AppError.storage(reason: "无法复制 IPA 到临时目录：\(error.localizedDescription)")
+            }
+            return stagedURL
+        case "http", "https":
+            let downloadedURL: URL
+            let response: URLResponse
+            do {
+                (downloadedURL, response) = try await URLSession.shared.download(from: request.sourceURL)
+            } catch {
+                throw AppError.network(reason: "下载 IPA 失败：\(error.localizedDescription)")
+            }
+            guard let httpResponse = response as? HTTPURLResponse, (200...299).contains(httpResponse.statusCode) else {
+                let status = (response as? HTTPURLResponse)?.statusCode
+                throw AppError.network(reason: "下载 IPA 失败：服务器返回状态码 \(status.map(String.init) ?? "未知")")
+            }
+            do {
+                try FileManager.default.moveItem(at: downloadedURL, to: stagedURL)
+            } catch {
+                throw AppError.storage(reason: "无法保存下载的 IPA：\(error.localizedDescription)")
+            }
+            return stagedURL
+        default:
+            throw AppError.validation(reason: "不支持的安装来源：\(request.sourceURL.absoluteString)，仅支持本地文件与 http(s) 下载链接。")
+        }
+    }
+
+    // MARK: - 阶段：parse
+
+    public func parse(ipaURL: URL) async throws -> IPAMetadata {
+        do {
+            let metadata = try await ipaService.parseIPA(at: ipaURL)
+            activeMetadata = metadata
+            return metadata
+        } catch let error as AppError {
+            throw error
+        } catch {
+            throw AppError.validation(reason: "解析 IPA 失败：\(error.localizedDescription)")
+        }
+    }
+
+    // MARK: - 阶段：check
+
+    public func check(metadata: IPAMetadata, target: InstallationTarget) async throws {
+        // 两类安装共有的检查：Bundle ID 必须过 S4 白名单，系统版本必须满足最低要求。
+        try validateBundleID(metadata.bundleIdentifier)
+        try checkMinimumOSVersion(metadata.minimumOSVersion)
+        guard target == .sideloaded else { return }
+
+        // ID 签名安装的额外检查：必须有门户会话（以活动证书为证据），
+        // 且活动证书必须有效。
+        let certificates: [CertificateRecord]
+        do {
+            certificates = try await certificateService.listCertificates()
+        } catch let error as AppError {
+            throw error
+        } catch {
+            throw AppError.signing(reason: "无法列出证书：\(error.localizedDescription)")
+        }
+        guard !certificates.isEmpty else {
+            throw AppError.validation(reason: "未登录 Apple ID：ID 签名安装需要先登录账号（无门户会话），请先在签名设置中登录并导入证书。")
+        }
+        guard let active = certificates.first(where: { $0.isActive }) else {
+            throw AppError.validation(reason: "没有活动证书：ID 签名安装需要一张活动证书，请先在签名设置中选择一张证书设为活动证书。")
+        }
+        let status: CertificateStatus
+        do {
+            status = try await certificateService.certificateStatus(certificateID: active.id)
+        } catch let error as AppError {
+            throw error
+        } catch {
+            throw AppError.signing(reason: "无法查询活动证书状态：\(error.localizedDescription)")
+        }
+        guard status.isValid else {
+            throw AppError.signing(reason: "活动证书不可用：\(status.reason ?? "证书已过期或已吊销")，请先更新证书。")
+        }
+        activeCertificateExpiry = status.expiryDate
+        // App ID 上限（免费账号 7 天内最多 maximumFreeAppIDs 个）：
+        // 门户 App ID 总数只能通过 DeveloperPortal.fetchAppIDs 查到，Phase 2
+        // 的协议层没有向安装层暴露该查询，因此本层无法在 check 阶段直接计数；
+        // 上限由签名引擎在配给描述文件时强制执行（超限时门户返回 9120 错误），
+        // sign 阶段会把该错误原样抛出，绝不静默成功、不写假记录。
+        // 若后续协议补上 App ID 列表查询，应在此处补齐：已注册数达到上限时
+        // 抛出点名 10 个 / 7 天上限的 AppError。
+    }
+
+    // MARK: - 阶段：sign
+
+    /// 重签（含预签名定制）。
+    ///
+    /// 四个定制开关（`customizeInfoPlist` / `customizeEntitlements` /
+    /// `removeAppExtensions` / `replaceAppIcon`）属于安装管线，不属于签名
+    /// 引擎（引擎收到它们会直接抛错）：开关打开时先把 IPA 解到临时目录，
+    /// 在解包出的 .app 上做改动，重新打包后再交给引擎；交给引擎时四个
+    /// 开关已清掉，引擎只做签名本身。
+    /// 注意：Guest 安装不走 sign 阶段（见 `install(_:)`），这些开关只对
+    /// ID 签名安装生效。
+    public func sign(ipaURL: URL, options: SigningOptions) async throws -> URL {
+        guard options.customizeInfoPlist || options.customizeEntitlements
+                || options.removeAppExtensions || options.replaceAppIcon else {
+            return try await signWithEngine(ipaURL: ipaURL, options: options)
+        }
+        // 先校验能否兑现：缺数据的开关直接报精确错误，不动包体；
+        // 绝不把引擎的 throw 当作用户看到的结果。
+        if options.customizeInfoPlist {
+            throw AppError.validation(reason: "改写 Info.plist 需要新的 Bundle ID / 显示名称，但本次签名请求未携带这些值（SigningOptions 只有开关，没有改写内容）。请在请求中提供改写内容后再试。")
+        }
+        if options.customizeEntitlements {
+            throw AppError.validation(reason: "改写 Entitlements 需要新的 Entitlements 内容，但本次签名请求未携带这些值（SigningOptions 只有开关，没有改写内容）。请在请求中提供改写内容后再试。")
+        }
+        let extractDir = try makeStagingDirectory()
+        defer { removeStagingDirectoryIfOurs(extractDir) }
+        do {
+            try await SecureArchive.extract(archiveURL: ipaURL, to: extractDir)
+        } catch let error as AppError {
+            throw error
+        } catch {
+            throw AppError.storage(reason: "解压 IPA 失败：\(error.localizedDescription)")
+        }
+        let appURL = try findSingleAppBundle(in: extractDir)
+        if options.removeAppExtensions {
+            try removeAppExtensions(from: appURL)
+        }
+        if options.replaceAppIcon {
+            // 更换图标：请求上下文（InstallationRequest / SigningOptions）
+            // 目前未携带替换图标——旧流程里图标由用户在自定义界面中选取，
+            // 且只随安装记录存放、用于资料库展示，不改包内图标；因此无图
+            // 标可用时保持原图标不变，不因此失败安装。后续若请求补上图标
+            // 数据，在此处接线（把图标文件写入 .app 内对应位置后重打包）。
+            UnifiedLogger.shared.info("未携带替换图标，保持原应用图标。", category: .core)
+        }
+        let repackedURL: URL
+        do {
+            repackedURL = try await ipaService.createIPA(from: appURL)
+        } catch let error as AppError {
+            throw error
+        } catch {
+            throw AppError.storage(reason: "重新打包 IPA 失败：\(error.localizedDescription)")
+        }
+        // 四个定制开关已由本层兑现（或明确报出缺数据），交给引擎时清掉，
+        // 否则引擎会因这些开关抛错；其余选项（证书标识、跳过预检）原样保留。
+        var engineOptions = options
+        engineOptions.customizeInfoPlist = false
+        engineOptions.customizeEntitlements = false
+        engineOptions.removeAppExtensions = false
+        engineOptions.replaceAppIcon = false
+        return try await signWithEngine(ipaURL: repackedURL, options: engineOptions)
+    }
+
+    /// 直接委托签名引擎（不做任何定制改动）。
+    private func signWithEngine(ipaURL: URL, options: SigningOptions) async throws -> URL {
+        do {
+            return try await signingEngine.signIPA(input: ipaURL, options: options)
+        } catch let error as AppError {
+            throw error
+        } catch {
+            throw AppError.signing(reason: "签名失败：\(error.localizedDescription)")
+        }
+    }
+
+    /// 移除 .app 内全部应用扩展：删除 PlugIns/*.appex，并同步更新
+    /// SC_Info/Manifest.plist 的 SinfReplicationPaths（去掉 PlugIns/ 条目），
+    /// 与旧流程 RemoveAppExtensionsOperation 的 removeAll 分支一致。
+    /// 没有扩展时什么都不做，不报错。
+    private func removeAppExtensions(from appURL: URL) throws {
+        let fileManager = FileManager.default
+        let plugInsDir = appURL.appendingPathComponent("PlugIns", isDirectory: true)
+        guard fileManager.fileExists(atPath: plugInsDir.path) else { return }
+        let extensionURLs: [URL]
+        do {
+            extensionURLs = try fileManager.contentsOfDirectory(at: plugInsDir, includingPropertiesForKeys: nil)
+                .filter { $0.pathExtension == "appex" }
+        } catch {
+            throw AppError.storage(reason: "无法列出应用扩展：\(error.localizedDescription)")
+        }
+        for extensionURL in extensionURLs {
+            do {
+                try fileManager.removeItem(at: extensionURL)
+            } catch {
+                throw AppError.storage(reason: "无法移除应用扩展 \(extensionURL.lastPathComponent)：\(error.localizedDescription)")
+            }
+        }
+        // 同步更新 SC_Info/Manifest.plist（若存在）：去掉 PlugIns/ 条目。
+        let manifestURL = appURL.appendingPathComponent("SC_Info", isDirectory: true)
+            .appendingPathComponent("Manifest.plist")
+        guard fileManager.fileExists(atPath: manifestURL.path),
+              let manifest = NSMutableDictionary(contentsOf: manifestURL),
+              let paths = manifest["SinfReplicationPaths"] as? [String] else { return }
+        manifest["SinfReplicationPaths"] = paths.filter { !$0.hasPrefix("PlugIns/") }
+        guard manifest.write(to: manifestURL) else {
+            throw AppError.storage(reason: "无法更新 SC_Info/Manifest.plist")
+        }
+    }
+
+    /// 在解压目录中找到唯一的 Payload/*.app；不是恰好一个时抛错。
+    private func findSingleAppBundle(in extractDir: URL) throws -> URL {
+        let payloadDir = extractDir.appendingPathComponent("Payload", isDirectory: true)
+        let appURLs: [URL]
+        do {
+            appURLs = try FileManager.default.contentsOfDirectory(at: payloadDir, includingPropertiesForKeys: nil)
+                .filter { $0.pathExtension == "app" }
+        } catch {
+            throw AppError.validation(reason: "IPA 内没有 Payload/*.app：\(error.localizedDescription)")
+        }
+        guard appURLs.count == 1, let appURL = appURLs.first else {
+            throw AppError.validation(reason: "IPA 内应用包数量异常：找到 \(appURLs.count) 个 .app，期望恰好 1 个。")
+        }
+        return appURL
+    }
+
+    // MARK: - 阶段：install
+
+    public func installSignedIPA(_ signedIPAURL: URL, target: InstallationTarget) async throws -> String {
+        let metadata: IPAMetadata
+        do {
+            metadata = try await ipaService.parseIPA(at: signedIPAURL)
+        } catch let error as AppError {
+            throw error
+        } catch {
+            throw AppError.validation(reason: "解析已签名 IPA 失败：\(error.localizedDescription)")
+        }
+        let bundleID = metadata.bundleIdentifier
+        // S4：安装前再次校验 Bundle ID，之后所有落盘路径都由它派生。
+        try validateBundleID(bundleID)
+        switch target {
+        case .guest:
+            return try await installGuest(signedIPAURL: signedIPAURL, bundleID: bundleID)
+        case .sideloaded:
+            return try await installSideloaded(signedIPAURL: signedIPAURL, bundleID: bundleID)
+        }
+    }
+
+    /// Guest 安装（完全本地）：经 `SecureArchive` 解压到临时目录，
+    /// 校验解包出的 .app，再原子移动到应用目录。
+    private func installGuest(signedIPAURL: URL, bundleID: String) async throws -> String {
+        let extractDir = try makeStagingDirectory()
+        defer { removeStagingDirectoryIfOurs(extractDir) }
+        do {
+            try await SecureArchive.extract(archiveURL: signedIPAURL, to: extractDir)
+        } catch let error as AppError {
+            throw error
+        } catch {
+            throw AppError.storage(reason: "解压 IPA 失败：\(error.localizedDescription)")
+        }
+        let appURL = try findSingleAppBundle(in: extractDir)
+        // 解包出的 .app 的 Bundle ID 必须与 IPA 元数据一致，否则拒绝安装。
+        let installedMetadata: IPAMetadata
+        do {
+            installedMetadata = try await ipaService.parseAppBundle(at: appURL)
+        } catch let error as AppError {
+            throw error
+        } catch {
+            throw AppError.validation(reason: "解析已解包应用失败：\(error.localizedDescription)")
+        }
+        guard installedMetadata.bundleIdentifier == bundleID else {
+            throw AppError.validation(reason: "Bundle ID 不一致：IPA 元数据为 \(bundleID)，解包出的应用为 \(installedMetadata.bundleIdentifier)。")
+        }
+        let appsDir = try appsDirectory()
+        do {
+            try FileManager.default.createDirectory(at: appsDir, withIntermediateDirectories: true)
+        } catch {
+            throw AppError.storage(reason: "无法创建应用目录：\(error.localizedDescription)")
+        }
+        let component = try BundleIDValidator.sanitizedPathComponent(for: bundleID)
+        let destination = appsDir.appendingPathComponent(component + ".app", isDirectory: true)
+        try assertPath(destination, isUnder: appsDir)
+        try atomicallyReplaceApp(at: appURL, destination: destination)
+        return bundleID
+    }
+
+    /// ID 签名安装：已签名 IPA 先暂存到 tmp，再经 `NetworkProvider.execute`
+    /// 发安装命令给设备（Phase 2 决策 2：设备传输与安装是 Phase 4 的工作，
+    /// 本阶段只负责把安装请求发过去）。
+    /// 没有 Provider 时明确报错，绝不把未装到设备的安装记为成功。
+    private func installSideloaded(signedIPAURL: URL, bundleID: String) async throws -> String {
+        let stageDir = try makeStagingDirectory()
+        defer { removeStagingDirectoryIfOurs(stageDir) }
+        let stagedURL = stageDir.appendingPathComponent(bundleID + ".ipa")
+        do {
+            try FileManager.default.copyItem(at: signedIPAURL, to: stagedURL)
+        } catch {
+            throw AppError.storage(reason: "无法暂存已签名 IPA：\(error.localizedDescription)")
+        }
+        guard let provider = networkProvider else {
+            throw AppError.network(reason: "设备安装需要 Phase 4 设备层：当前没有可用的设备连接（NetworkProvider），无法把已签名 IPA 安装到设备。请连接设备后重试；本次安装未记录为成功。")
+        }
+        let request = DeviceRequest(
+            command: "installIpa",
+            parameters: ["bundleID": bundleID, "ipaPath": stagedURL.path],
+            timeoutSeconds: 300
+        )
+        let response = try await executeDevice(provider, request: request)
+        guard response.isSuccess else {
+            throw AppError.network(reason: "设备安装失败：\(response.errorDescription ?? "设备未返回错误说明")")
+        }
+        return bundleID
+    }
+
+    // MARK: - 阶段：verify
+
+    public func verify(bundleID: String) async throws {
+        try validateBundleID(bundleID)
+        let target = activeRequest?.target ?? inferredTarget(bundleID: bundleID)
+        switch target {
+        case .guest:
+            let appURL = try guestAppURL(for: bundleID)
+            guard FileManager.default.fileExists(atPath: appURL.path) else {
+                throw AppError.validation(reason: "安装验证失败：未找到已安装应用 \(bundleID)。")
+            }
+            let installed: IPAMetadata
+            do {
+                installed = try await ipaService.parseAppBundle(at: appURL)
+            } catch let error as AppError {
+                throw error
+            } catch {
+                throw AppError.validation(reason: "安装验证失败：无法解析已安装应用：\(error.localizedDescription)")
+            }
+            guard installed.bundleIdentifier == bundleID else {
+                throw AppError.validation(reason: "安装验证失败：已安装应用的 Bundle ID（\(installed.bundleIdentifier)）与预期（\(bundleID)）不一致。")
+            }
+        case .sideloaded:
+            guard let provider = networkProvider else {
+                throw AppError.network(reason: "设备安装验证需要 Phase 4 设备层：当前没有可用的设备连接（NetworkProvider），无法确认应用是否已装到设备。")
+            }
+            let response = try await executeDevice(
+                provider,
+                request: DeviceRequest(command: "isAppInstalled", parameters: ["bundleID": bundleID])
+            )
+            guard response.isSuccess, response.payload["installed"] == "true" else {
+                throw AppError.network(reason: "安装验证失败：设备上未确认到应用 \(bundleID)（\(response.errorDescription ?? "设备未返回确认")）。")
+            }
+        }
+    }
+
+    // MARK: - 阶段：record
+
+    public func record(bundleID: String) async throws -> InstallationRecord {
+        try validateBundleID(bundleID)
+        // 分步驱动时若没有管线任务，为本次记录新建一个任务，保证
+        // InstallationRecord.taskIdentifier 始终对应一个真实任务。
+        let taskID = activeTaskID ?? (await taskManager.submit(type: .install)).id
+        let target = activeRequest?.target ?? inferredTarget(bundleID: bundleID)
+        let record = InstallationRecord(
+            taskIdentifier: taskID.uuidString,
+            bundleIdentifier: bundleID,
+            target: target,
+            installedAt: Date(),
+            certificateExpiryDate: target == .sideloaded ? activeCertificateExpiry : nil
+        )
+        do {
+            try await database.recordInstallation(record)
+        } catch let error as AppError {
+            throw error
+        } catch {
+            throw AppError.storage(reason: "无法保存安装记录：\(error.localizedDescription)")
+        }
+        return record
+    }
+
+    // MARK: - 目录
+
+    /// Guest 应用落盘目录：App Group 容器内 `LiveContainer/Applications`
+    ///（与 base `LCPath.lcGroupBundlePath` 同位置）。
+    /// App Group 不可用时抛错，不回落到沙盒私目录（与 `DatabaseStack` 同款策略）。
+    private func appsDirectory() throws -> URL {
+        if let override = appsDirectoryOverride { return override }
+        guard let groupURL = FileManager.default.containerURL(
+            forSecurityApplicationGroupIdentifier: Configuration.appGroupIdentifier
+        ) else {
+            throw AppError.storage(reason: "App Group 容器不可用：\(Configuration.appGroupIdentifier)，无法确定应用安装目录。")
+        }
+        return groupURL
+            .appendingPathComponent("LiveContainer", isDirectory: true)
+            .appendingPathComponent("Applications", isDirectory: true)
+    }
+
+    /// 临时 staging 根目录：系统 tmp（测试时可注入独立目录）。
+    private func stagingRoot() -> URL {
+        stagingRootOverride ?? FileManager.default.temporaryDirectory
+    }
+
+    /// 在 staging 根目录下建一个唯一的本次安装专用的临时目录。
+    private func makeStagingDirectory() throws -> URL {
+        let directory = stagingRoot()
+            .appendingPathComponent("LiveStore-Install-\(UUID().uuidString)", isDirectory: true)
+        do {
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        } catch {
+            throw AppError.storage(reason: "无法创建临时目录：\(error.localizedDescription)")
+        }
+        return directory
+    }
+
+    /// 只删除我们自己的 staging 目录（必须是 staging 根目录的直接子目录），
+    /// 绝不碰其它路径。
+    private func removeStagingDirectoryIfOurs(_ directory: URL) {
+        let root = stagingRoot().standardizedFileURL.path
+        let path = directory.standardizedFileURL.path
+        guard path.hasPrefix(root + "/") else { return }
+        try? FileManager.default.removeItem(at: directory)
+    }
+
+    /// Guest 应用在应用目录下的落盘位置（`<bundleID>.app`），带 S4 前缀断言。
+    private func guestAppURL(for bundleID: String) throws -> URL {
+        let appsDir = try appsDirectory()
+        let component = try BundleIDValidator.sanitizedPathComponent(for: bundleID)
+        let appURL = appsDir.appendingPathComponent(component + ".app", isDirectory: true)
+        try assertPath(appURL, isUnder: appsDir)
+        return appURL
+    }
+
+    /// 无管线上下文时按落盘位置推断目标：应用目录里有同名 .app 即 Guest，
+    /// 否则按 ID 签名安装处理（走设备确认）。
+    private func inferredTarget(bundleID: String) -> InstallationTarget {
+        guard let appURL = try? guestAppURL(for: bundleID) else { return .sideloaded }
+        return FileManager.default.fileExists(atPath: appURL.path) ? .guest : .sideloaded
+    }
+
+    // MARK: - 校验与工具
+
+    /// S4：Bundle ID 白名单校验（`BundleIDValidator`），非 AppError 的异常统一转译。
+    private func validateBundleID(_ bundleID: String) throws {
+        do {
+            try BundleIDValidator.validate(bundleID)
+        } catch let error as AppError {
+            throw error
+        } catch {
+            throw AppError.validation(reason: "Bundle ID 不合法：\(bundleID)（\(error.localizedDescription)）")
+        }
+    }
+
+    /// S4：断言目标路径位于指定目录之下（标准化后的前缀断言），
+    /// 防止 Bundle ID 派生路径逃逸出应用目录。
+    private func assertPath(_ path: URL, isUnder directory: URL) throws {
+        let standardizedPath = path.standardizedFileURL.path
+        let standardizedDirectory = directory.standardizedFileURL.path
+        guard standardizedPath.hasPrefix(standardizedDirectory + "/") else {
+            throw AppError.validation(reason: "路径越界：\(path.path) 不在 \(directory.path) 之下。")
+        }
+    }
+
+    /// 最低系统版本检查：IPA 要求的版本不得高于当前设备系统版本。
+    private func checkMinimumOSVersion(_ minimumOSVersion: String?) throws {
+        guard let minimumOSVersion else { return }
+        let required = parseVersion(minimumOSVersion)
+        let current = ProcessInfo.processInfo.operatingSystemVersion
+        let currentTuple = (current.majorVersion, current.minorVersion, current.patchVersion)
+        guard currentTuple >= required else {
+            throw AppError.validation(reason: "该应用要求 iOS \(minimumOSVersion) 或更高版本，当前设备为 \(current.majorVersion).\(current.minorVersion).\(current.patchVersion)。")
+        }
+    }
+
+    /// 把 "17.0" / "17.0.1" 解析为三元组；解析失败的段按 0 处理。
+    private func parseVersion(_ version: String) -> (Int, Int, Int) {
+        let parts = version.split(separator: ".").map { Int($0) ?? 0 }
+        return (
+            parts.count > 0 ? parts[0] : 0,
+            parts.count > 1 ? parts[1] : 0,
+            parts.count > 2 ? parts[2] : 0
+        )
+    }
+
+    /// 原子替换已安装应用：旧版先移到一旁，失败时恢复，成功后删除备份；
+    /// 绝不先删旧版再装新版（删完装失败就两头落空）。
+    private func atomicallyReplaceApp(at source: URL, destination: URL) throws {
+        let fileManager = FileManager.default
+        var backupURL: URL?
+        if fileManager.fileExists(atPath: destination.path) {
+            backupURL = destination.deletingLastPathComponent()
+                .appendingPathComponent(destination.lastPathComponent + ".old-\(UUID().uuidString)", isDirectory: true)
+            do {
+                try fileManager.moveItem(at: destination, to: backupURL!)
+            } catch {
+                throw AppError.storage(reason: "无法移开旧版应用：\(error.localizedDescription)")
+            }
+        }
+        do {
+            try fileManager.moveItem(at: source, to: destination)
+        } catch {
+            if let backupURL {
+                try? fileManager.moveItem(at: backupURL, to: destination)
+            }
+            throw AppError.storage(reason: "安装应用失败：\(error.localizedDescription)")
+        }
+        if let backupURL {
+            try? fileManager.removeItem(at: backupURL)
+        }
+    }
+
+    /// 经 `NetworkProvider` 执行一次设备请求：先确认连接可用，再执行；
+    /// 传输层异常统一转译为 `AppError.network`。
+    private func executeDevice(_ provider: NetworkProvider, request: DeviceRequest) async throws -> DeviceResponse {
+        if await provider.healthCheck() != .connected {
+            do {
+                try await provider.connect()
+            } catch let error as AppError {
+                throw error
+            } catch {
+                throw AppError.network(reason: "无法连接设备：\(error.localizedDescription)")
+            }
+        }
+        do {
+            return try await provider.execute(request: request)
+        } catch let error as AppError {
+            throw error
+        } catch {
+            throw AppError.network(reason: "设备请求失败：\(error.localizedDescription)")
+        }
+    }
+
+    /// 非 AppError 的异常统一转译为 `AppError.unknown`，保证管线只抛 AppError。
+    private func asAppError(_ error: Error) -> AppError {
+        if let appError = error as? AppError { return appError }
+        return AppError.unknown(reason: error.localizedDescription)
+    }
+}
