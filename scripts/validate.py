@@ -134,7 +134,8 @@ CLOSE = {")", "]", "}"}
 
 def balanced(text):
     stack = []
-    in_str = in_char = in_line_comment = in_block_comment = False
+    in_str = in_char = in_line_comment = in_block_comment = in_ml_str = False
+    in_raw = None  # (hashes, multiline) while inside a #"..."# raw string
     esc = False
     i = 0
     while i < len(text):
@@ -147,6 +148,20 @@ def balanced(text):
             if c == "*" and nxt == "/":
                 in_block_comment = False
                 i += 1
+        elif in_raw is not None:
+            hashes, ml = in_raw
+            q = '"""' if ml else '"'
+            if text[i:i + len(q)] == q and text[i + len(q):i + len(q) + hashes] == '#' * hashes:
+                in_raw = None
+                i += len(q) + hashes - 1
+        elif in_ml_str:
+            if esc:
+                esc = False
+            elif c == "\\":
+                esc = True
+            elif text[i:i + 3] == '"""':
+                in_ml_str = False
+                i += 2
         elif in_str:
             if esc:
                 esc = False
@@ -166,6 +181,23 @@ def balanced(text):
                 in_line_comment = True
             elif c == "/" and nxt == "*":
                 in_block_comment = True
+            elif c == "#":
+                # Raw string start: #"..."# or #"""..."""# (any # count)
+                j = i
+                while j < len(text) and text[j] == "#":
+                    j += 1
+                if j < len(text) and text[j] == '"':
+                    hashes = j - i
+                    if text[j:j + 3] == '"""':
+                        in_raw = (hashes, True)
+                        i = j + 2
+                    else:
+                        in_raw = (hashes, False)
+                        i = j
+                # otherwise not a raw string (e.g. #if, #available): ignore '#'
+            elif text[i:i + 3] == '"""':
+                in_ml_str = True
+                i += 2
             elif c == '"':
                 in_str = True
             elif c == "'":
@@ -176,7 +208,7 @@ def balanced(text):
                 if not stack or stack.pop() != c:
                     return False
         i += 1
-    return not stack and not in_block_comment
+    return not stack and not in_block_comment and not in_ml_str and in_raw is None
 
 
 files = swift_files()

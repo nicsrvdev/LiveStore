@@ -6,6 +6,10 @@
 	objectVersion = 73;
 	objects = {
 
+/* Begin PBXBuildFile section */
+		296CA6577F7F47D7A615C32E /* SideSign in Frameworks */ = {isa = PBXBuildFile; productRef = 83B7E7EE6D314935B62506B4 /* SideSign */; };
+/* End PBXBuildFile section */
+
 /* Begin PBXContainerItemProxy section */
 		6E58337D26FB6253443AC514 /* PBXContainerItemProxy */ = {
 			isa = PBXContainerItemProxy;
@@ -52,6 +56,7 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				296CA6577F7F47D7A615C32E /* SideSign in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -122,6 +127,7 @@
 			);
 			name = LiveStore;
 			packageProductDependencies = (
+				83B7E7EE6D314935B62506B4 /* SideSign */,
 			);
 			productName = LiveStore;
 			productReference = E8613C15AA3D261D46668DFB /* LiveStore.app */;
@@ -176,6 +182,9 @@
 				zh-Hans,
 			);
 			mainGroup = 3E55646611CD630C6193ABD5;
+			packageReferences = (
+				41D863416E51434AB3A65E29 /* XCLocalSwiftPackageReference "Packages/SideSign" */,
+			);
 			productRefGroup = 8C1969BC5989E871C77EB3CC /* Products */;
 			projectDirPath = "";
 			projectRoot = "";
@@ -403,6 +412,21 @@
 			defaultConfigurationName = Release;
 		};
 /* End XCConfigurationList section */
+
+/* Begin XCLocalSwiftPackageReference section */
+		41D863416E51434AB3A65E29 /* XCLocalSwiftPackageReference "Packages/SideSign" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = Packages/SideSign;
+		};
+/* End XCLocalSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		83B7E7EE6D314935B62506B4 /* SideSign */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 41D863416E51434AB3A65E29 /* XCLocalSwiftPackageReference "Packages/SideSign" */;
+			productName = SideSign;
+		};
+/* End XCSwiftPackageProductDependency section */
 	};
 	rootObject = CED1C0A4B1B37D407079EBE6 /* Project object */;
 }
