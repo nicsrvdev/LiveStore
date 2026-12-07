@@ -59,7 +59,8 @@ final class RuntimeTests: XCTestCase {
         shared: Bool = false,
         legacyDataUUID: String? = nil,
         jitNeeded: Bool = true,
-        dontSign: Bool = false
+        dontSign: Bool = false,
+        multitaskSpecified: Int = 0
     ) throws -> (bundlePath: URL, containerDir: URL) {
         let root = shared ? paths.lcGroupBundlePath : paths.bundlePath
         let bundlePath = root.appendingPathComponent("Guest.app", isDirectory: true)
@@ -75,6 +76,7 @@ final class RuntimeTests: XCTestCase {
             "isLocked": true,
             "classicMode": false,
             "dontSign": dontSign,
+            "MultitaskSpecified": multitaskSpecified,
         ]
         if let legacyDataUUID {
             appInfo["LCDataUUID"] = legacyDataUUID
@@ -184,7 +186,7 @@ final class RuntimeTests: XCTestCase {
         XCTAssertEqual(stored["keychainGroupId"] as? Int, -1)
     }
 
-    func testCreateContainerRejectsEmptyName() async {
+    func testCreateContainerRejectsEmptyName() async throws {
         let service = ContainerServiceImpl(paths: paths)
         do {
             _ = try await service.createContainer(name: "   ")
@@ -225,7 +227,7 @@ final class RuntimeTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: containerDir.path))
     }
 
-    func testDeleteContainerRejectsTraversalID() async {
+    func testDeleteContainerRejectsTraversalID() async throws {
         let service = ContainerServiceImpl(paths: paths)
         do {
             try await service.deleteContainer(containerID: "../..", deleteData: true)
@@ -235,7 +237,7 @@ final class RuntimeTests: XCTestCase {
         }
     }
 
-    func testDeleteContainerUnknownThrows() async {
+    func testDeleteContainerUnknownThrows() async throws {
         let service = ContainerServiceImpl(paths: paths)
         do {
             try await service.deleteContainer(containerID: "33333333-3333-3333-3333-333333333333", deleteData: true)
@@ -328,6 +330,7 @@ final class RuntimeTests: XCTestCase {
         var windowMode: MultitaskWindowMode { .virtual }
         func setWindowMode(_ mode: MultitaskWindowMode) async throws {}
         func isMultitasking() async -> Bool { multitasking }
+        func shouldLaunchInMultitaskMode(bundleID: String) async -> Bool { multitasking }
         func openAppOnStage(bundleID: String) async throws { opened.append(bundleID) }
         func closeAppOnStage(bundleID: String) async throws { closed.append(bundleID) }
     }
@@ -515,5 +518,263 @@ final class RuntimeTests: XCTestCase {
         let guests = try await service.listGuests()
         XCTAssertEqual(guests.count, 1)
         XCTAssertFalse(guests[0].isSigned)
+    }
+
+    // MARK: - Wave 3: MultitaskManager
+
+    func testMultitaskManagerRegistry() {
+        MultitaskManager.resetForTests()
+        XCTAssertFalse(MultitaskManager.isMultitasking())
+        MultitaskManager.registerMultitaskContainer(container: "c1")
+        XCTAssertTrue(MultitaskManager.isMultitasking())
+        XCTAssertTrue(MultitaskManager.isUsing(container: "c1"))
+        XCTAssertFalse(MultitaskManager.isUsing(container: "c2"))
+        XCTAssertTrue(MultitaskManager.terminateApp(container: "c1"))
+        XCTAssertFalse(MultitaskManager.isMultitasking())
+        XCTAssertFalse(MultitaskManager.terminateApp(container: "c1"))
+        MultitaskManager.resetForTests()
+    }
+
+    func testMultitaskManagerPostsChangeNotification() {
+        MultitaskManager.resetForTests()
+        let posted = expectation(
+            forNotification: NSNotification.MultitaskRunningAppsChanged,
+            object: nil
+        )
+        MultitaskManager.registerMultitaskContainer(container: "c9")
+        wait(for: [posted], timeout: 2.0)
+        MultitaskManager.resetForTests()
+    }
+
+    // MARK: - Wave 3: MultitaskServiceImpl
+
+    private func makeMultitaskService() -> (MultitaskServiceImpl, Configuration) {
+        let configuration = Configuration(standard: testDefaults, appGroup: testDefaults)
+        return (MultitaskServiceImpl(configuration: configuration, paths: paths), configuration)
+    }
+
+    func testWindowModeDefaultsVirtualAndPersists() async throws {
+        let (service, configuration) = makeMultitaskService()
+        let mode = await service.windowMode
+        XCTAssertEqual(mode, .virtual)
+        try await service.setWindowMode(.native)
+        let stored = await service.windowMode
+        XCTAssertEqual(stored, .native)
+        XCTAssertEqual(configuration.lcMultitaskMode, 1)
+        try await service.setWindowMode(.virtual)
+        let back = await service.windowMode
+        XCTAssertEqual(back, .virtual)
+    }
+
+    func testShouldLaunchInMultitaskModePerAppOverride() async throws {
+        try makeGuest(multitaskSpecified: 2)
+        let (service, configuration) = makeMultitaskService()
+        configuration.lcLaunchInMultitaskMode = false
+        let yes = await service.shouldLaunchInMultitaskMode(bundleID: "com.example.guest")
+        XCTAssertTrue(yes)
+    }
+
+    func testShouldLaunchInMultitaskModePerAppNo() async throws {
+        try makeGuest(multitaskSpecified: 1)
+        let (service, configuration) = makeMultitaskService()
+        configuration.lcLaunchInMultitaskMode = true
+        let no = await service.shouldLaunchInMultitaskMode(bundleID: "com.example.guest")
+        XCTAssertFalse(no)
+    }
+
+    func testShouldLaunchInMultitaskModeFallsBackToGlobalSwitch() async throws {
+        try makeGuest(multitaskSpecified: 0)
+        let (service, configuration) = makeMultitaskService()
+        configuration.lcLaunchInMultitaskMode = false
+        let off = await service.shouldLaunchInMultitaskMode(bundleID: "com.example.guest")
+        XCTAssertFalse(off)
+        configuration.lcLaunchInMultitaskMode = true
+        let on = await service.shouldLaunchInMultitaskMode(bundleID: "com.example.guest")
+        XCTAssertTrue(on)
+    }
+
+    func testOpenAppOnStageThrowsCoreNotLinked() async throws {
+        try makeGuest(jitNeeded: false, dontSign: true)
+        let (service, _) = makeMultitaskService()
+        do {
+            try await service.openAppOnStage(bundleID: "com.example.guest")
+            XCTFail("opening a stage without the Wave L core should throw")
+        } catch let error as AppError {
+            XCTAssertEqual(error.code, "runtime")
+            XCTAssertTrue(error.message.contains("Wave L"))
+        }
+        XCTAssertFalse(MultitaskManager.isMultitasking(), "no container registered without a stage")
+    }
+
+    func testCloseAppOnStageUnregisters() async throws {
+        try makeGuest(jitNeeded: false, dontSign: true)
+        MultitaskManager.resetForTests()
+        MultitaskManager.registerMultitaskContainer(container: "11111111-1111-1111-1111-111111111111")
+        let (service, _) = makeMultitaskService()
+        try await service.closeAppOnStage(bundleID: "com.example.guest")
+        XCTAssertFalse(MultitaskManager.isMultitasking())
+        do {
+            try await service.closeAppOnStage(bundleID: "com.example.guest")
+            XCTFail("closing a non-staged app should throw")
+        } catch let error as AppError {
+            XCTAssertEqual(error.code, "runtime")
+        }
+        MultitaskManager.resetForTests()
+    }
+
+    // MARK: - Wave 3: FanQuickSwitchMachine
+
+    private func makeFanMachine() -> FanQuickSwitchMachine {
+        var machine = FanQuickSwitchMachine()
+        machine.configure(FanQuickSwitchMachine.SessionConfig(
+            stops: [("a", "A"), ("b", "B"), ("c", "C"), ("d", "D")],
+            frontUUID: "b",
+            pivotX: 20,
+            screenWidth: 390,
+            iconSize: 54
+        ))
+        return machine
+    }
+
+    func testFanGeometry() {
+        XCTAssertEqual(FanQuickSwitchMachine.fanRadius(pivotX: 20, width: 390), 131.25, accuracy: 0.01)
+        let arc = FanQuickSwitchMachine.arcRadius(
+            fanRadius: FanQuickSwitchMachine.fanRadius(pivotX: 20, width: 390), iconSize: 54
+        )
+        XCTAssertGreaterThan(arc, 200)
+        XCTAssertLessThan(arc, 300)
+        XCTAssertEqual(
+            FanQuickSwitchMachine.arcHalfSpan(iconCount: 1),
+            FanQuickSwitchMachine.fanAnglePerStop / 2,
+            accuracy: 0.001
+        )
+        XCTAssertEqual(
+            FanQuickSwitchMachine.arcHalfSpan(iconCount: 10),
+            FanQuickSwitchMachine.fanMaxAngle,
+            accuracy: 0.001
+        )
+        XCTAssertEqual(FanQuickSwitchMachine.easeOutCubic(0), 0, accuracy: 0.001)
+        XCTAssertEqual(FanQuickSwitchMachine.easeOutCubic(1), 1, accuracy: 0.001)
+    }
+
+    func testFanStageAReleaseSpringsBack() {
+        var machine = makeFanMachine()
+        let began = machine.handle(
+            phase: .began, travel: CGPoint(x: -10, y: 0), velocity: .zero, onRight: true
+        )
+        XCTAssertTrue(began.isActive)
+        XCTAssertTrue(began.haptics.isEmpty, "no arrival haptic before the summon distance")
+        XCTAssertEqual(began.highlightIndex, 1, "rests on the front app before summon")
+        let ended = machine.handle(
+            phase: .ended, travel: CGPoint(x: -10, y: 0), velocity: .zero, onRight: true
+        )
+        XCTAssertEqual(ended.outcome, .springBack(inwardVelocity: 0))
+        XCTAssertFalse(ended.isActive)
+    }
+
+    func testFanArrivalHapticFiresOncePerEntry() {
+        var machine = makeFanMachine()
+        let first = machine.handle(
+            phase: .began, travel: CGPoint(x: -32, y: 0), velocity: .zero, onRight: true
+        )
+        XCTAssertTrue(first.haptics.contains(.arrivalLight))
+        let held = machine.handle(
+            phase: .changed, travel: CGPoint(x: -40, y: 0), velocity: .zero, onRight: true
+        )
+        XCTAssertFalse(held.haptics.contains(.arrivalLight), "no repeat while held past the summon")
+        let dipped = machine.handle(
+            phase: .changed, travel: CGPoint(x: -10, y: 0), velocity: .zero, onRight: true
+        )
+        XCTAssertFalse(dipped.haptics.contains(.arrivalLight))
+        let reentered = machine.handle(
+            phase: .changed, travel: CGPoint(x: -32, y: 0), velocity: .zero, onRight: true
+        )
+        XCTAssertTrue(reentered.haptics.contains(.arrivalLight), "re-entry ticks again")
+    }
+
+    func testFanStageBSelectAndOpen() {
+        var machine = makeFanMachine()
+        _ = machine.handle(phase: .began, travel: CGPoint(x: -32, y: 0), velocity: .zero, onRight: true)
+        // Slide down 45pt (one stop) from the summon point.
+        let slid = machine.handle(
+            phase: .changed, travel: CGPoint(x: -32, y: 45), velocity: .zero, onRight: true
+        )
+        XCTAssertTrue(slid.haptics.contains(.selectionChanged))
+        XCTAssertEqual(slid.highlightIndex, 0)
+        let ended = machine.handle(
+            phase: .ended, travel: CGPoint(x: -32, y: 45), velocity: .zero, onRight: true
+        )
+        XCTAssertEqual(ended.outcome, .openApp(uuid: "a"))
+    }
+
+    func testFanStageBFlickProjectsTwoStops() {
+        var machine = makeFanMachine()
+        _ = machine.handle(phase: .began, travel: CGPoint(x: -32, y: 0), velocity: .zero, onRight: true)
+        _ = machine.handle(
+            phase: .changed, travel: CGPoint(x: -32, y: -45), velocity: .zero, onRight: true
+        )
+        // Fast upward release: momentum caps at two stops past the
+        // current highlight (index 2) -> index 3.
+        let ended = machine.handle(
+            phase: .ended, travel: CGPoint(x: -32, y: -45),
+            velocity: CGPoint(x: 0, y: -600), onRight: true
+        )
+        XCTAssertEqual(ended.outcome, .openApp(uuid: "d"))
+    }
+
+    func testFanStageCReturnsHome() {
+        var machine = makeFanMachine()
+        let arc = FanQuickSwitchMachine.arcRadius(
+            fanRadius: FanQuickSwitchMachine.fanRadius(pivotX: 20, width: 390), iconSize: 54
+        )
+        _ = machine.handle(phase: .began, travel: CGPoint(x: -32, y: 0), velocity: .zero, onRight: true)
+        let atEdge = machine.handle(
+            phase: .changed, travel: CGPoint(x: -arc, y: 0), velocity: .zero, onRight: true
+        )
+        XCTAssertTrue(atEdge.haptics.contains(.arcEdgeHeavy))
+        let ended = machine.handle(
+            phase: .ended, travel: CGPoint(x: -arc, y: 0), velocity: .zero, onRight: true
+        )
+        XCTAssertEqual(ended.outcome, .returnHome)
+    }
+
+    func testFanCancelledSpringsBack() {
+        var machine = makeFanMachine()
+        _ = machine.handle(phase: .began, travel: CGPoint(x: -20, y: 0), velocity: .zero, onRight: true)
+        let cancelled = machine.handle(
+            phase: .cancelled, travel: CGPoint(x: -20, y: 0), velocity: .zero, onRight: true
+        )
+        XCTAssertEqual(cancelled.outcome, .springBack(inwardVelocity: 0))
+        XCTAssertFalse(cancelled.isActive)
+    }
+
+    func testFanNoSessionEndedResetsPill() {
+        var machine = FanQuickSwitchMachine()
+        let ended = machine.handle(
+            phase: .ended, travel: .zero, velocity: .zero, onRight: true
+        )
+        XCTAssertEqual(ended.outcome, .resetPill)
+    }
+
+    func testFanEmptyStopsNeverStartsSession() {
+        var machine = FanQuickSwitchMachine()
+        machine.configure(FanQuickSwitchMachine.SessionConfig(
+            stops: [], frontUUID: nil, pivotX: 20, screenWidth: 390
+        ))
+        let began = machine.handle(
+            phase: .began, travel: CGPoint(x: -32, y: 0), velocity: .zero, onRight: true
+        )
+        XCTAssertFalse(began.isActive)
+        XCTAssertNil(began.highlightIndex)
+    }
+
+    func testFanRatchetTicksEveryTwelvePoints() {
+        var machine = makeFanMachine()
+        _ = machine.handle(phase: .began, travel: CGPoint(x: -32, y: 0), velocity: .zero, onRight: true)
+        // 12pt slide while summoned: one ratchet tooth.
+        let slid = machine.handle(
+            phase: .changed, travel: CGPoint(x: -32, y: 12), velocity: .zero, onRight: true
+        )
+        XCTAssertTrue(slid.haptics.contains(.ratchetSoft))
     }
 }

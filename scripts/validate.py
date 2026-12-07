@@ -341,6 +341,24 @@ for p in files:
 check("XCTAssert 参数内无 await", not bad_await,
       "; ".join(bad_await[:5]))
 
+# 模式 catch 只允许在 throwing 测试（或带兜底 catch 的闭包）里：非 throwing
+# 的 async 测试里写 `catch let ... as AppError` 会因 catch 不穷尽而编译失败
+# （"errors thrown from here are not handled because the enclosing catch
+# is not exhaustive"）。本机无 Xcode，这类错误此前只在 CI 的 Test 步骤
+# 暴露（Phase 3 Wave 1 的三个测试）。约定：期望抛错的测试一律写成
+# `async throws`（见 InstallationTests），或在闭包里补兜底 `catch`。
+bad_pattern_catch = []
+for p in (ROOT / "Tests").rglob("*.swift"):
+    text = p.read_text()
+    for m in re.finditer(r"func (test\w+)\([^{]*\)\s*async\s*\{", text):
+        start = m.end()
+        nxt = text.find("\n    func ", start)
+        body = text[start:nxt if nxt != -1 else len(text)]
+        if "catch let" in body:
+            bad_pattern_catch.append(f"{p.relative_to(ROOT)}:{m.group(1)}")
+check("非 throwing 测试内无模式 catch", not bad_pattern_catch,
+      "; ".join(bad_pattern_catch[:5]))
+
 for p in files:
     t = p.read_text()
     if "DispatchQueue.main.async" in t:
