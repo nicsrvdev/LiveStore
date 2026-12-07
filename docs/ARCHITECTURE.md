@@ -20,10 +20,10 @@ LiveStore-unified/
 │   ├── AppDelegate.swift         UIKit 适配器：生命周期 + URL 入口
 │   ├── SceneLifecycle.swift      前后台 / terminate / background fetch 转发
 │   ├── DependencyContainer.swift 协议 → 实现的唯一组装点
-│   ├── ContentRootView.swift     根视图（Phase 1 占位首页）
+│   ├── ContentRootView.swift     根视图（Phase 2 真实首页 + 路由表）
+│   ├── LiveStoreAutomationService.swift 真实自动化实现（Phase 2 Wave 6/7）
 │   └── Navigation/
-│       ├── AppRouter.swift       NavigationStack 路由（10 个逻辑屏）
-│       └── NoopAutomationService.swift 实现 `Automation/AutomationService` 协议的占位（Phase 2+ 替换为真实实现）
+│       └── AppRouter.swift       NavigationStack 路由（10 个逻辑屏）
 ├── Core/                         基础层（只依赖 Foundation / SwiftUI / Combine / CoreData）
 │   ├── AppState.swift            @MainActor 全局状态（只放字段与发布）
 │   ├── EventBus.swift            actor，typed events，async stream
@@ -130,7 +130,7 @@ LiveStore-unified/
 | `DependencyContainer.swift` | 协议 → 实现的唯一组装点（`makeDefault()`） | 业务调用 |
 | `ContentRootView.swift` | 根 `NavigationStack`；路由占位视图（Phase 2 替换为真实视图） | 模拟业务数据 |
 | `Navigation/AppRouter.swift` | 路由表（10 屏）+ URL scheme 分发（`livecontainer` / `livestore` / `sidestore` / `sidestore-<bundleID>`） | 视图实现；deep link 内部处理 |
-| `Navigation/NoopAutomationService.swift` | `AutomationService` 占位实现：`handleDeepLink` 一律返回 `false`；`performShortcutAction` 抛 `AppError.unknown`（Not implemented — Phase 5） | 处理任何 URL；保留处理器 |
+| `LiveStoreAutomationService.swift` | `AutomationService` 真实实现：深链分发、9 个 `ShortcutAction` 入口、`URLSchemeHandler` 注册表；依赖缺失时明确抛错，不静默成功 | AppIntents 实体（Phase 5） |
 
 路由表（`AppRouter.Route`，与 `NAVIGATION_MAP.md` 的 10 个逻辑屏对应）：
 `home` / `apps` / `settings` / `categoryDetail(String)` / `about` / `health` /
@@ -161,7 +161,7 @@ LiveStore-unified/
 | `configuration` | `Configuration` | `Configuration()` | 不替换（Core 类型） |
 | `logger` | `UnifiedLogger` | `UnifiedLogger.shared` | 不替换（Core 类型） |
 | `router` | `AppRouter` | `AppRouter(automationService:)` | 不替换（App 类型） |
-| `automationService` | `any AutomationService` | `NoopAutomationService()` | **Phase 2+ 替换为真实实现（`AutomationService` 协议已在 `Automation/` 落地，见 §9）** |
+| `automationService` | `any AutomationService` | `LiveStoreAutomationService(...)`（Phase 2 Wave 6/7 已替换真实实现） | AppIntents 实体留 Phase 5 |
 | `databaseStack` | `DatabaseStack?` | `try DatabaseStack()`，失败记日志并置 nil | Phase 2 必须在 UI 上显性提示数据库不可用，不得静默降级 |
 | `migrationRunner` | `MigrationRunner?` | `databaseStack.map(MigrationRunner.init)` | Phase 2 增加真实步骤 |
 
@@ -215,9 +215,7 @@ LiveStore-unified/
   全仓无 `DispatchQueue.main.async` 散落调用（自查脚本校验）。
 - 不写模拟业务数据：`ContentRootView` 的路由占位只显示 `Pending (Phase 2)`，
   不编造应用列表、证书、健康数据。
-- 不留无作用的空函数：占位实现必须明确表态——`NoopAutomationService` 返回
-  `false`（未处理）、后台 fetch 报告 `.noData`、`MigrationRunner` 的空步骤
-  有文档说明其验证闭环的作用；禁止静默成功。
+- 不留无作用的空函数：占位实现必须明确表态——`LiveStoreAutomationService` 在依赖缺失时明确抛“服务尚未接线”、后台 fetch 报告 `.noData`、`MigrationRunner` 的空步骤有文档说明其验证闭环的作用；禁止静默成功。
 - 敏感数据禁令：`Configuration` 不暴露明文证书键；`UnifiedLogger` 禁止记录凭据；
   迁移时 `LCCertificateData` / `LCCertificatePassword` 必须转入宿主专属 Keychain
   并删除明文副本（S2），不得原样迁入新架构。
@@ -228,8 +226,8 @@ LiveStore-unified/
 
 1. **自动化真实实现**：按 `Automation/AutomationService.swift` 协议实现
    `AutomationService`（`livestore://` 分发、9 个 `ShortcutAction` 入口、
-   `URLSchemeHandler` 注册表），替换 `DependencyContainer` 里的
-   `NoopAutomationService`；AppIntents 实体留到 Phase 5。
+   `URLSchemeHandler` 注册表）——Phase 2 Wave 6/7 已完成（`LiveStoreAutomationService`，
+   占位 `NoopAutomationService` 已删除）；AppIntents 实体留到 Phase 5。
 2. **数据库扩展**：在 `LiveStore.xcdatamodeld` 里按 `FEATURE_INVENTORY` 增加实体
    （新模型版本 + `MigrationStep`），`MigrationRunner` 增加旧库
    （`SideStore.sqlite`）→ 新库的数据搬运步骤；`currentVersion` 同步递增。

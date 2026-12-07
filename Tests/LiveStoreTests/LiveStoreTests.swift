@@ -181,24 +181,4 @@ final class LiveStoreTests: XCTestCase {
         UnifiedLogger.shared.info("test log", category: .core)
         UnifiedLogger.shared.error("test error", category: .database)
     }
-
-    // MARK: - Deep link 占位
-
-    func testNoopAutomationServiceHandlesNothing() async {
-        let service = NoopAutomationService()
-        let handled = await service.handleDeepLink(URL(string: "livestore://refresh")!)
-        XCTAssertFalse(handled)
-    }
-
-    func testNoopAutomationServiceShortcutThrowsNotImplemented() async {
-        let service = NoopAutomationService()
-        do {
-            try await service.performShortcutAction(.refreshAll, bundleID: nil)
-            XCTFail("占位实现应当抛出未实现错误")
-        } catch let error as AppError {
-            XCTAssertEqual(error.code, "unknown")
-        } catch {
-            XCTFail("应当抛出 AppError，实际为 \(error)")
-        }
-    }
 }
