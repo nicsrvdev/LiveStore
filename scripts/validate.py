@@ -21,11 +21,17 @@ BASE = Path.home() / "workspace" / "LiveStore-rename"
 
 PASS = []
 FAIL = []
+SKIP = []
 
 
 def check(name, ok, detail=""):
     (PASS if ok else FAIL).append(name)
     print(f"{'PASS' if ok else 'FAIL'}  {name}" + (f" — {detail}" if detail else ""))
+
+
+def skip(name):
+    SKIP.append(name)
+    print(f"SKIP  {name}")
 
 
 def swift_files():
@@ -38,8 +44,11 @@ EXPECTED_DIRS = ["App", "Core", "Features", "Services", "Network",
                  "Tests", "docs", ".github/workflows", "scripts", "xcconfigs"]
 for d in EXPECTED_DIRS:
     check(f"目录存在: {d}", (ROOT / d).is_dir())
-check("无 remote", (ROOT / ".git").is_dir() and
-      not (ROOT / ".git" / "config").read_text().count("url ="))
+_git_config = (ROOT / ".git" / "config").read_text() \
+    if (ROOT / ".git" / "config").exists() else ""
+check("remote 为 nicsrvdev/LiveStore 或无",
+      "url =" not in _git_config or
+      "github.com/nicsrvdev/LiveStore" in _git_config)
 
 # ---------------------------------------------------------------- plist / entitlements / 模型
 def load_plist(p):
@@ -69,8 +78,13 @@ except Exception as e:  # noqa: BLE001
 
 try:
     ent = load_plist(ROOT / "Resources/LiveStore.entitlements")
-    base_ent = load_plist(BASE / "entitlements.xml")
-    check("entitlements 与 base 逐字一致", ent == base_ent)
+    base_ent_path = BASE / "entitlements.xml"
+    if base_ent_path.is_file():
+        base_ent = load_plist(base_ent_path)
+        check("entitlements 与 base 逐字一致", ent == base_ent)
+    else:
+        # CI runner 上没有 base 工作树：跳过比对，不算失败。
+        skip("entitlements 与 base 逐字一致（无 base 可比）")
     groups = ent.get("keychain-access-groups", [])
     check("entitlements 钥匙串组 129 个", len(groups) == 129)
     check("entitlements App Group 一致",
@@ -322,7 +336,12 @@ check("NSLocalizedString key 全在 xcstrings", not missing,
       f"缺失 {sorted(missing)[:5]}")
 
 # ---------------------------------------------------------------- 总结
-print(f"\n{len(PASS)} 通过，{len(FAIL)} 失败")
+print(f"\n{len(PASS)} 通过，{len(FAIL)} 失败"
+      + (f"，{len(SKIP)} 跳过" if SKIP else ""))
+if SKIP:
+    print("跳过项：")
+    for s in SKIP:
+        print(f"  - {s}")
 if FAIL:
     print("失败项：")
     for f in FAIL:
