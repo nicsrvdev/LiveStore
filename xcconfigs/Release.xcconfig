@@ -1,0 +1,10 @@
+// LiveStore — Release.xcconfig
+//
+// Release 配置：#include Global.xcconfig，再叠加发布期设置。
+
+#include "Global.xcconfig"
+
+DEBUG_INFORMATION_FORMAT = dwarf-with-dsym
+SWIFT_OPTIMIZATION_LEVEL = -O
+SWIFT_COMPILATION_MODE = wholemodule
+VALIDATE_PRODUCT = YES

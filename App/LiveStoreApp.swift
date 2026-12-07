@@ -1,0 +1,30 @@
+import SwiftUI
+
+/// 应用入口：SwiftUI App 生命周期 + `AppDelegate` 适配器。
+///
+/// 只做组装与生命周期转发，不放业务逻辑。业务组装的唯一入口是
+/// `DependencyContainer.makeDefault()`。
+///
+/// 注意：`DependencyContainer` 是 `@MainActor` 隔离的；本 struct 的属性初
+/// 始化器与 `init` 运行在 SwiftUI 的主 actor 上（`App` 协议在当前 SDK 中
+/// 是 `@MainActor` 隔离的）。若首个真实编译在此处报隔离错误，在 `init`
+/// 上显式加 `@MainActor` 注解即可——见 `docs/ARCHITECTURE.md` §本地验证。
+@main
+public struct LiveStoreApp: App {
+
+    @StateObject private var container = DependencyContainer.makeDefault()
+    @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
+
+    public init() {
+        AppDelegate.bind(container: container)
+    }
+
+    public var body: some Scene {
+        WindowGroup {
+            ContentRootView()
+                .environmentObject(container)
+                .environmentObject(container.appState)
+                .environmentObject(container.router)
+        }
+    }
+}

@@ -1,0 +1,47 @@
+import Foundation
+import UIKit
+
+/// 场景生命周期转发：只做转发，不放业务逻辑。
+///
+/// `AppDelegate` 把 UIKit 的生命周期回调交到这里，这里再以事件形式发到
+/// `EventBus`，由各模块自行订阅处理。后台 fetch 在 Phase 1 尚无工作可做，
+/// 明确报告 `.noData`，不谎称有新数据。
+public final class SceneLifecycle: Sendable {
+
+    /// 只持有容器引用（`@MainActor` 类的引用本身可跨隔离域传递）；
+    /// 所有对容器成员的访问都在 `@MainActor` 的 Task 里完成。
+    private let container: DependencyContainer
+
+    public init(container: DependencyContainer) {
+        self.container = container
+    }
+
+    public func appDidBecomeActive() {
+        Task { @MainActor [container] in
+            container.logger.info("应用进入前台", category: .app)
+            await container.eventBus.publish(.appDidBecomeActive)
+        }
+    }
+
+    public func appDidEnterBackground() {
+        Task { @MainActor [container] in
+            container.logger.info("应用进入后台", category: .app)
+            await container.eventBus.publish(.appDidEnterBackground)
+        }
+    }
+
+    public func appWillTerminate() {
+        Task { @MainActor [container] in
+            container.logger.info("应用即将终止", category: .app)
+            await container.eventBus.publish(.appWillTerminate)
+        }
+    }
+
+    public func performBackgroundFetch(completion: @escaping (UIBackgroundFetchResult) -> Void) {
+        Task { @MainActor [container] in
+            await container.eventBus.publish(.backgroundFetchCompleted(false))
+        }
+        // Phase 1：无后台拉取工作，明确报告 .noData。
+        completion(.noData)
+    }
+}

@@ -1,0 +1,57 @@
+# LiveStore — Phase 1 骨架 CI
+#
+# 注意：本仓库目前没有远程仓库（由用户以后定），本 workflow 文件只随工程
+# 一起建立，尚未在任何 Actions 运行器上执行过。首个真实编译的阻塞点：
+# 新远程未定（macOS 免费分钟需要公开库；私有库 macOS 分钟极少）。
+# 一旦建好远程（公开库），push 即触发本 workflow。
+#
+# 设计要点：
+# - GitHub 托管 runner macos-15（预装 Xcode 16，与工程 objectVersion 73 /
+#   LastUpgradeCheck 1600 一致）。不用 base 的 xcode-27 自建 runner 标签。
+# - 不做 archive / 不签名：DEVELOPMENT_TEAM 只是占位 AAAAA11111；
+#   用 iOS Simulator 目标 + CODE_SIGNING_ALLOWED=NO 做编译与测试验证。
+# - 每次 push 与 PR 都跑：静态验证（scripts/validate.py）+ build + test。
+
+name: Build
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  validate:
+    name: Static validation
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Run Phase 1 validation script
+        run: python3 scripts/validate.py
+
+  build:
+    name: Build and test (iOS Simulator)
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Show Xcode version
+        run: xcodebuild -version
+      - name: Build
+        run: >
+          xcodebuild build
+          -project LiveStore.xcodeproj
+          -scheme LiveStore
+          -destination 'generic/platform=iOS Simulator'
+          -configuration Debug
+          CODE_SIGNING_ALLOWED=NO
+      - name: Test
+        run: >
+          xcodebuild test
+          -project LiveStore.xcodeproj
+          -scheme LiveStore
+          -destination 'platform=iOS Simulator,name=iPhone 16'
+          -configuration Debug
+          CODE_SIGNING_ALLOWED=NO

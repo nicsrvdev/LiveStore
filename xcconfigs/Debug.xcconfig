@@ -1,0 +1,9 @@
+// LiveStore — Debug.xcconfig
+//
+// Debug 配置：#include Global.xcconfig，再叠加调试期设置。
+
+#include "Global.xcconfig"
+
+DEBUG_INFORMATION_FORMAT = dwarf
+ENABLE_TESTABILITY = YES
+SWIFT_OPTIMIZATION_LEVEL = -Onone

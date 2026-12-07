@@ -1,0 +1,430 @@
+import Foundation
+
+/// 类型化配置：读写 App Group suite 与标准 suite 的唯一入口。
+///
+/// 键名冻结规则（DATA_MIGRATION_PLAN §2.8）：新架构读取旧设置时，键名必须与
+/// base（5620f55 / bba2709）完全一致——含 `betaUdpatesTrack` 的拼写错误。
+/// 任何改名都必须配显式的“旧键 → 新键”一次性迁移，否则视为丢数据。
+/// 本文件只做键值读写，不做业务解释；默认值取自迁移计划，未注明的以 base
+/// 代码的 `registerDefaults` 为准，计划与代码均未给默认值的用可选值表示。
+///
+/// 两套 suite 的分工（DATA_MIGRATION_PLAN 卷首约定）：
+/// - 标准 suite（`UserDefaults.standard`）：SS 侧全部设置键。
+/// - App Group suite（`group.com.nicsrvdev.livestore`）：LC 侧全部设置键。
+///
+/// 安全缺口（S2）：`LCCertificateData` / `LCCertificatePassword`（明文证书与
+/// 密码）故意不在这里提供访问器——迁移后它们必须只存在于宿主专属 Keychain，
+/// 配置层不得再读写明文副本。
+public final class Configuration: @unchecked Sendable {
+
+    public static let appGroupIdentifier = "group.com.nicsrvdev.livestore"
+
+    /// 键名常量：与 base 逐字一致。
+    public enum Keys {
+        // MARK: - 标准 suite：网络 / 回环（ConnectionConfig）
+        public static let tunnelOverridePeerIp = "TunnelOverridePeerIp"
+        public static let excludedPeerIPs = "ExcludedPeerIPs"
+        public static let remoteServerIp = "RemoteServerIp"
+        public static let wireGuardServerHost = "WireGuardServerHost"
+        public static let wireGuardServerPort = "WireGuardServerPort"
+        public static let useLocalVPN = "useLocalVPN"
+        public static let enableEMPforWireguard = "enableEMPforWireguard"
+        public static let minimuxerGatewayBackend = "minimuxerGatewayBackend"
+        public static let acceptIPv6ConnectionConfig = "acceptIPv6ConnectionConfig"
+
+        // MARK: - 标准 suite：蜂窝续签
+        public static let isCellularRefreshEnabled = "isCellularRefreshEnabled"
+        public static let isCellularRefreshSilent = "isCellularRefreshSilent"
+        public static let cellularRefreshDataTurnedOff = "cellularRefreshDataTurnedOff"
+        public static let turnOffDataShortcutName = "turnOffDataShortcutName"
+        public static let turnOnDataShortcutName = "turnOnDataShortcutName"
+
+        // MARK: - 标准 suite：续签通知 / 后台
+        public static let isRenewalNotificationEnabled = "isRenewalNotificationEnabled"
+        public static let renewalNotificationMode = "renewalNotificationMode"
+        public static let isBackgroundRefreshEnabled = "isBackgroundRefreshEnabled"
+        public static let isBackgroundServiceEnabled = "isBackgroundServiceEnabled"
+        public static let backgroundServiceMode = "backgroundServiceMode"
+
+        // MARK: - 标准 suite：配对
+        public static let activePairingProtocol = "activePairingProtocol"
+        public static let preferredPairingProtocol = "preferredPairingProtocol"
+        public static let remotePairingPortOverride = "remotePairingPortOverride"
+        public static let lastDiscoveredRemotePairingPort = "lastDiscoveredRemotePairingPort"
+        public static let isAutoRetryRemotePairingPortEnabled = "isAutoRetryRemotePairingPortEnabled"
+        public static let pairingFileEditSuppressedSHAs = "pairingFileEditSuppressedSHAs"
+        public static let isPairingReset = "isPairingReset"
+
+        // MARK: - 标准 suite：账户 / Anisette
+        public static let isDeviceRegistered = "isDeviceRegistered"
+        public static let keepSigningCertsAfterLogout = "keepSigningCertsAfterLogout"
+        public static let keepAnisetteDataAfterLogout = "keepAnisetteDataAfterLogout"
+        public static let keepAnisetteHeadersAfterLogout = "keepAnisetteHeadersAfterLogout"
+        public static let keepSideSignHeadersAfterLogout = "keepSideSignHeadersAfterLogout"
+        public static let customAnisetteURL = "customAnisetteURL"
+        public static let useOnDeviceAnisette = "useOnDeviceAnisette"
+        public static let isAnisetteOfflineMode = "isAnisetteOfflineMode"
+        public static let disableAnisetteRotation = "disableAnisetteRotation"
+
+        // MARK: - 标准 suite：Beta / 调试
+        public static let isBetaUpdatesEnabled = "isBetaUpdatesEnabled"
+        /// 注意：键名拼写错误 `Udpates` 是 base 的原样，迁移时必须保留。
+        public static let betaUdpatesTrack = "betaUdpatesTrack"
+        public static let isDebugModeEnabled = "isDebugModeEnabled"
+
+        // MARK: - App Group suite：自动刷新
+        public static let lcAutoRefreshEnabled = "LCAutoRefreshEnabled"
+        public static let lcAutoRefreshIntervalDays = "LCAutoRefreshIntervalDays"
+        public static let lcAutoRefreshLastSuccess = "LCAutoRefreshLastSuccess"
+        public static let lcAutoRefreshLastAttempt = "LCAutoRefreshLastAttempt"
+
+        // MARK: - App Group suite：JIT / 保活 / 多任务
+        public static let lcJITEnablerType = "LCJITEnablerType"
+        public static let lcSideJITServerAddress = "LCSideJITServerAddress"
+        public static let lcKeepAliveEnabled = "LCKeepAliveEnabled"
+        public static let lcKeepAliveWatchdogEnabled = "LCKeepAliveWatchdogEnabled"
+        public static let lcKeepAliveLimitMinutes = "LCKeepAliveLimitMinutes"
+        public static let lcMultitaskMode = "LCMultitaskMode"
+
+        // MARK: - App Group suite：证书元数据（非敏感部分）
+        public static let lcCertificateTeamId = "LCCertificateTeamId"
+        public static let lcCertificateUpdateDate = "LCCertificateUpdateDate"
+
+        // MARK: - App Group suite：其他
+        public static let lcAppGroupID = "LCAppGroupID"
+        public static let lcInstallURLHistory = "LCInstallURLHistory"
+    }
+
+    private let standard: UserDefaults
+    private let appGroup: UserDefaults
+
+    /// - Parameters:
+    ///   - standard: 标准 suite，默认 `UserDefaults.standard`。
+    ///   - appGroup: App Group suite；打不开时（无 entitlement）回落到标准 suite，
+    ///     并由调用方在日志里记录——静默回落是 base 的 fail-open 行为（审计注），
+    ///     新架构的敏感读取不得依赖该回落。
+    public init(
+        standard: UserDefaults = .standard,
+        appGroup: UserDefaults? = UserDefaults(suiteName: appGroupIdentifier)
+    ) {
+        self.standard = standard
+        self.appGroup = appGroup ?? standard
+    }
+
+    // MARK: - 网络 / 回环（标准 suite）
+
+    /// 对端 IP 覆盖；用户现设为 `10.7.0.1`（直刷蜂窝续签的前提）。
+    public var tunnelOverridePeerIp: String {
+        get { string(Keys.tunnelOverridePeerIp, in: standard, default: "") }
+        set { standard.set(newValue, forKey: Keys.tunnelOverridePeerIp) }
+    }
+
+    /// 排除的对端 IP 列表（单 IP 与 CIDR，IPv4）；默认空。
+    public var excludedPeerIPs: [String] {
+        get { standard.stringArray(forKey: Keys.excludedPeerIPs) ?? [] }
+        set { standard.set(newValue, forKey: Keys.excludedPeerIPs) }
+    }
+
+    /// 远端服务器 IP，默认 `10.7.0.1`。
+    public var remoteServerIp: String {
+        get { string(Keys.remoteServerIp, in: standard, default: "10.7.0.1") }
+        set { standard.set(newValue, forKey: Keys.remoteServerIp) }
+    }
+
+    public var wireGuardServerHost: String {
+        get { string(Keys.wireGuardServerHost, in: standard, default: "127.0.0.1") }
+        set { standard.set(newValue, forKey: Keys.wireGuardServerHost) }
+    }
+
+    public var wireGuardServerPort: Int {
+        get { integer(Keys.wireGuardServerPort, in: standard, default: 51820) }
+        set { standard.set(newValue, forKey: Keys.wireGuardServerPort) }
+    }
+
+    public var useLocalVPN: Bool {
+        get { bool(Keys.useLocalVPN, in: standard, default: true) }
+        set { standard.set(newValue, forKey: Keys.useLocalVPN) }
+    }
+
+    public var enableEMPforWireguard: Bool {
+        get { bool(Keys.enableEMPforWireguard, in: standard, default: false) }
+        set { standard.set(newValue, forKey: Keys.enableEMPforWireguard) }
+    }
+
+    /// minimuxer 网关后端，默认 `idevice`。
+    public var minimuxerGatewayBackend: String {
+        get { string(Keys.minimuxerGatewayBackend, in: standard, default: "idevice") }
+        set { standard.set(newValue, forKey: Keys.minimuxerGatewayBackend) }
+    }
+
+    public var acceptIPv6ConnectionConfig: Bool {
+        get { bool(Keys.acceptIPv6ConnectionConfig, in: standard, default: false) }
+        set { standard.set(newValue, forKey: Keys.acceptIPv6ConnectionConfig) }
+    }
+
+    // MARK: - 蜂窝续签（标准 suite）
+
+    public var isCellularRefreshEnabled: Bool {
+        get { bool(Keys.isCellularRefreshEnabled, in: standard, default: false) }
+        set { standard.set(newValue, forKey: Keys.isCellularRefreshEnabled) }
+    }
+
+    /// Silent 直刷开关；默认 false（用户已在设备上打开，见记忆 2026-12-06）。
+    public var isCellularRefreshSilent: Bool {
+        get { bool(Keys.isCellularRefreshSilent, in: standard, default: false) }
+        set { standard.set(newValue, forKey: Keys.isCellularRefreshSilent) }
+    }
+
+    /// 数据开关崩溃恢复用的持久化镜像。
+    public var cellularRefreshDataTurnedOff: Bool {
+        get { bool(Keys.cellularRefreshDataTurnedOff, in: standard, default: false) }
+        set { standard.set(newValue, forKey: Keys.cellularRefreshDataTurnedOff) }
+    }
+
+    public var turnOffDataShortcutName: String {
+        get { string(Keys.turnOffDataShortcutName, in: standard, default: "TurnOffData") }
+        set { standard.set(newValue, forKey: Keys.turnOffDataShortcutName) }
+    }
+
+    public var turnOnDataShortcutName: String {
+        get { string(Keys.turnOnDataShortcutName, in: standard, default: "TurnOnData") }
+        set { standard.set(newValue, forKey: Keys.turnOnDataShortcutName) }
+    }
+
+    // MARK: - 续签通知 / 后台（标准 suite）
+
+    public var isRenewalNotificationEnabled: Bool {
+        get { bool(Keys.isRenewalNotificationEnabled, in: standard, default: true) }
+        set { standard.set(newValue, forKey: Keys.isRenewalNotificationEnabled) }
+    }
+
+    /// 通知方式，默认 `all`。
+    public var renewalNotificationMode: String {
+        get { string(Keys.renewalNotificationMode, in: standard, default: "all") }
+        set { standard.set(newValue, forKey: Keys.renewalNotificationMode) }
+    }
+
+    public var isBackgroundRefreshEnabled: Bool {
+        get { bool(Keys.isBackgroundRefreshEnabled, in: standard, default: true) }
+        set { standard.set(newValue, forKey: Keys.isBackgroundRefreshEnabled) }
+    }
+
+    public var isBackgroundServiceEnabled: Bool {
+        get { bool(Keys.isBackgroundServiceEnabled, in: standard, default: true) }
+        set { standard.set(newValue, forKey: Keys.isBackgroundServiceEnabled) }
+    }
+
+    /// 后台服务模式，默认 `audio`。
+    public var backgroundServiceMode: String {
+        get { string(Keys.backgroundServiceMode, in: standard, default: "audio") }
+        set { standard.set(newValue, forKey: Keys.backgroundServiceMode) }
+    }
+
+    // MARK: - 配对（标准 suite）
+
+    public var activePairingProtocol: String? {
+        get { standard.string(forKey: Keys.activePairingProtocol) }
+        set { standard.set(newValue, forKey: Keys.activePairingProtocol) }
+    }
+
+    public var preferredPairingProtocol: String? {
+        get { standard.string(forKey: Keys.preferredPairingProtocol) }
+        set { standard.set(newValue, forKey: Keys.preferredPairingProtocol) }
+    }
+
+    public var remotePairingPortOverride: Int? {
+        get { optionalInteger(Keys.remotePairingPortOverride, in: standard) }
+        set { setOptionalInteger(newValue, forKey: Keys.remotePairingPortOverride, in: standard) }
+    }
+
+    public var lastDiscoveredRemotePairingPort: Int? {
+        get { optionalInteger(Keys.lastDiscoveredRemotePairingPort, in: standard) }
+        set { setOptionalInteger(newValue, forKey: Keys.lastDiscoveredRemotePairingPort, in: standard) }
+    }
+
+    public var isAutoRetryRemotePairingPortEnabled: Bool {
+        get { bool(Keys.isAutoRetryRemotePairingPortEnabled, in: standard, default: true) }
+        set { standard.set(newValue, forKey: Keys.isAutoRetryRemotePairingPortEnabled) }
+    }
+
+    public var pairingFileEditSuppressedSHAs: [String: Bool] {
+        get { standard.dictionary(forKey: Keys.pairingFileEditSuppressedSHAs) as? [String: Bool] ?? [:] }
+        set { standard.set(newValue, forKey: Keys.pairingFileEditSuppressedSHAs) }
+    }
+
+    public var isPairingReset: Bool {
+        get { bool(Keys.isPairingReset, in: standard, default: true) }
+        set { standard.set(newValue, forKey: Keys.isPairingReset) }
+    }
+
+    // MARK: - 账户 / Anisette（标准 suite）
+
+    public var isDeviceRegistered: Bool {
+        get { bool(Keys.isDeviceRegistered, in: standard, default: false) }
+        set { standard.set(newValue, forKey: Keys.isDeviceRegistered) }
+    }
+
+    public var keepSigningCertsAfterLogout: Bool {
+        get { bool(Keys.keepSigningCertsAfterLogout, in: standard, default: true) }
+        set { standard.set(newValue, forKey: Keys.keepSigningCertsAfterLogout) }
+    }
+
+    public var keepAnisetteDataAfterLogout: Bool {
+        get { bool(Keys.keepAnisetteDataAfterLogout, in: standard, default: true) }
+        set { standard.set(newValue, forKey: Keys.keepAnisetteDataAfterLogout) }
+    }
+
+    public var keepAnisetteHeadersAfterLogout: Bool {
+        get { bool(Keys.keepAnisetteHeadersAfterLogout, in: standard, default: true) }
+        set { standard.set(newValue, forKey: Keys.keepAnisetteHeadersAfterLogout) }
+    }
+
+    public var keepSideSignHeadersAfterLogout: Bool {
+        get { bool(Keys.keepSideSignHeadersAfterLogout, in: standard, default: true) }
+        set { standard.set(newValue, forKey: Keys.keepSideSignHeadersAfterLogout) }
+    }
+
+    public var customAnisetteURL: String? {
+        get { standard.string(forKey: Keys.customAnisetteURL) }
+        set { standard.set(newValue, forKey: Keys.customAnisetteURL) }
+    }
+
+    public var useOnDeviceAnisette: Bool {
+        get { bool(Keys.useOnDeviceAnisette, in: standard, default: true) }
+        set { standard.set(newValue, forKey: Keys.useOnDeviceAnisette) }
+    }
+
+    public var isAnisetteOfflineMode: Bool {
+        get { bool(Keys.isAnisetteOfflineMode, in: standard, default: false) }
+        set { standard.set(newValue, forKey: Keys.isAnisetteOfflineMode) }
+    }
+
+    public var disableAnisetteRotation: Bool {
+        get { bool(Keys.disableAnisetteRotation, in: standard, default: false) }
+        set { standard.set(newValue, forKey: Keys.disableAnisetteRotation) }
+    }
+
+    // MARK: - Beta / 调试（标准 suite）
+
+    public var isBetaUpdatesEnabled: Bool {
+        get { bool(Keys.isBetaUpdatesEnabled, in: standard, default: false) }
+        set { standard.set(newValue, forKey: Keys.isBetaUpdatesEnabled) }
+    }
+
+    /// Beta 通道，默认 `nightly`。键名拼写错误是 base 原样，不得“修正”。
+    public var betaUdpatesTrack: String {
+        get { string(Keys.betaUdpatesTrack, in: standard, default: "nightly") }
+        set { standard.set(newValue, forKey: Keys.betaUdpatesTrack) }
+    }
+
+    public var isDebugModeEnabled: Bool {
+        get { bool(Keys.isDebugModeEnabled, in: standard, default: false) }
+        set { standard.set(newValue, forKey: Keys.isDebugModeEnabled) }
+    }
+
+    // MARK: - 自动刷新（App Group suite）
+
+    public var lcAutoRefreshEnabled: Bool {
+        get { bool(Keys.lcAutoRefreshEnabled, in: appGroup, default: false) }
+        set { appGroup.set(newValue, forKey: Keys.lcAutoRefreshEnabled) }
+    }
+
+    /// 自动刷新间隔天数，默认 6 天。
+    public var lcAutoRefreshIntervalDays: Int {
+        get { integer(Keys.lcAutoRefreshIntervalDays, in: appGroup, default: 6) }
+        set { appGroup.set(newValue, forKey: Keys.lcAutoRefreshIntervalDays) }
+    }
+
+    /// 上次自动刷新成功时间；迁移时必须保留，否则新架构首次打开会立即误触发一次。
+    public var lcAutoRefreshLastSuccess: Date? {
+        get { appGroup.object(forKey: Keys.lcAutoRefreshLastSuccess) as? Date }
+        set { appGroup.set(newValue, forKey: Keys.lcAutoRefreshLastSuccess) }
+    }
+
+    public var lcAutoRefreshLastAttempt: Date? {
+        get { appGroup.object(forKey: Keys.lcAutoRefreshLastAttempt) as? Date }
+        set { appGroup.set(newValue, forKey: Keys.lcAutoRefreshLastAttempt) }
+    }
+
+    // MARK: - JIT / 保活 / 多任务（App Group suite）
+
+    /// JIT 方式（Int，见 base `LCJITEnablerType`）；默认 `.SideJITServer`（0）。
+    public var lcJITEnablerType: Int {
+        get { integer(Keys.lcJITEnablerType, in: appGroup, default: 0) }
+        set { appGroup.set(newValue, forKey: Keys.lcJITEnablerType) }
+    }
+
+    public var lcSideJITServerAddress: String {
+        get { string(Keys.lcSideJITServerAddress, in: appGroup, default: "") }
+        set { appGroup.set(newValue, forKey: Keys.lcSideJITServerAddress) }
+    }
+
+    /// 保活开关，base 默认开（S8）；新架构是否沿用默认开，由用户定。
+    public var lcKeepAliveEnabled: Bool {
+        get { bool(Keys.lcKeepAliveEnabled, in: appGroup, default: true) }
+        set { appGroup.set(newValue, forKey: Keys.lcKeepAliveEnabled) }
+    }
+
+    public var lcKeepAliveWatchdogEnabled: Bool {
+        get { bool(Keys.lcKeepAliveWatchdogEnabled, in: appGroup, default: false) }
+        set { appGroup.set(newValue, forKey: Keys.lcKeepAliveWatchdogEnabled) }
+    }
+
+    /// 保活上限分钟数，0 = 无上限。
+    public var lcKeepAliveLimitMinutes: Int {
+        get { integer(Keys.lcKeepAliveLimitMinutes, in: appGroup, default: 0) }
+        set { appGroup.set(newValue, forKey: Keys.lcKeepAliveLimitMinutes) }
+    }
+
+    /// 多任务模式（`LCMultitaskMode`）；未设置时为 nil，由调用方用代码默认值。
+    public var lcMultitaskMode: Int? {
+        get { optionalInteger(Keys.lcMultitaskMode, in: appGroup) }
+        set { setOptionalInteger(newValue, forKey: Keys.lcMultitaskMode, in: appGroup) }
+    }
+
+    // MARK: - 证书元数据（App Group suite，非敏感部分）
+
+    public var lcCertificateTeamId: String? {
+        get { appGroup.string(forKey: Keys.lcCertificateTeamId) }
+        set { appGroup.set(newValue, forKey: Keys.lcCertificateTeamId) }
+    }
+
+    public var lcCertificateUpdateDate: Date? {
+        get { appGroup.object(forKey: Keys.lcCertificateUpdateDate) as? Date }
+        set { appGroup.set(newValue, forKey: Keys.lcCertificateUpdateDate) }
+    }
+
+    // MARK: - 其他（App Group suite）
+
+    /// 缓存的 App Group ID；换 App Group 时必须清除重探，不可照搬。
+    public var lcAppGroupID: String? {
+        get { appGroup.string(forKey: Keys.lcAppGroupID) }
+        set { appGroup.set(newValue, forKey: Keys.lcAppGroupID) }
+    }
+
+    // MARK: - 私有读写辅助（带默认值的读取必须区分“未设置”与“显式设置”）
+
+    private func bool(_ key: String, in defaults: UserDefaults, default defaultValue: Bool) -> Bool {
+        defaults.object(forKey: key) as? Bool ?? defaultValue
+    }
+
+    private func integer(_ key: String, in defaults: UserDefaults, default defaultValue: Int) -> Int {
+        defaults.object(forKey: key) as? Int ?? defaultValue
+    }
+
+    private func string(_ key: String, in defaults: UserDefaults, default defaultValue: String) -> String {
+        defaults.string(forKey: key) ?? defaultValue
+    }
+
+    private func optionalInteger(_ key: String, in defaults: UserDefaults) -> Int? {
+        defaults.object(forKey: key) as? Int
+    }
+
+    private func setOptionalInteger(_ value: Int?, forKey key: String, in defaults: UserDefaults) {
+        if let value {
+            defaults.set(value, forKey: key)
+        } else {
+            defaults.removeObject(forKey: key)
+        }
+    }
+}

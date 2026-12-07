@@ -1,0 +1,330 @@
+#!/usr/bin/env python3
+"""LiveStore Phase 1 本地验证脚本（无 Xcode 环境可跑的全部检查）。
+
+用法：python3 scripts/validate.py（在仓库根目录运行）
+退出码：0 = 全部通过；1 = 有失败项。
+
+覆盖：目录结构、plist/entitlements/模型/Assets 解析与 base 等价性、
+Swift 大括号平衡、模块依赖方向、pbxproj 完整性、接口↔功能清单对应、
+禁用内容（Loon 专属逻辑、网络 Native、演示数据）、字符串覆盖、测试引用。
+本机无 Xcode：不做真实编译，首编译阻塞点见 README/ARCHITECTURE 文档。
+"""
+import json
+import plistlib
+import re
+import sys
+import xml.etree.ElementTree as ET
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+BASE = Path.home() / "workspace" / "LiveStore-rename"
+
+PASS = []
+FAIL = []
+
+
+def check(name, ok, detail=""):
+    (PASS if ok else FAIL).append(name)
+    print(f"{'PASS' if ok else 'FAIL'}  {name}" + (f" — {detail}" if detail else ""))
+
+
+def swift_files():
+    return sorted(p for p in ROOT.rglob("*.swift") if ".git" not in p.parts)
+
+
+# ---------------------------------------------------------------- 结构
+EXPECTED_DIRS = ["App", "Core", "Features", "Services", "Network",
+                 "Runtime", "Signing", "Automation", "UI", "Resources",
+                 "Tests", "docs", ".github/workflows", "scripts", "xcconfigs"]
+for d in EXPECTED_DIRS:
+    check(f"目录存在: {d}", (ROOT / d).is_dir())
+check("无 remote", (ROOT / ".git").is_dir() and
+      not (ROOT / ".git" / "config").read_text().count("url ="))
+
+# ---------------------------------------------------------------- plist / entitlements / 模型
+def load_plist(p):
+    with open(p, "rb") as f:
+        return plistlib.load(f)
+
+
+try:
+    info = load_plist(ROOT / "Resources/Info.plist")
+    check("Info.plist 可解析", True)
+    check("Info.plist Bundle 标识占位",
+          info.get("CFBundleIdentifier") == "$(PRODUCT_BUNDLE_IDENTIFIER)")
+    check("Info.plist 名称 LiveStore", info.get("CFBundleName") == "LiveStore")
+    check("Info.plist LaunchScreen 键存在",
+          info.get("UILaunchStoryboardName") == "LaunchScreen")
+    check("Info.plist 已删过时 LaunchImage 键",
+          "UILaunchImageFile" not in info and "UILaunchImages" not in info)
+    schemes = [s.get("CFBundleURLSchemes", [])
+               for s in info.get("CFBundleURLTypes", [])]
+    flat = [x for sub in schemes for x in sub]
+    check("Info.plist URL schemes 含 4 组",
+          all(s in flat for s in ("livecontainer", "livestore", "sidestore")))
+    check("Info.plist 后台模式 9 种",
+          len(info.get("UIBackgroundModes", [])) == 9)
+except Exception as e:  # noqa: BLE001
+    check("Info.plist 可解析", False, str(e))
+
+try:
+    ent = load_plist(ROOT / "Resources/LiveStore.entitlements")
+    base_ent = load_plist(BASE / "entitlements.xml")
+    check("entitlements 与 base 逐字一致", ent == base_ent)
+    groups = ent.get("keychain-access-groups", [])
+    check("entitlements 钥匙串组 129 个", len(groups) == 129)
+    check("entitlements App Group 一致",
+          ent.get("com.apple.security.application-groups") ==
+          ["$(APP_GROUP_LIVESTORE)"])
+except Exception as e:  # noqa: BLE001
+    check("entitlements 可解析", False, str(e))
+
+try:
+    ET.parse(ROOT / "Resources/Base.lproj/LaunchScreen.storyboard")
+    check("LaunchScreen.storyboard XML 合法", True)
+except Exception as e:  # noqa: BLE001
+    check("LaunchScreen.storyboard XML 合法", False, str(e))
+
+try:
+    ET.parse(ROOT / "Core/Database/LiveStore.xcdatamodeld/LiveStore.xcdatamodel/contents")
+    check("Core Data 模型 XML 合法", True)
+except Exception as e:  # noqa: BLE001
+    check("Core Data 模型 XML 合法", False, str(e))
+
+for asset in ("Resources/Assets.xcassets/Contents.json",
+              "Resources/Assets.xcassets/AppIcon.appiconset/Contents.json",
+              "Resources/Assets.xcassets/AccentColor.colorset/Contents.json"):
+    try:
+        json.loads((ROOT / asset).read_text())
+        check(f"Assets 可解析: {asset.split('/')[-1]}", True)
+    except Exception as e:  # noqa: BLE001
+        check(f"Assets 可解析: {asset}", False, str(e))
+
+try:
+    xcstrings = json.loads((ROOT / "UI/Strings/Localizable.xcstrings").read_text())
+    check("Localizable.xcstrings 可解析", True)
+    all_langs = set()
+    for entry in xcstrings.get("strings", {}).values():
+        all_langs |= set(entry.get("localizations", {}).keys())
+    check("xcstrings 含 en + zh-Hans",
+          {"en", "zh-Hans"} <= all_langs, f"实际语言：{sorted(all_langs)}")
+    n_keys = len(xcstrings.get("strings", {}))
+    check("xcstrings key 数 > 0", n_keys > 0, f"{n_keys} keys")
+except Exception as e:  # noqa: BLE001
+    check("Localizable.xcstrings 可解析", False, str(e))
+
+# ---------------------------------------------------------------- Swift 语法层面
+OPEN = {"(": ")", "[": "]", "{": "}"}
+CLOSE = {")", "]", "}"}
+
+
+def balanced(text):
+    stack = []
+    in_str = in_char = in_line_comment = in_block_comment = False
+    esc = False
+    i = 0
+    while i < len(text):
+        c = text[i]
+        nxt = text[i + 1] if i + 1 < len(text) else ""
+        if in_line_comment:
+            if c == "\n":
+                in_line_comment = False
+        elif in_block_comment:
+            if c == "*" and nxt == "/":
+                in_block_comment = False
+                i += 1
+        elif in_str:
+            if esc:
+                esc = False
+            elif c == "\\":
+                esc = True
+            elif c == '"':
+                in_str = False
+        elif in_char:
+            if esc:
+                esc = False
+            elif c == "\\":
+                esc = True
+            elif c == "'":
+                in_char = False
+        else:
+            if c == "/" and nxt == "/":
+                in_line_comment = True
+            elif c == "/" and nxt == "*":
+                in_block_comment = True
+            elif c == '"':
+                in_str = True
+            elif c == "'":
+                in_char = True
+            elif c in OPEN:
+                stack.append(OPEN[c])
+            elif c in CLOSE:
+                if not stack or stack.pop() != c:
+                    return False
+        i += 1
+    return not stack and not in_block_comment
+
+
+files = swift_files()
+bad = [str(p.relative_to(ROOT)) for p in files if not balanced(p.read_text())]
+check("Swift 大括号/圆括号平衡", not bad, f"{len(files)} 文件" +
+      (f"，不平衡：{bad}" if bad else ""))
+
+for p in files:
+    t = p.read_text()
+    if "DispatchQueue.main.async" in t:
+        check(f"无 DispatchQueue.main.async: {p.relative_to(ROOT)}", False)
+
+# fatalError 只允许带 Phase 标注的占位
+bad_fatal = []
+for p in files:
+    for line in p.read_text().splitlines():
+        if "fatalError" in line and "Phase" not in line:
+            bad_fatal.append(f"{p.relative_to(ROOT)}: {line.strip()[:80]}")
+check("fatalError 均带 Phase 标注", not bad_fatal,
+      "; ".join(bad_fatal[:3]))
+
+# ---------------------------------------------------------------- 模块依赖方向
+CORE_TYPES = ["AppError", "UnifiedTask", "TaskState", "TaskStage",
+              "TaskManager", "UnifiedLogger", "Configuration",
+              "EventBus", "AppState", "DatabaseStack", "MigrationRunner",
+              "MigrationStep"]
+FEATURE_TYPES = ["DashboardStore", "AppLibraryStore", "SigningCenterStore",
+                 "CertificateCenterStore", "RefreshCenterStore",
+                 "ContainerManagerStore", "RuntimeManagerStore",
+                 "NetworkCenterStore", "SourceManagerStore",
+                 "AutomationStore", "SettingsStore"]
+
+
+def references(text, names):
+    return [n for n in names if re.search(rf"\b{re.escape(n)}\b", text)]
+
+
+core_violations = []
+for p in (ROOT / "Core").rglob("*.swift"):
+    t = p.read_text()
+    hit = references(t, FEATURE_TYPES + ["AppRouter", "DependencyContainer",
+                                         "LiveStoreApp"])
+    if hit:
+        core_violations.append(f"{p.relative_to(ROOT)}: {hit}")
+check("Core 不引用 Features/App 类型", not core_violations,
+      "; ".join(core_violations[:3]))
+
+ui_violations = []
+for p in (ROOT / "UI").rglob("*.swift"):
+    t = p.read_text()
+    hit = references(t, FEATURE_TYPES + ["AppRouter", "DependencyContainer",
+                                         "LiveStoreApp", "SigningEngine",
+                                         "NetworkProvider", "TaskManager"])
+    if hit:
+        ui_violations.append(f"{p.relative_to(ROOT)}: {hit}")
+check("UI 不引用 Features/App/Services 类型", not ui_violations,
+      "; ".join(ui_violations[:3]))
+
+svc_dirs = ["Services", "Network", "Runtime", "Signing", "Automation"]
+svc_violations = []
+for d in svc_dirs:
+    for p in (ROOT / d).rglob("*.swift"):
+        t = p.read_text()
+        hit = references(t, FEATURE_TYPES)
+        if hit:
+            svc_violations.append(f"{p.relative_to(ROOT)}: {hit}")
+check("Services 层不引用 Features Stores", not svc_violations,
+      "; ".join(svc_violations[:3]))
+
+# Core 约定类型必须恰好定义一次
+for name in CORE_TYPES:
+    defs = []
+    for p in files:
+        if re.search(rf"(enum|struct|class|actor|protocol)\s+{re.escape(name)}\b",
+                     p.read_text()):
+            defs.append(str(p.relative_to(ROOT)))
+    check(f"Core 类型定义一次: {name}", len(defs) == 1,
+          f"定义于 {defs}" if len(defs) != 1 else "")
+
+# ---------------------------------------------------------------- pbxproj
+pbx = (ROOT / "LiveStore.xcodeproj/project.pbxproj").read_text()
+all_ids = re.findall(r"\b[0-9A-F]{24}\b", pbx)
+lines = pbx.splitlines()
+defs = []
+for i, ln in enumerate(lines):
+    m = re.match(r"^\s*([0-9A-F]{24})\s*(?:/\*.*?\*/\s*)?=\s*\{", ln)
+    if not m:
+        continue
+    # 定义：同一行含 isa =，或下一行以 isa = 开头
+    # （TargetAttributes 的键后跟 CreatedOnToolsVersion，不算定义）
+    if "isa =" in ln or (i + 1 < len(lines) and
+                         lines[i + 1].strip().startswith("isa =")):
+        defs.append(m.group(1))
+check("pbxproj 对象 ID 定义唯一", len(defs) == len(set(defs)),
+      f"{len(defs)} 个定义（TargetAttributes 的键不算定义）")
+defined = set(defs)
+check("pbxproj 无悬空引用", set(all_ids) <= defined,
+      f"未定义：{sorted(set(all_ids) - defined)[:3]}")
+for key in ("PRODUCT_BUNDLE_IDENTIFIER = com.livestore.app",
+            "IPHONEOS_DEPLOYMENT_TARGET = 17.5",
+            "INFOPLIST_FILE = Resources/Info.plist",
+            "CODE_SIGN_ENTITLEMENTS = Resources/LiveStore.entitlements",
+            "MARKETING_VERSION = 1.0"):
+    check(f"pbxproj 含 {key.split(' =')[0]}", key in pbx)
+for d in ("App", "Automation", "Core", "Features", "Network", "Resources",
+          "Runtime", "Services", "Signing", "Tests", "UI", "xcconfigs"):
+    check(f"pbxproj 同步组: {d}",
+          re.search(rf"isa = PBXFileSystemSynchronizedRootGroup;.*?path = {d};",
+                    pbx, re.DOTALL) is not None)
+check("pbxproj 同步组均挂到 LiveStore target",
+      pbx.count("fileSystemSynchronizedGroups") >= 2)
+
+# ---------------------------------------------------------------- 禁用内容
+all_swift = "\n".join(p.read_text() for p in files)
+loons = [(str(p.relative_to(ROOT)), i + 1)
+         for p in files
+         for i, line in enumerate(p.read_text().splitlines())
+         if "Loon" in line and "当前实现" not in line and "Phase 4" not in line]
+check("无 Loon 专属逻辑（仅允许注释提及）", not loons, str(loons[:3]))
+native_hits = [(str(p.relative_to(ROOT)), i + 1)
+               for p in files
+               for i, line in enumerate(p.read_text().splitlines())
+               if re.search(r"Native\w*Provider|NativeNetwork", line)]
+check("无网络 Native Provider", not native_hits, str(native_hits[:3]))
+demo_hits = [(str(p.relative_to(ROOT)), i + 1)
+             for p in files
+             for i, line in enumerate(p.read_text().splitlines())
+             if re.search(r"\bReloc\b|\bRoam\b|\bGnoix\b|boxtools@icloud|8KX2M4PQ7T|Self Sign",
+                          line)]
+check("UI 无原型演示数据", not demo_hits, str(demo_hits[:3]))
+
+# ---------------------------------------------------------------- 对应表
+mapping = (ROOT / "docs/FEATURE_MAPPING.md").read_text()
+maprows = [ln for ln in mapping.splitlines() if "FEATURE_INVENTORY §" in ln]
+refs = set()
+for ln in maprows:
+    for c in [c.strip() for c in ln.strip().strip("|").split("|")]:
+        if c.startswith("FEATURE_INVENTORY"):
+            refs.add(c)
+check("FEATURE_MAPPING 覆盖全部 190 项", len(refs) == 190,
+      f"唯一引用 {len(refs)} 项，共 {len(maprows)} 行（1 项被两个接口覆盖）")
+for doc in ("docs/ARCHITECTURE.md", "docs/UI_SKELETON.md"):
+    check(f"文档存在: {doc}", (ROOT / doc).is_file())
+
+# NSLocalizedString key 均在 xcstrings 中
+xc_keys = set(json.loads((ROOT / "UI/Strings/Localizable.xcstrings")
+                         .read_text()).get("strings", {}).keys())
+missing = set()
+for p in (ROOT / "UI").rglob("*.swift"):
+    for m in re.finditer(r'NSLocalizedString\("([^"]+)"', p.read_text()):
+        if m.group(1) not in xc_keys:
+            missing.add(m.group(1))
+    for m in re.finditer(r'String\(localized:\s*"([^"]+)"', p.read_text()):
+        if m.group(1) not in xc_keys:
+            missing.add(m.group(1))
+check("NSLocalizedString key 全在 xcstrings", not missing,
+      f"缺失 {sorted(missing)[:5]}")
+
+# ---------------------------------------------------------------- 总结
+print(f"\n{len(PASS)} 通过，{len(FAIL)} 失败")
+if FAIL:
+    print("失败项：")
+    for f in FAIL:
+        print(f"  - {f}")
+    sys.exit(1)

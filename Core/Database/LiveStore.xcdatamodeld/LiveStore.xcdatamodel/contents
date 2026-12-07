@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<model type="com.apple.IDECoreDataModeler.DataModel" documentVersion="1.0" lastSavedToolsVersion="21724" systemVersion="24D70" minimumToolsVersion="Automatic" sourceLanguage="Swift" userDefinedModelVersionIdentifier="">
+    <entity name="MigrationRecord" representedClassName="MigrationRecord" syncable="YES" codeGenerationType="class">
+        <attribute name="version" optional="NO" attributeType="String"/>
+        <attribute name="appliedAt" optional="NO" attributeType="Date" usesScalarValueType="NO"/>
+    </entity>
+    <elements>
+        <element name="MigrationRecord" positionX="-63" positionY="-18" width="128" height="75"/>
+    </elements>
+</model>

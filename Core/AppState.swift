@@ -1,0 +1,57 @@
+import Foundation
+import Combine
+
+/// 健康 verdict：与 base `HealthCheckViewModel.evaluateOverallHealth()` 的四核
+/// （网络、VPN 隧道、设备可达、配对文件）结论对应。Phase 2 由 `Features/Health`
+/// 的真实探针写入；本文件只定义状态，不做探测。
+public enum HealthVerdict: String, Sendable {
+    /// 尚未完成一次完整评估。
+    case unknown
+    /// 四核全部通过。
+    case healthy
+    /// 部分通过（可降级使用）。
+    case degraded
+    /// 核心项失败。
+    case unhealthy
+}
+
+/// 刷新状态：首页刷新卡与快捷指令共享的同一份状态。
+public enum RefreshState: String, Sendable {
+    case idle
+    case running
+    case waiting
+    case completed
+    case failed
+}
+
+/// 全局 UI 状态：`@MainActor` 隔离的 `ObservableObject`。
+///
+/// 只放状态字段与发布，不放任何业务调用——探测、刷新、下载、签名等行为
+/// 全部由各 Features / Services 模块执行，完成后把结果写进这里。
+/// 业务模块不得直接持有 `AppState` 以外的 UI 状态副本。
+@MainActor
+public final class AppState: ObservableObject {
+
+    /// 健康 verdict，初始 `.unknown`（未评估），不得默认为绿灯。
+    @Published public var healthVerdict: HealthVerdict = .unknown
+
+    /// 当前签名证书的到期日；未导入证书时为 nil。
+    @Published public var certificateExpiryDate: Date?
+
+    /// 当前签名证书的 Team ID；未导入证书时为 nil。
+    @Published public var certificateTeamID: String?
+
+    /// 各下载任务的进度（0...1），按任务 id 索引。
+    @Published public var downloadProgressByTask: [UUID: Double] = [:]
+
+    /// 当前刷新状态。
+    @Published public var refreshState: RefreshState = .idle
+
+    /// 最近一次刷新完成（成功或失败）的时间。
+    @Published public var lastRefreshDate: Date?
+
+    /// 最近一次刷新失败的错误码（与 `AppError.code` 同一套取值）；成功时为 nil。
+    @Published public var lastRefreshErrorCode: String?
+
+    public init() {}
+}

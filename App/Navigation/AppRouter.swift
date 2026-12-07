@@ -1,0 +1,68 @@
+import Foundation
+import SwiftUI
+
+/// 导航路由：`NavigationStack` 的唯一路由表。
+///
+/// 10 个逻辑屏（与 `NAVIGATION_MAP.md` 对应）：
+/// home / apps / settings / cat-detail / about / health / sources / install /
+/// history / account。视图本身由 Phase 2 的各 Features 模块提供；
+/// 本文件只定义路由与 URL 分发，不持有任何视图。
+@MainActor
+public final class AppRouter: ObservableObject {
+
+    public enum Route: Hashable, Sendable {
+        case home
+        case apps
+        case settings
+        /// 分类详情，关联值为分类标识。
+        case categoryDetail(String)
+        case about
+        case health
+        case sources
+        case install
+        case history
+        case account
+    }
+
+    @Published public var path = NavigationPath()
+
+    private let automationService: any AutomationService
+    private let logger = UnifiedLogger.shared
+
+    public init(automationService: any AutomationService) {
+        self.automationService = automationService
+    }
+
+    public func navigate(to route: Route) {
+        path.append(route)
+    }
+
+    public func pop() {
+        if !path.isEmpty {
+            path.removeLast()
+        }
+    }
+
+    public func popToRoot() {
+        path.removeLast(path.count)
+    }
+
+    /// 分发外部 URL。只接受本应用注册的 scheme：
+    /// `livecontainer` / `livestore` / `sidestore` / `sidestore-<bundleID>`。
+    /// 未知 scheme 返回 `false`；已知 scheme 的内部处理交给 deep link 处理器。
+    @discardableResult
+    public func handleURL(_ url: URL) async -> Bool {
+        guard let scheme = url.scheme, Self.isKnownScheme(scheme) else {
+            logger.warning("忽略未知 scheme 的 URL：\(url.scheme ?? "(none)")", category: .app)
+            return false
+        }
+        return await automationService.handleDeepLink(url)
+    }
+
+    private static func isKnownScheme(_ scheme: String) -> Bool {
+        scheme == "livecontainer"
+            || scheme == "livestore"
+            || scheme == "sidestore"
+            || scheme.hasPrefix("sidestore-")
+    }
+}

@@ -1,0 +1,170 @@
+// InstallationService.swift — LiveStore Phase 1 接口层
+//
+// 统一安装管线接口。对应 FEATURE_INVENTORY §5 Runtime · IPA 安装 pipeline，
+// 以及 §4 Container · Guest 导入 IPA / 已安装应用列表。
+// 本文件只定义协议与轻量值类型，不含实现；实现在 Phase 2。
+// 依赖约定：任务类型为 Core 的 `UnifiedTask` / `TaskManager`，错误为 Core 的 `AppError`
+// （本文件不重定义）。全部方法均为 async / async throws，不用 completion 回调。
+// 状态：Pending。
+
+import Foundation
+
+/// 安装目标类型。
+///
+/// 区分 Guest 安装与 ID 签名安装：两者走同一条管线（receive → parse → check →
+/// sign → install → verify → record），但签名身份、落盘位置与后续刷新归属不同。
+public enum InstallationTarget: String, Sendable, Equatable, CaseIterable {
+    /// Guest 安装：装进 LiveContainer 容器内运行，不占用 ID 签名名额。
+    case guest
+    /// ID 签名安装：以 Apple ID 签名后作为已安装应用（My Apps）管理，占用 App ID 名额。
+    case sideloaded
+}
+
+/// 安装管线阶段。
+///
+/// 与 Core `TaskStage` 的阶段划分保持一致（阶段名由 TaskManager 统一上报进度）。
+public enum InstallationStage: String, Sendable, Equatable, CaseIterable {
+    /// 接收安装来源（文件 / URL / 分享）。
+    case receive
+    /// 解析 IPA（元数据、Bundle ID、签名状态）。
+    case parse
+    /// 安装前检查（证书有效期、描述文件、App ID 上限等）。
+    case check
+    /// 重签。
+    case sign
+    /// 安装到目标位置。
+    case install
+    /// 安装后验证。
+    case verify
+    /// 落盘记录（数据库 / 刷新历史）。
+    case record
+}
+
+/// 安装请求。
+///
+/// 由调用方（Store / 深链 / 快捷指令）构造，一次安装对应一个请求。
+public struct InstallationRequest: Sendable, Equatable {
+    /// 安装来源：本地 IPA 文件 URL，或远端下载 URL。
+    public var sourceURL: URL
+    /// 安装目标（Guest 或 ID 签名安装）。
+    public var target: InstallationTarget
+    /// 目标容器标识（Guest 安装时使用；ID 签名安装时为 nil）。
+    public var containerIdentifier: String?
+    /// 签名选项（ID 签名安装时使用；Guest 安装时忽略）。
+    public var signingOptions: SigningOptions?
+    /// 安装后是否自动启动应用。
+    public var autoLaunchAfterInstall: Bool
+
+    /// 创建一个安装请求。
+    public init(
+        sourceURL: URL,
+        target: InstallationTarget,
+        containerIdentifier: String? = nil,
+        signingOptions: SigningOptions? = nil,
+        autoLaunchAfterInstall: Bool = false
+    ) {
+        self.sourceURL = sourceURL
+        self.target = target
+        self.containerIdentifier = containerIdentifier
+        self.signingOptions = signingOptions
+        self.autoLaunchAfterInstall = autoLaunchAfterInstall
+    }
+}
+
+/// 安装记录。
+///
+/// 管线 `record` 阶段落盘的结果摘要；完整记录由 Core 的 DatabaseStack 持有。
+public struct InstallationRecord: Sendable, Equatable {
+    /// 本次安装的任务标识（对应 Core `UnifiedTask` 的标识）。
+    public var taskIdentifier: String
+    /// 已安装应用的 Bundle ID。
+    public var bundleIdentifier: String
+    /// 安装目标。
+    public var target: InstallationTarget
+    /// 安装完成时间。
+    public var installedAt: Date
+    /// 签名证书过期日期（ID 签名安装时有值）。
+    public var certificateExpiryDate: Date?
+
+    /// 创建一个安装记录。
+    public init(
+        taskIdentifier: String,
+        bundleIdentifier: String,
+        target: InstallationTarget,
+        installedAt: Date,
+        certificateExpiryDate: Date? = nil
+    ) {
+        self.taskIdentifier = taskIdentifier
+        self.bundleIdentifier = bundleIdentifier
+        self.target = target
+        self.installedAt = installedAt
+        self.certificateExpiryDate = certificateExpiryDate
+    }
+}
+
+/// 统一安装服务协议。
+///
+/// 单一入口 `install(_:)` 按 receive → parse → check → sign → install → verify →
+/// record 的顺序执行整条管线；各阶段方法暴露出来，供 Store 做分步展示、
+/// 步骤卡驱动与失败定位使用。阶段进度通过 Core `TaskManager` 上报。
+public protocol InstallationService: AnyObject, Sendable {
+    /// 执行一次完整安装（整条管线）。
+    ///
+    /// - Parameter request: 安装请求。
+    /// - Returns: 落盘后的安装记录。
+    /// - Throws: 任一阶段失败时抛出 Core 的 `AppError`；调用方可通过任务状态查询失败阶段。
+    func install(_ request: InstallationRequest) async throws -> InstallationRecord
+
+    /// 管线阶段：接收安装来源。
+    ///
+    /// - Parameter request: 安装请求。
+    /// - Returns: 已接收到本地的 IPA 文件 URL。
+    /// - Throws: 来源不可读或下载失败时抛出 Core 的 `AppError`。
+    func receive(_ request: InstallationRequest) async throws -> URL
+
+    /// 管线阶段：解析 IPA。
+    ///
+    /// - Parameter ipaURL: 本地 IPA 文件 URL。
+    /// - Returns: 解析出的 IPA 元数据。
+    /// - Throws: 解析失败时抛出 Core 的 `AppError`。
+    func parse(ipaURL: URL) async throws -> IPAMetadata
+
+    /// 管线阶段：安装前检查。
+    ///
+    /// - Parameters:
+    ///   - metadata: 解析出的 IPA 元数据。
+    ///   - target: 安装目标。
+    /// - Throws: 检查不通过时抛出 Core 的 `AppError`。
+    func check(metadata: IPAMetadata, target: InstallationTarget) async throws
+
+    /// 管线阶段：重签。
+    ///
+    /// - Parameters:
+    ///   - ipaURL: 本地 IPA 文件 URL。
+    ///   - options: 签名选项。
+    /// - Returns: 重签后 IPA 的本地 URL。
+    /// - Throws: 签名失败时抛出 Core 的 `AppError`。
+    func sign(ipaURL: URL, options: SigningOptions) async throws -> URL
+
+    /// 管线阶段：安装到目标位置。
+    ///
+    /// - Parameters:
+    ///   - signedIPAURL: 重签后 IPA 的本地 URL。
+    ///   - target: 安装目标。
+    /// - Returns: 已安装应用的 Bundle ID。
+    /// - Throws: 安装失败时抛出 Core 的 `AppError`。
+    func installSignedIPA(_ signedIPAURL: URL, target: InstallationTarget) async throws -> String
+
+    /// 管线阶段：安装后验证。
+    ///
+    /// - Parameter bundleID: 已安装应用的 Bundle ID。
+    /// - Throws: 验证失败时抛出 Core 的 `AppError`。
+    func verify(bundleID: String) async throws
+
+    /// 管线阶段：落盘记录。
+    ///
+    /// - Parameter bundleID: 已安装应用的 Bundle ID。
+    /// - Returns: 落盘后的安装记录。
+    /// - Throws: 记录失败时抛出 Core 的 `AppError`。
+    func record(bundleID: String) async throws -> InstallationRecord
+}

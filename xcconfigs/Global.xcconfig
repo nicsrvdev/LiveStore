@@ -1,0 +1,17 @@
+// LiveStore — Global.xcconfig
+//
+// 全工程共用的构建设置。Debug / Release 各自的 xcconfig 都 #include 本文件。
+// Bundle ID 保持 com.livestore.app 不变（DECISIONS.md D-04，迁移情形 A）。
+//
+// 与 base（LiveStore-rename xcconfigs/Global.xcconfig）的有意差异：
+// base 的 Debug 配置给 bundle id / app group 加了 .AAAAA11111 后缀
+//（DEVELOPMENT_TEAM_SUFFIX），新工程两配置一律用裸值，避免 Debug 与
+// Release 身份不一致导致 App Group / Keychain / 快捷指令在迁移验证时分裂。
+
+DEVELOPMENT_TEAM = AAAAA11111
+
+LIVESTORE_BUNDLE_IDENTIFIER = com.livestore.app
+PRODUCT_BUNDLE_IDENTIFIER = $(LIVESTORE_BUNDLE_IDENTIFIER)
+
+APP_GROUP = group.com.nicsrvdev.livestore
+APP_GROUP_LIVESTORE = $(APP_GROUP)
