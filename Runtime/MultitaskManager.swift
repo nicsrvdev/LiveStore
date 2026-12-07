@@ -60,8 +60,8 @@ public extension NSNotification {
         // main-queue GCD dispatch; see scripts/validate.py).
         Task { @MainActor in
             NotificationCenter.default.post(name: NSNotification.MultitaskRunningAppsChanged, object: nil)
-            // Wave 6 restores the keep-alive refresh here:
-            // CZFHostKeepAlive.shared.refresh()
+            // 保活：运行中应用集合变了，重算该不该播（Wave 6 恢复）。
+            CZFHostKeepAlive.shared.refresh()
         }
     }
 

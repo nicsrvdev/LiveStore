@@ -1291,4 +1291,127 @@ final class RuntimeTests: XCTestCase {
         XCTAssertEqual(DownloadCircleState.snappedCenterX(edge: "left", in: CGSize(width: 390, height: 844)), 26)
         XCTAssertEqual(DownloadCircleState.snappedCenterX(edge: "right", in: CGSize(width: 390, height: 844)), 364)
     }
+
+    // MARK: - Wave 6: CZFHostKeepAlive
+
+    private func makeKeeper() -> (CZFHostKeepAlive, Configuration, URL) {
+        let configuration = Configuration(standard: testDefaults, appGroup: testDefaults)
+        let logDir = tempRoot.appendingPathComponent("Group/LiveContainer/CZFKeepAlive", isDirectory: true)
+        let keeper = CZFHostKeepAlive(configuration: configuration, paths: paths)
+        return (keeper, configuration, logDir)
+    }
+
+    func testKeepAliveDecisionMatrix() {
+        XCTAssertTrue(CZFHostKeepAlive.shouldPlay(enabled: true, guestsRunning: true, isBackgrounded: true, limitReached: false))
+        XCTAssertFalse(CZFHostKeepAlive.shouldPlay(enabled: false, guestsRunning: true, isBackgrounded: true, limitReached: false))
+        XCTAssertFalse(CZFHostKeepAlive.shouldPlay(enabled: true, guestsRunning: false, isBackgrounded: true, limitReached: false))
+        XCTAssertFalse(CZFHostKeepAlive.shouldPlay(enabled: true, guestsRunning: true, isBackgrounded: false, limitReached: false))
+        XCTAssertFalse(CZFHostKeepAlive.shouldPlay(enabled: true, guestsRunning: true, isBackgrounded: true, limitReached: true))
+    }
+
+    func testKeepAliveWatchdogIntervals() {
+        XCTAssertEqual(CZFHostKeepAlive.watchdogInterval(elapsed: 0), 15)
+        XCTAssertEqual(CZFHostKeepAlive.watchdogInterval(elapsed: 119), 15)
+        XCTAssertEqual(CZFHostKeepAlive.watchdogInterval(elapsed: 120), 30)
+        XCTAssertEqual(CZFHostKeepAlive.watchdogInterval(elapsed: 299), 30)
+        XCTAssertEqual(CZFHostKeepAlive.watchdogInterval(elapsed: 300), 45)
+        XCTAssertEqual(CZFHostKeepAlive.watchdogInterval(elapsed: 599), 45)
+        XCTAssertEqual(CZFHostKeepAlive.watchdogInterval(elapsed: 600), 60)
+        XCTAssertEqual(CZFHostKeepAlive.watchdogInterval(elapsed: 3600), 60)
+    }
+
+    func testKeepAliveSilentWAVData() {
+        let data = CZFHostKeepAlive.silentWAVData()
+        XCTAssertEqual(data.count, 44 + 16000)
+        XCTAssertEqual(String(data: data[0..<4], encoding: .ascii), "RIFF")
+        XCTAssertEqual(String(data: data[8..<12], encoding: .ascii), "WAVE")
+        XCTAssertEqual(String(data: data[36..<40], encoding: .ascii), "data")
+        let dataSize = data[40..<44].withUnsafeBytes { $0.load(as: UInt32.self) }
+        XCTAssertEqual(UInt32(littleEndian: dataSize), 16000)
+    }
+
+    func testKeepAliveLogWritesAndTrims() throws {
+        let configuration = Configuration(standard: testDefaults, appGroup: testDefaults)
+        let dir = tempRoot.appendingPathComponent("KALog", isDirectory: true)
+        let log = CZFKeepAliveLog(directory: dir, configuration: configuration)
+        log.event("T", "hello", ["k": "v"])
+        log.flushForTests()
+        let content = try String(contentsOf: log.fileURL, encoding: .utf8)
+        XCTAssertTrue(content.contains("T · hello k=v"))
+        // 超 512KB 时只留最后 200 行。
+        let big = String(repeating: "x", count: 200) + "\n"
+        var bulk = ""
+        for _ in 0..<3000 { bulk += big }
+        try bulk.write(to: log.fileURL, atomically: true, encoding: .utf8)
+        log.trimIfNeeded()
+        log.flushForTests()
+        let trimmed = try String(contentsOf: log.fileURL, encoding: .utf8)
+        XCTAssertLessThanOrEqual(trimmed.components(separatedBy: "\n").count, 201)
+    }
+
+    func testKeepAliveGuestConfig() throws {
+        let configuration = Configuration(standard: testDefaults, appGroup: testDefaults)
+        configuration.lcKeepAliveLimitMinutes = 5
+        let dir = tempRoot.appendingPathComponent("KACfg", isDirectory: true)
+        CZFHostKeepAlive.writeGuestConfig(logDirectory: dir, configuration: configuration)
+        let plist = try Data(contentsOf: dir.appendingPathComponent("config.plist"))
+        let config = try PropertyListSerialization.propertyList(from: plist, format: nil) as? [String: Any]
+        XCTAssertEqual(config?["limitSeconds"] as? Double, 300)
+        XCTAssertEqual(config?["logEnabled"] as? Bool, true)
+        XCTAssertEqual(config?["watchdogEnabled"] as? Bool, true)
+    }
+
+    func testKeepAliveStateRoundTripAndZombieCleanup() throws {
+        let (keeper, _, logDir) = makeKeeper()
+        keeper.writeState()
+        var states = CZFHostKeepAlive.readAllStates(logDirectory: logDir)
+        XCTAssertEqual(states.count, 1)
+        XCTAssertEqual(states.first?["role"] as? String, "host")
+        XCTAssertEqual(states.first?["playing"] as? Bool, false)
+        // 僵尸（pid 已死）与过期文件会被清掉。
+        let stateDir = logDir.appendingPathComponent("state", isDirectory: true)
+        let zombie: [String: Any] = ["v": 1, "pid": 999999, "role": "guest", "bundle": "com.example.guest", "beat": Date().timeIntervalSince1970]
+        let zombieData = try JSONSerialization.data(withJSONObject: zombie)
+        try zombieData.write(to: stateDir.appendingPathComponent("keepalive-com.example.guest.json"), options: [.atomic])
+        states = CZFHostKeepAlive.readAllStates(logDirectory: logDir)
+        XCTAssertEqual(states.count, 1)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: stateDir.appendingPathComponent("keepalive-com.example.guest.json").path))
+    }
+
+    func testKeepAliveRefreshStopPathWritesState() {
+        MultitaskManager.resetForTests()
+        let (keeper, configuration, logDir) = makeKeeper()
+        configuration.lcKeepAliveEnabled = false
+        keeper.refresh()
+        let stateURL = logDir.appendingPathComponent("state/keepalive-host.json")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: stateURL.path))
+        let state = try? JSONSerialization.jsonObject(with: Data(contentsOf: stateURL)) as? [String: Any]
+        XCTAssertEqual(state?["playing"] as? Bool, false)
+        // 开关开但无游客、前台：同样走停播路径，不播音频。
+        configuration.lcKeepAliveEnabled = true
+        keeper.refresh()
+        let state2 = try? JSONSerialization.jsonObject(with: Data(contentsOf: stateURL)) as? [String: Any]
+        XCTAssertEqual(state2?["playing"] as? Bool, false)
+    }
+
+    func testKeepAliveInstallWritesConfigAndState() {
+        let (keeper, _, logDir) = makeKeeper()
+        keeper.install()
+        XCTAssertTrue(FileManager.default.fileExists(atPath: logDir.appendingPathComponent("config.plist").path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: logDir.appendingPathComponent("state/keepalive-host.json").path))
+    }
+
+    func testKeepAliveSyncGuestModuleRemoveAndMissingResource() throws {
+        let configuration = Configuration(standard: testDefaults, appGroup: testDefaults)
+        for folder in [paths.tweakPath, paths.lcGroupTweakPath] {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            try "dummy".write(to: folder.appendingPathComponent("CZFKeepAlive.dylib"), atomically: true, encoding: .utf8)
+        }
+        CZFHostKeepAlive.syncGuestModule(enabled: false, paths: paths, configuration: configuration)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: paths.tweakPath.appendingPathComponent("CZFKeepAlive.dylib").path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: paths.lcGroupTweakPath.appendingPathComponent("CZFKeepAlive.dylib").path))
+        // b64 资源在 Wave L 前不存在：部署记失败，不崩、不建文件。
+        CZFHostKeepAlive.syncGuestModule(enabled: true, paths: paths, configuration: configuration)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: paths.tweakPath.appendingPathComponent("CZFKeepAlive.dylib").path))
+    }
 }

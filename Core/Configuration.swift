@@ -85,6 +85,7 @@ public final class Configuration: @unchecked Sendable {
         public static let lcKeepAliveEnabled = "LCKeepAliveEnabled"
         public static let lcKeepAliveWatchdogEnabled = "LCKeepAliveWatchdogEnabled"
         public static let lcKeepAliveLimitMinutes = "LCKeepAliveLimitMinutes"
+        public static let lcKeepAliveLogEnabled = "LCKeepAliveLogEnabled"
         public static let lcMultitaskMode = "LCMultitaskMode"
         /// 全局“在多任务舞台启动”开关（标准 suite；base `LCAppModel.shouldLaunchInMultitaskMode`）。
         /// Phase 1 的键表漏了它，Phase 3 补上。
@@ -384,8 +385,15 @@ public final class Configuration: @unchecked Sendable {
     }
 
     public var lcKeepAliveWatchdogEnabled: Bool {
-        get { bool(Keys.lcKeepAliveWatchdogEnabled, in: appGroup, default: false) }
+        // base 的 watchdogEnabled 是“键缺省 = 开”；Phase 1 的 false 默认值是错的，Wave 6 改回 true。
+        get { bool(Keys.lcKeepAliveWatchdogEnabled, in: appGroup, default: true) }
         set { appGroup.set(newValue, forKey: Keys.lcKeepAliveWatchdogEnabled) }
+    }
+
+    /// 保活日志开关，默认开。
+    public var lcKeepAliveLogEnabled: Bool {
+        get { bool(Keys.lcKeepAliveLogEnabled, in: appGroup, default: true) }
+        set { appGroup.set(newValue, forKey: Keys.lcKeepAliveLogEnabled) }
     }
 
     /// 保活上限分钟数，0 = 无上限。
