@@ -288,6 +288,7 @@
 				PRODUCT_BUNDLE_IDENTIFIER = com.livestore.app;
 				PRODUCT_NAME = LiveStore;
 				SDKROOT = iphoneos;
+				SWIFT_OBJC_BRIDGING_HEADER = Runtime/LiveStore-Bridging-Header.h;
 				SWIFT_VERSION = 5.0;
 				TARGETED_DEVICE_FAMILY = "1,2";
 			};
@@ -320,6 +321,7 @@
 				PRODUCT_NAME = LiveStore;
 				SDKROOT = iphoneos;
 				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OBJC_BRIDGING_HEADER = Runtime/LiveStore-Bridging-Header.h;
 				SWIFT_VERSION = 5.0;
 				TARGETED_DEVICE_FAMILY = "1,2";
 				VALIDATE_PRODUCT = YES;

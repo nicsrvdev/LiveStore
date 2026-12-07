@@ -81,6 +81,7 @@ public final class Configuration: @unchecked Sendable {
         // MARK: - App Group suite：JIT / 保活 / 多任务
         public static let lcJITEnablerType = "LCJITEnablerType"
         public static let lcSideJITServerAddress = "LCSideJITServerAddress"
+        public static let lcDeviceUDID = "LCDeviceUDID"
         public static let lcKeepAliveEnabled = "LCKeepAliveEnabled"
         public static let lcKeepAliveWatchdogEnabled = "LCKeepAliveWatchdogEnabled"
         public static let lcKeepAliveLimitMinutes = "LCKeepAliveLimitMinutes"
@@ -88,6 +89,8 @@ public final class Configuration: @unchecked Sendable {
         /// 全局“在多任务舞台启动”开关（标准 suite；base `LCAppModel.shouldLaunchInMultitaskMode`）。
         /// Phase 1 的键表漏了它，Phase 3 补上。
         public static let lcLaunchInMultitaskMode = "LCLaunchInMultitaskMode"
+        /// 启动时忽略 JIT 检查（标准 suite；base `LCBootstrap.checkJITEnabled`）。
+        public static let lcIgnoreJITOnLaunch = "LCIgnoreJITOnLaunch"
 
         // MARK: - App Group suite：证书元数据（非敏感部分）
         public static let lcCertificateTeamId = "LCCertificateTeamId"
@@ -360,6 +363,18 @@ public final class Configuration: @unchecked Sendable {
     public var lcSideJITServerAddress: String {
         get { string(Keys.lcSideJITServerAddress, in: appGroup, default: "") }
         set { appGroup.set(newValue, forKey: Keys.lcSideJITServerAddress) }
+    }
+
+    /// 设备 UDID（App Group suite；配对时写入，SideJITServer 请求路径用）。
+    public var lcDeviceUDID: String {
+        get { string(Keys.lcDeviceUDID, in: appGroup, default: "") }
+        set { appGroup.set(newValue, forKey: Keys.lcDeviceUDID) }
+    }
+
+    /// 启动时忽略 JIT 检查（标准 suite）；默认关。
+    public var lcIgnoreJITOnLaunch: Bool {
+        get { bool(Keys.lcIgnoreJITOnLaunch, in: standard, default: false) }
+        set { standard.set(newValue, forKey: Keys.lcIgnoreJITOnLaunch) }
     }
 
     /// 保活开关，base 默认开（S8）；新架构是否沿用默认开，由用户定。

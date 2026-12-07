@@ -777,4 +777,254 @@ final class RuntimeTests: XCTestCase {
         )
         XCTAssertTrue(slid.haptics.contains(.ratchetSoft))
     }
+
+    // MARK: - Wave 4: JITServiceImpl
+
+    /// 拦截 URLSession 请求的测试桩：按 URL 返回固定响应或抛错。
+    private final class StubURLProtocol: URLProtocol {
+        static var handler: ((URLRequest) throws -> (Data, HTTPURLResponse))?
+
+        override class func canInit(with request: URLRequest) -> Bool { true }
+        override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+
+        override func startLoading() {
+            do {
+                guard let handler = Self.handler else {
+                    throw URLError(.badServerResponse)
+                }
+                let (data, response) = try handler(request)
+                client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+                client?.urlProtocol(self, didLoad: data)
+                client?.urlProtocolDidFinishLoading(self)
+            } catch {
+                client?.urlProtocol(self, didFailWithError: error)
+            }
+        }
+
+        override func stopLoading() {}
+    }
+
+    private func makeJITService(
+        enabler: Int = 0,
+        address: String = "",
+        udid: String = "",
+        ignoreJIT: Bool = false,
+        openedURLs: UnsafeMutablePointer<[URL]>? = nil,
+        openResult: Bool = true
+    ) -> JITServiceImpl {
+        let configuration = Configuration(standard: testDefaults, appGroup: testDefaults)
+        configuration.lcJITEnablerType = enabler
+        configuration.lcSideJITServerAddress = address
+        configuration.lcDeviceUDID = udid
+        configuration.lcIgnoreJITOnLaunch = ignoreJIT
+        let sessionConfig = URLSessionConfiguration.ephemeral
+        sessionConfig.protocolClasses = [StubURLProtocol.self]
+        let session = URLSession(configuration: sessionConfig)
+        return JITServiceImpl(configuration: configuration, session: session) { url in
+            openedURLs?.pointee.append(url)
+            return openResult
+        }
+    }
+
+    private func httpResponse(url: URL, status: Int) -> HTTPURLResponse {
+        HTTPURLResponse(url: url, statusCode: status, httpVersion: nil, headerFields: nil)!
+    }
+
+    func testJITStatusSimulatorReportsEnabled() async throws {
+        // 模拟器上 C helper 永远返回 true；默认配置（不忽略）即已启用。
+        let service = makeJITService()
+        let status = try await service.jitStatus(bundleID: "com.example.guest")
+        XCTAssertTrue(status.isEnabled)
+        XCTAssertEqual(status.tool, .remoteServer)
+        XCTAssertNil(status.serverAddress)
+    }
+
+    func testJITStatusIgnoreFlagForcesDisabled() async throws {
+        let service = makeJITService(ignoreJIT: true)
+        let status = try await service.jitStatus(bundleID: "com.example.guest")
+        XCTAssertFalse(status.isEnabled)
+    }
+
+    func testJITStatusReportsServerAddress() async throws {
+        let service = makeJITService(address: "http://192.168.1.2:8080")
+        let status = try await service.jitStatus(bundleID: "com.example.guest")
+        XCTAssertEqual(status.serverAddress, "http://192.168.1.2:8080")
+    }
+
+    func testJITEnablerDisplayNamesAndToolMapping() {
+        XCTAssertEqual(JITEnabler(rawValue: 0)?.displayName, "SideJITServer/JITStreamer 2.0")
+        XCTAssertEqual(JITEnabler(rawValue: 0)?.tool, .remoteServer)
+        XCTAssertEqual(JITEnabler(rawValue: 1)?.tool, .onDevice)
+        XCTAssertEqual(JITEnabler(rawValue: 2)?.tool, .remoteServer)
+        XCTAssertNil(JITEnabler(rawValue: 4)?.tool)
+        XCTAssertNil(JITEnabler(rawValue: 99))
+    }
+
+    func testEnableJITSideJITServerMissingAddressThrows() async throws {
+        let service = makeJITService()
+        do {
+            try await service.enableJIT(bundleID: "com.example.guest", tool: .unspecified)
+            XCTFail("应因未配置地址抛错")
+        } catch let error as AppError {
+            XCTAssertEqual(error.code, "validation")
+        }
+    }
+
+    func testEnableJITSideJITServerMissingUDIDThrows() async throws {
+        let service = makeJITService(address: "http://192.168.1.2:8080")
+        do {
+            try await service.enableJIT(bundleID: "com.example.guest", tool: .unspecified)
+            XCTFail("应因未获取 UDID 抛错")
+        } catch let error as AppError {
+            XCTAssertEqual(error.code, "validation")
+        }
+    }
+
+    func testEnableJITSideJITServerSuccessRequestsHostBundleID() async throws {
+        var requestedURL: URL?
+        StubURLProtocol.handler = { request in
+            requestedURL = request.url
+            return (Data(), self.httpResponse(url: request.url!, status: 200))
+        }
+        defer { StubURLProtocol.handler = nil }
+        let service = makeJITService(address: "http://192.168.1.2:8080", udid: "FAKE-UDID")
+        try await service.enableJIT(bundleID: "com.example.guest", tool: .unspecified)
+        let host = Bundle.main.bundleIdentifier ?? ""
+        XCTAssertEqual(requestedURL?.absoluteString, "http://192.168.1.2:8080/FAKE-UDID/\(host)")
+    }
+
+    func testEnableJITSideJITServerNon2xxThrows() async throws {
+        StubURLProtocol.handler = { request in
+            (Data(), self.httpResponse(url: request.url!, status: 500))
+        }
+        defer { StubURLProtocol.handler = nil }
+        let service = makeJITService(address: "http://192.168.1.2:8080", udid: "FAKE-UDID")
+        do {
+            try await service.enableJIT(bundleID: "com.example.guest", tool: .unspecified)
+            XCTFail("应因服务器 500 抛错")
+        } catch let error as AppError {
+            XCTAssertEqual(error.code, "network")
+        }
+    }
+
+    func testEnableJITToolMismatchThrows() async throws {
+        let service = makeJITService(enabler: 0)
+        do {
+            try await service.enableJIT(bundleID: "com.example.guest", tool: .onDevice)
+            XCTFail("应因方式不一致抛错")
+        } catch let error as AppError {
+            XCTAssertEqual(error.code, "validation")
+        }
+    }
+
+    func testEnableJITDisabledAndBuiltInThrow() async throws {
+        let service = makeJITService()
+        do {
+            try await service.enableJIT(bundleID: "com.example.guest", tool: .disabled)
+            XCTFail("disabled 应抛错")
+        } catch let error as AppError {
+            XCTAssertEqual(error.code, "validation")
+        }
+        do {
+            try await service.enableJIT(bundleID: "com.example.guest", tool: .builtIn)
+            XCTFail("builtIn 在 Phase 4 前应抛错")
+        } catch let error as AppError {
+            XCTAssertEqual(error.code, "runtime")
+        }
+    }
+
+    func testEnableJITSideStoreRemovedThrows() async throws {
+        let service = makeJITService(enabler: 4)
+        do {
+            try await service.enableJIT(bundleID: "com.example.guest", tool: .unspecified)
+            XCTFail("SideStore 方式已取消，应抛错")
+        } catch let error as AppError {
+            XCTAssertEqual(error.code, "validation")
+        }
+    }
+
+    func testEnableJITStikJITOpensSchemeURL() async throws {
+        var opened: [URL] = []
+        let service = makeJITService(enabler: 1, openedURLs: &opened)
+        try await service.enableJIT(bundleID: "com.example.guest", tool: .unspecified)
+        XCTAssertEqual(opened.count, 1)
+        XCTAssertTrue(opened[0].absoluteString.hasPrefix("stikjit://enable-jit?bundle-id="))
+    }
+
+    func testEnableJITStikJITNotInstalledThrows() async throws {
+        let service = makeJITService(enabler: 1, openResult: false)
+        do {
+            try await service.enableJIT(bundleID: "com.example.guest", tool: .unspecified)
+            XCTFail("工具未安装应抛错")
+        } catch let error as AppError {
+            XCTAssertEqual(error.code, "validation")
+        }
+    }
+
+    func testEnableJITStosDebugOpensSchemeURL() async throws {
+        var opened: [URL] = []
+        let service = makeJITService(enabler: 5, openedURLs: &opened)
+        try await service.enableJIT(bundleID: "com.example.guest", tool: .unspecified)
+        XCTAssertEqual(opened.count, 1)
+        XCTAssertTrue(opened[0].absoluteString.hasPrefix("stosdebug://enableJIT?bundleId="))
+        XCTAssertTrue(opened[0].absoluteString.contains("appName=com.example.guest"))
+    }
+
+    func testEnableJITLCVariantsNeedCore() async throws {
+        for enabler in [3, 6] {
+            let service = makeJITService(enabler: enabler)
+            do {
+                try await service.enableJIT(bundleID: "com.example.guest", tool: .unspecified)
+                XCTFail("enabler \(enabler) 在 Wave L 前应抛错")
+            } catch let error as AppError {
+                XCTAssertEqual(error.code, "runtime")
+            }
+        }
+    }
+
+    func testEnableJITStreamerEBMountingOpensStatusPage() async throws {
+        StubURLProtocol.handler = { request in
+            let body = #"{"ok":true,"mounting":true}"#.data(using: .utf8)!
+            return (body, self.httpResponse(url: request.url!, status: 200))
+        }
+        defer { StubURLProtocol.handler = nil }
+        var opened: [URL] = []
+        let service = makeJITService(enabler: 2, address: "http://192.168.1.2:9172", openedURLs: &opened)
+        try await service.enableJIT(bundleID: "com.example.guest", tool: .unspecified)
+        XCTAssertEqual(opened, [URL(string: "http://192.168.1.2:9172/mount_status")!])
+    }
+
+    func testEnableJITStreamerEBNotMountingOpensLaunchPage() async throws {
+        StubURLProtocol.handler = { request in
+            let body = #"{"ok":true,"mounting":false}"#.data(using: .utf8)!
+            return (body, self.httpResponse(url: request.url!, status: 200))
+        }
+        defer { StubURLProtocol.handler = nil }
+        var opened: [URL] = []
+        let service = makeJITService(enabler: 2, address: "http://192.168.1.2:9172", openedURLs: &opened)
+        try await service.enableJIT(bundleID: "com.example.guest", tool: .unspecified)
+        let host = Bundle.main.bundleIdentifier ?? ""
+        XCTAssertEqual(opened, [URL(string: "http://192.168.1.2:9172/launch_app/\(host)")!])
+    }
+
+    func testEnableJITStreamerEBNotOKThrows() async throws {
+        StubURLProtocol.handler = { request in
+            let body = #"{"ok":false,"mounting":false,"error":"disk image missing"}"#.data(using: .utf8)!
+            return (body, self.httpResponse(url: request.url!, status: 200))
+        }
+        defer { StubURLProtocol.handler = nil }
+        let service = makeJITService(enabler: 2, address: "http://192.168.1.2:9172")
+        do {
+            try await service.enableJIT(bundleID: "com.example.guest", tool: .unspecified)
+            XCTFail("挂载失败应抛错")
+        } catch let error as AppError {
+            XCTAssertEqual(error.code, "validation")
+            XCTAssertTrue(error.message.contains("disk image missing"))
+        }
+    }
+
+    func testDisableJITIsNoop() async throws {
+        let service = makeJITService()
+        try await service.disableJIT(bundleID: "com.example.guest")
+    }
 }
