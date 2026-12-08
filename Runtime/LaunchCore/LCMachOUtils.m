@@ -2,7 +2,12 @@
 @import Foundation;
 @import MachO;
 #import "litehook.h"
-// LiveStore: LCUtils.h is not vendored (SwiftUI-layer utility); nothing in this file uses it.
+// LiveStore: base gets LCMachOUtils.h transitively — this file imports
+// LCUtils.h, whose line 2 imports LCMachOUtils.h. LCUtils.h is a
+// SwiftUI-layer utility (UIKit) and is not vendored, so import this
+// file's own header directly; it defines LCParseMachOCallback and the
+// PATCH_EXEC_RESULT_* codes used below.
+#import "LCMachOUtils.h"
 #include "dyld_cache_format.h"
 
 static uint32_t rnd32(uint32_t v, uint32_t r) {
