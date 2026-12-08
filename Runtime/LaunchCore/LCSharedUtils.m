@@ -150,6 +150,23 @@ NSString* FBSOpenApplicationOptionKeyPayloadURL = @"__PayloadURL";
         (__bridge NSString *)kSecReturnData: (__bridge NSNumber *)kCFBooleanTrue,
         (__bridge NSString *)kSecMatchLimit: (__bridge NSString *)kSecMatchLimitOne,
     };
+    // LiveStore (Wave L, L2): the LiveProcess extension reads the same
+    // password through this method, but an extension only sees keychain
+    // items in the access groups listed in ITS entitlements. Name the
+    // host's default group explicitly so the appex (whose entitlements
+    // list com.livestore.app first) can read it. The host writes without
+    // an explicit group, which lands items in exactly this group, so
+    // host behavior is unchanged. teamIdentifier is nil on an unsigned
+    // simulator build — omit the group then, as before. True device
+    // verification of the appex read is still pending (no device build
+    // yet); the group wiring is the part this change can do.
+    NSMutableDictionary *mutableQuery = [query mutableCopy];
+    NSString *teamID = [self teamIdentifier];
+    if (teamID) {
+        mutableQuery[(__bridge NSString *)kSecAttrAccessGroup] =
+            [teamID stringByAppendingString:@".com.livestore.app"];
+    }
+    query = mutableQuery;
     CFTypeRef result = NULL;
     OSStatus status = SecItemCopyMatching((__bridge CFDictionaryRef)query, &result);
     if (status != errSecSuccess || !result) {

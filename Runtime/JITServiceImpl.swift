@@ -15,9 +15,9 @@
 // 取消（新 App 没有内置 SideStore 应用可跳转）。配置值仍为 4 时抛明确
 // 错误，请用户在设置里改选其他方式；Phase 3 完成报告里请用户确认。
 // `.StikJITLC` / `.StosDebugLC`（在另一个 LiveStore 容器里启动工具）
-// 需要多任务舞台（Wave L）才能找空闲容器与 scheme，本波抛
-// core-not-linked；其余 4 种（SideJITServer / StikJIT /
-// JITStreamerEBLegacy / StosDebug）本波完整实现。
+// 需要多任务舞台（Wave L）：L2 已落地 LiveProcess appex 与多任务引擎，
+// 但窗口宿主（L3）未到，本波仍抛 core-not-linked；其余 4 种
+//（SideJITServer / StikJIT / JITStreamerEBLegacy / StosDebug）本波完整实现。
 //
 // 已知缺口（Wave L / Phase 7 时补，不静默）：
 // - StikJIT 的 `script-data` 与 StosDebug 的 `appName`：协议方法只有
@@ -74,8 +74,8 @@ private struct JITStreamerEBMountResponse: Codable {
 /// JIT 服务实现。见文件头注释：启用流逐字对应 base `askForJIT`。
 public final class JITServiceImpl: JITService, @unchecked Sendable {
 
-    /// 运行时核心尚未链接（Wave L）。
-    public static let coreNotLinkedReason = "运行时核心尚未链接：多任务舞台未就绪"
+    /// 运行时核心尚未链接（Wave L L3：窗口宿主落地后可用）。
+    public static let coreNotLinkedReason = "运行时核心尚未链接：多任务舞台未就绪（Wave L L3 落地窗口宿主后可用）"
 
     private let configuration: Configuration
     private let session: URLSession

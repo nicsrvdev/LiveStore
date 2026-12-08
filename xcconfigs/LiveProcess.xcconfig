@@ -1,0 +1,8 @@
+// LiveProcess.xcconfig — LiveStore Phase 3 Wave L (L2)
+//
+// App-extension target config. Mirrors base `LiveProcess.xcconfig`:
+// only the shared include plus the extension bundle ID
+// (`com.livestore.app.LiveProcess`).
+#include "Global.xcconfig"
+
+PRODUCT_BUNDLE_IDENTIFIER = $(LIVESTORE_BUNDLE_IDENTIFIER).LiveProcess

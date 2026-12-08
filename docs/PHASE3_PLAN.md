@@ -33,7 +33,9 @@ Consequences (honest, no workaround):
   signing + selection, then throws a clear `AppError.runtime` ("runtime core not linked")
   instead of pretending success. The `selected` app-entry branch (Wave 2) records the
   pending launch as a visible error state; it never silently shows the UI and swallows it.
-  (L1 fixed the classic path for real; the multitask path still throws until L2.)
+  (L1 fixed the classic path for real; L2 landed the LiveProcess appex
+  and the multitask engine, but the multitask path still throws until
+  L3 lands the window hosts — see §4.)
 - Nothing in Track A stubs, mocks, or fakes the launch core (D-09 rule 3).
 
 ## 2. Decisions (locked before implementation)
@@ -123,14 +125,37 @@ L2–L3 follow the same rule (one commit per step):
   via `LCSharedUtils` (injectable `classicRelauncher` seam for tests);
   `GuestAppRecord.defaultClassicMode` from the `LCClassicModeCache` plist entry;
   `GuestLaunchEntry` `error`-key read/clear surfaced by `handleLaunchEntry`.
-- L2: `LiveProcess` appex target (new `PBXNativeTarget` + `LiveProcess/Info.plist` +
-  entitlements + embed) + `LivePlugInServer.m` + multitask window hosting
-  (`DecoratedAppSceneViewController.m`, `MultitaskWindowManager`, `PiPManager.m`,
-  `LCStatusBarManager.m`, `UIKitHooks.m`, `VirtualWindowsHostView.m`).
+- L2: ✅ `LiveProcess` appex target (new `PBXNativeTarget` +
+  `LiveProcess/Info.plist` + entitlements + Embed Foundation Extensions)
+  + `LivePlugInServer.m` (already vendored in L1) + multitask window
+  engine (`AppSceneViewController.m`, `PiPManager.m`, `UIKitHooks.m`,
+  `VirtualWindowsHostView.m`, `ResizeHandleView.m`,
+  `UIKitPrivate+MultitaskSupport.h`, `DecoratedAppSceneViewController.h`
+  declaration only) + `Localization.m` + new `LCMultitaskLauncher`
+  (`liveProcessBundleIdentifier` only — base `LCUtils.m` is NOT vendored
+  because D-10 forbids its plaintext certificate helpers; the LC1
+  fallback guess is dropped) + certificate-password appex read
+  (explicit `kSecAttrAccessGroup`, appex entitlements list
+  `com.livestore.app` first; device verification pending).
+  Rescope vs the original L2 line, driven by code facts (nothing
+  dropped, it lands where its dependency lives): the virtual window host
+  `DecoratedAppSceneViewController.m` and `LCStatusBarManager.m` need
+  `MultitaskDockManager` (`MultitaskDockView.swift`, 3249 lines, needs
+  `LCAppInfo`) → L3 with the dock; the native window host
+  `MultitaskWindowManager` (`MultitaskAppWindow.swift`) needs
+  `DataManager`/`SceneDelegate` → Phase 7 SwiftUI app structure; the
+  launch decision function, `openAppOnStage` wiring and the JIT LC
+  variants therefore stay loud-throwing until L3. The appex compiles
+  the 16 LaunchCore `.m`/`.c` files + `litehook.c` via per-target
+  exception sets (ARC on, like the shared framework in base); the
+  app target gains the MultitaskSupport/TweakLoader header paths.
 - L3: `LCAppInfo.m/.h` (guest model + patch/sign), `signTweaks` via `SigningEngine`,
   JIT-less entitlement diagnose (`getExecutableEntitlementXML`), dock view rewire
   (`MultitaskDockView.swift` data source → `RuntimeService`, no `DataManager.shared`),
-  fan UIKit view wiring.
+  fan UIKit view wiring — plus the L2 carry-over: `DecoratedAppSceneViewController.m`,
+  `LCStatusBarManager.m`, the launch decision function
+  (`launchMultitaskGuestApp`: native vs virtual), `openAppOnStage`
+  wiring, and the JIT `.stikJITLC`/`.stosDebugLC` wiring.
 
 ## 5. D-13 amendment (recorded 2026-12-08, Phase 3 coordinator)
 

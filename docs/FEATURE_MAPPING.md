@@ -94,7 +94,7 @@
 | AppLibraryStore + SettingsStore.clearCache | FEATURE_INVENTORY §4 Container · 应用缓存清理 | Container | Pending |
 | RuntimeServiceImpl.launchGuest（Wave L L1：经典重启动真实落地——`selected` 交接 + `LCSharedUtils.launchToGuestAppWithClassicMode` + C 入口 `LiveStoreRunGuestIfSelected`；多任务舞台路径等 L2） | FEATURE_INVENTORY §5 Runtime · Guest 启动：dlopen 可执行文件并跳入 main（经典单任务） | Runtime | Implemented |
 | RuntimeService（实现层） | FEATURE_INVENTORY §5 Runtime · dyld 绕过验证（linkedit 检查绕过） | Runtime | Pending |
-| MultitaskServiceImpl + MultitaskManager（舞台注册已实现，进程宿主在 Wave L） | FEATURE_INVENTORY §5 Runtime · LiveProcess 宿主：插件进程启动 / 退出 / 状态（多任务后端） | Runtime | In Progress |
+| MultitaskServiceImpl + MultitaskManager（舞台注册已实现；Wave L L2：LiveProcess appex 已嵌进 App 包，多任务引擎 AppSceneViewController / PiP / UIKit hooks 已 vendor；窗口宿主与 openAppOnStage 接线等 L3） | FEATURE_INVENTORY §5 Runtime · LiveProcess 宿主：插件进程启动 / 退出 / 状态（多任务后端） | Runtime | In Progress |
 | MultitaskServiceImpl | FEATURE_INVENTORY §5 Runtime · 多任务模式（虚拟窗口 / 原生窗口、启动即多任务、最大化、单应用舞台） | Runtime | Implemented |
 | FanQuickSwitchMachine + RuntimeManagerStoreImpl | FEATURE_INVENTORY §5 Runtime · [FORK] 三阶段风扇快速切换（A 按距离渐显+轻震动、B 上下选择松手打开、C 越过弧边重震动回 LC） | Runtime | Implemented |
 | MultitaskManager + RuntimeManagerStoreImpl（Dock 视图在 Phase 7） | FEATURE_INVENTORY §5 Runtime · 多任务 Dock（边缘药丸 ↔ 完整 Dock 变形） | Runtime | In Progress |

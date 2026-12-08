@@ -642,16 +642,50 @@ final class RuntimeTests: XCTestCase {
     }
 
     func testOpenAppOnStageThrowsCoreNotLinked() async throws {
+        // Wave L L2: appex + 多任务引擎已落地，但窗口宿主（虚拟窗口
+        // DecoratedAppSceneViewController 需 MultitaskDockManager、原生
+        // 窗口需 Phase 7 SwiftUI 结构）随 L3 落地，打开舞台仍抛错。
         try makeGuest(jitNeeded: false, dontSign: true)
         let (service, _) = makeMultitaskService()
         do {
             try await service.openAppOnStage(bundleID: "com.example.guest")
-            XCTFail("opening a stage without the Wave L core should throw")
+            XCTFail("opening a stage without the Wave L window host should throw")
         } catch let error as AppError {
             XCTAssertEqual(error.code, "runtime")
             XCTAssertTrue(error.message.contains("Wave L"))
+            XCTAssertTrue(error.message.contains("L3"))
         }
         XCTAssertFalse(MultitaskManager.isMultitasking(), "no container registered without a stage")
+    }
+
+    // MARK: - Wave L (L2): LiveProcess appex bundle presence
+
+    func testLiveProcessEmbeddedInAppBundle() {
+        // LiveProcess.appex 由独立 target 产出，经 Embed Foundation
+        // Extensions 嵌进 App 包的 PlugIns/；只验存在与非空——
+        // 绝不在测试里启动它（它是 XPC 扩展进程，由系统拉起）。
+        let plugIns = Bundle.main.bundleURL.appendingPathComponent("PlugIns", isDirectory: true)
+        let appex = plugIns.appendingPathComponent("LiveProcess.appex", isDirectory: true)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: appex.path), "LiveProcess.appex 未嵌进 App 包")
+        let executable = appex.appendingPathComponent("LiveProcess")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: executable.path), "LiveProcess 可执行文件未嵌进 appex")
+        let exeSize = (try? FileManager.default.attributesOfItem(atPath: executable.path)[.size] as? NSNumber)?.intValue ?? 0
+        XCTAssertGreaterThan(exeSize, 0)
+        let infoPlist = appex.appendingPathComponent("Info.plist")
+        guard let plist = NSDictionary(contentsOf: infoPlist) as? [String: Any],
+              let ext = plist["NSExtension"] as? [String: Any],
+              let point = ext["NSExtensionPointIdentifier"] as? String else {
+            XCTFail("LiveProcess.appex 的 Info.plist 缺少 NSExtension")
+            return
+        }
+        XCTAssertEqual(point, "com.apple.ar.viewer")
+        XCTAssertEqual(ext["NSExtensionPrincipalClass"] as? String, "LiveProcessHandler")
+    }
+
+    func testLiveProcessBundleIdentifier() {
+        // 扩展查找 helper（LCMultitaskLauncher）：测试宿主就是
+        // LiveStore.app，PlugIns 下的 appex 应被找到。
+        XCTAssertEqual(LCMultitaskLauncher.liveProcessBundleIdentifier(), "com.livestore.app.LiveProcess")
     }
 
     func testCloseAppOnStageUnregisters() async throws {

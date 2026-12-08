@@ -9,6 +9,7 @@
 /* Begin PBXBuildFile section */
 		296CA6577F7F47D7A615C32E /* SideSign in Frameworks */ = {isa = PBXBuildFile; productRef = 83B7E7EE6D314935B62506B4 /* SideSign */; };
 		3BB1897AFF9E25A119C25867 /* TweakLoader.dylib in Embed Frameworks */ = {isa = PBXBuildFile; fileRef = 77C71FE6FDDD4F2D0F6EF905 /* TweakLoader.dylib */; settings = {ATTRIBUTES = (CodeSignOnCopy, ); }; };
+		C4F11C1D18370EEFE894BB41 /* LiveProcess.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 733CC584C364BF49869DDB97 /* LiveProcess.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -26,12 +27,20 @@
 			remoteGlobalIDString = A79F0E7BE7E587B8C65158BE;
 			remoteInfo = TweakLoader;
 		};
+		FCCFF5B323110DBD05BB6D73 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = CED1C0A4B1B37D407079EBE6 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 450A31A211271B079D98CDDF;
+			remoteInfo = LiveProcess;
+		};
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXFileReference section */
 		E8613C15AA3D261D46668DFB /* LiveStore.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = LiveStore.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		4695D13A433577E47EC3D6F8 /* LiveStoreTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = LiveStoreTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		77C71FE6FDDD4F2D0F6EF905 /* TweakLoader.dylib */ = {isa = PBXFileReference; explicitFileType = "compiled.mach-o.dylib"; includeInIndex = 0; path = TweakLoader.dylib; sourceTree = BUILT_PRODUCTS_DIR; };
+		733CC584C364BF49869DDB97 /* LiveProcess.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = LiveProcess.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXHeadersBuildPhase section */
@@ -71,6 +80,42 @@
 			);
 			target = 409D96BF50C8140FCE7C3D42 /* LiveStore */;
 		};
+		7AFDBEC9ADC6AAD22F7BDF53 /* Exceptions for PBXNativeTarget "LiveProcess" */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				Info.plist,
+			);
+			target = 450A31A211271B079D98CDDF /* LiveProcess */;
+		};
+		7E17DA24DD31FF1818F3CE52 /* Exceptions for PBXNativeTarget "LiveProcess" */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				LaunchCore/LCBootstrap.m
+				LaunchCore/LCMachOUtils.m
+				LaunchCore/LCSharedUtils.m
+				LaunchCore/dyld_bypass_validation.m
+				LaunchCore/utils.m
+				LaunchCore/Tweaks/Dyld.m
+				"LaunchCore/Tweaks/NSFileManager+GuestHooks.m"
+				LaunchCore/Tweaks/NSUserDefaults.m
+				LaunchCore/Tweaks/SecItem.m
+				LaunchCore/Tweaks/Dead10ccFix.m
+				LaunchCore/Tweaks/IDFV.m
+				"LaunchCore/Tweaks/NSBundle+FixCydiaSubstrate.m"
+				"LaunchCore/Tweaks/NSURLSessionConfiguration+GuestHooks.m"
+				LaunchCore/Tweaks/mach_excServer.c
+				"LaunchCore/LivePlugInSupport/NSExtension+GuestHooks.m"
+				LaunchCore/LivePlugInSupport/LivePlugInServer.m,
+			);
+			target = 450A31A211271B079D98CDDF /* LiveProcess */;
+		};
+		EA77D68C191A0C9BD2E72938 /* Exceptions for PBXNativeTarget "LiveProcess" */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				src/litehook.c,
+			);
+			target = 450A31A211271B079D98CDDF /* LiveProcess */;
+		};
 /* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
 
 /* Begin PBXFileSystemSynchronizedGroupBuildPhaseMembershipExceptionSet section */
@@ -96,14 +141,15 @@
 		C3B29E6F201F5F434DCE7F48 /* Tests */ = {isa = PBXFileSystemSynchronizedRootGroup; explicitFileTypes = {}; explicitFolders = (); path = Tests; sourceTree = "<group>"; };
 		1B3178B1504F585E15971B85 /* Automation */ = {isa = PBXFileSystemSynchronizedRootGroup; explicitFileTypes = {}; explicitFolders = (); path = Automation; sourceTree = "<group>"; };
 		DA04D0E791DF52D3AC8CA3C4 /* Features */ = {isa = PBXFileSystemSynchronizedRootGroup; explicitFileTypes = {}; explicitFolders = (); path = Features; sourceTree = "<group>"; };
-		734B85CDB09E4718288DEBC9 /* litehook */ = {isa = PBXFileSystemSynchronizedRootGroup; exceptions = (8A2332D6606420EC4986E47E /* Exceptions for PBXNativeTarget "LiveStore" */, ); explicitFileTypes = {}; explicitFolders = (); path = litehook; sourceTree = "<group>"; };
+		734B85CDB09E4718288DEBC9 /* litehook */ = {isa = PBXFileSystemSynchronizedRootGroup; exceptions = (8A2332D6606420EC4986E47E /* Exceptions for PBXNativeTarget "LiveStore" */, EA77D68C191A0C9BD2E72938 /* Exceptions for PBXNativeTarget "LiveProcess" */, ); explicitFileTypes = {}; explicitFolders = (); path = litehook; sourceTree = "<group>"; };
 		102CFD74793F0E187A1F1150 /* Network */ = {isa = PBXFileSystemSynchronizedRootGroup; explicitFileTypes = {}; explicitFolders = (); path = Network; sourceTree = "<group>"; };
-		DE1C8E37A62C8BD364910519 /* Runtime */ = {isa = PBXFileSystemSynchronizedRootGroup; exceptions = (072B96257AAF67F0733189C9 /* Exceptions for PBXNativeTarget "LiveStore" */, ); explicitFileTypes = {}; explicitFolders = (); path = Runtime; sourceTree = "<group>"; };
+		DE1C8E37A62C8BD364910519 /* Runtime */ = {isa = PBXFileSystemSynchronizedRootGroup; exceptions = (072B96257AAF67F0733189C9 /* Exceptions for PBXNativeTarget "LiveStore" */, 7E17DA24DD31FF1818F3CE52 /* Exceptions for PBXNativeTarget "LiveProcess" */, ); explicitFileTypes = {}; explicitFolders = (); path = Runtime; sourceTree = "<group>"; };
 		5C0986C92A3950A4D4283B7E /* TweakLoader */ = {isa = PBXFileSystemSynchronizedRootGroup; explicitFileTypes = {}; explicitFolders = (); path = Runtime/TweakLoader; sourceTree = "<group>"; };
 		0A62C38FB97DD94DBDC22BBF /* Services */ = {isa = PBXFileSystemSynchronizedRootGroup; explicitFileTypes = {}; explicitFolders = (); path = Services; sourceTree = "<group>"; };
 		EEEE2462EA1C6B76E8CA698F /* Signing */ = {isa = PBXFileSystemSynchronizedRootGroup; explicitFileTypes = {}; explicitFolders = (); path = Signing; sourceTree = "<group>"; };
 		B8BE293093F1CC8586C746C1 /* UI */ = {isa = PBXFileSystemSynchronizedRootGroup; explicitFileTypes = {}; explicitFolders = (); path = UI; sourceTree = "<group>"; };
 		2F31CBA9C1DE34738B2711F8 /* xcconfigs */ = {isa = PBXFileSystemSynchronizedRootGroup; explicitFileTypes = {}; explicitFolders = (); path = xcconfigs; sourceTree = "<group>"; };
+		23A391F76116C218E821874B /* LiveProcess */ = {isa = PBXFileSystemSynchronizedRootGroup; exceptions = (7AFDBEC9ADC6AAD22F7BDF53 /* Exceptions for PBXNativeTarget "LiveProcess" */, ); explicitFileTypes = {}; explicitFolders = (); path = LiveProcess; sourceTree = "<group>"; };
 /* End PBXFileSystemSynchronizedRootGroup section */
 
 /* Begin PBXCopyFilesBuildPhase section */
@@ -116,6 +162,17 @@
 				3BB1897AFF9E25A119C25867 /* TweakLoader.dylib in Embed Frameworks */,
 			);
 			name = "Embed Frameworks";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		62F378F56FD6693D0D9D033C /* Embed Foundation Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				C4F11C1D18370EEFE894BB41 /* LiveProcess.appex in Embed Foundation Extensions */,
+			);
+			name = "Embed Foundation Extensions";
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXCopyFilesBuildPhase section */
@@ -143,6 +200,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		1AE58F5B7804EA65154578ED /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
@@ -163,6 +227,7 @@
 				C3B29E6F201F5F434DCE7F48 /* Tests */,
 				B8BE293093F1CC8586C746C1 /* UI */,
 				2F31CBA9C1DE34738B2711F8 /* xcconfigs */,
+				23A391F76116C218E821874B /* LiveProcess */,
 				8C1969BC5989E871C77EB3CC /* Products */,
 			);
 			sourceTree = "<group>";
@@ -173,6 +238,7 @@
 				E8613C15AA3D261D46668DFB /* LiveStore.app */,
 				4695D13A433577E47EC3D6F8 /* LiveStoreTests.xctest */,
 				77C71FE6FDDD4F2D0F6EF905 /* TweakLoader.dylib */,
+				733CC584C364BF49869DDB97 /* LiveProcess.appex */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -187,12 +253,14 @@
 				A3F4BDBD23D65154E7A6096D /* Sources */,
 				400825D5DA4884D1F1D3D13D /* Frameworks */,
 				EF91789A45FEB6BB76CFEB27 /* Embed Frameworks */,
+				62F378F56FD6693D0D9D033C /* Embed Foundation Extensions */,
 				E359E6978684CE41575AB3D7 /* Resources */,
 			);
 			buildRules = (
 			);
 			dependencies = (
 				D02E25C7635BCF99BAE45614 /* PBXTargetDependency */,
+				CD7D3458E3DED1DCEB3D970B /* PBXTargetDependency */,
 			);
 			fileSystemSynchronizedGroups = (
 				814A54513BF05BAE4863DC61 /* App */,
@@ -236,6 +304,28 @@
 			productReference = 77C71FE6FDDD4F2D0F6EF905 /* TweakLoader.dylib */;
 			productType = "com.apple.product-type.library.dynamic";
 		};
+		450A31A211271B079D98CDDF /* LiveProcess */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = B859FB7136E700CD58384111 /* Build configuration list for PBXNativeTarget "LiveProcess" */;
+			buildPhases = (
+				B41D8FE9BB83E5C826ADB72A /* Sources */,
+				1AE58F5B7804EA65154578ED /* Frameworks */,
+				01BE55152C99B5178A6FF97B /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				23A391F76116C218E821874B /* LiveProcess */,
+			);
+			name = LiveProcess;
+			packageProductDependencies = (
+			);
+			productName = LiveProcess;
+			productReference = 733CC584C364BF49869DDB97 /* LiveProcess.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
 		9152A59A31F0F1B8D94567DC /* LiveStoreTests */ = {
 			isa = PBXNativeTarget;
 			buildConfigurationList = 1F75E9AEEBCDD56D88883AC0 /* Build configuration list for PBXNativeTarget "LiveStoreTests" */;
@@ -277,6 +367,9 @@
 					A79F0E7BE7E587B8C65158BE = {
 						CreatedOnToolsVersion = 16.0;
 					};
+					450A31A211271B079D98CDDF = {
+						CreatedOnToolsVersion = 16.0;
+					};
 				};
 			};
 			buildConfigurationList = 7D2811BDE7CEF7224D362561 /* Build configuration list for PBXProject "LiveStore" */;
@@ -298,6 +391,7 @@
 				409D96BF50C8140FCE7C3D42 /* LiveStore */,
 				9152A59A31F0F1B8D94567DC /* LiveStoreTests */,
 				A79F0E7BE7E587B8C65158BE /* TweakLoader */,
+				450A31A211271B079D98CDDF /* LiveProcess */,
 			);
 		};
 /* End PBXProject section */
@@ -311,6 +405,13 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		BADE1D5E6852795EC16375D0 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		01BE55152C99B5178A6FF97B /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -341,6 +442,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		B41D8FE9BB83E5C826ADB72A /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
@@ -353,6 +461,11 @@
 			isa = PBXTargetDependency;
 			target = A79F0E7BE7E587B8C65158BE /* TweakLoader */;
 			targetProxy = 11FF814CC3F0B3820C20D37D /* PBXContainerItemProxy */;
+		};
+		CD7D3458E3DED1DCEB3D970B /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 450A31A211271B079D98CDDF /* LiveProcess */;
+			targetProxy = FCCFF5B323110DBD05BB6D73 /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
 
@@ -402,6 +515,8 @@
 					"$(inherited)",
 					"$(SRCROOT)/Runtime/LaunchCore",
 					"$(SRCROOT)/Runtime/LaunchCore/Tweaks",
+					"$(SRCROOT)/Runtime/MultitaskSupport",
+					"$(SRCROOT)/Runtime/TweakLoader",
 					"$(SRCROOT)/litehook/external/include",
 					"$(SRCROOT)/litehook/src",
 				);
@@ -445,6 +560,8 @@
 					"$(inherited)",
 					"$(SRCROOT)/Runtime/LaunchCore",
 					"$(SRCROOT)/Runtime/LaunchCore/Tweaks",
+					"$(SRCROOT)/Runtime/MultitaskSupport",
+					"$(SRCROOT)/Runtime/TweakLoader",
 					"$(SRCROOT)/litehook/external/include",
 					"$(SRCROOT)/litehook/src",
 				);
@@ -551,6 +668,160 @@
 			name = Debug;
 		};
 
+		5C15A673E72D7DE5B75E14B0 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReferenceAnchor = 2F31CBA9C1DE34738B2711F8 /* xcconfigs */;
+			baseConfigurationReferenceRelativePath = LiveProcess.xcconfig;
+			buildSettings = {
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CODE_SIGN_ENTITLEMENTS = LiveProcess/LiveProcess.entitlements;
+				CODE_SIGN_IDENTITY = "$(inherited)";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEAD_CODE_STRIPPING = NO;
+				DEVELOPMENT_TEAM = "$(DEVELOPMENT_TEAM)";
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				EXECUTABLE_EXTENSION = "";
+				EXECUTABLE_NAME = LiveProcess;
+				GENERATE_INFOPLIST_FILE = YES;
+				HEADER_SEARCH_PATHS = (
+					"$(inherited)",
+					"$(SRCROOT)/Runtime/LaunchCore",
+					"$(SRCROOT)/Runtime/LaunchCore/Tweaks",
+					"$(SRCROOT)/litehook/external/include",
+					"$(SRCROOT)/litehook/src",
+				);
+				INFOPLIST_FILE = LiveProcess/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = LiveProcess;
+				INFOPLIST_KEY_GCSupportsControllerUserInteraction = "YES";
+				INFOPLIST_KEY_GCSupportsGameMode = "YES";
+				INFOPLIST_KEY_NFCReaderUsageDescription = "The guest app is requesting for this permission.";
+				INFOPLIST_KEY_NSAppleMusicUsageDescription = "The guest app is requesting for this permission.";
+				INFOPLIST_KEY_NSBluetoothAlwaysUsageDescription = "The guest app is requesting for this permission.";
+				INFOPLIST_KEY_NSBluetoothPeripheralUsageDescription = "The guest app is requesting for this permission.";
+				INFOPLIST_KEY_NSCameraUsageDescription = "The guest app is requesting for this permission.";
+				INFOPLIST_KEY_NSContactsUsageDescription = "The guest app is requesting for this permission.";
+				INFOPLIST_KEY_NSFaceIDUsageDescription = "The guest app is requesting for this permission.";
+				INFOPLIST_KEY_NSFallDetectionUsageDescription = "The guest app is requesting for this permission.";
+				INFOPLIST_KEY_NSGKFriendListUsageDescription = "The guest app is requesting for this permission.";
+				INFOPLIST_KEY_NSHealthClinicalHealthRecordsShareUsageDescription = "The guest app is requesting for this permission.";
+				INFOPLIST_KEY_NSHealthShareUsageDescription = "The guest app is requesting for this permission.";
+				INFOPLIST_KEY_NSHealthUpdateUsageDescription = "The guest app is requesting for this permission.";
+				INFOPLIST_KEY_NSHomeKitUsageDescription = "The guest app is requesting for this permission.";
+				INFOPLIST_KEY_NSIdentityUsageDescription = "The guest app is requesting for this permission.";
+				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "The guest app is requesting for this permission.";
+				INFOPLIST_KEY_NSLocationAlwaysAndWhenInUseUsageDescription = "The guest app is requesting for this permission.";
+				INFOPLIST_KEY_NSLocationTemporaryUsageDescriptionDictionary = "The guest app is requesting for this permission.";
+				INFOPLIST_KEY_NSLocationUsageDescription = "The guest app is requesting for this permission.";
+				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "The guest app is requesting for this permission.";
+				INFOPLIST_KEY_NSMicrophoneUsageDescription = "The guest app is requesting for this permission.";
+				INFOPLIST_KEY_NSMotionUsageDescription = "The guest app is requesting for this permission.";
+				INFOPLIST_KEY_NSNearbyInteractionAllowOnceUsageDescription = "The guest app is requesting for this permission.";
+				INFOPLIST_KEY_NSNearbyInteractionUsageDescription = "The guest app is requesting for this permission.";
+				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "The guest app is requesting for this permission.";
+				INFOPLIST_KEY_NSPhotoLibraryUsageDescription = "The guest app is requesting for this permission.";
+				INFOPLIST_KEY_NSSensorKitUsageDescription = "The guest app is requesting for this permission.";
+				INFOPLIST_KEY_NSSiriUsageDescription = "The guest app is requesting for this permission.";
+				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "The guest app is requesting for this permission.";
+				INFOPLIST_KEY_NSUserTrackingUsageDescription = "The guest app is requesting for this permission.";
+				INFOPLIST_KEY_NSHumanReadableCopyright = "";
+				INFOPLIST_KEY_UIMainStoryboardFile = Main;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.5;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(PRODUCT_BUNDLE_IDENTIFIER)";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				PROVISIONING_PROFILE_SPECIFIER = "";
+				SKIP_INSTALL = YES;
+				STRIP_STYLE = debugging;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		FA8126A19F49B511FB19DA10 /* Release */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReferenceAnchor = 2F31CBA9C1DE34738B2711F8 /* xcconfigs */;
+			baseConfigurationReferenceRelativePath = LiveProcess.xcconfig;
+			buildSettings = {
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CODE_SIGN_ENTITLEMENTS = LiveProcess/LiveProcess.entitlements;
+				CODE_SIGN_IDENTITY = "$(inherited)";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEAD_CODE_STRIPPING = NO;
+				DEVELOPMENT_TEAM = "$(DEVELOPMENT_TEAM)";
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				EXECUTABLE_EXTENSION = "";
+				EXECUTABLE_NAME = LiveProcess;
+				GENERATE_INFOPLIST_FILE = YES;
+				HEADER_SEARCH_PATHS = (
+					"$(inherited)",
+					"$(SRCROOT)/Runtime/LaunchCore",
+					"$(SRCROOT)/Runtime/LaunchCore/Tweaks",
+					"$(SRCROOT)/litehook/external/include",
+					"$(SRCROOT)/litehook/src",
+				);
+				INFOPLIST_FILE = LiveProcess/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = LiveProcess;
+				INFOPLIST_KEY_GCSupportsControllerUserInteraction = "YES";
+				INFOPLIST_KEY_GCSupportsGameMode = "YES";
+				INFOPLIST_KEY_NFCReaderUsageDescription = "The guest app is requesting for this permission.";
+				INFOPLIST_KEY_NSAppleMusicUsageDescription = "The guest app is requesting for this permission.";
+				INFOPLIST_KEY_NSBluetoothAlwaysUsageDescription = "The guest app is requesting for this permission.";
+				INFOPLIST_KEY_NSBluetoothPeripheralUsageDescription = "The guest app is requesting for this permission.";
+				INFOPLIST_KEY_NSCameraUsageDescription = "The guest app is requesting for this permission.";
+				INFOPLIST_KEY_NSContactsUsageDescription = "The guest app is requesting for this permission.";
+				INFOPLIST_KEY_NSFaceIDUsageDescription = "The guest app is requesting for this permission.";
+				INFOPLIST_KEY_NSFallDetectionUsageDescription = "The guest app is requesting for this permission.";
+				INFOPLIST_KEY_NSGKFriendListUsageDescription = "The guest app is requesting for this permission.";
+				INFOPLIST_KEY_NSHealthClinicalHealthRecordsShareUsageDescription = "The guest app is requesting for this permission.";
+				INFOPLIST_KEY_NSHealthShareUsageDescription = "The guest app is requesting for this permission.";
+				INFOPLIST_KEY_NSHealthUpdateUsageDescription = "The guest app is requesting for this permission.";
+				INFOPLIST_KEY_NSHomeKitUsageDescription = "The guest app is requesting for this permission.";
+				INFOPLIST_KEY_NSIdentityUsageDescription = "The guest app is requesting for this permission.";
+				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "The guest app is requesting for this permission.";
+				INFOPLIST_KEY_NSLocationAlwaysAndWhenInUseUsageDescription = "The guest app is requesting for this permission.";
+				INFOPLIST_KEY_NSLocationTemporaryUsageDescriptionDictionary = "The guest app is requesting for this permission.";
+				INFOPLIST_KEY_NSLocationUsageDescription = "The guest app is requesting for this permission.";
+				INFOPLIST_KEY_NSLocationWhenInUseUsageDescription = "The guest app is requesting for this permission.";
+				INFOPLIST_KEY_NSMicrophoneUsageDescription = "The guest app is requesting for this permission.";
+				INFOPLIST_KEY_NSMotionUsageDescription = "The guest app is requesting for this permission.";
+				INFOPLIST_KEY_NSNearbyInteractionAllowOnceUsageDescription = "The guest app is requesting for this permission.";
+				INFOPLIST_KEY_NSNearbyInteractionUsageDescription = "The guest app is requesting for this permission.";
+				INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription = "The guest app is requesting for this permission.";
+				INFOPLIST_KEY_NSPhotoLibraryUsageDescription = "The guest app is requesting for this permission.";
+				INFOPLIST_KEY_NSSensorKitUsageDescription = "The guest app is requesting for this permission.";
+				INFOPLIST_KEY_NSSiriUsageDescription = "The guest app is requesting for this permission.";
+				INFOPLIST_KEY_NSSpeechRecognitionUsageDescription = "The guest app is requesting for this permission.";
+				INFOPLIST_KEY_NSUserTrackingUsageDescription = "The guest app is requesting for this permission.";
+				INFOPLIST_KEY_NSHumanReadableCopyright = "";
+				INFOPLIST_KEY_UIMainStoryboardFile = Main;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.5;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = "$(PRODUCT_BUNDLE_IDENTIFIER)";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				PROVISIONING_PROFILE_SPECIFIER = "";
+				SKIP_INSTALL = YES;
+				STRIP_STYLE = debugging;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
 		731914BBA9F51D89BAE97AB5 /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
@@ -611,6 +882,15 @@
 			buildConfigurations = (
 				C7D488A2CC85D93935DE5598 /* Debug */,
 				731914BBA9F51D89BAE97AB5 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		B859FB7136E700CD58384111 /* Build configuration list for PBXNativeTarget "LiveProcess" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				5C15A673E72D7DE5B75E14B0 /* Debug */,
+				FA8126A19F49B511FB19DA10 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;

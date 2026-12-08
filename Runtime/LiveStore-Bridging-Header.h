@@ -2,7 +2,12 @@
 //
 // Wave 4 只桥接 `JITCheck.h`（JIT 状态检查）。Wave L（运行时核心 vendor）
 // 桥接启动核心：`LCBootstrap.h`（访客启动入口）与 `LCSharedUtils.h`
-//（容器锁、经典重启动、证书密码 presence 检查）。
+//（容器锁、经典重启动、证书密码 presence 检查）。Wave L L2 桥接多任务
+// 引擎：`LCMultitaskLauncher.h`（LiveProcess 扩展查找）与
+// `AppSceneViewController.h`（扩展请求 + 场景宿主，窗口宿主随 L3 /
+// Phase 7 落地）。
 #import "JITCheck.h"
 #import "LCBootstrap.h"
 #import "LCSharedUtils.h"
+#import "LCMultitaskLauncher.h"
+#import "AppSceneViewController.h"
