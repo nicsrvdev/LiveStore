@@ -120,7 +120,8 @@ public final class Configuration: @unchecked Sendable {
 
     // MARK: - 网络 / 回环（标准 suite）
 
-    /// 对端 IP 覆盖；用户现设为 `10.7.0.1`（直刷蜂窝续签的前提）。
+    /// 对端 IP 覆盖；为空时按远端服务器 IP 推导端点。用户按自己的回环工具
+    /// 配置（D-01，工具可替换，不写死地址）。
     public var tunnelOverridePeerIp: String {
         get { string(Keys.tunnelOverridePeerIp, in: standard, default: "") }
         set { standard.set(newValue, forKey: Keys.tunnelOverridePeerIp) }
@@ -347,7 +348,8 @@ public final class Configuration: @unchecked Sendable {
         set { appGroup.set(newValue, forKey: Keys.lcAutoRefreshIntervalDays) }
     }
 
-    /// 上次自动刷新成功时间；迁移时必须保留，否则新架构首次打开会立即误触发一次。
+    /// 上次自动刷新成功时间。D-12 全新安装时为空，首次打开按全新安装语义
+    /// 处理（无上次成功记录），不依赖任何旧数据保留。
     public var lcAutoRefreshLastSuccess: Date? {
         get { appGroup.object(forKey: Keys.lcAutoRefreshLastSuccess) as? Date }
         set { appGroup.set(newValue, forKey: Keys.lcAutoRefreshLastSuccess) }
