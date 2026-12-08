@@ -59,16 +59,16 @@ struct AppDownloadCircle: View {
                 safeAreaInsets: insets
             )
             let dragOffset = DownloadCircleState.dragOffset(for: dragTranslation)
-            var displayCenter = CGPoint(
-                x: restingCenter.x + dragOffset.width,
+            // 展开胶囊比圆圈宽：吸附在边缘时把胶囊夹回屏内，
+            // 圆圈的吸附位置本身不变。
+            let halfPill = DownloadCircleState.pillWidth(in: size) / 2
+            let draggedX = restingCenter.x + dragOffset.width
+            let displayCenter = CGPoint(
+                x: isExpanded
+                    ? max(halfPill + 8, min(size.width - halfPill - 8, draggedX))
+                    : draggedX,
                 y: restingCenter.y + dragOffset.height
             )
-            if isExpanded {
-                // 展开胶囊比圆圈宽：吸附在边缘时把胶囊夹回屏内，
-                // 圆圈的吸附位置本身不变。
-                let halfPill = DownloadCircleState.pillWidth(in: size) / 2
-                displayCenter.x = max(halfPill + 8, min(size.width - halfPill - 8, displayCenter.x))
-            }
             circleContent(in: size)
                 .position(displayCenter)
                 .gesture(dragGesture(in: size, safeAreaInsets: insets, restingCenter: restingCenter))
