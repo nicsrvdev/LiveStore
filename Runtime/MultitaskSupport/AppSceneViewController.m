@@ -5,7 +5,6 @@
 //  Created by s s on 2025/5/17.
 //
 #import "AppSceneViewController.h"
-#import <Foundation/NSExtension.h>  // NSExtension is not exposed by @import Foundation / UIKit alone in this SDK.
 #import "DecoratedAppSceneViewController.h"
 #import "LiveStore-Swift.h"
 #import "LCMultitaskLauncher.h"
