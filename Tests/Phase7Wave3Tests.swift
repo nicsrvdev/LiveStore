@@ -1,0 +1,558 @@
+// Phase7Wave3Tests.swift — LiveStore Phase 7 Wave 3 测试
+//
+// 覆盖：D-11 判定矩阵与解析器（开关 / 活动侧载计数）、
+// 待安装请求队列（暂存 / 顺序呈现 / 取消放弃）、hidden
+// 过滤与计数、数据库显隐 / 停用 / 删除记录与图标落盘、
+// 下载圆圈吸附几何与位置持久化、长按菜单动作可用性、
+// 客人 bundle 图标 / plist 显隐同步 / 删除、安装真取消
+//（阶段检查点中止、任务记 cancelled、不落盘记录）。
+
+import Foundation
+import XCTest
+
+@testable import LiveStore
+
+// MARK: - 替身
+
+private final class SlowIPAService: IPAService, @unchecked Sendable {
+    func parseIPA(at ipaURL: URL) async throws -> IPAMetadata {
+        // 慢解析：给取消留出窗口，检查点在 parse 之后。
+        try await Task.sleep(nanoseconds: 600_000_000)
+        return IPAMetadata(bundleIdentifier: "com.example.slow", displayName: "Slow", version: "1.0")
+    }
+    func parseAppBundle(at appURL: URL) async throws -> IPAMetadata {
+        IPAMetadata(bundleIdentifier: "com.example.slow")
+    }
+    func createIPA(from appURL: URL) async throws -> URL { appURL }
+    func exportSignedIPA(bundleID: String) async throws -> URL {
+        throw AppError.runtime(reason: "n/a")
+    }
+}
+
+private final class UnusedSigningEngine: SigningEngine, @unchecked Sendable {
+    func signIPA(input: URL, options: SigningOptions) async throws -> URL { input }
+    func validateCertificate() async throws -> CertificateStatus {
+        throw AppError.signing(reason: "n/a")
+    }
+    func importCertificate(from fileURL: URL, password: String?) async throws -> CertificateStatus {
+        throw AppError.signing(reason: "n/a")
+    }
+    func refreshApplication(bundleID: String) async throws -> RefreshResult {
+        throw AppError.runtime(reason: "n/a")
+    }
+}
+
+private final class UnusedCertificateService: CertificateService, @unchecked Sendable {
+    func listCertificates() async throws -> [CertificateRecord] { [] }
+    func listSignableCertificates() async throws -> [CertificateRecord] { [] }
+    func certificateStatus(certificateID: String) async throws -> CertificateStatus {
+        throw AppError.signing(reason: "n/a")
+    }
+    func nextCertificateExpiry() async throws -> Date? { nil }
+    func generateCertificate() async throws -> CertificateRecord {
+        throw AppError.signing(reason: "n/a")
+    }
+    func importCertificate(from fileURL: URL, password: String?) async throws -> CertificateRecord {
+        throw AppError.signing(reason: "n/a")
+    }
+    func exportCertificate(certificateID: String) async throws -> URL {
+        throw AppError.signing(reason: "n/a")
+    }
+    func deleteCertificate(certificateID: String) async throws {}
+    func setActiveCertificate(certificateID: String) async throws {}
+    func revokeCertificate(certificateID: String) async throws {}
+}
+
+// MARK: - 测试
+
+final class Phase7Wave3Tests: XCTestCase {
+
+    private var tempDirs: [URL] = []
+    private var suiteNames: [String] = []
+
+    override func tearDown() {
+        for dir in tempDirs {
+            try? FileManager.default.removeItem(at: dir)
+        }
+        tempDirs.removeAll()
+        for name in suiteNames {
+            UserDefaults(suiteName: name)?.removePersistentDomain(forName: name)
+        }
+        suiteNames.removeAll()
+        super.tearDown()
+    }
+
+    private func makeTempDir() throws -> URL {
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("livestore-wave3-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        tempDirs.append(dir)
+        return dir
+    }
+
+    private func makeConfiguration() -> Configuration {
+        let name = "livestore-wave3-\(UUID().uuidString)"
+        suiteNames.append(name)
+        return Configuration(
+            standard: UserDefaults(suiteName: name)!,
+            appGroup: nil
+        )
+    }
+
+    private func seedSideloaded(_ database: DatabaseStack, count: Int) async throws {
+        for index in 0..<count {
+            try await database.recordInstallation(InstallationRecord(
+                taskIdentifier: UUID().uuidString,
+                bundleIdentifier: "com.example.side\(index)",
+                target: .sideloaded,
+                installedAt: Date()
+            ))
+        }
+    }
+
+    // MARK: D-11 判定矩阵
+
+    func testInstallTargetPolicyMatrix() {
+        // 询问关：一律直达容器，计数无关。
+        XCTAssertEqual(
+            InstallTargetPolicy.decide(promptEnabled: false, activeSideloadedCount: 0),
+            .direct(.guest)
+        )
+        XCTAssertEqual(
+            InstallTargetPolicy.decide(promptEnabled: false, activeSideloadedCount: 5),
+            .direct(.guest)
+        )
+        XCTAssertEqual(
+            InstallTargetPolicy.decide(promptEnabled: false, activeSideloadedCount: nil),
+            .direct(.guest)
+        )
+        // 询问开且 <3：弹选择。
+        for count in [0, 1, 2] {
+            XCTAssertEqual(
+                InstallTargetPolicy.decide(promptEnabled: true, activeSideloadedCount: count),
+                .needsChoice
+            )
+        }
+        // 询问开且 ≥3：直达容器。
+        for count in [3, 4, 10] {
+            XCTAssertEqual(
+                InstallTargetPolicy.decide(promptEnabled: true, activeSideloadedCount: count),
+                .direct(.guest)
+            )
+        }
+        // 计数未知：让用户选择，不静默决定。
+        XCTAssertEqual(
+            InstallTargetPolicy.decide(promptEnabled: true, activeSideloadedCount: nil),
+            .needsChoice
+        )
+    }
+
+    func testInstallTargetResolverReadsSwitchAndCount() async throws {
+        let configuration = makeConfiguration()
+        let database = try DatabaseStack(inMemory: true)
+        let resolver = InstallTargetResolver(
+            configuration: configuration, database: database
+        )
+        // 默认开 + 0 个侧载 → 需要选择。
+        XCTAssertTrue(configuration.promptInstallTarget)
+        var decision = await resolver.decision()
+        XCTAssertEqual(decision, .needsChoice)
+        // 2 个仍弹选择，3 个直达容器。
+        try await seedSideloaded(database, count: 2)
+        decision = await resolver.decision()
+        XCTAssertEqual(decision, .needsChoice)
+        try await seedSideloaded(database, count: 1)
+        // seed 用同名 bundleID 会 upsert，补一个不同 ID 到 3。
+        try await database.recordInstallation(InstallationRecord(
+            taskIdentifier: UUID().uuidString,
+            bundleIdentifier: "com.example.side.extra",
+            target: .sideloaded,
+            installedAt: Date()
+        ))
+        decision = await resolver.decision()
+        XCTAssertEqual(decision, .direct(.guest))
+        // 关开关：直达容器。
+        configuration.promptInstallTarget = false
+        decision = await resolver.decision()
+        XCTAssertEqual(decision, .direct(.guest))
+        // 停用一个后回到 <3（开关开时再弹选择）。
+        configuration.promptInstallTarget = true
+        _ = try await database.setAppActive(
+            bundleID: "com.example.side.extra", active: false
+        )
+        decision = await resolver.decision()
+        XCTAssertEqual(decision, .needsChoice)
+    }
+
+    func testHomePreferencesPersist() {
+        let configuration = makeConfiguration()
+        XCTAssertEqual(configuration.homeAppLayout, "list")
+        XCTAssertTrue(configuration.homeSortAscending)
+        XCTAssertFalse(configuration.homeHiddenAppsHintDismissed)
+        configuration.homeAppLayout = "grid"
+        configuration.homeSortAscending = false
+        configuration.homeHiddenAppsHintDismissed = true
+        XCTAssertEqual(configuration.homeAppLayout, "grid")
+        XCTAssertFalse(configuration.homeSortAscending)
+        XCTAssertTrue(configuration.homeHiddenAppsHintDismissed)
+    }
+
+    // MARK: 待安装请求队列
+
+    @MainActor
+    func testPendingInstallQueueOrderDedupeAndCancel() {
+        let center = PendingInstallCenter()
+        let first = URL(string: "https://example.com/a.ipa")!
+        let second = URL(fileURLWithPath: "/tmp/b.ipa")
+        XCTAssertNil(center.presented)
+        let enqueued = center.enqueue(sourceURL: first)
+        center.enqueue(sourceURL: second)
+        // 同来源重复入队只保留一条。
+        let again = center.enqueue(sourceURL: first)
+        XCTAssertEqual(again.id, enqueued.id)
+        XCTAssertEqual(center.pending.count, 2)
+        XCTAssertEqual(center.presented?.sourceURL, first)
+        // 取消队首 → 放弃该请求，下一条呈现。
+        center.cancel(id: enqueued.id)
+        XCTAssertEqual(center.presented?.sourceURL, second)
+        // 选定后出队，队列空。
+        center.resolve(id: center.presented!.id)
+        XCTAssertNil(center.presented)
+        // 未知 id 无操作不崩。
+        center.cancel(id: UUID())
+        XCTAssertTrue(center.pending.isEmpty)
+    }
+
+    // MARK: hidden 过滤与计数
+
+    private func makeItem(
+        _ id: String, name: String, hidden: Bool = false
+    ) -> InstalledAppListItem {
+        InstalledAppListItem(
+            id: id, name: name, version: "1.0",
+            expirationDate: nil, isActive: true,
+            target: "guest", isHidden: hidden
+        )
+    }
+
+    func testHomeFilterHiddenSearchAndCount() {
+        let apps = [
+            makeItem("com.example.b", name: "Beta"),
+            makeItem("com.example.a", name: "Alpha"),
+            makeItem("com.example.h", name: "Hidden", hidden: true),
+        ]
+        // 默认隐藏隐藏应用，升序。
+        var visible = HomeAppListFilter.visibleApps(
+            apps, searchText: "", showHidden: false, sortAscending: true
+        )
+        XCTAssertEqual(visible.map(\.name), ["Alpha", "Beta"])
+        // 三击显示后含隐藏应用。
+        visible = HomeAppListFilter.visibleApps(
+            apps, searchText: "", showHidden: true, sortAscending: true
+        )
+        XCTAssertEqual(visible.map(\.name), ["Alpha", "Beta", "Hidden"])
+        // 降序。
+        visible = HomeAppListFilter.visibleApps(
+            apps, searchText: "", showHidden: true, sortAscending: false
+        )
+        XCTAssertEqual(visible.map(\.name), ["Hidden", "Beta", "Alpha"])
+        // 搜索只过滤可见集：隐藏应用未显示时搜不到。
+        visible = HomeAppListFilter.visibleApps(
+            apps, searchText: "hidden", showHidden: false, sortAscending: true
+        )
+        XCTAssertTrue(visible.isEmpty)
+        visible = HomeAppListFilter.visibleApps(
+            apps, searchText: "hidden", showHidden: true, sortAscending: true
+        )
+        XCTAssertEqual(visible.map(\.name), ["Hidden"])
+        // 计数口径：隐藏数独立，总数不受搜索影响（总数即 apps.count）。
+        XCTAssertEqual(HomeAppListFilter.hiddenCount(apps), 1)
+        XCTAssertEqual(apps.count, 3)
+    }
+
+    // MARK: 数据库显隐 / 停用 / 删除 / 图标落盘
+
+    func testDatabaseHiddenActiveDeleteAndIcon() async throws {
+        let database = try DatabaseStack(inMemory: true)
+        let icon = Data([0x89, 0x50, 0x4E, 0x47])
+        try await database.recordInstallation(InstallationRecord(
+            taskIdentifier: UUID().uuidString,
+            bundleIdentifier: "com.example.guest",
+            target: .guest,
+            installedAt: Date(),
+            appName: "Guest App",
+            appVersion: "2.0",
+            iconData: icon
+        ))
+        var record = try await database.installedAppRecord(bundleID: "com.example.guest")
+        XCTAssertEqual(record?.name, "Guest App")
+        XCTAssertEqual(record?.isHidden, false)
+        XCTAssertEqual(record?.iconData, icon)
+
+        // 隐藏往返；重装记录不取消隐藏、不清图标。
+        var updated = try await database.setAppHidden(
+            bundleID: "com.example.guest", hidden: true
+        )
+        XCTAssertTrue(updated)
+        try await database.recordInstallation(InstallationRecord(
+            taskIdentifier: UUID().uuidString,
+            bundleIdentifier: "com.example.guest",
+            target: .guest,
+            installedAt: Date()
+        ))
+        record = try await database.installedAppRecord(bundleID: "com.example.guest")
+        XCTAssertEqual(record?.isHidden, true)
+        XCTAssertEqual(record?.name, "Guest App")
+        XCTAssertEqual(record?.iconData, icon)
+
+        // 无记录时返回 false，不新建空行。
+        updated = try await database.setAppHidden(
+            bundleID: "com.example.missing", hidden: true
+        )
+        XCTAssertFalse(updated)
+        let missing = try await database.installedAppRecord(
+            bundleID: "com.example.missing"
+        )
+        XCTAssertNil(missing)
+
+        // 删除记录。
+        let deleted = try await database.deleteInstalledApp(
+            bundleID: "com.example.guest"
+        )
+        XCTAssertTrue(deleted)
+        record = try await database.installedAppRecord(bundleID: "com.example.guest")
+        XCTAssertNil(record)
+        let deletedAgain = try await database.deleteInstalledApp(
+            bundleID: "com.example.guest"
+        )
+        XCTAssertFalse(deletedAgain)
+    }
+
+    // MARK: 下载圆圈吸附几何与持久化
+
+    func testDownloadCircleSnapGeometry() {
+        let size = CGSize(width: 390, height: 844)
+        let insets = UIEdgeInsets(top: 47, left: 0, bottom: 34, right: 0)
+        // 左边缘吸附：圆心距左边缘 26。
+        var snapped = DownloadCircleState.snapTarget(
+            for: CGPoint(x: 40, y: 400), in: size, safeAreaInsets: insets
+        )
+        XCTAssertEqual(snapped.edge, "left")
+        XCTAssertEqual(snapped.center.x, 26, accuracy: 0.01)
+        // 右边缘吸附。
+        snapped = DownloadCircleState.snapTarget(
+            for: CGPoint(x: 360, y: 400), in: size, safeAreaInsets: insets
+        )
+        XCTAssertEqual(snapped.edge, "right")
+        XCTAssertEqual(snapped.center.x, 390 - 26, accuracy: 0.01)
+        // 中间停落点，不吸附。
+        snapped = DownloadCircleState.snapTarget(
+            for: CGPoint(x: 195, y: 400), in: size, safeAreaInsets: insets
+        )
+        XCTAssertEqual(snapped.edge, "")
+        XCTAssertEqual(snapped.center.x, 195, accuracy: 0.01)
+        // Y 夹在安全区内。
+        snapped = DownloadCircleState.snapTarget(
+            for: CGPoint(x: 195, y: 10), in: size, safeAreaInsets: insets
+        )
+        XCTAssertGreaterThanOrEqual(snapped.center.y, 47 + 44)
+        snapped = DownloadCircleState.snapTarget(
+            for: CGPoint(x: 195, y: 840), in: size, safeAreaInsets: insets
+        )
+        XCTAssertLessThanOrEqual(snapped.center.y, 844 - 34 - 49 - 44)
+        // 拖拽前 8pt 扣除。
+        XCTAssertEqual(
+            DownloadCircleState.dragOffset(for: CGSize(width: 4, height: 0)),
+            .zero
+        )
+        let offset = DownloadCircleState.dragOffset(
+            for: CGSize(width: 108, height: 0)
+        )
+        XCTAssertEqual(offset.width, 100, accuracy: 0.01)
+        // 吸附态 clamp 固定 X。
+        let state = DownloadCircleState(relX: 0.9, relY: 0.5, snappedEdge: "right")
+        let clamped = state.clamp(
+            CGPoint(x: 100, y: 400), in: size, safeAreaInsets: insets
+        )
+        XCTAssertEqual(clamped.x, 390 - 26, accuracy: 0.01)
+    }
+
+    func testDownloadCirclePositionPersistence() throws {
+        let name = "livestore-wave3-\(UUID().uuidString)"
+        suiteNames.append(name)
+        let defaults = UserDefaults(suiteName: name)!
+        // 未设置：默认右下。
+        var state = DownloadCircleState(defaults: defaults)
+        XCTAssertFalse(state.hasSavedPosition)
+        let size = CGSize(width: 390, height: 844)
+        let insets = UIEdgeInsets(top: 47, left: 0, bottom: 34, right: 0)
+        var center = state.center(in: size, safeAreaInsets: insets)
+        XCTAssertEqual(center.x, 390 - 48, accuracy: 0.01)
+        // 保存后恢复吸附位置。
+        state = DownloadCircleState(relX: 26.0 / 390.0, relY: 0.5, snappedEdge: "left")
+        state.save(to: defaults)
+        let restored = DownloadCircleState(defaults: defaults)
+        XCTAssertTrue(restored.hasSavedPosition)
+        XCTAssertEqual(restored.snappedEdge, "left")
+        center = restored.center(in: size, safeAreaInsets: insets)
+        XCTAssertEqual(center.x, 26, accuracy: 0.01)
+    }
+
+    // MARK: 长按菜单动作可用性
+
+    func testAppMenuAvailability() {
+        // 客人全接线：启动 / 刷新 / 隐藏 / 删除。
+        XCTAssertEqual(
+            AppMenuAvailability.actions(
+                target: .guest, isHidden: false, isActive: true,
+                canLaunch: true, canRefresh: true, canModify: true
+            ),
+            [.launch, .refresh, .hide, .deleteGuest]
+        )
+        // 客人已隐藏：取消隐藏。
+        XCTAssertEqual(
+            AppMenuAvailability.actions(
+                target: .guest, isHidden: true, isActive: true,
+                canLaunch: true, canRefresh: false, canModify: true
+            ),
+            [.launch, .unhide, .deleteGuest]
+        )
+        // 客人无服务：无假菜单项。
+        XCTAssertEqual(
+            AppMenuAvailability.actions(
+                target: .guest, isHidden: false, isActive: true,
+                canLaunch: false, canRefresh: false, canModify: false
+            ),
+            []
+        )
+        // 侧载活动：刷新 / 停用 / 删除记录。
+        XCTAssertEqual(
+            AppMenuAvailability.actions(
+                target: .sideloaded, isHidden: false, isActive: true,
+                canLaunch: false, canRefresh: true, canModify: true
+            ),
+            [.refresh, .deactivate, .deleteRecord]
+        )
+        // 侧载停用：启用。
+        XCTAssertEqual(
+            AppMenuAvailability.actions(
+                target: .sideloaded, isHidden: false, isActive: false,
+                canLaunch: false, canRefresh: true, canModify: true
+            ),
+            [.refresh, .activate, .deleteRecord]
+        )
+    }
+
+    // MARK: 客人 bundle 图标 / plist 显隐 / 删除
+
+    func testGuestAppFilesIconHiddenAndDelete() throws {
+        let root = try makeTempDir()
+        let group = try makeTempDir()
+        let paths = RuntimePaths(docRoot: root, groupRoot: group)
+        let bundle = paths.bundlePath
+            .appendingPathComponent("TestGuest.app", isDirectory: true)
+        try FileManager.default.createDirectory(
+            at: bundle, withIntermediateDirectories: true
+        )
+        let info: [String: Any] = [
+            "CFBundleIdentifier": "com.example.testguest",
+            "CFBundleName": "TestGuest",
+            "CFBundleIcons": [
+                "CFBundlePrimaryIcon": ["CFBundleIconFiles": ["AppIcon60x60"]]
+            ],
+        ]
+        try PropertyListSerialization.data(
+            fromPropertyList: info, format: .xml, options: 0
+        ).write(to: bundle.appendingPathComponent("Info.plist"))
+        let iconData = Data([0x89, 0x50, 0x4E, 0x47, 0x01])
+        try iconData.write(
+            to: bundle.appendingPathComponent("AppIcon60x60@2x.png")
+        )
+
+        // 图标从 bundle 图标文件读。
+        XCTAssertEqual(
+            GuestAppFiles.iconData(bundlePath: bundle), iconData
+        )
+        XCTAssertEqual(
+            GuestAppFiles.guestIcons(paths: paths)["com.example.testguest"],
+            iconData
+        )
+        // plist 显隐同步往返。
+        XCTAssertEqual(
+            GuestAppFiles.guestHiddenStates(paths: paths)["com.example.testguest"],
+            false
+        )
+        let synced = try GuestAppFiles.setGuestHidden(
+            bundleID: "com.example.testguest", hidden: true, paths: paths
+        )
+        XCTAssertTrue(synced)
+        XCTAssertEqual(
+            GuestAppFiles.guestHiddenStates(paths: paths)["com.example.testguest"],
+            true
+        )
+        // 不存在的客人返回 false。
+        let missing = try GuestAppFiles.setGuestHidden(
+            bundleID: "com.example.missing", hidden: true, paths: paths
+        )
+        XCTAssertFalse(missing)
+        // 删除 bundle。
+        let removed = try GuestAppFiles.deleteGuestBundles(
+            bundleID: "com.example.testguest", paths: paths
+        )
+        XCTAssertEqual(removed, 1)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: bundle.path))
+    }
+
+    // MARK: 安装真取消
+
+    func testCancelInstallAbortsPipelineAndMarksCancelled() async throws {
+        let root = try makeTempDir()
+        let database = try DatabaseStack(inMemory: true)
+        let taskManager = InMemoryTaskManager()
+        let service = InstallationServiceImpl(
+            ipaService: SlowIPAService(),
+            signingEngine: UnusedSigningEngine(),
+            certificateService: UnusedCertificateService(),
+            database: database,
+            taskManager: taskManager,
+            networkProvider: nil,
+            appsDirectory: root.appendingPathComponent("Applications", isDirectory: true),
+            stagingRoot: root.appendingPathComponent("Staging", isDirectory: true)
+        )
+        let ipaURL = root.appendingPathComponent("slow.ipa")
+        try Data("not-a-real-ipa".utf8).write(to: ipaURL)
+
+        let installTask = Task {
+            try await service.install(
+                InstallationRequest(sourceURL: ipaURL, target: .guest)
+            )
+        }
+        // 等管线任务出现后取消（parse 慢窗口内）。
+        var taskID: UUID?
+        for _ in 0..<100 {
+            if let task = await taskManager.allTasks().first {
+                taskID = task.id
+                break
+            }
+            try await Task.sleep(nanoseconds: 10_000_000)
+        }
+        let unwrappedTaskID = try XCTUnwrap(taskID)
+        await service.cancelInstall(taskID: unwrappedTaskID)
+
+        do {
+            _ = try await installTask.value
+            XCTFail("取消后安装不应成功")
+        } catch is CancellationError {
+            // 期望路径。
+        }
+        let tasks = await taskManager.allTasks()
+        XCTAssertEqual(tasks.first?.status, .cancelled)
+        // 不落盘安装记录。
+        let record = try await database.installedAppRecord(
+            bundleID: "com.example.slow"
+        )
+        XCTAssertNil(record)
+        // 未知任务取消无操作。
+        await service.cancelInstall(taskID: UUID())
+    }
+}

@@ -119,6 +119,24 @@ try:
 except Exception as e:  # noqa: BLE001
     check("Core Data 模型 XML 合法", False, str(e))
 
+# Phase 7 Wave 3：当前模型版本（.xccurrentversion 指向）必须可解析，
+# 且 InstalledApp 带 isHidden / iconData（隐藏应用与图标落盘）；
+# 轻量迁移靠新版本 + 可选/默认值，改回旧版本会让首页显隐静默失效。
+try:
+    _modeld = ROOT / "Core/Database/LiveStore.xcdatamodeld"
+    _current = plistlib.loads((_modeld / ".xccurrentversion").read_bytes())
+    _current_name = _current["_XCCurrentVersionName"]
+    _model_root = ET.parse(_modeld / _current_name / "contents").getroot()
+    _installed = [e for e in _model_root.iter("entity")
+                  if e.get("name") == "InstalledApp"]
+    _attrs = {a.get("name") for e in _installed for a in e.iter("attribute")}
+    check("Core Data 当前模型含 isHidden/iconData",
+          _current_name == "LiveStore 3.xcdatamodel"
+          and {"isHidden", "iconData"} <= _attrs,
+          f"当前={_current_name}，属性={sorted(_attrs)}")
+except Exception as e:  # noqa: BLE001
+    check("Core Data 当前模型含 isHidden/iconData", False, str(e))
+
 for asset in ("Resources/Assets.xcassets/Contents.json",
               "Resources/Assets.xcassets/AppIcon.appiconset/Contents.json",
               "Resources/Assets.xcassets/AccentColor.colorset/Contents.json"):
