@@ -169,7 +169,8 @@ public final class RuntimeServiceImpl: RuntimeService, @unchecked Sendable {
                 isSigned: hasCodeSignature(record.bundlePath),
                 isHidden: record.isHidden,
                 isLocked: record.isLocked,
-                containerIdentifier: record.containers.first?.folderName
+                containerIdentifier: record.containers.first?.folderName,
+                defaultClassicMode: record.defaultClassicMode
             )
         }
     }

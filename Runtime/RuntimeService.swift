@@ -28,6 +28,10 @@ public struct GuestApp: Sendable, Equatable, Identifiable {
     public var isLocked: Bool
     /// 所属容器标识。
     public var containerIdentifier: String?
+    /// 经典启动模式（base `LCAppInfo.defaultClassicMode`，见
+    /// `GuestAppRecord.defaultClassicMode`）：0 除非应用是 classic-only
+    /// 且 `LCAppInfo.plist` 里有当前 iOS 主版本号的有效缓存。
+    public var defaultClassicMode: UInt
 
     /// 创建一个 Guest 应用。
     public init(
@@ -37,7 +41,8 @@ public struct GuestApp: Sendable, Equatable, Identifiable {
         isSigned: Bool = false,
         isHidden: Bool = false,
         isLocked: Bool = false,
-        containerIdentifier: String? = nil
+        containerIdentifier: String? = nil,
+        defaultClassicMode: UInt = 0
     ) {
         self.id = id
         self.displayName = displayName
@@ -46,6 +51,7 @@ public struct GuestApp: Sendable, Equatable, Identifiable {
         self.isHidden = isHidden
         self.isLocked = isLocked
         self.containerIdentifier = containerIdentifier
+        self.defaultClassicMode = defaultClassicMode
     }
 }
 
