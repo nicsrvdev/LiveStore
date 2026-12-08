@@ -975,25 +975,95 @@ check("iOS 26 符号带 compiler(>=6.2) 守卫", not _glass_hits,
       str(_glass_hits[:3]))
 
 # 编译上下文审计：Xcode 以 workspace 级 Package.resolved 为准。包内
-# resolved 不能代替工程级锁定；RemotePairingKit 跟 branch、ZIPFoundation
-# 用版本范围时，CI 全新 checkout 可能漂移。workspace 文件必须恰好等于
-# 两个本地包当前解析结果的并集（不升级依赖）。
+# resolved 被 ignore 且未跟踪，不能代替工程级锁定；RemotePairingKit
+# 跟 branch、ZIPFoundation 用版本范围时，CI 全新 checkout 可能漂移。
+# workspace 文件必须恰好等于当前解析结果（不升级依赖）；期望值在此
+# 钉死，依赖更新时须与 workspace 文件同提交更新。
 _workspace_resolved_path = (
     ROOT / "LiveStore.xcodeproj/project.xcworkspace/xcshareddata/swiftpm"
     / "Package.resolved")
+_expected_pins = {
+    "anisettekit": {
+        "identity": "anisettekit",
+        "kind": "remoteSourceControl",
+        "location": "https://github.com/mahee96/AnisetteKit.git",
+        "state": {
+            "branch": "main",
+            "revision": "db8b41022697b6c19be8a5f01a1ce834145a2a26",
+        },
+    },
+    "codesignkit": {
+        "identity": "codesignkit",
+        "kind": "remoteSourceControl",
+        "location": "https://github.com/mahee96/CodeSignKit.git",
+        "state": {
+            "branch": "main",
+            "revision": "d0c67710fda9a2646b9e829cb2cf443892728371",
+        },
+    },
+    "gsacryptokit": {
+        "identity": "gsacryptokit",
+        "kind": "remoteSourceControl",
+        "location": "https://github.com/mahee96/GSACryptoKit.git",
+        "state": {
+            "branch": "main",
+            "revision": "eae2590eaf17fe98ce9c76b3ec2bd42b780eb123",
+        },
+    },
+    "libdeflate": {
+        "identity": "libdeflate",
+        "kind": "remoteSourceControl",
+        "location": "https://github.com/SideStore/libdeflate",
+        "state": {
+            "branch": "master",
+            "revision": "da6c7dae03b78dc71af973664575e4209786fbfe",
+        },
+    },
+    "remotepairingkit": {
+        "identity": "remotepairingkit",
+        "kind": "remoteSourceControl",
+        "location": "https://github.com/mahee96/RemotePairingKit.git",
+        "state": {
+            "branch": "main",
+            "revision": "e3f70d16c0c551540a533a39d540e78e5b0a60a8",
+        },
+    },
+    "swift-asn1": {
+        "identity": "swift-asn1",
+        "kind": "remoteSourceControl",
+        "location": "https://github.com/apple/swift-asn1.git",
+        "state": {
+            "revision": "9f542610331815e29cc3821d3b6f488db8715517",
+            "version": "1.6.0",
+        },
+    },
+    "swift-crypto": {
+        "identity": "swift-crypto",
+        "kind": "remoteSourceControl",
+        "location": "https://github.com/apple/swift-crypto.git",
+        "state": {
+            "revision": "bb4ba815dab96d4edc1e0b86d7b9acf9ff973a84",
+            "version": "4.3.1",
+        },
+    },
+    "zipfoundation": {
+        "identity": "zipfoundation",
+        "kind": "remoteSourceControl",
+        "location": "https://github.com/weichsel/ZIPFoundation.git",
+        "state": {
+            "revision": "22787ffb59de99e5dc1fbfe80b19c97a904ad48d",
+            "version": "0.9.20",
+        },
+    },
+}
 try:
     _workspace_pins = {
         _pin["identity"]: _pin
         for _pin in json.loads(_workspace_resolved_path.read_text())["pins"]
     }
-    _local_pins = {}
-    for _resolved in (ROOT / "Packages/SideSign/Package.resolved",
-                      ROOT / "Dependencies/minimuxer/Package.resolved"):
-        for _pin in json.loads(_resolved.read_text())["pins"]:
-            _local_pins[_pin["identity"]] = _pin
-    _resolved_ok = _workspace_pins == _local_pins
+    _resolved_ok = _workspace_pins == _expected_pins
     _resolved_detail = (
-        f"workspace={sorted(_workspace_pins)}，本地包并集={sorted(_local_pins)}")
+        f"workspace={sorted(_workspace_pins)}，期望={sorted(_expected_pins)}")
 except Exception as _e:  # noqa: BLE001
     _resolved_ok = False
     _resolved_detail = str(_e)
