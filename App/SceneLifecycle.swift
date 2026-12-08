@@ -34,6 +34,14 @@ public final class SceneLifecycle: Sendable {
     }
 
     public func appWillTerminate() {
+        // 开发者「退出时保留所选 App」（base LCKeepSelectedWhenQuit）：
+        // 关时退出清掉 selected 交接，下次冷启动回 UI 而不是重进
+        // 上次客人；经典重启动走 SIGKILL 不经此回调，不误清。
+        // 同步直读标准 suite（终止回调里异步 Task 不保证跑完；
+        // 键与 Configuration.lcKeepSelectedWhenQuit 同源）。
+        if !UserDefaults.standard.bool(forKey: Configuration.Keys.lcKeepSelectedWhenQuit) {
+            GuestLaunchEntry().clear()
+        }
         Task { @MainActor [container] in
             container.logger.info("应用即将终止", category: .app)
             await container.eventBus.publish(.appWillTerminate)

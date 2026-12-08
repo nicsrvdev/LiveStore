@@ -42,6 +42,7 @@ public final class RuntimeServiceImpl: RuntimeService, @unchecked Sendable {
     private let launchEntry: GuestLaunchEntry
     private let classicRelauncher: ClassicRelauncher
     private let guestSigner: GuestSigner?
+    private let configuration: Configuration
     private let lock = NSLock()
     private var states: [String: ContainerState] = [:]
 
@@ -63,7 +64,8 @@ public final class RuntimeServiceImpl: RuntimeService, @unchecked Sendable {
         jitService: (any JITService)? = nil,
         launchEntry: GuestLaunchEntry? = nil,
         classicRelauncher: ClassicRelauncher? = nil,
-        guestSigner: GuestSigner? = nil
+        guestSigner: GuestSigner? = nil,
+        configuration: Configuration = Configuration()
     ) {
         self.paths = paths
         self.signingEngine = signingEngine
@@ -74,6 +76,7 @@ public final class RuntimeServiceImpl: RuntimeService, @unchecked Sendable {
             _ = LCSharedUtils.launchToGuestApp(withClassicMode: classicMode)
         }
         self.guestSigner = guestSigner
+        self.configuration = configuration
     }
 
     // MARK: - RuntimeService
@@ -104,7 +107,7 @@ public final class RuntimeServiceImpl: RuntimeService, @unchecked Sendable {
         // Certificate gate + launch signing (base `signApp`, before the
         // selection is written): validate the certificate, then patch
         // the executable, sign the bundle in place and sign the tweaks.
-        if !record.dontSign {
+        if !record.dontSign, !configuration.lcDontSignApp {
             _ = try await signingEngine.validateCertificate()
             if let guestSigner {
                 try await guestSigner(record)

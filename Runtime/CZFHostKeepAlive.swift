@@ -172,7 +172,9 @@ public final class CZFHostKeepAlive: @unchecked Sendable {
     }
 
     public var watchdogEnabled: Bool {
-        configuration.lcKeepAliveWatchdogEnabled
+        // Wave 4a：开发者「禁用 LiveProcess 看门狗终止」
+        // （BKNoWatchdogs）与保活看门狗开关叠加，任一禁用即不终止。
+        configuration.lcKeepAliveWatchdogEnabled && !configuration.bkNoWatchdogs
     }
 
     /// 1 秒静音 WAV（8000Hz 单声道 16bit PCM），与游客侧
@@ -481,7 +483,7 @@ public final class CZFHostKeepAlive: @unchecked Sendable {
         let config: [String: Any] = [
             "limitSeconds": limit,
             "logEnabled": configuration.lcKeepAliveLogEnabled,
-            "watchdogEnabled": configuration.lcKeepAliveWatchdogEnabled,
+            "watchdogEnabled": watchdogEnabled,
         ]
         if let data = try? PropertyListSerialization.data(fromPropertyList: config, format: .xml, options: 0) {
             try? data.write(to: logDirectory.appendingPathComponent("config.plist"), options: .atomic)

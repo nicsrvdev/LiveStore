@@ -217,7 +217,8 @@ public final class DependencyContainer: ObservableObject {
                 certificateService: certificateService,
                 database: stack,
                 taskManager: taskManager,
-                networkProvider: loopbackProvider
+                networkProvider: loopbackProvider,
+                configuration: configuration
             )
         }
         let installationService: (any InstallationService)? = installationServiceImpl
@@ -251,7 +252,8 @@ public final class DependencyContainer: ObservableObject {
             paths: paths,
             signingEngine: signingEngine,
             multitaskService: multitaskService,
-            jitService: jitService
+            jitService: jitService,
+            configuration: configuration
         )
         let downloadStore = LCDownloadStore.shared
         let downloadHelper = DownloadHelper(store: downloadStore)
@@ -284,7 +286,8 @@ public final class DependencyContainer: ObservableObject {
                 taskManager: taskManager,
                 guestBundleRoots: [paths.bundlePath, paths.lcGroupBundlePath],
                 tweakRoots: [paths.tweakPath, paths.lcGroupTweakPath],
-                logger: logger
+                logger: logger,
+                configuration: configuration
             )
         }
         if let refreshServiceImpl {

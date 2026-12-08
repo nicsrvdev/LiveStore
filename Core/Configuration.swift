@@ -111,6 +111,82 @@ public final class Configuration: @unchecked Sendable {
         public static let homeAppLayout = "homeAppLayout"
         public static let homeSortAscending = "homeSortAscending"
         public static let homeHiddenAppsHintDismissed = "homeHiddenAppsHintDismissed"
+
+        // MARK: - 标准 suite：设置真开关（Phase 7 Wave 4a 新增 / 补齐）
+        /// 诊断分类解锁态（三指上滑三次切换，持久化）。
+        public static let diagnosticsUnlocked = "diagnosticsUnlocked"
+        /// 刷新 / 安装期间禁用空闲超时（阻止自动休眠）。
+        public static let disableIdleTimeoutDuringRefresh = "disableIdleTimeoutDuringRefresh"
+        /// 向 LiveStore 自身加载模块（base `LCLoadTweaksToSelf`，标准 suite；
+        /// 消费点 LCBootstrap 启动期读标准 suite 同键）。
+        public static let lcLoadTweaksToSelf = "LCLoadTweaksToSelf"
+        /// 启动时忽略 JIT（已有访问器，键在此登记完整性）。
+        // （lcIgnoreJITOnLaunch 见上方 JIT 区）
+        /// 退出时保留所选应用（base `LCKeepSelectedWhenQuit`，标准 suite）。
+        public static let lcKeepSelectedWhenQuit = "LCKeepSelectedWhenQuit"
+        /// 等待调试器（base `LCWaitForDebugger`，标准 suite；
+        /// 消费点 LCBootstrap 读标准 suite 同键）。
+        public static let lcWaitForDebugger = "LCWaitForDebugger"
+        /// 允许 LiveProcess 访问私有数据（base 同键，标准 suite；
+        /// 消费点 AppSceneViewController 读标准 suite 同键）。
+        public static let lcSharePrivateDataWithLiveProcess = "LCSharePrivateDataWithLiveProcess"
+        /// 禁用 LiveProcess 看门狗终止（base `BKNoWatchdogs`，标准 suite）。
+        public static let bkNoWatchdogs = "BKNoWatchdogs"
+        /// 静默切换应用（base `LCSwitchAppWithoutAsking`，标准 suite；
+        /// 消费点 TweakLoader UIKit+GuestHooks 读 lcUserDefaults 同键）。
+        public static let lcSwitchAppWithoutAsking = "LCSwitchAppWithoutAsking"
+        /// 总是在当前应用打开链接（base `LCOpenWebPageWithoutAsking`，
+        /// 标准 suite；消费点同上）。
+        public static let lcOpenWebPageWithoutAsking = "LCOpenWebPageWithoutAsking"
+        /// 桌面图标增加边框（base `LCFrameShortcutIcons`，标准 suite；
+        /// 消费点 LCAppInfo 读标准 suite 同键）。
+        public static let lcFrameShortcutIcons = "LCFrameShortcutIcons"
+        /// 启动时最大化（base `LCLaunchMultitaskMaximized`，标准 suite；
+        /// 消费点 DecoratedAppSceneViewController 读 lcUserDefaults 同键）。
+        public static let lcLaunchMultitaskMaximized = "LCLaunchMultitaskMaximized"
+        /// 隐藏窗口栏（base `LCHideWindowBar`，标准 suite；
+        /// 消费点 DecoratedAppSceneViewController 读 lcUserDefaults 同键）。
+        public static let lcHideWindowBar = "LCHideWindowBar"
+
+        // MARK: - App Group suite：设置真开关（Phase 7 Wave 4a 补齐）
+        /// 不签名新应用（base `LCDontSignApp`，App Group suite）。
+        public static let lcDontSignApp = "LCDontSignApp"
+        /// 应用列表动态颜色（base `dynamicColors`，App Group suite）。
+        public static let dynamicColors = "dynamicColors"
+        /// 深色模式应用图标（base `darkModeIcon`，App Group suite；
+        /// 消费点 MultitaskDockView / LCFanQuickSwitch 读 App Group 同键）。
+        public static let darkModeIcon = "darkModeIcon"
+        /// 底部窗口栏（base `LCMultitaskBottomWindowBar`，App Group；
+        /// 消费点 DecoratedAppSceneViewController 读 lcSharedDefaults 同键）。
+        public static let lcMultitaskBottomWindowBar = "LCMultitaskBottomWindowBar"
+        /// 自动结束画中画（base `LCAutoEndPiP`，App Group；
+        /// 消费点 PiPManager 读 lcSharedDefaults 同键）。
+        public static let lcAutoEndPiP = "LCAutoEndPiP"
+        /// 跳过已终止界面（base `LCSkipTerminatedScreen`，App Group；
+        /// 消费点 DockSupport / DecoratedAppSceneViewController 同键）。
+        public static let lcSkipTerminatedScreen = "LCSkipTerminatedScreen"
+        /// 重新启动已终止应用（base `LCRestartTerminatedApp`，App Group；
+        /// 消费点 DockSupport 读 App Group 同键）。
+        public static let lcRestartTerminatedApp = "LCRestartTerminatedApp"
+        /// 仅舞台一个应用（base `LCMaxOneAppOnStage`，App Group；
+        /// 消费点 MultitaskDockView 读 App Group 同键）。
+        public static let lcMaxOneAppOnStage = "LCMaxOneAppOnStage"
+        /// 重定向 URL 到宿主（base `LCRedirectURLToHost`，App Group；
+        /// 消费点 TweakLoader UIKit+GuestHooks 读 lcSharedDefaults 同键）。
+        public static let lcRedirectURLToHost = "LCRedirectURLToHost"
+        /// Dock 宽度 pt（base `LCDockWidth`，App Group；
+        /// 消费点 MultitaskDockView 读 App Group 同键，缺省 90）。
+        public static let lcDockWidth = "LCDockWidth"
+        /// 呼吸灯颜色预设 rawValue（base `LCBreathingLightColor`，
+        /// App Group；消费点 MultitaskDockView 同键）。
+        public static let lcBreathingLightColor = "LCBreathingLightColor"
+        /// 多实例启动优先级 scheme 列表（base `LCMultiLaunchPriority`，
+        /// App Group；消费点 LCSharedUtils.lcUrlSchemes 同键）。
+        public static let lcMultiLaunchPriority = "LCMultiLaunchPriority"
+        /// 默认 32 位模拟器 bundle 文件夹名（base
+        /// `LCSelected32BitEmulator`，App Group；消费点 LCBootstrap
+        /// 读 lcSharedDefaults 同键，空 = 未选）。
+        public static let lcSelected32BitEmulator = "LCSelected32BitEmulator"
     }
 
     private let standard: UserDefaults
@@ -200,12 +276,14 @@ public final class Configuration: @unchecked Sendable {
 
     // MARK: - 蜂窝续签（标准 suite）
 
-    /// 蜂窝刷新总开关的存储。srv 2026-12-08 决定后模式判定不再以
-    /// 它为门：非 Wi-Fi 应用内刷新一律转跳（关掉它不得恢复直刷）。
-    /// Wave 4 绑定设置 UI 前须先定它的语义（例如关=蜂窝不刷新），
-    /// 不得绑成无效果的假开关。
+    /// 蜂窝转跳刷新总开关（Phase 7 Wave 4a 定语义）：srv 2026-12-08
+    /// 决定应用内蜂窝刷新走 TurnOffData / TurnOnData 转跳；本开关
+    /// 默认开（保持决定后的现行行为），关时应用内蜂窝刷新在管线
+    /// 入口明确失败并提示，不执行转跳、更不恢复直刷。Wi-Fi 直刷
+    /// 与四步工作流会话（快捷指令开关数据）不受本开关影响。
+    /// 消费点：`RefreshServiceImpl` 批次入口（mode == .shortcutJumps）。
     public var isCellularRefreshEnabled: Bool {
-        get { bool(Keys.isCellularRefreshEnabled, in: standard, default: false) }
+        get { bool(Keys.isCellularRefreshEnabled, in: standard, default: true) }
         set { standard.set(newValue, forKey: Keys.isCellularRefreshEnabled) }
     }
 
@@ -510,6 +588,179 @@ public final class Configuration: @unchecked Sendable {
     // MARK: - 其他（App Group suite）
 
     /// 缓存的 App Group ID；换 App Group 时必须清除重探，不可照搬。
+
+    // MARK: - 设置真开关（Phase 7 Wave 4a）
+
+    /// 诊断分类是否已解锁（三指上滑三次切换）；默认未解锁，
+    /// 设置总览默认隐藏诊断行。
+    public var diagnosticsUnlocked: Bool {
+        get { bool(Keys.diagnosticsUnlocked, in: standard, default: false) }
+        set { standard.set(newValue, forKey: Keys.diagnosticsUnlocked) }
+    }
+
+    /// 刷新 / 安装期间禁用空闲超时；默认开（与原型脚注一致）。
+    /// 消费点：刷新与安装管线运行期间置
+    /// `UIApplication.isIdleTimerDisabled`（见 IdleTimeoutGuard）。
+    public var disableIdleTimeoutDuringRefresh: Bool {
+        get { bool(Keys.disableIdleTimeoutDuringRefresh, in: standard, default: true) }
+        set { standard.set(newValue, forKey: Keys.disableIdleTimeoutDuringRefresh) }
+    }
+
+    /// 向 LiveStore 自身加载模块；默认关，下次启动生效
+    /// （LCBootstrap 启动期读标准 suite 同键）。
+    public var lcLoadTweaksToSelf: Bool {
+        get { bool(Keys.lcLoadTweaksToSelf, in: standard, default: false) }
+        set { standard.set(newValue, forKey: Keys.lcLoadTweaksToSelf) }
+    }
+
+    /// 退出时保留所选应用；默认关。消费点：GuestLaunchEntry
+    /// 写入选择时保留 / 清除 `selected` 交接键（见该类型）。
+    public var lcKeepSelectedWhenQuit: Bool {
+        get { bool(Keys.lcKeepSelectedWhenQuit, in: standard, default: false) }
+        set { standard.set(newValue, forKey: Keys.lcKeepSelectedWhenQuit) }
+    }
+
+    /// 等待调试器；默认关，下次启动客人时生效
+    /// （LCBootstrap 读标准 suite 同键）。
+    public var lcWaitForDebugger: Bool {
+        get { bool(Keys.lcWaitForDebugger, in: standard, default: false) }
+        set { standard.set(newValue, forKey: Keys.lcWaitForDebugger) }
+    }
+
+    /// 允许 LiveProcess 访问私有数据；默认关
+    /// （AppSceneViewController 读标准 suite 同键）。
+    public var lcSharePrivateDataWithLiveProcess: Bool {
+        get { bool(Keys.lcSharePrivateDataWithLiveProcess, in: standard, default: false) }
+        set { standard.set(newValue, forKey: Keys.lcSharePrivateDataWithLiveProcess) }
+    }
+
+    /// 禁用 LiveProcess 看门狗终止；默认关。消费点：
+    /// CZFHostKeepAlive 看门狗判定读本键（与保活看门狗开关叠加：
+    /// 任一要求禁用即不终止）。
+    public var bkNoWatchdogs: Bool {
+        get { bool(Keys.bkNoWatchdogs, in: standard, default: false) }
+        set { standard.set(newValue, forKey: Keys.bkNoWatchdogs) }
+    }
+
+    /// 静默切换应用；默认关（TweakLoader 读标准 suite 同键）。
+    public var lcSwitchAppWithoutAsking: Bool {
+        get { bool(Keys.lcSwitchAppWithoutAsking, in: standard, default: false) }
+        set { standard.set(newValue, forKey: Keys.lcSwitchAppWithoutAsking) }
+    }
+
+    /// 总是在当前应用打开链接；默认关（TweakLoader 同键）。
+    public var lcOpenWebPageWithoutAsking: Bool {
+        get { bool(Keys.lcOpenWebPageWithoutAsking, in: standard, default: false) }
+        set { standard.set(newValue, forKey: Keys.lcOpenWebPageWithoutAsking) }
+    }
+
+    /// 桌面图标增加边框；默认关（LCAppInfo 读标准 suite 同键，
+    /// 下次生成快捷图标时生效）。
+    public var lcFrameShortcutIcons: Bool {
+        get { bool(Keys.lcFrameShortcutIcons, in: standard, default: false) }
+        set { standard.set(newValue, forKey: Keys.lcFrameShortcutIcons) }
+    }
+
+    /// 启动时最大化；默认关（DecoratedAppSceneViewController 同键）。
+    public var lcLaunchMultitaskMaximized: Bool {
+        get { bool(Keys.lcLaunchMultitaskMaximized, in: standard, default: false) }
+        set { standard.set(newValue, forKey: Keys.lcLaunchMultitaskMaximized) }
+    }
+
+    /// 隐藏窗口栏；默认关（DecoratedAppSceneViewController 同键）。
+    public var lcHideWindowBar: Bool {
+        get { bool(Keys.lcHideWindowBar, in: standard, default: false) }
+        set { standard.set(newValue, forKey: Keys.lcHideWindowBar) }
+    }
+
+    /// 不签名新应用；默认关。消费点：容器应用启动签名门
+    /// （RuntimeServiceImpl）与客人刷新（RefreshServiceImpl）——
+    /// 开时跳过签名（与单应用 dontSign 同语义，任一为真即不签）。
+    public var lcDontSignApp: Bool {
+        get { bool(Keys.lcDontSignApp, in: appGroup, default: false) }
+        set { appGroup.set(newValue, forKey: Keys.lcDontSignApp) }
+    }
+
+    /// 应用列表动态颜色；默认开（base 默认）。消费点：首页
+    /// 应用卡占位图标渐变（关时用统一强调色）。
+    public var dynamicColors: Bool {
+        get { bool(Keys.dynamicColors, in: appGroup, default: true) }
+        set { appGroup.set(newValue, forKey: Keys.dynamicColors) }
+    }
+
+    /// 深色模式应用图标；默认关（dock / 扇形读 App Group 同键）。
+    public var darkModeIcon: Bool {
+        get { bool(Keys.darkModeIcon, in: appGroup, default: false) }
+        set { appGroup.set(newValue, forKey: Keys.darkModeIcon) }
+    }
+
+    /// 底部窗口栏；默认关（DecoratedAppSceneViewController 同键）。
+    public var lcMultitaskBottomWindowBar: Bool {
+        get { bool(Keys.lcMultitaskBottomWindowBar, in: appGroup, default: false) }
+        set { appGroup.set(newValue, forKey: Keys.lcMultitaskBottomWindowBar) }
+    }
+
+    /// 自动结束画中画；默认关（PiPManager 读 App Group 同键）。
+    public var lcAutoEndPiP: Bool {
+        get { bool(Keys.lcAutoEndPiP, in: appGroup, default: false) }
+        set { appGroup.set(newValue, forKey: Keys.lcAutoEndPiP) }
+    }
+
+    /// 跳过已终止界面；默认关（DockSupport 等读 App Group 同键）。
+    public var lcSkipTerminatedScreen: Bool {
+        get { bool(Keys.lcSkipTerminatedScreen, in: appGroup, default: false) }
+        set { appGroup.set(newValue, forKey: Keys.lcSkipTerminatedScreen) }
+    }
+
+    /// 重新启动已终止应用；默认关（DockSupport 同键）。
+    public var lcRestartTerminatedApp: Bool {
+        get { bool(Keys.lcRestartTerminatedApp, in: appGroup, default: false) }
+        set { appGroup.set(newValue, forKey: Keys.lcRestartTerminatedApp) }
+    }
+
+    /// 仅舞台一个应用；默认关（MultitaskDockView 同键）。
+    public var lcMaxOneAppOnStage: Bool {
+        get { bool(Keys.lcMaxOneAppOnStage, in: appGroup, default: false) }
+        set { appGroup.set(newValue, forKey: Keys.lcMaxOneAppOnStage) }
+    }
+
+    /// 重定向 URL 到宿主；默认关（TweakLoader 读 App Group 同键）。
+    public var lcRedirectURLToHost: Bool {
+        get { bool(Keys.lcRedirectURLToHost, in: appGroup, default: false) }
+        set { appGroup.set(newValue, forKey: Keys.lcRedirectURLToHost) }
+    }
+
+    /// Dock 宽度（pt）；默认 90（MultitaskDockView 缺省同值）。
+    public var lcDockWidth: Double {
+        get {
+            let stored = appGroup.object(forKey: Keys.lcDockWidth) as? Double
+            return stored.flatMap { $0 > 0 ? $0 : nil } ?? 90
+        }
+        set { appGroup.set(newValue, forKey: Keys.lcDockWidth) }
+    }
+
+    /// 呼吸灯颜色预设 rawValue；默认 standard
+    /// （MultitaskDockView 同键，非法值回落 standard）。
+    public var lcBreathingLightColor: String {
+        get { string(Keys.lcBreathingLightColor, in: appGroup, default: "standard") }
+        set { appGroup.set(newValue, forKey: Keys.lcBreathingLightColor) }
+    }
+
+    /// 多实例启动优先级；默认 livestore / 2 / 3
+    /// （LCSharedUtils.lcUrlSchemes 读 App Group 同键并过滤非法值）。
+    public var lcMultiLaunchPriority: [String] {
+        get {
+            appGroup.stringArray(forKey: Keys.lcMultiLaunchPriority)
+                ?? ["livestore", "livestore2", "livestore3"]
+        }
+        set { appGroup.set(newValue, forKey: Keys.lcMultiLaunchPriority) }
+    }
+
+    /// 默认 32 位模拟器文件夹名；空 = 未选（LCBootstrap 同键）。
+    public var lcSelected32BitEmulator: String {
+        get { string(Keys.lcSelected32BitEmulator, in: appGroup, default: "") }
+        set { appGroup.set(newValue, forKey: Keys.lcSelected32BitEmulator) }
+    }
 
     // MARK: - 私有读写辅助（带默认值的读取必须区分“未设置”与“显式设置”）
 

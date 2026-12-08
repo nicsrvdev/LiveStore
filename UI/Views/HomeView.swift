@@ -545,6 +545,9 @@ struct HomeView: View {
             name: app.name,
             subtitle: app.subtitle,
             daysRemaining: app.daysRemaining,
+            iconGradient: Self.iconGradient(
+                for: app.name, dynamicColors: configuration.dynamicColors
+            ),
             iconData: app.iconData,
             layout: layout
         )
@@ -560,6 +563,25 @@ struct HomeView: View {
         }
         .accessibilityLabel(app.name)
         .accessibilityHint(LS("home.card.launch.hint"))
+    }
+
+    /// 占位图标渐变：「应用列表动态颜色」开时按应用名稳定派生
+    /// 双色渐变（同一应用恒同色），关时统一强调色。
+    static func iconGradient(for name: String, dynamicColors: Bool) -> [Color] {
+        guard dynamicColors else { return [AppColors.accent] }
+        let palette: [[Color]] = [
+            [Color(red: 0.039, green: 0.518, blue: 1.0), Color(red: 0.369, green: 0.361, blue: 0.902)],
+            [Color(red: 0.204, green: 0.780, blue: 0.349), Color(red: 0.000, green: 0.698, blue: 0.671)],
+            [Color(red: 1.000, green: 0.584, blue: 0.000), Color(red: 1.000, green: 0.231, blue: 0.188)],
+            [Color(red: 0.686, green: 0.322, blue: 0.871), Color(red: 1.000, green: 0.176, blue: 0.333)],
+            [Color(red: 0.000, green: 0.698, blue: 0.671), Color(red: 0.039, green: 0.518, blue: 1.0)],
+            [Color(red: 1.000, green: 0.800, blue: 0.000), Color(red: 1.000, green: 0.584, blue: 0.000)],
+        ]
+        var hash = 5381
+        for scalar in name.unicodeScalars {
+            hash = ((hash << 5) &+ hash) &+ Int(scalar.value)
+        }
+        return palette[abs(hash) % palette.count]
     }
 
     private func menuActions(for app: InstalledAppListItem) -> [AppMenuAction] {

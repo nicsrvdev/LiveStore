@@ -28,6 +28,7 @@ public actor RefreshServiceImpl: RefreshService {
     private let guestBundleRoots: [URL]
     private let tweakRoots: [URL]
     private let logger: UnifiedLogger
+    private let configuration: Configuration
 
     /// 批次完成回调（续签完成通知用，Wave 3 接线）。
     private var completionHandler: (@Sendable (RefreshAllResult, RefreshMethod) async -> Void)?
@@ -55,7 +56,8 @@ public actor RefreshServiceImpl: RefreshService {
         taskManager: any TaskManager,
         guestBundleRoots: [URL],
         tweakRoots: [URL],
-        logger: UnifiedLogger = .shared
+        logger: UnifiedLogger = .shared,
+        configuration: Configuration = Configuration()
     ) {
         self.database = database
         self.adapter = adapter
@@ -66,6 +68,7 @@ public actor RefreshServiceImpl: RefreshService {
         self.guestBundleRoots = guestBundleRoots
         self.tweakRoots = tweakRoots
         self.logger = logger
+        self.configuration = configuration
     }
 
     /// 设置批次完成回调（通知层）。
@@ -180,6 +183,37 @@ public actor RefreshServiceImpl: RefreshService {
         let environment = await toggler.environment()
         let mode = RefreshModeDecision.decide(environment)
         let historyMethod = mode.historyMethod(callerMethod: method)
+        // 蜂窝转跳刷新总开关（Wave 4a 定语义）：关时应用内蜂窝
+        // 刷新明确失败，不执行 TurnOffData / TurnOnData 转跳，
+        // 更不恢复直刷。Wi-Fi 直刷与四步工作流不受影响。
+        if mode == .shortcutJumps, !configuration.isCellularRefreshEnabled {
+            let message = "蜂窝转跳刷新已关闭：当前不在 Wi-Fi，应用内刷新需要经快捷指令转跳开关数据，已按设置不执行。可在设置「自动刷新」中开启，或连上 Wi-Fi 后重试。"
+            var blocked: [RefreshResult] = []
+            for record in records {
+                let result = failureResult(
+                    bundleID: record.bundleIdentifier,
+                    method: historyMethod,
+                    message: message
+                )
+                blocked.append(result)
+                await recordHistory(result, expirationDate: nil)
+            }
+            await taskManager.setProgress(id: task.id, progress: 1.0, stage: .finishing)
+            await emitStage("finishing")
+            await taskManager.setFailure(
+                id: task.id, errorCode: "refresh", message: message
+            )
+            let summary = RefreshAllResult(results: blocked, finishedAt: Date())
+            if let completionHandler {
+                await completionHandler(summary, historyMethod)
+            }
+            return summary
+        }
+        // 禁用空闲超时（真开关）：批次期间阻止自动休眠。
+        let idleBegan = await IdleTimeoutGuard.shared.begin(configuration: configuration)
+        defer {
+            Task { @MainActor in IdleTimeoutGuard.shared.end(began: idleBegan) }
+        }
         logger.info(
             "刷新批次开始：\(records.count) 个应用，模式 \(mode.rawValue)，方式 \(historyMethod.rawValue)",
             category: .refresh
@@ -333,7 +367,7 @@ public actor RefreshServiceImpl: RefreshService {
             await emitStage("finishing")
             return result
         }
-        if guest.dontSign {
+        if guest.dontSign || configuration.lcDontSignApp {
             // dontSign 客人按设计跳过签名；如实记成功（无需刷新），
             // 不假装签过。
             let result = RefreshResult(

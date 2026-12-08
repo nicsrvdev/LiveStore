@@ -34,6 +34,7 @@ public actor InstallationServiceImpl: InstallationService {
     private let database: DatabaseStack
     private let taskManager: TaskManager
     private let networkProvider: NetworkProvider?
+    private let configuration: Configuration
 
     /// 测试注入：Guest 应用落盘目录（生产用 App Group 容器内目录，见 `appsDirectory()`）。
     private let appsDirectoryOverride: URL?
@@ -82,7 +83,8 @@ public actor InstallationServiceImpl: InstallationService {
         certificateService: CertificateService,
         database: DatabaseStack,
         taskManager: TaskManager,
-        networkProvider: NetworkProvider?
+        networkProvider: NetworkProvider?,
+        configuration: Configuration = Configuration()
     ) {
         self.ipaService = ipaService
         self.signingEngine = signingEngine
@@ -90,6 +92,7 @@ public actor InstallationServiceImpl: InstallationService {
         self.database = database
         self.taskManager = taskManager
         self.networkProvider = networkProvider
+        self.configuration = configuration
         self.appsDirectoryOverride = nil
         self.stagingRootOverride = nil
     }
@@ -112,6 +115,7 @@ public actor InstallationServiceImpl: InstallationService {
         self.database = database
         self.taskManager = taskManager
         self.networkProvider = networkProvider
+        self.configuration = Configuration()
         self.appsDirectoryOverride = appsDirectory
         self.stagingRootOverride = stagingRoot
     }
@@ -161,6 +165,11 @@ public actor InstallationServiceImpl: InstallationService {
             throw AppError.runtime(reason: "已有一次安装正在进行中，请等待其完成后再开始新的安装。")
         }
         installInFlight = true
+        // 禁用空闲超时（真开关）：安装管线期间阻止自动休眠。
+        let idleBegan = await IdleTimeoutGuard.shared.begin(configuration: configuration)
+        defer {
+            Task { @MainActor in IdleTimeoutGuard.shared.end(began: idleBegan) }
+        }
         defer {
             installInFlight = false
             if let activeTaskID {
