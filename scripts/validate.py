@@ -480,6 +480,19 @@ for _ln in lines:
             _bad_exc.append(_s)
 check("pbxproj membershipExceptions 条目均以逗号结尾", not _bad_exc,
       f"漏逗号：{_bad_exc[:3]}")
+# 回归（L2 run 48006388918）：LiveProcess 配置没设 SDKROOT 时，xcodebuild
+# 用 macOS SDK（x86_64）编它，UIKit 找不到（'UIKit/UIKit.h' file not
+# found）。base 的 LiveProcess 配置同样没设，是靠工程级配置的 SDKROOT；
+# 本工程工程级配置没设，各 target 自行设 SDKROOT = iphoneos。
+# 除工程级两个配置外，每个 XCBuildConfiguration 都必须设 SDKROOT。
+_proj_cfgs = {"687E6A61460ED98F7478F186", "C3FEA3E2F47AC48AFBCFCFDB"}
+_cfg_blocks = re.findall(
+    r"^\s*([0-9A-F]{24}) /\* (?:Debug|Release) \*/ = \{\n\t\t\tisa = XCBuildConfiguration;(.*?)\n\t\t\};",
+    pbx, re.MULTILINE | re.DOTALL)
+_no_sdkroot = [cid for cid, body in _cfg_blocks
+               if cid not in _proj_cfgs and "SDKROOT = iphoneos;" not in body]
+check("pbxproj 每个 target 级配置都设 SDKROOT = iphoneos", not _no_sdkroot,
+      f"缺 SDKROOT：{_no_sdkroot[:3]}")
 
 # ---------------------------------------------------------------- 预编译二进制校验（S16）
 # CydiaSubstrate.framework 是 base Resources/Frameworks 里唯一的预编译
