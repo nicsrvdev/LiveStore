@@ -1,4 +1,4 @@
-// MultitaskServiceImpl.swift — LiveStore Phase 3 Wave 3
+// MultitaskServiceImpl.swift — LiveStore Phase 3 Wave 3, Wave L (L3 block (e))
 //
 // Multitask stage bookkeeping on top of the vendored `MultitaskManager`
 // registry. Window-mode persistence uses the frozen `LCMultitaskMode` key
@@ -7,36 +7,58 @@
 // `LCAppModel.shouldLaunchInMultitaskMode`: a per-app `MultitaskSpecified`
 // override wins, otherwise the global `LCLaunchInMultitaskMode` switch.
 //
-// Track A limitation (see `docs/PHASE3_PLAN.md` §1): opening a stage
-// needs the LiveProcess extension process (Wave L, litehook) plus a
-// window host. L2 landed the appex and the multitask engine
-// (`AppSceneViewController`, PiP, UIKit hooks); the window hosts —
-// virtual `DecoratedAppSceneViewController` (needs `MultitaskDockManager`,
-// L3 with `MultitaskDockView.swift` + `LCAppInfo`) and the native
-// SwiftUI appView window (Phase 7) — are not here yet, so
-// `openAppOnStage` still throws a clear `AppError.runtime` instead of
-// registering a container that has no stage. `closeAppOnStage` only
-// unregisters containers the registry actually holds.
+// Wave L (L3 block (e)): `openAppOnStage` is real now — it records the
+// `selected` handoff (base `LCAppModel.runApp` order) and calls the
+// launch decision function (`LCMultitaskLauncher`, base
+// `LCUtils.launchMultitaskGuestApp`), which opens the virtual window
+// host (`DecoratedAppSceneViewController`) with the dock (blocks
+// (c)+(d)). Native mode falls back to the virtual window with a log
+// until the Phase 7 SwiftUI window host lands (known L3 limitation).
+// `closeAppOnStage` only unregisters containers the registry holds.
 
 import Foundation
 
 /// Multitask stage service.
 public final class MultitaskServiceImpl: MultitaskService, @unchecked Sendable {
 
-    /// The stage host is not linked until Wave L finishes (L3): the
-    /// LiveProcess appex landed in L2, but the window hosts are not
-    /// here yet — virtual `DecoratedAppSceneViewController` needs
-    /// `MultitaskDockManager` (L3) and the native window needs the
-    /// Phase 7 SwiftUI app structure.
-    public static let coreNotLinkedReason =
-        "多任务舞台尚未链接：LiveProcess 扩展进程已就绪（Wave L L2），但窗口宿主（DecoratedAppSceneViewController / MultitaskDockManager）随 L3 落地。"
+    /// Stage launch: open the guest recorded in the `selected`
+    /// handoff on the multitask stage, resolving with its pid (base
+    /// `LCUtils.launchMultitaskGuestApp`). Injectable for tests
+    /// (records the call instead of opening a window).
+    public typealias StageLauncher = @Sendable (_ displayName: String) async throws -> Int32
 
     private let configuration: Configuration
     private let paths: RuntimePaths
+    private let launchEntry: GuestLaunchEntry
+    private let stageLauncher: StageLauncher
 
-    public init(configuration: Configuration = Configuration(), paths: RuntimePaths = .standard) {
+    public init(
+        configuration: Configuration = Configuration(),
+        paths: RuntimePaths = .standard,
+        launchEntry: GuestLaunchEntry? = nil,
+        stageLauncher: StageLauncher? = nil
+    ) {
         self.configuration = configuration
         self.paths = paths
+        self.launchEntry = launchEntry ?? GuestLaunchEntry(paths: paths)
+        self.stageLauncher = stageLauncher ?? Self.launchOnStage
+    }
+
+    /// Default stage launcher: the vendored decision function. The
+    /// pid callback fires once the LiveProcess scene is up; an error
+    /// (missing extension, scene failure) throws.
+    private static func launchOnStage(displayName: String) async throws -> Int32 {
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Int32, Error>) in
+            LCMultitaskLauncher.launchMultitaskGuestApp(displayName) { pid, error in
+                if let error {
+                    continuation.resume(throwing: error)
+                } else if let pid {
+                    continuation.resume(returning: pid.int32Value)
+                } else {
+                    continuation.resume(throwing: AppError.runtime(reason: "无法获取多任务客人进程 PID"))
+                }
+            }
+        }
     }
 
     // MARK: - MultitaskService
@@ -69,15 +91,29 @@ public final class MultitaskServiceImpl: MultitaskService, @unchecked Sendable {
     }
 
     public func openAppOnStage(bundleID: String) async throws {
+        try await openAppOnStage(bundleID: bundleID, launchURLScheme: nil)
+    }
+
+    /// Open a guest on the stage delivering a URL for it to open on
+    /// launch (the `launchAppUrlScheme` handoff key; base
+    /// `LCAppModel.runApp(urlStr:)`). Used by the JIT LC flow (L3
+    /// block (f)): the StikDebug / StosDebug tool guest runs in this
+    /// app's own LiveProcess and opens the enable-jit URL itself —
+    /// there is no second LiveContainer instance to relay through.
+    public func openAppOnStage(bundleID: String, launchURLScheme: String?) async throws {
         try BundleIDValidator.validate(bundleID)
         guard let record = GuestAppRecord.scanAll(paths: paths).first(where: { $0.id == bundleID }),
-              record.containers.first != nil else {
+              let container = record.containers.first else {
             throw AppError.validation(reason: "应用未找到或没有容器：\(bundleID)")
         }
-        // Stage creation needs the LiveProcess extension process (Wave L)
-        // plus a window host (L3). Do not register the container: without
-        // a stage it would falsely report as running.
-        throw AppError.runtime(reason: Self.coreNotLinkedReason)
+        // Record the selection first (base `LCAppModel.runApp` order):
+        // the decision function reads and clears these keys.
+        launchEntry.write(
+            relativeBundlePath: record.relativeBundlePath,
+            containerFolderName: container.folderName,
+            launchURLScheme: launchURLScheme
+        )
+        _ = try await stageLauncher(record.displayName ?? bundleID)
     }
 
     public func closeAppOnStage(bundleID: String) async throws {

@@ -5008,6 +5008,118 @@
      }
     }
    }
+  },
+  "lc.multitaskAppWindow.appTerminated": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "This app has been terminated."
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "App已被终止。"
+     }
+    }
+   }
+  },
+  "lc.multitask.copyPid": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Copy PID"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "复制PID"
+     }
+    }
+   }
+  },
+  "lc.multitask.enablePip": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Enable PIP"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "启用画中画模式"
+     }
+    }
+   }
+  },
+  "lc.multitask.scale": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Scale"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "缩放比例"
+     }
+    }
+   }
+  },
+  "lc.common.error": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Error"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "错误"
+     }
+    }
+   }
+  },
+  "lc.common.ok": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "OK"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "好"
+     }
+    }
+   }
+  },
+  "lc.common.copy": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Copy"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "复制"
+     }
+    }
+   }
   }
  },
  "version": "1.0"

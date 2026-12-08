@@ -1,14 +1,14 @@
+// LCMultitaskLauncher.m — LiveStore Phase 3 Wave L (L2 + L3 block (e))
 //
-//  LCMultitaskLauncher.m
-//  LiveStore
-//
-//  LiveStore Phase 3 Wave L (L2): multitask launch helper.
-//  Adapted from base `LiveContainerSwiftUI/Utilities/LCUtils.m`
-//  (`liveProcessBundleIdentifier` only — see the header for why the rest
-//  of that file is not vendored).
+// Adapted from base `LiveContainerSwiftUI/Utilities/LCUtils.m`
+// (`liveProcessBundleIdentifier` + `launchMultitaskGuestApp` only —
+// see the header for why the rest of that file is not vendored).
 //
 #import "LCMultitaskLauncher.h"
 #import "FoundationPrivate.h"  // Base declares NSExtension itself here (incl. +extensionWithIdentifier:error:); the SDK has no importable Foundation/NSExtension.h.
+#import "DecoratedAppSceneViewController.h"
+#import "utils.h"  // NSUserDefaults.lcSharedDefaults (App Group suite)
+@import UIKit;
 
 @implementation LCMultitaskLauncher
 
@@ -30,6 +30,49 @@
     }
 
     return nil;
+}
+
++ (void)launchMultitaskGuestApp:(NSString *)displayName
+              completionHandler:(void (^)(NSNumber *pid, NSError *error))completionHandler {
+    if (!self.liveProcessBundleIdentifier) {
+        NSError *error = [NSError errorWithDomain:displayName code:2 userInfo:@{NSLocalizedDescriptionKey: @"LiveProcess extension not found. Please reinstall LiveStore and select Keep Extensions"}];
+        if (completionHandler) completionHandler(nil, error);
+        return;
+    }
+
+    NSUserDefaults *lcUserDefaults = NSUserDefaults.standardUserDefaults;
+    NSString *bundleId = [lcUserDefaults stringForKey:@"selected"];
+    NSString *dataUUID = [lcUserDefaults stringForKey:@"selectedContainer"];
+
+    [lcUserDefaults removeObjectForKey:@"selected"];
+    [lcUserDefaults removeObjectForKey:@"selectedContainer"];
+
+    dispatch_async(dispatch_get_main_queue(), ^{
+        if (@available(iOS 16.1, *)) {
+            if (UIApplication.sharedApplication.supportsMultipleScenes &&
+                [NSUserDefaults.lcSharedDefaults integerForKey:@"LCMultitaskMode"] == 1) {
+                // Native window host (base `MultitaskWindowManager`,
+                // SwiftUI appView window) needs the Phase 7 SwiftUI
+                // app structure and is not vendored yet. Known L3
+                // limitation (docs/PHASE3_PLAN.md §4): fall back to
+                // the virtual window below instead of pretending the
+                // native window opened.
+                NSLog(@"[LiveStore] native multitask window host lands in Phase 7; opening %@ in the virtual window", displayName);
+            }
+        }
+
+        UIViewController *rootVC = ((UIWindowScene *)UIApplication.sharedApplication.connectedScenes.anyObject).keyWindow.rootViewController;
+        DecoratedAppSceneViewController *launcherView = [[DecoratedAppSceneViewController alloc] initWindowName:displayName bundleId:bundleId dataUUID:dataUUID rootVC:rootVC];
+        // Wire PID callback
+        launcherView.pidAvailableHandler = completionHandler;
+        launcherView.view.autoresizingMask = UIViewAutoresizingFlexibleTopMargin | UIViewAutoresizingFlexibleLeftMargin | UIViewAutoresizingFlexibleRightMargin | UIViewAutoresizingFlexibleBottomMargin;
+        // Maximized windows must not be centered on screen (base fix:
+        // the window bar would slide down from the top); small windows
+        // are already centered in setup, so this is a no-op for them.
+        if (!launcherView.isMaximized) {
+            launcherView.view.center = rootVC.view.center;
+        }
+    });
 }
 
 @end

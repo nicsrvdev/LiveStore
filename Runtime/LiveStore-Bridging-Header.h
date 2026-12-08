@@ -11,7 +11,8 @@
 // 侧 `signTweaks` 用）。Wave L L3 桥接多任务坞：`PiPManager.h`（画中画
 // 状态）、`VirtualWindowsHostView.h`（虚拟窗口宿主视图）、
 // `LCStatusBarManager.h`（状态栏覆盖）与 `UIView+ViewDelegate.h`
-//（私有 `-_viewDelegate`，坞用它找视图所属的控制器）。
+//（私有 `-_viewDelegate`，坞用它找视图所属的控制器）；块 (e) 再桥接
+// `DecoratedAppSceneViewController.h`（虚拟窗口宿主，坞按类型找窗口）。
 #import "JITCheck.h"
 #import "LCBootstrap.h"
 #import "LCSharedUtils.h"
@@ -23,3 +24,4 @@
 #import "VirtualWindowsHostView.h"
 #import "LCStatusBarManager.h"
 #import "UIView+ViewDelegate.h"
+#import "DecoratedAppSceneViewController.h"
