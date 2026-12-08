@@ -8,7 +8,7 @@
 //  of that file is not vendored).
 //
 #import "LCMultitaskLauncher.h"
-@import UIKit;  // NSExtension is not visible through @import Foundation alone (base LCUtils.m imports UIKit too).
+#import <Foundation/NSExtension.h>  // NSExtension is not exposed by @import Foundation / UIKit alone in this SDK; needs the explicit sub-header import.
 
 @implementation LCMultitaskLauncher
 
