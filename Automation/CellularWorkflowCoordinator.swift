@@ -354,12 +354,22 @@ public final class CellularWorkflowCoordinator: @unchecked Sendable {
                       current.continuation == request.continuation else {
                     return (false, true)
                 }
-                if current.finished { return (true, false) }
+                // 会话被中断收尾（finished）不等于开关已确认：只有
+                // confirmedSequence 推进才算确认，否则按会话消失处理，
+                // 管线如实失败而不是误以为数据已开关。
+                if current.finished {
+                    return (current.confirmedSequence >= request.sequence,
+                            current.confirmedSequence < request.sequence)
+                }
                 return (current.confirmedSequence >= request.sequence, false)
             }
-            if state.gone || state.confirmed {
+            if state.confirmed {
                 logger.debug("蜂窝续签：开关请求 #\(request.sequence) 已确认，管线继续", category: .automation)
                 return .confirmed
+            }
+            if state.gone {
+                logger.warning("蜂窝续签：开关请求 #\(request.sequence) 会话已结束，未确认", category: .automation)
+                return .noSession
             }
         }
         withdrawRequest(request)
