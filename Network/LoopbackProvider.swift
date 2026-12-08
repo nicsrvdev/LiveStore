@@ -55,8 +55,8 @@ public struct LoopbackProviderDescriptor: Sendable, Equatable {
 /// 通用回环 Provider 协议。
 ///
 /// 继承 `NetworkProvider`，另加回环端点配置与就绪探针。
-/// 注意：本文件全文不得出现任何具体回环工具的专属逻辑；当前实现
-/// （Loon 为当前实现，Phase 4 接入）只在注释里提及，不进入接口与实现约定。
+/// 注意：本文件全文不得出现任何具体回环工具的专属逻辑；具体工具只是
+/// 可替换的当前选择（D-01），不进入接口与实现约定。
 public protocol LoopbackProvider: NetworkProvider {
     /// 当前回环端点（可配置）。
     var loopbackEndpoint: LoopbackEndpoint { get set }
