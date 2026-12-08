@@ -89,11 +89,13 @@ public final class LoopbackConfigViewModel: ObservableObject {
 
     // MARK: - 文案
 
-    /// 探针结果说明：就绪 / 不可达 / 未连接（配对状态附后，供诊断）。
+    /// 探针结果说明：就绪 / 连接中 / 不可达 / 未连接。
     private func probeDetailText(snapshot: NetworkCenterSnapshot) -> String {
         switch snapshot.networkStatus {
         case .connected:
             return "回环就绪（\(snapshot.loopbackEndpoint.host):\(snapshot.loopbackEndpoint.port)）"
+        case .connecting:
+            return "回环连接中（\(snapshot.loopbackEndpoint.host):\(snapshot.loopbackEndpoint.port)）"
         case .unreachable:
             return "回环不可达（\(snapshot.loopbackEndpoint.host):\(snapshot.loopbackEndpoint.port)）"
         case .disconnected:

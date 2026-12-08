@@ -668,6 +668,111 @@ for p in (ROOT / "UI").rglob("*.swift"):
 check("NSLocalizedString key 全在 xcstrings", not missing,
       f"缺失 {sorted(missing)[:5]}")
 
+# ---------------------------------------------------------------- 防重犯（Phase 4 run 48020909961）
+# LoopbackConfigViewModel 的 switch 漏了 NetworkStatus.connecting，
+# "switch must be exhaustive" 到 CI 才暴露（本地无 Swift 工具链）。
+# 本检查把同类问题前移到本地：收集自有代码的枚举 case 集合与
+# switch 的 case 标签（无 default、标签 ≥2 个）；若标签恰好是某一个
+# 枚举 case 集的真子集（且只有这一个枚举是其超集，避免同名 case
+# 歧义误报），则判定漏 case。
+def _strip_comments_and_strings(text):
+    text = re.sub(r'"(?:\\.|[^"\\])*"', '""', text)
+    text = re.sub(r"//[^\n]*", "", text)
+    return text
+
+def _match_brace(text, open_idx):
+    depth = 0
+    for i in range(open_idx, len(text)):
+        if text[i] == "{":
+            depth += 1
+        elif text[i] == "}":
+            depth -= 1
+            if depth == 0:
+                return i
+    return len(text) - 1
+
+def _top_level_lines(body):
+    depth = 0
+    for ln in body.splitlines():
+        if depth == 0:
+            yield ln
+        depth += ln.count("{") - ln.count("}")
+
+def _split_top_level_commas(text):
+    # 按顶层逗号切分：关联值 / 泛型参数里的逗号不算分隔符
+    #（如 `case result(title: String, message: String)` 只有一个 case）。
+    parts, depth, cur = [], 0, ""
+    for ch in text:
+        if ch in "([<":
+            depth += 1
+        elif ch in ")]>":
+            depth = max(0, depth - 1)
+        if ch == "," and depth == 0:
+            parts.append(cur)
+            cur = ""
+        else:
+            cur += ch
+    parts.append(cur)
+    return parts
+
+_enum_cases = {}
+_enum_dupes = set()
+for _p in files:
+    _t = _strip_comments_and_strings(_p.read_text())
+    for _m in re.finditer(r"\benum\s+(\w+)\s*(?::[^{]*)?\{", _t):
+        _name = _m.group(1)
+        _body = _t[_m.end():_match_brace(_t, _m.end() - 1)]
+        _cases = set()
+        for _ln in _top_level_lines(_body):
+            _cm = re.match(r"\s*case\s+([^\n]+)", _ln)
+            if not _cm:
+                continue
+            for _part in _split_top_level_commas(_cm.group(1)):
+                _pm = re.match(r"\s*(\w+)", _part)
+                if _pm:
+                    _cases.add(_pm.group(1))
+        if not _cases:
+            continue
+        if _name in _enum_cases and _enum_cases[_name] != _cases:
+            _enum_dupes.add(_name)
+        else:
+            _enum_cases[_name] = _cases
+for _name in _enum_dupes:
+    _enum_cases.pop(_name, None)
+
+_switch_hits = []
+for _p in files:
+    _t = _strip_comments_and_strings(_p.read_text())
+    for _m in re.finditer(r"\bswitch\b[^{]*\{", _t):
+        _open = _m.end() - 1
+        _body = _t[_open + 1:_match_brace(_t, _open)]
+        _labels = set()
+        _has_default = False
+        for _ln in _top_level_lines(_body):
+            _s = _ln.strip()
+            if re.match(r"default\s*:", _s):
+                _has_default = True
+                continue
+            _cm = re.match(r"case\s+(.+):", _s)
+            if _cm:
+                _head = _cm.group(1).split(" where ")[0]
+                for _part in _split_top_level_commas(_head):
+                    _lm = re.search(r"\.(\w+)", _part)
+                    if _lm:
+                        _labels.add(_lm.group(1))
+        if _has_default or len(_labels) < 2:
+            continue
+        _supersets = [(_n, _cs) for _n, _cs in _enum_cases.items()
+                      if _labels <= _cs]
+        if len(_supersets) == 1 and _labels != _supersets[0][1]:
+            _missing = sorted(_supersets[0][1] - _labels)
+            _line = _t[:_m.start()].count("\n") + 1
+            _switch_hits.append(
+                f"{_p.relative_to(ROOT)}:{_line} switch 漏 "
+                f"{_supersets[0][0]} 的 {_missing}")
+check("switch 覆盖枚举全部 case（无 default 时）", not _switch_hits,
+      str(_switch_hits[:3]))
+
 # ---------------------------------------------------------------- 总结
 print(f"\n{len(PASS)} 通过，{len(FAIL)} 失败"
       + (f"，{len(SKIP)} 跳过" if SKIP else ""))
