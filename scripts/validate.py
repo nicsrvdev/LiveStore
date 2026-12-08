@@ -1135,6 +1135,19 @@ for _p in sorted(_legacy_roots):
 check("旧协议标识无回潮（D-19）", not _legacy_bad,
       "; ".join(_legacy_bad[:5]))
 
+# ---------------------------------------------------------------- UIApplication.open async 签名（Phase 5 CI 失败类）
+# 新 SDK 里 `UIApplication.shared.open(url)` 解析为 async 签名，塞进
+# MainActor.run 同步闭包编译失败（run 48042708139）。自有代码一律用
+# completion 版 `open(_:options:completionHandler:)` 或显式 await。
+_open_bad = []
+for _p in swift_files():
+    for _i, _line in enumerate(_p.read_text(errors="ignore").splitlines(), 1):
+        if "UIApplication.shared.open(" in _line and "options:" not in _line \
+                and "await" not in _line:
+            _open_bad.append(f"{_p.relative_to(ROOT)}:{_i}")
+check("UIApplication.open 不用同步旧签名", not _open_bad,
+      "; ".join(_open_bad[:5]))
+
 # ---------------------------------------------------------------- 总结
 print(f"\n{len(PASS)} 通过，{len(FAIL)} 失败"
       + (f"，{len(SKIP)} 跳过" if SKIP else ""))

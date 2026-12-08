@@ -59,7 +59,15 @@ public final class CellularDataToggleManager: CellularDataToggling, @unchecked S
         self.environmentReporting = provider as? any LoopbackEnvironmentReporting
         self.coordinator = coordinator
         self.shortcutOpener = shortcutOpener ?? { url in
-            await MainActor.run { UIApplication.shared.open(url) }
+            // `UIApplication.open` 在新 SDK 里是 async 签名，不能塞进
+            // MainActor.run 的同步闭包；用 completion 版 + continuation。
+            await withCheckedContinuation { continuation in
+                Task { @MainActor in
+                    UIApplication.shared.open(url, options: [:]) { success in
+                        continuation.resume(returning: success)
+                    }
+                }
+            }
         }
         self.turnOffBaseDelay = turnOffBaseDelay
         self.turnOnBaseDelay = turnOnBaseDelay
