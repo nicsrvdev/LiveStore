@@ -1,6 +1,6 @@
 # Phase 3 Plan — LiveContainer Runtime
 
-Status: Track A done (Waves 1–8); Wave L L1 done (litehook submodule approved D-14, 2026-12-08); L2–L3 next.
+Status: Track A done (Waves 1–8); Wave L L1 done (litehook submodule approved D-14, 2026-12-08); L2 done (CI green run 48009980812, 2026-12-08); L3 surveyed, design recorded below, implementation next.
 Base: Phase 2 close-out, commit `6ed2fa9` (CI green). Repo: `nicsrvdev/LiveStore`, local `~/workspace/LiveStore-unified`, branch `main`.
 Guide: `~/workspace/goals/sideone-merged-lc-ss-app/refactor/phase0/` (audit, feature inventory, dependency map, risk register).
 Decisions: `refactor/DECISIONS.md` D-01–D-14 (+ D-13 amendment, see §5).
@@ -156,6 +156,87 @@ L2–L3 follow the same rule (one commit per step):
   `LCStatusBarManager.m`, the launch decision function
   (`launchMultitaskGuestApp`: native vs virtual), `openAppOnStage`
   wiring, and the JIT `.stikJITLC`/`.stosDebugLC` wiring.
+  L3 design, surveyed from base 2026-12-08 (do not re-survey; implement from this):
+  - `LCAppInfo` (base `LiveContainerSwiftUI/Models/LCAppInfo.{h,m}`, 877+75 lines) → new
+    `Runtime/GuestModel/` (or `Runtime/`). Its `LCUtils.h` import is NOT vendored
+    (D-10): the pieces it needs from there are `GeneratedIconStyle` enum +
+    `UIImage generateIconForBundleURL:style:hasBorder:` (both live in base
+    `IconServices.m`, vendor it too, enum goes in its header),
+    `loadCGImageFromURL`/`saveCGImage` (base `utils.h/.m`, already vendored L1),
+    `LCGetDefaultClassicMode` (base `OfflineClassicModeProbe.m`, 278 lines, vendor it;
+    its `LCUtils.h` import is only for `dyld_get_sdk_version`, a dyld SPI declared in
+    `<mach-o/dyld.h>` which the probe already imports — drop the LCUtils.h import),
+    `LCUtils.isTXMScriptRequired` / `base64EncodedUniversalJITScript` (base `LCUtils.m`
+    :150-163, tiny; vendor as a small helper), `LCParseMachO` / `LCPatchExecSlice` /
+    `LCIsMachOEncrypted` / `LCPatchAppBundleFixupARM64eSlice` / `checkCodeSignature`
+    (all in vendored `LCMachOUtils`, already in the bridging header).
+  - Signing seam (the plan's "via SigningEngine"): base's `LCUtils.certificateData`
+    (plaintext, forbidden) and `SecuritySigner signWithAppURL:key:pass:` are NOT
+    vendored. Phase 2's SPI already has in-place bundle signing:
+    `SideSignServiceProvider.signAppBundle(appURL:certificateIdentifier:entitlements:)`
+    (`Signing/SideSignAdapter.swift`). Add a small `@objc` Swift adapter
+    (e.g. `LiveStoreGuestSigning.signAppBundle(at:completion:)`) that resolves the
+    active certificate from the Keychain store and calls the SPI; `LCAppInfo
+    .patchExecAndSignIfNeed` calls the adapter instead of
+    `LCUtils.signAppBundleWithURL`, and its `!LCUtils.certificateData` gate becomes
+    "no active certificate" via the same adapter. `LCSharedUtils.certificatePassword`
+    (Keychain, vendored) stays as the password gate.
+  - `signTweaks` (base `LCUtilsExtensions.swift:36`, `SignTweaksOutcome` enum):
+    port the enumeration verbatim (`.disabled` folders, `.framework` executables,
+    `.dylib` files, `checkCodeSignature` skip-if-valid, `LCPatchAppBundleFixupARM64eSlice`
+    before signing, silent-return outcomes) into a new Swift service; its
+    `signFiles(with:)` call is SideStore-framework API, not portable — it must go
+    through the signing SPI as well. NOTE: the SPI has no single-file signing yet;
+    check `AppBundleSigner` first — if it cannot sign a lone dylib/framework
+    executable, add a file-level method to the SPI backed by the same signer
+    instead of vendoring base `CodeSigner.m` (which uses plaintext cert data).
+  - Dock (`MultitaskDockView.swift`, 3249 lines): `DataManager` appears exactly once
+    (line 87, `findAppInfoFromSharedModel`: `DataManager.shared.model.apps +
+    hiddenApps`) — that is the ONLY rewire point: replace with `RuntimeService`
+    guest list (`LCAppInfo` per guest). `MultitaskDockManager` stays `@objc` with
+    its `shared` singleton (ObjC callers: `DecoratedAppSceneViewController.m`,
+    `LCStatusBarManager.m`, `AppSceneViewController.m`). Fan: the dock owns
+    `FanQuickSwitchController` (base `LCFanQuickSwitch.swift`, 1060 lines; the new
+    repo's `FanQuickSwitch.swift` holds only the pure state machine) — vendor the
+    controller and wire it (`init(dockManager:)`, `.pill`, `.handleQuickSwitch`,
+    `.dismissQuickSwitch`, `onFanSummon`); check its imports before vendoring.
+  - Virtual window host: `DecoratedAppSceneViewController.m` (908 lines; imports
+    `LiveContainerSwiftUI-Swift.h` → `LiveStore-Swift.h`, `../../LiveContainer
+    /Localization.h` → `Localization.h`) + `LCStatusBarManager.h/.m` (57 lines;
+    `LiveContainerSwiftUI-Swift.h` → `LiveStore-Swift.h`). Both use only
+    `MultitaskDockManager.shared` (+ `AppSceneViewController`, `PiPManager`,
+    `VirtualWindowsHostView`, `ResizeHandleView`, all vendored L2).
+  - Decision function (`launchMultitaskGuestApp`, base `LCUtils.m:59`): read
+    `selected`/`selectedContainer` from `GuestLaunchEntry`, clear them; on main
+    queue, if mode == native (1) and multi-scene supported → native
+    (`MultitaskWindowManager`, Phase 7 — NOT vendored in L3, it needs
+    `DataManager`/`SceneDelegate`; until Phase 7 the native branch falls back to
+    the virtual window with a log, recorded as a known L3 limitation, NOT a
+    silent mock) else virtual (`DecoratedAppSceneViewController` with
+    `pidAvailableHandler`). `MultitaskServiceImpl.openAppOnStage` calls it and
+    drops its loud Wave L error.
+  - JIT LC (base `LCUtilsExtensions.askForJIT` + `LCAppListView.jitLaunch(withPID:)`
+    + `LCAppModel.runApp(urlStr:)` + `AppSceneViewController.m:68` /
+    `LCBootstrap.m:755,852`): find the tool guest (StikDebug/StosDebug) by URL
+    scheme among `RuntimeService` guests (`GuestAppRecord` gains `urlSchemes`,
+    filled from `CFBundleURLTypes` when reading `Info.plist` — same logic as
+    `LCAppInfo.urlSchemes`); require it shared (base message); launch it in
+    multitask WITH the enable-jit URL via the `launchAppUrlScheme` UserDefaults
+    key (guest opens it on launch: classic via LCBootstrap, multitask via the
+    extension userInfo); URL shapes: `stikjit://enable-jit?bundle-id=<host>&pid=
+    <pid>&script-data=…` / `stosdebug://enableJIT?bundleId=<host>&appName=…&pid=
+    <pid>&relaunchApp=false&forcePID=true&script=…` (no pid = askForJIT form).
+    The pid variant fires from the multitask launch pid callback when the
+    launched target needs JIT (base `LCAppModel.swift:390`). There is NO second
+    LiveContainer instance in the unified app — never build a
+    `<freeScheme>://open-url?url=…` URL to another instance; the tool guest runs
+    in this app's own LiveProcess.
+  - JIT-less diagnose: `getExecutableEntitlementXML` is already vendored (L1,
+    `LCMachOUtils`); adapt base `LCUtils.validateJITLessSetup` (sign a test dylib
+    + `checkCodeSignature`) to the signing SPI (same file-signing question as
+    signTweaks) and expose it on `JITService`; the diagnose VIEW is Phase 7 UI.
+    `LCUtils.certificateData` / `validateCertificate` / `getStoreName` calls in
+    the base diagnose view are NOT L3 scope.
 
 ## 5. D-13 amendment (recorded 2026-12-08, Phase 3 coordinator)
 
