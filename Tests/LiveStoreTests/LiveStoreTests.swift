@@ -145,6 +145,21 @@ final class LiveStoreTests: XCTestCase {
         XCTAssertFalse(config.lcAutoRefreshEnabled)
     }
 
+    func testConfigurationReportsAppGroupSuiteAvailability() {
+        let suiteName = "com.livestore.app.tests.\(UUID().uuidString)"
+        guard let suite = UserDefaults(suiteName: suiteName) else {
+            XCTFail("无法创建测试 UserDefaults suite")
+            return
+        }
+        defer { suite.removePersistentDomain(forName: suiteName) }
+        XCTAssertTrue(Configuration(standard: suite, appGroup: suite).isAppGroupSuiteAvailable)
+        let fallback = Configuration(standard: suite, appGroup: nil)
+        XCTAssertFalse(fallback.isAppGroupSuiteAvailable)
+        // 回落时 App Group 侧键仍可读写（落标准 suite），不崩溃、不静默丢弃。
+        fallback.lcAutoRefreshIntervalDays = 3
+        XCTAssertEqual(fallback.lcAutoRefreshIntervalDays, 3)
+    }
+
     // MARK: - AppError
 
     func testAppErrorHasReadableMessageAndCode() {

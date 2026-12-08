@@ -105,17 +105,28 @@ public final class Configuration: @unchecked Sendable {
     private let standard: UserDefaults
     private let appGroup: UserDefaults
 
+    /// App Group suite 是否可用。不可用时 App Group 侧键回落到标准 suite
+    /// （base 的 fail-open 行为）；调用方可用本标志显性提示，而不是静默降级。
+    ///
+    /// 调用点防护核查（审计 P2-7，2026-12-08）：生产代码 5 处构造均为默认
+    /// 参数；App Group 侧键只是容器侧偏好（自动刷新、安装历史等），不含
+    /// 证书或密钥（证书只走统一 Keychain，D-10）；数据库与任务持久化在
+    /// App Group 不可用时各自抛错（`DatabaseStack` / `PersistentTaskManager`），
+    /// 不依赖本回落。故回落的最坏后果是容器侧偏好写进标准 suite，无敏感
+    /// 读取受影响。
+    public let isAppGroupSuiteAvailable: Bool
+
     /// - Parameters:
     ///   - standard: 标准 suite，默认 `UserDefaults.standard`。
-    ///   - appGroup: App Group suite；打不开时（无 entitlement）回落到标准 suite，
-    ///     并由调用方在日志里记录——静默回落是 base 的 fail-open 行为（审计注），
-    ///     新架构的敏感读取不得依赖该回落。
+    ///   - appGroup: App Group suite；打不开时（无 entitlement）回落到标准
+    ///     suite，并以 `isAppGroupSuiteAvailable == false` 显性暴露。
     public init(
         standard: UserDefaults = .standard,
         appGroup: UserDefaults? = UserDefaults(suiteName: appGroupIdentifier)
     ) {
         self.standard = standard
         self.appGroup = appGroup ?? standard
+        self.isAppGroupSuiteAvailable = appGroup != nil
     }
 
     // MARK: - 网络 / 回环（标准 suite）
