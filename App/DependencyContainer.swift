@@ -182,8 +182,19 @@ public final class DependencyContainer: ObservableObject {
             logger: logger
         )
         let containerService: any ContainerService = ContainerServiceImpl(paths: paths)
-        let multitaskService: any MultitaskService = MultitaskServiceImpl(configuration: configuration)
-        let jitService: any JITService = JITServiceImpl(configuration: configuration)
+        let multitaskServiceImpl = MultitaskServiceImpl(configuration: configuration, paths: paths)
+        let multitaskService: any MultitaskService = multitaskServiceImpl
+        // JIT LC 变体（L3 block (f)）：工具客人在本 App 自己的多任务
+        // 舞台里启动，enable-jit URL 经 launchAppUrlScheme 递过去。
+        let jitService: any JITService = JITServiceImpl(
+            configuration: configuration,
+            paths: paths,
+            toolGuestLauncher: { toolBundleID, enableJITURLString in
+                try await multitaskServiceImpl.openAppOnStage(
+                    bundleID: toolBundleID, launchURLScheme: enableJITURLString
+                )
+            }
+        )
         let runtimeService: any RuntimeService = RuntimeServiceImpl(
             paths: paths,
             signingEngine: signingEngine,

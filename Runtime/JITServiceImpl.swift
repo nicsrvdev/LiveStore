@@ -14,10 +14,12 @@
 // `sidestore://enable-jit` 让内置 SideStore 应用启用 JIT——在新架构中
 // 取消（新 App 没有内置 SideStore 应用可跳转）。配置值仍为 4 时抛明确
 // 错误，请用户在设置里改选其他方式；Phase 3 完成报告里请用户确认。
-// `.StikJITLC` / `.StosDebugLC`（在另一个 LiveStore 容器里启动工具）
-// 需要多任务舞台（Wave L）：L2 已落地 LiveProcess appex 与多任务引擎，
-// 但窗口宿主（L3）未到，本波仍抛 core-not-linked；其余 4 种
-//（SideJITServer / StikJIT / JITStreamerEBLegacy / StosDebug）本波完整实现。
+// `.StikJITLC` / `.StosDebugLC`（Wave L L3 block (f) 已落地）：按 URL
+// scheme 在客人里找 StikDebug / StosDebug 工具客人（须为共享应用，
+// 与 base 相同），在本 App 自己的 LiveProcess 多任务舞台里启动它，
+// 经 `launchAppUrlScheme` 键把 enable-jit URL 交给它打开。统一 App
+// 只有一个实例，绝不拼 base 的 `<freeScheme>://open-url?url=…`
+// 跳转到另一个 LiveContainer。
 //
 // 已知缺口（Wave L / Phase 7 时补，不静默）：
 // - StikJIT 的 `script-data` 与 StosDebug 的 `appName`：协议方法只有
@@ -74,23 +76,32 @@ private struct JITStreamerEBMountResponse: Codable {
 /// JIT 服务实现。见文件头注释：启用流逐字对应 base `askForJIT`。
 public final class JITServiceImpl: JITService, @unchecked Sendable {
 
-    /// 运行时核心尚未链接（Wave L L3：窗口宿主落地后可用）。
-    public static let coreNotLinkedReason = "运行时核心尚未链接：多任务舞台未就绪（Wave L L3 落地窗口宿主后可用）"
+    /// 工具客人启动接线点（L3 block (f)）：把工具客人（bundleID）在
+    /// 多任务舞台里启动，并经 `launchAppUrlScheme` 递 enable-jit URL。
+    /// DI 接 `MultitaskServiceImpl.openAppOnStage(bundleID:launchURLScheme:)`；
+    /// 注入只为测试（记录启动的工具与 URL），不改变启用逻辑。
+    public typealias ToolGuestLauncher = @Sendable (_ toolBundleID: String, _ enableJITURLString: String) async throws -> Void
 
     private let configuration: Configuration
+    private let paths: RuntimePaths
     private let session: URLSession
     /// 打开 URL 的接线点；默认走 `UIApplication.shared.open`。
     /// 注入只为测试（记录打开的 URL、模拟工具未安装），不改变启用逻辑。
     private let openURL: @Sendable (URL) async -> Bool
+    private let toolGuestLauncher: ToolGuestLauncher?
 
     public init(
         configuration: Configuration,
+        paths: RuntimePaths = .standard,
         session: URLSession = .shared,
-        openURL: (@Sendable (URL) async -> Bool)? = nil
+        openURL: (@Sendable (URL) async -> Bool)? = nil,
+        toolGuestLauncher: ToolGuestLauncher? = nil
     ) {
         self.configuration = configuration
+        self.paths = paths
         self.session = session
         self.openURL = openURL ?? Self.openWithSharedApplication
+        self.toolGuestLauncher = toolGuestLauncher
     }
 
     @MainActor
@@ -130,8 +141,10 @@ public final class JITServiceImpl: JITService, @unchecked Sendable {
             try await openOrThrow(urlString: stikJITURLString(), notInstalled: "未安装 StikDebug，请先安装 StikDebug 再启用 JIT")
         case .stosDebug:
             try await openOrThrow(urlString: stosDebugURLString(bundleID: bundleID), notInstalled: "未安装 StosDebug，请先安装 StosDebug 再启用 JIT")
-        case .stikJITLC, .stosDebugLC:
-            throw AppError.runtime(reason: Self.coreNotLinkedReason)
+        case .stikJITLC:
+            try await enableViaToolGuest(scheme: "stikjit", toolName: "StikDebug", enableJITURLString: stikJITURLString())
+        case .stosDebugLC:
+            try await enableViaToolGuest(scheme: "stosdebug", toolName: "StosDebug", enableJITURLString: stosDebugURLString(bundleID: bundleID))
         case .sideStore:
             throw AppError.validation(reason: "SideStore 方式已取消：新 App 没有内置 SideStore 应用可跳转，请在设置里改选其他 JIT 方式")
         }
@@ -244,6 +257,27 @@ public final class JITServiceImpl: JITService, @unchecked Sendable {
         let host = Bundle.main.bundleIdentifier ?? ""
         let appName = bundleID.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? bundleID
         return "stosdebug://enableJIT?bundleId=\(host)&appName=\(appName)"
+    }
+
+    /// StikDebug / StosDebug 的 LC 变体（base `askForJIT` 的
+    /// `.StikJITLC` / `.StosDebugLC` 分支，统一 App 适配）：按 URL
+    /// scheme 在客人里找工具客人，须为共享应用（与 base 相同文案），
+    /// 然后在本 App 自己的多任务舞台里启动它，经
+    /// `launchAppUrlScheme` 把 enable-jit URL 交给它。base 是把 URL
+    /// base64 后经 `<freeScheme>://open-url` 跳到另一个
+    /// LiveContainer；统一 App 只有一个实例，不拼那种跳转。
+    private func enableViaToolGuest(scheme: String, toolName: String, enableJITURLString: String) async throws {
+        guard let toolGuest = GuestAppRecord.scanAll(paths: paths)
+            .first(where: { $0.urlSchemes.contains(scheme) }) else {
+            throw AppError.validation(reason: "\(toolName) 未安装到容器中，请先把 \(toolName) 安装到容器再启用 JIT")
+        }
+        guard toolGuest.isShared else {
+            throw AppError.validation(reason: "\(toolName) 已安装到容器中，但不是共享应用。请先把它转为共享应用再启用 JIT")
+        }
+        guard let toolGuestLauncher else {
+            throw AppError.runtime(reason: "多任务舞台未接线，无法启动 \(toolName) 工具客人")
+        }
+        try await toolGuestLauncher(toolGuest.id, enableJITURLString)
     }
 
     private func openOrThrow(urlString: String, notInstalled: String) async throws {

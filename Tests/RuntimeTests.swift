@@ -810,9 +810,26 @@ final class RuntimeTests: XCTestCase {
 
     // MARK: - Wave 3: MultitaskServiceImpl
 
-    private func makeMultitaskService() -> (MultitaskServiceImpl, Configuration) {
+    private final class StageLaunchRecorder: @unchecked Sendable {
+        private let lock = NSLock()
+        private var names: [String] = []
+        func launch(displayName: String) async throws -> Int32 {
+            lock.withLock { names.append(displayName) }
+            return 4242
+        }
+        func snapshot() -> [String] { lock.withLock { names } }
+    }
+
+    private func makeMultitaskService(
+        stageLauncher: MultitaskServiceImpl.StageLauncher? = nil
+    ) -> (MultitaskServiceImpl, Configuration) {
         let configuration = Configuration(standard: testDefaults, appGroup: testDefaults)
-        return (MultitaskServiceImpl(configuration: configuration, paths: paths), configuration)
+        let service = MultitaskServiceImpl(
+            configuration: configuration, paths: paths,
+            launchEntry: GuestLaunchEntry(defaults: testDefaults, paths: paths),
+            stageLauncher: stageLauncher
+        )
+        return (service, configuration)
     }
 
     func testWindowModeDefaultsVirtualAndPersists() async throws {
@@ -855,21 +872,34 @@ final class RuntimeTests: XCTestCase {
         XCTAssertTrue(on)
     }
 
-    func testOpenAppOnStageThrowsCoreNotLinked() async throws {
-        // Wave L L2: appex + 多任务引擎已落地，但窗口宿主（虚拟窗口
-        // DecoratedAppSceneViewController 需 MultitaskDockManager、原生
-        // 窗口需 Phase 7 SwiftUI 结构）随 L3 落地，打开舞台仍抛错。
+    func testOpenAppOnStageLaunchesViaDecisionFunction() async throws {
+        // Wave L L3 block (e): openAppOnStage records the `selected`
+        // handoff, then the decision function opens the virtual
+        // window. The launcher seam records instead of opening one.
         try makeGuest(jitNeeded: false, dontSign: true)
-        let (service, _) = makeMultitaskService()
-        do {
-            try await service.openAppOnStage(bundleID: "com.example.guest")
-            XCTFail("opening a stage without the Wave L window host should throw")
-        } catch let error as AppError {
-            XCTAssertEqual(error.code, "runtime")
-            XCTAssertTrue(error.message.contains("Wave L"))
-            XCTAssertTrue(error.message.contains("L3"))
-        }
-        XCTAssertFalse(MultitaskManager.isMultitasking(), "no container registered without a stage")
+        let recorder = StageLaunchRecorder()
+        let (service, _) = makeMultitaskService(stageLauncher: recorder.launch)
+        try await service.openAppOnStage(bundleID: "com.example.guest")
+        XCTAssertEqual(recorder.snapshot(), ["Guest"])
+        let pending = GuestLaunchEntry(defaults: testDefaults, paths: paths).read()
+        XCTAssertEqual(pending?.relativeBundlePath, "Guest.app")
+        XCTAssertEqual(pending?.containerFolderName, "11111111-1111-1111-1111-111111111111")
+        XCTAssertNil(pending?.launchURLScheme)
+    }
+
+    func testOpenAppOnStageDeliversLaunchURL() async throws {
+        // L3 block (f): the JIT LC flow delivers the enable-jit URL
+        // through the `launchAppUrlScheme` handoff key.
+        try makeGuest(jitNeeded: false, dontSign: true)
+        let recorder = StageLaunchRecorder()
+        let (service, _) = makeMultitaskService(stageLauncher: recorder.launch)
+        try await service.openAppOnStage(
+            bundleID: "com.example.guest",
+            launchURLScheme: "stikjit://enable-jit?bundle-id=com.livestore.app"
+        )
+        XCTAssertEqual(recorder.snapshot(), ["Guest"])
+        let pending = GuestLaunchEntry(defaults: testDefaults, paths: paths).read()
+        XCTAssertEqual(pending?.launchURLScheme, "stikjit://enable-jit?bundle-id=com.livestore.app")
     }
 
     // MARK: - Wave L (L2): LiveProcess appex bundle presence
@@ -1100,13 +1130,23 @@ final class RuntimeTests: XCTestCase {
         override func stopLoading() {}
     }
 
+    private final class ToolGuestLaunchRecorder: @unchecked Sendable {
+        private let lock = NSLock()
+        private var launches: [(String, String)] = []
+        func launch(toolBundleID: String, enableJITURLString: String) async throws {
+            lock.withLock { launches.append((toolBundleID, enableJITURLString)) }
+        }
+        func snapshot() -> [(String, String)] { lock.withLock { launches } }
+    }
+
     private func makeJITService(
         enabler: Int = 0,
         address: String = "",
         udid: String = "",
         ignoreJIT: Bool = false,
         openedURLs: UnsafeMutablePointer<[URL]>? = nil,
-        openResult: Bool = true
+        openResult: Bool = true,
+        toolGuestLauncher: JITServiceImpl.ToolGuestLauncher? = nil
     ) -> JITServiceImpl {
         let configuration = Configuration(standard: testDefaults, appGroup: testDefaults)
         configuration.lcJITEnablerType = enabler
@@ -1116,10 +1156,14 @@ final class RuntimeTests: XCTestCase {
         let sessionConfig = URLSessionConfiguration.ephemeral
         sessionConfig.protocolClasses = [StubURLProtocol.self]
         let session = URLSession(configuration: sessionConfig)
-        return JITServiceImpl(configuration: configuration, session: session) { url in
-            openedURLs?.pointee.append(url)
-            return openResult
-        }
+        return JITServiceImpl(
+            configuration: configuration, paths: paths, session: session,
+            openURL: { url in
+                openedURLs?.pointee.append(url)
+                return openResult
+            },
+            toolGuestLauncher: toolGuestLauncher
+        )
     }
 
     private func httpResponse(url: URL, status: Int) -> HTTPURLResponse {
@@ -1266,16 +1310,45 @@ final class RuntimeTests: XCTestCase {
         XCTAssertTrue(opened[0].absoluteString.contains("appName=com.example.guest"))
     }
 
-    func testEnableJITLCVariantsNeedCore() async throws {
+    func testEnableJITLCToolGuestNotInstalledThrows() async throws {
+        // L3 block (f): no guest handles the tool scheme.
         for enabler in [3, 6] {
-            let service = makeJITService(enabler: enabler)
+            let recorder = ToolGuestLaunchRecorder()
+            let service = makeJITService(enabler: enabler, toolGuestLauncher: recorder.launch)
             do {
                 try await service.enableJIT(bundleID: "com.example.guest", tool: .unspecified)
-                XCTFail("enabler \(enabler) 在 Wave L 前应抛错")
+                XCTFail("enabler \(enabler) without the tool guest should throw")
             } catch let error as AppError {
-                XCTAssertEqual(error.code, "runtime")
+                XCTAssertEqual(error.code, "validation")
             }
+            XCTAssertTrue(recorder.snapshot().isEmpty)
         }
+    }
+
+    func testEnableJITLCToolGuestMustBeShared() async throws {
+        // Base requires the tool guest to be a shared app.
+        try makeGuest(bundleID: "com.example.stikdebug", shared: false, urlSchemes: ["stikjit"])
+        let recorder = ToolGuestLaunchRecorder()
+        let service = makeJITService(enabler: 3, toolGuestLauncher: recorder.launch)
+        do {
+            try await service.enableJIT(bundleID: "com.example.guest", tool: .unspecified)
+            XCTFail("a non-shared tool guest should throw")
+        } catch let error as AppError {
+            XCTAssertEqual(error.code, "validation")
+            XCTAssertTrue(error.message.contains("共享"))
+        }
+        XCTAssertTrue(recorder.snapshot().isEmpty)
+    }
+
+    func testEnableJITLCLaunchesSharedToolGuest() async throws {
+        try makeGuest(bundleID: "com.example.stikdebug", shared: true, urlSchemes: ["stikjit"])
+        let recorder = ToolGuestLaunchRecorder()
+        let service = makeJITService(enabler: 3, toolGuestLauncher: recorder.launch)
+        try await service.enableJIT(bundleID: "com.example.guest", tool: .unspecified)
+        let launches = recorder.snapshot()
+        XCTAssertEqual(launches.count, 1)
+        XCTAssertEqual(launches[0].0, "com.example.stikdebug")
+        XCTAssertTrue(launches[0].1.hasPrefix("stikjit://enable-jit?bundle-id="))
     }
 
     func testEnableJITStreamerEBMountingOpensStatusPage() async throws {
