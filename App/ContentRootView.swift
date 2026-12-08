@@ -33,6 +33,9 @@ public struct ContentRootView: View {
             // 刷新中心 ViewModel：健康页 / 历史页 / My Apps 步进卡
             // 与刷新头读取（Phase 7 Wave 2）。
             .environmentObject(container.refreshCenterViewModel)
+            // 源管理 ViewModel：源页 / 源详情 / My Apps 更新分区
+            // 读取（Wave 4b）。
+            .environmentObject(container.sourceManagerViewModel)
         }
         // D-11 深链待安装：队首请求呈现选择 sheet，选定 / 取消
         // 后出队，下一条自动呈现。sheet 不可下滑误关——误关等同

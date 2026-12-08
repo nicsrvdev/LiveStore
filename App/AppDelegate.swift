@@ -1,3 +1,4 @@
+import Intents
 import UIKit
 
 /// UIKit 适配器：SwiftUI App 生命周期之外的入口。
@@ -24,6 +25,15 @@ public final class AppDelegate: NSObject, UIApplicationDelegate {
             lifecycle = SceneLifecycle(container: container)
         }
         return true
+    }
+
+    /// Legacy intent 分发（Wave 5b）：RefreshAll / ViewApp handler
+    /// 由容器持有同一实例；未绑定时返回 nil（系统按未处理）。
+    public func application(
+        _ application: UIApplication,
+        handlerFor intent: INIntent
+    ) -> Any? {
+        Self.container?.legacyIntentHandlers.handler(for: intent)
     }
 
     public func applicationDidBecomeActive(_ application: UIApplication) {

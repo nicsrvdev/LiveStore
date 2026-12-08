@@ -533,6 +533,7 @@
 					"$(SRCROOT)/litehook/src",
 				);
 				INFOPLIST_FILE = Resources/Info.plist;
+				INTENTS_CODEGEN_LANGUAGE = Swift;
 				INFOPLIST_KEY_CFBundleDisplayName = LiveStore;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
@@ -584,6 +585,7 @@
 					"$(SRCROOT)/litehook/src",
 				);
 				INFOPLIST_FILE = Resources/Info.plist;
+				INTENTS_CODEGEN_LANGUAGE = Swift;
 				INFOPLIST_KEY_CFBundleDisplayName = LiveStore;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";

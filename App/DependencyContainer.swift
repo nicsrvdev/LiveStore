@@ -132,6 +132,17 @@ public final class DependencyContainer: ObservableObject {
     /// 门户 / 备份 / 存储等子页共用同一实例）。
     public let settingsDetailViewModel: SettingsDetailViewModel
 
+    /// 源管理 Store（Wave 4b：官方源种子 / 添加源 / 更新检测 /
+    /// 源内安装 D-11 衔接）。
+    public let sourceManagerStore: SourceManagerStoreImpl
+
+    /// 源管理 ViewModel（源页 / 源详情 / My Apps 更新分区共用）。
+    public let sourceManagerViewModel: SourceManagerViewModel
+
+    /// Legacy intent handler 打包（Wave 5b：RefreshAll / ViewApp，
+    /// AppDelegate handlerFor 分发；confirm/handle 同一实例）。
+    public let legacyIntentHandlers: LegacyIntentHandlers
+
     /// 默认组装：真实实现。
     ///
     /// 尚未接线的部分（诚实说明，不填占位）：
@@ -413,6 +424,55 @@ public final class DependencyContainer: ObservableObject {
             certificateService: certificateService
         )
 
+        let sourceManagerStore = SourceManagerStoreImpl(
+            configuration: configuration,
+            database: databaseStack,
+            installationService: installationService,
+            downloadHelper: downloadHelper
+        )
+        let sourceManagerViewModel = SourceManagerViewModel(
+            store: sourceManagerStore
+        )
+
+        let legacyIntentHandlers = LegacyIntentHandlers(
+            refreshAll: LegacyRefreshAllIntentHandler(
+                refreshAll: {
+                    guard let refreshService else {
+                        throw AppError.runtime(reason: "刷新服务尚未接线。")
+                    }
+                    let environment = await cellularToggleManager
+                        .environment()
+                    return try await refreshService.refreshAll(
+                        method: environment.isWiFiSatisfied
+                            ? .intentWiFi : .intentCellular
+                    )
+                },
+                isLoopbackReady: {
+                    await loopbackProvider.isLoopbackReady(timeout: 2.0)
+                }
+            ),
+            viewApp: LegacyViewAppIntentHandler(
+                installedApps: {
+                    guard let databaseStack else {
+                        throw AppError.runtime(reason: "数据库尚未接线。")
+                    }
+                    return try await databaseStack.allInstalledApps()
+                        .map {
+                            LegacyIntentAppOption(
+                                identifier: $0.bundleIdentifier,
+                                displayName: $0.name
+                            )
+                        }
+                },
+                openApp: { bundleID in
+                    guard let url = URL(
+                        string: "livestore://apps/\(bundleID)"
+                    ) else { return false }
+                    return await router.handleURL(url)
+                }
+            )
+        )
+
         return DependencyContainer(
             appState: appState,
             eventBus: eventBus,
@@ -453,7 +513,10 @@ public final class DependencyContainer: ObservableObject {
             refreshCenterStore: refreshCenterStore,
             refreshCenterViewModel: refreshCenterViewModel,
             pendingInstallCenter: pendingInstallCenter,
-            settingsDetailViewModel: settingsDetailViewModel
+            settingsDetailViewModel: settingsDetailViewModel,
+            sourceManagerStore: sourceManagerStore,
+            sourceManagerViewModel: sourceManagerViewModel,
+            legacyIntentHandlers: legacyIntentHandlers
         )
     }
 
@@ -497,7 +560,10 @@ public final class DependencyContainer: ObservableObject {
         refreshCenterStore: RefreshCenterStoreImpl,
         refreshCenterViewModel: RefreshCenterViewModel,
         pendingInstallCenter: PendingInstallCenter,
-        settingsDetailViewModel: SettingsDetailViewModel
+        settingsDetailViewModel: SettingsDetailViewModel,
+        sourceManagerStore: SourceManagerStoreImpl,
+        sourceManagerViewModel: SourceManagerViewModel,
+        legacyIntentHandlers: LegacyIntentHandlers
     ) {
         self.appState = appState
         self.eventBus = eventBus
@@ -539,6 +605,9 @@ public final class DependencyContainer: ObservableObject {
         self.refreshCenterViewModel = refreshCenterViewModel
         self.pendingInstallCenter = pendingInstallCenter
         self.settingsDetailViewModel = settingsDetailViewModel
+        self.sourceManagerStore = sourceManagerStore
+        self.sourceManagerViewModel = sourceManagerViewModel
+        self.legacyIntentHandlers = legacyIntentHandlers
     }
 }
 

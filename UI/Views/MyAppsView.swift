@@ -23,7 +23,8 @@ import UniformTypeIdentifiers
 //   安装；进行中出下载步进卡，失败弹窗显示真实错误说明。
 // - 长按行菜单：刷新 / 停用·启用 / 删除记录（无设备卸载
 //   命令，只删记录，确认文案如实说明）。
-// - 更新区：应用更新检测服务尚未落地，保持真实空态，不编造更新。
+// - 更新区（Wave 4b）：源管理更新检测真数据（已装版本 vs 源
+//   最新版，Beta 通道消费在此）；无更新时真实空态。
 // 刷新中心 ViewModel 经 environmentObject 注入；安装服务经 init
 // 注入（可选）。服务未接线时对应按钮禁用并配门控说明，
 // 不做假刷新、不写假步骤。
@@ -220,6 +221,7 @@ final class MyAppsViewModel: ObservableObject {
 struct MyAppsView: View {
     @EnvironmentObject private var appState: AppState
     @EnvironmentObject private var refreshCenter: RefreshCenterViewModel
+    @EnvironmentObject private var sourceManager: SourceManagerViewModel
     @StateObject private var viewModel = MyAppsViewModel()
     @Environment(\.dismiss) private var dismiss
 
@@ -250,6 +252,48 @@ struct MyAppsView: View {
         RefreshHistoryText.header(entry: refreshCenter.historyHeader)
     }
 
+    /// 源内安装 D-11 待选择（My Apps 发起更新且需选择时呈现）。
+    private var sourcePendingChoiceBinding: Binding<PendingSourceInstall?> {
+        Binding(
+            get: { sourceManager.pendingInstallChoice },
+            set: { if $0 == nil { sourceManager.cancelInstallChoice() } }
+        )
+    }
+
+    /// 更新分区（Wave 4b）：真更新行 + 一键更新；无更新空态。
+    @ViewBuilder
+    private var updatesSection: some View {
+        if sourceManager.updates.isEmpty {
+            AppEmptyState(
+                title: LS("myapps.updates.empty.title"),
+                detail: LS("myapps.updates.empty.detail"),
+                featureRef: "FEATURE_INVENTORY §6 · 应用更新检测 / 更新页（自动检查更新）"
+            )
+        } else {
+            AppGroupCard {
+                ForEach(
+                    Array(sourceManager.updates.enumerated()),
+                    id: \.element.id
+                ) { index, update in
+                    AppListRow(
+                        title: update.appName,
+                        subtitle: String(
+                            format: LS("sources.detail.version.update"),
+                            update.installedVersion,
+                            update.latestVersion
+                        ),
+                        trailing: .value(LS("sources.detail.update.action")),
+                        showsDivider: index < sourceManager.updates.count - 1
+                    )
+                    .contentShape(Rectangle())
+                    .onTapGesture {
+                        sourceManager.installUpdate(update)
+                    }
+                }
+            }
+        }
+    }
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
@@ -259,11 +303,7 @@ struct MyAppsView: View {
                 signedAppsSection
                 importSection
                 AppSectionTitle(LS("myapps.section.updates"))
-                AppEmptyState(
-                    title: LS("myapps.updates.empty.title"),
-                    detail: LS("myapps.updates.empty.detail"),
-                    featureRef: "FEATURE_INVENTORY §6 · 应用更新检测 / 更新页（自动检查更新）"
-                )
+                updatesSection
             }
             .padding(.init(top: 4, leading: 16, bottom: 28, trailing: 16))
         }
@@ -295,6 +335,14 @@ struct MyAppsView: View {
                     }
                 }
             }
+        }
+        .sheet(item: sourcePendingChoiceBinding) { pending in
+            InstallTargetChoiceView(
+                sourceDescription: "\(pending.appName) \(pending.version)",
+                onChoose: { sourceManager.resolveInstallChoice(target: $0) },
+                onCancel: { sourceManager.cancelInstallChoice() }
+            )
+            .presentationDetents([.medium])
         }
         .task {
             await viewModel.loadApps(database: database)

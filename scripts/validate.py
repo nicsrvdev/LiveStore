@@ -848,6 +848,22 @@ for p in (ROOT / "UI").rglob("*.swift"):
 check("NSLocalizedString key 全在 xcstrings", not missing,
       f"缺失 {sorted(missing)[:5]}")
 
+# LocalizedText / LS key 全在 xcstrings（Wave 6a 防缺键回潮：
+# 下层 LocalizedText.string 与 UI LS() 的字面量 key 必须已补键）
+missing_lt = set()
+for top in ("UI", "Features", "Services", "Runtime", "Automation",
+            "App", "Network", "Signing", "Core"):
+    for p in (ROOT / top).rglob("*.swift"):
+        text = p.read_text()
+        for m in re.finditer(r'LocalizedText\.string\("([^"]+)"', text):
+            if m.group(1) not in xc_keys:
+                missing_lt.add(m.group(1))
+        for m in re.finditer(r'\bLS\("([a-z][a-zA-Z0-9_.]*\.[a-zA-Z0-9_.]+)"', text):
+            if m.group(1) not in xc_keys:
+                missing_lt.add(m.group(1))
+check("LocalizedText/LS key 全在 xcstrings", not missing_lt,
+      f"缺失 {sorted(missing_lt)[:5]}")
+
 # ---------------------------------------------------------------- 防重犯（Phase 4 run 48020909961）
 # LoopbackConfigViewModel 的 switch 漏了 NetworkStatus.connecting，
 # "switch must be exhaustive" 到 CI 才暴露（本地无 Swift 工具链）。

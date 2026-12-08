@@ -26,12 +26,15 @@ public struct LiveStoreApp: App {
     }
 
     public var body: some Scene {
-        WindowGroup {
+        WindowGroup(id: "Main") {
             ContentRootView()
                 .environmentObject(container)
                 .environmentObject(container.appState)
                 .environmentObject(container.router)
                 .environmentObject(container.pendingInstallCenter)
+                // 原生窗口宿主（Wave 5a）：捕获真实 openWindow
+                // action + 维护 mainWindowOpened；只挂 Main 根内容。
+                .multitaskWindowActionRegistrar()
                 .task {
                     // 启动数据初始化（D-16，P1-3 + P1-4）：显性启动序列——先跑
                     // 数据库版本步骤（记录版本账本），再建运行时目录；失败只记
@@ -42,6 +45,15 @@ public struct LiveStoreApp: App {
                     // 错误可见地记进 `AppState.lastLaunchError`。
                     await container.runtimeManagerStore.handleLaunchEntry()
                 }
+        }
+        // 原生多任务窗口组（Wave 5a）：每个原生窗一个 scene，
+        // id 为应用 dataUUID；不支持多 scene 时不声明。
+        if UIApplication.shared.supportsMultipleScenes {
+            WindowGroup(id: "appView", for: String.self) { $id in
+                if let id {
+                    MultitaskAppWindow(id: id)
+                }
+            }
         }
     }
 }
