@@ -632,6 +632,21 @@ _tweakloader_arc_bad = [
 check("TweakLoader Debug/Release 均开 ARC + weak",
       len(_tweakloader_cfg_ids) == 2 and not _tweakloader_arc_bad,
       f"配置={_tweakloader_cfg_ids}，缺失={_tweakloader_arc_bad}")
+# 编译上下文审计：SideStore/base 为 SWIFT_ENABLE_EXPLICIT_MODULES=NO；
+# App 的 import MinimuxerCommon 靠 Minimuxer 的 public import 再导出。
+# 钉死工程级 Debug/Release，避免新工具链默认变化时传递 import 爆掉；
+# 也不允许 target 级悄悄改回 YES。
+_explicit_modules_bad = [
+    cid for cid in _proj_cfgs
+    if "SWIFT_ENABLE_EXPLICIT_MODULES = NO;" not in _cfg_body_by_id.get(cid, "")
+]
+_explicit_modules_yes = [
+    cid for cid, body in _cfg_blocks
+    if "SWIFT_ENABLE_EXPLICIT_MODULES = YES;" in body
+]
+check("显式模块模式钉死为 NO",
+      not _explicit_modules_bad and not _explicit_modules_yes,
+      f"工程级缺失={_explicit_modules_bad}，target 级 YES={_explicit_modules_yes}")
 
 
 # 编译上下文审计：同步组例外集是双向语义。例外 target 与同步组所属
