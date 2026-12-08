@@ -229,8 +229,8 @@ LiveStore-unified/
    `URLSchemeHandler` 注册表）——Phase 2 Wave 6/7 已完成（`LiveStoreAutomationService`，
    占位 `NoopAutomationService` 已删除）；AppIntents 实体留到 Phase 5。
 2. **数据库扩展**：在 `LiveStore.xcdatamodeld` 里按 `FEATURE_INVENTORY` 增加实体
-   （新模型版本 + `MigrationStep`），`MigrationRunner` 增加旧库
-   （`SideStore.sqlite`）→ 新库的数据搬运步骤；`currentVersion` 同步递增。
+   （新模型版本 + `MigrationStep` 仅用于新 App 自身的模型演进；D-12：不做旧库
+   搬运步骤）；`currentVersion` 随模型版本同步递增。
 3. **视图落地**：10 个路由的真实视图由各 Features 模块提供，
    `ContentRootView.navigationDestination` 的占位分支逐个替换。
 4. **服务替换**：`taskManager` 接持久化实现；`databaseStack == nil` 时在 UI 上
