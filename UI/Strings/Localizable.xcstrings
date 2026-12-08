@@ -2273,38 +2273,6 @@
     }
    }
   },
-  "health.empty.detail": {
-   "localizations": {
-    "en": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "Live check results will appear here once HealthCheck is connected."
-     }
-    },
-    "zh-Hans": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "健康检查接线后，实时检查结果将显示在这里。"
-     }
-    }
-   }
-  },
-  "health.empty.title": {
-   "localizations": {
-    "en": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "Health check pending"
-     }
-    },
-    "zh-Hans": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "健康检查待接线"
-     }
-    }
-   }
-  },
   "health.footnote": {
    "localizations": {
     "en": {
@@ -2365,22 +2333,6 @@
      "stringUnit": {
       "state": "translated",
       "value": "JIT Requirements"
-     }
-    }
-   }
-  },
-  "health.status.pending": {
-   "localizations": {
-    "en": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "Pending"
-     }
-    },
-    "zh-Hans": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "待定"
      }
     }
    }
@@ -2509,38 +2461,6 @@
      "stringUnit": {
       "state": "translated",
       "value": "%lld 个隐藏应用"
-     }
-    }
-   }
-  },
-  "home.cert.empty.detail": {
-   "localizations": {
-    "en": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "The expiry banner will appear here once Signing is connected."
-     }
-    },
-    "zh-Hans": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "签名模块接线后，证书到期横幅将显示在这里。"
-     }
-    }
-   }
-  },
-  "home.cert.empty.title": {
-   "localizations": {
-    "en": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "Certificate status pending"
-     }
-    },
-    "zh-Hans": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "证书状态待接线"
      }
     }
    }
@@ -3089,22 +3009,6 @@
     }
    }
   },
-  "myapps.refresh.header.title": {
-   "localizations": {
-    "en": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "Last refresh · Pending"
-     }
-    },
-    "zh-Hans": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "上次刷新 · 待接线"
-     }
-    }
-   }
-  },
   "myapps.section.signed": {
    "localizations": {
     "en": {
@@ -3165,38 +3069,6 @@
      "stringUnit": {
       "state": "translated",
       "value": "暂无 ID 签名安装的应用"
-     }
-    }
-   }
-  },
-  "myapps.stepcard.empty.detail": {
-   "localizations": {
-    "en": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "The step card appears here while a refresh is running."
-     }
-    },
-    "zh-Hans": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "刷新进行时，步骤卡将显示在这里。"
-     }
-    }
-   }
-  },
-  "myapps.stepcard.empty.title": {
-   "localizations": {
-    "en": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "No refresh in progress"
-     }
-    },
-    "zh-Hans": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "当前没有进行中的刷新"
      }
     }
    }
@@ -3441,358 +3313,6 @@
     }
    }
   },
-  "step.cellular.dataOff": {
-   "localizations": {
-    "en": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "Data Off"
-     }
-    },
-    "zh-Hans": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "关数据"
-     }
-    }
-   }
-  },
-  "step.cellular.dataOn": {
-   "localizations": {
-    "en": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "Data On"
-     }
-    },
-    "zh-Hans": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "开数据"
-     }
-    }
-   }
-  },
-  "step.cellular.done": {
-   "localizations": {
-    "en": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "Done"
-     }
-    },
-    "zh-Hans": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "完成"
-     }
-    }
-   }
-  },
-  "step.cellular.fetchProfile": {
-   "localizations": {
-    "en": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "Fetch Profile"
-     }
-    },
-    "zh-Hans": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "获取描述文件"
-     }
-    }
-   }
-  },
-  "step.cellular.injectProfile": {
-   "localizations": {
-    "en": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "Inject Profile"
-     }
-    },
-    "zh-Hans": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "注入描述文件"
-     }
-    }
-   }
-  },
-  "step.cellular.prepare": {
-   "localizations": {
-    "en": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "Prepare"
-     }
-    },
-    "zh-Hans": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "准备"
-     }
-    }
-   }
-  },
-  "step.direct.done": {
-   "localizations": {
-    "en": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "Done"
-     }
-    },
-    "zh-Hans": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "完成"
-     }
-    }
-   }
-  },
-  "step.direct.fetchProfile": {
-   "localizations": {
-    "en": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "Fetch Profile"
-     }
-    },
-    "zh-Hans": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "获取描述文件"
-     }
-    }
-   }
-  },
-  "step.direct.injectProfile": {
-   "localizations": {
-    "en": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "Inject Profile"
-     }
-    },
-    "zh-Hans": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "注入描述文件"
-     }
-    }
-   }
-  },
-  "step.direct.prepare": {
-   "localizations": {
-    "en": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "Prepare"
-     }
-    },
-    "zh-Hans": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "准备"
-     }
-    }
-   }
-  },
-  "step.download.download": {
-   "localizations": {
-    "en": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "Download"
-     }
-    },
-    "zh-Hans": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "下载"
-     }
-    }
-   }
-  },
-  "step.download.install": {
-   "localizations": {
-    "en": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "Install"
-     }
-    },
-    "zh-Hans": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "安装"
-     }
-    }
-   }
-  },
-  "step.download.prepare": {
-   "localizations": {
-    "en": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "Prepare"
-     }
-    },
-    "zh-Hans": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "准备"
-     }
-    }
-   }
-  },
-  "step.download.sign": {
-   "localizations": {
-    "en": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "Sign"
-     }
-    },
-    "zh-Hans": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "签名"
-     }
-    }
-   }
-  },
-  "step.refresh.done": {
-   "localizations": {
-    "en": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "Done"
-     }
-    },
-    "zh-Hans": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "完成"
-     }
-    }
-   }
-  },
-  "step.refresh.download": {
-   "localizations": {
-    "en": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "Download"
-     }
-    },
-    "zh-Hans": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "下载"
-     }
-    }
-   }
-  },
-  "step.refresh.install": {
-   "localizations": {
-    "en": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "Install"
-     }
-    },
-    "zh-Hans": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "安装"
-     }
-    }
-   }
-  },
-  "step.refresh.network": {
-   "localizations": {
-    "en": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "Network"
-     }
-    },
-    "zh-Hans": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "建立网络"
-     }
-    }
-   }
-  },
-  "step.refresh.prepare": {
-   "localizations": {
-    "en": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "Prepare"
-     }
-    },
-    "zh-Hans": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "准备"
-     }
-    }
-   }
-  },
-  "step.refresh.sign": {
-   "localizations": {
-    "en": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "Sign"
-     }
-    },
-    "zh-Hans": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "签名"
-     }
-    }
-   }
-  },
-  "step.refresh.verify": {
-   "localizations": {
-    "en": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "Verify"
-     }
-    },
-    "zh-Hans": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "验证"
-     }
-    }
-   }
-  },
-  "stepcard.note.pending": {
-   "localizations": {
-    "en": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "Step progress will be shown here while a task is running."
-     }
-    },
-    "zh-Hans": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "任务进行时，步骤进度将显示在这里。"
-     }
-    }
-   }
-  },
   "stepcard.title.cellular": {
    "localizations": {
     "en": {
@@ -3901,38 +3421,6 @@
      "stringUnit": {
       "state": "translated",
       "value": "异常"
-     }
-    }
-   }
-  },
-  "home.cert.expired.title": {
-   "localizations": {
-    "en": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "Certificate expired"
-     }
-    },
-    "zh-Hans": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "证书已过期"
-     }
-    }
-   }
-  },
-  "home.cert.expired.detail": {
-   "localizations": {
-    "en": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "The certificate has expired. Import a new certificate and try again."
-     }
-    },
-    "zh-Hans": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "证书已过期，请重新导入证书后重试。"
      }
     }
    }
@@ -6173,6 +5661,374 @@
      "stringUnit": {
       "state": "translated",
       "value": "无法从应用包内加载许可证文本。可在 GNU 官网阅读："
+     }
+    }
+   }
+  },
+  "health.status.ok": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Passed"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "已通过"
+     }
+    }
+   }
+  },
+  "health.status.bad": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Failed"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "未通过"
+     }
+    }
+   }
+  },
+  "health.status.unknown": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Unknown"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "未知"
+     }
+    }
+   }
+  },
+  "health.status.checking": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Checking…"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "检查中…"
+     }
+    }
+   }
+  },
+  "health.recheck": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Check Again"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "重新检查"
+     }
+    }
+   }
+  },
+  "health.jit.jit": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "JIT"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "JIT"
+     }
+    }
+   }
+  },
+  "health.banner.checking.body": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Checking core requirements…"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "正在检查核心要求…"
+     }
+    }
+   }
+  },
+  "health.last.checked": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Last checked %@"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "上次检查 %@"
+     }
+    }
+   }
+  },
+  "history.batch.apps": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "%lld apps"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "%lld 个应用"
+     }
+    }
+   }
+  },
+  "history.batch.summary": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "%1$lld succeeded · %2$lld failed"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "成功 %1$lld · 失败 %2$lld"
+     }
+    }
+   }
+  },
+  "refresh.method.inAppManual": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "In-App"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "应用内"
+     }
+    }
+   }
+  },
+  "refresh.method.intentWiFi": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Shortcuts · Wi-Fi"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "快捷指令 · Wi-Fi"
+     }
+    }
+   }
+  },
+  "refresh.method.intentCellular": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Shortcuts · Cellular"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "快捷指令 · 蜂窝"
+     }
+    }
+   }
+  },
+  "refresh.method.silentCellular": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Silent Cellular"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "静默蜂窝"
+     }
+    }
+   }
+  },
+  "refresh.method.directLoopback": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Direct Loopback"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "回环直连"
+     }
+    }
+   }
+  },
+  "refresh.method.background": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Background"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "后台"
+     }
+    }
+   }
+  },
+  "refresh.method.autoRefresh": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Auto Refresh"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "自动刷新"
+     }
+    }
+   }
+  },
+  "refresh.method.unknown": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Unknown Method"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "未知方式"
+     }
+    }
+   }
+  },
+  "myapps.refresh.last.none": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Last refresh · No records"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "上次刷新 · 无记录"
+     }
+    }
+   }
+  },
+  "cert.banner.expired": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Certificate expired. Please renew it soon."
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "证书已过期，请尽快续签"
+     }
+    }
+   }
+  },
+  "stepcard.note.running": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Current step: %@"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "当前步骤：%@"
+     }
+    }
+   }
+  },
+  "stepcard.note.failed": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Failed at: %@"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "在「%@」失败"
+     }
+    }
+   }
+  },
+  "stepcard.note.finished": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Done"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "已完成"
      }
     }
    }

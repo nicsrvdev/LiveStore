@@ -10,12 +10,13 @@ import SwiftUI
 // 导航（NAVIGATION_MAP #1–#5）：＋ → 安装；灯泡 → 我的应用；
 // 健康药丸 → 健康；齿轮 → 设置；「模块 ›」→ 安装。
 //
-// 真实接线（Wave 6）：
+// 真实接线：
 // - 健康药丸：`AppState.healthVerdict`（初始 .unknown 时灰点“待检查”，
-//   绝不默认绿灯；健康检查本身由 Phase 2+ 的探针写入 AppState）。
+//   绝不默认绿灯；健康页检查完成后写入，与健康页同源）。
+//   顶栏固定置顶，不随内容滚动（Phase 7 Wave 2）。
 // - 证书横幅：`AppState.certificateExpiryDate` 优先，否则问证书服务的
-//   `nextCertificateExpiry()`；>0 天显示横幅，已过期显示过期提示，
-//   两者皆无时保持 Pending 空态。
+//   `nextCertificateExpiry()`；未过期橙色横幅，已过期红色横幅，
+//   无数据时隐藏（不常驻 Pending 卡）。
 // - 应用列表：数据库 InstalledApp 记录中 target == guest 的行；
 //   搜索过滤名称与 Bundle ID；列表/网格按本地布局切换，排序按名称。
 // - 下载细线/圆圈：`AppState.downloadProgressByTask` 的真实进度；
@@ -84,10 +85,8 @@ final class HomeViewModel: ObservableObject {
     @Published var sortAscending: Bool = true
     @Published var isHintVisible: Bool = true
     @Published var isFanOpen: Bool = false
-    /// 证书剩余天数；nil = 未接线或已过期（见 `certExpired`）。
-    @Published var certDaysRemaining: Int? = nil
-    /// 证书是否已过期（有到期日但已过）。
-    @Published var certExpired: Bool = false
+    /// 证书横幅状态；无数据时 .hidden（横幅不渲染）。
+    @Published var certBanner: CertBannerState = .hidden
     /// 真实 guest 列表（数据库 InstalledApp 记录，target == guest）。
     @Published var apps: [InstalledAppListItem] = []
     /// 列表加载失败时的真实错误说明；nil 表示未失败。
@@ -109,7 +108,7 @@ final class HomeViewModel: ObservableObject {
     /// 加载首页数据：证书横幅 + guest 应用列表。
     ///
     /// 证书横幅取 `AppState` 的到期日优先，否则问证书服务；查询失败不阻塞
-    /// 首页，横幅区保持 Pending 空态。数据库未注入时列表保持空态。
+    /// 首页，横幅保持隐藏。数据库未注入时列表保持空态。
     @MainActor
     func load(
         database: DatabaseStack?,
@@ -117,14 +116,14 @@ final class HomeViewModel: ObservableObject {
         appStateExpiry: Date?
     ) async {
         if let expiry = appStateExpiry {
-            setCertBanner(expiry: expiry)
+            certBanner = CertBannerState.make(expiryDate: expiry)
         } else if let certificateService {
             do {
                 if let expiry = try await certificateService.nextCertificateExpiry() {
-                    setCertBanner(expiry: expiry)
+                    certBanner = CertBannerState.make(expiryDate: expiry)
                 }
             } catch {
-                // 证书查询失败不阻塞首页：横幅区保持 Pending 空态。
+                // 证书查询失败不阻塞首页：横幅保持隐藏。
             }
         }
         guard let database else { return }
@@ -136,16 +135,6 @@ final class HomeViewModel: ObservableObject {
         }
     }
 
-    private func setCertBanner(expiry: Date) {
-        let days = Calendar.current.dateComponents([.day], from: Date(), to: expiry).day ?? 0
-        if days > 0 {
-            certDaysRemaining = days
-            certExpired = false
-        } else {
-            certDaysRemaining = nil
-            certExpired = true
-        }
-    }
 }
 
 struct HomeView: View {
@@ -154,20 +143,18 @@ struct HomeView: View {
 
     private let certificateService: (any CertificateService)?
     private let installationService: (any InstallationService)?
-    private let refreshService: (any RefreshService)?
     private let database: DatabaseStack?
 
-    /// 创建首页视图。服务均为可选注入（Wave 7 接线真实服务）；
-    /// 未注入时各业务区显示真实空态，不填演示数据。
+    /// 创建首页视图。服务均为可选注入；未注入时各业务区显示
+    /// 真实空态，不填演示数据。刷新经刷新中心 ViewModel
+    ///（environmentObject）进入 My Apps。
     init(
         certificateService: (any CertificateService)? = nil,
         installationService: (any InstallationService)? = nil,
-        refreshService: (any RefreshService)? = nil,
         database: DatabaseStack? = nil
     ) {
         self.certificateService = certificateService
         self.installationService = installationService
-        self.refreshService = refreshService
         self.database = database
     }
 
@@ -179,27 +166,24 @@ struct HomeView: View {
 
     var body: some View {
         ZStack(alignment: .trailing) {
-            ScrollView {
+            VStack(spacing: 0) {
+                // 顶栏（含健康药丸）固定置顶，不随内容滚动。
+                topBar
+                    .padding(.init(top: 4, leading: 16, bottom: 8, trailing: 16))
+                ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
-                    topBar
                     AppSearchBar(text: $viewModel.searchText, placeholder: LS("home.search.placeholder"))
                     // 下载细线：仅在有进行中的下载时出现（真实进度）。
                     AppDownloadLine(progress: downloadProgressEntry?.progress)
-                    // 证书横幅区：有真实到期日时渲染横幅/过期提示，
-                    // 无数据时可见地标注 Pending，不渲染假的到期天数。
-                    if let days = viewModel.certDaysRemaining {
+                    // 证书横幅区：有真实到期日时渲染橙/红横幅，
+                    // 无数据时隐藏，不常驻 Pending 卡。
+                    switch viewModel.certBanner {
+                    case .warning(let days):
                         AppCertBanner(daysRemaining: days)
-                    } else if viewModel.certExpired {
-                        AppErrorView(
-                            title: LS("home.cert.expired.title"),
-                            detail: LS("home.cert.expired.detail")
-                        )
-                    } else {
-                        AppEmptyState(
-                            title: LS("home.cert.empty.title"),
-                            detail: LS("home.cert.empty.detail"),
-                            featureRef: "FEATURE_INVENTORY §1 · 证书有效期跟踪 / 到期警告通知 / 首页到期横幅"
-                        )
+                    case .expired:
+                        AppCertBanner(variant: .expired)
+                    case .hidden:
+                        EmptyView()
                     }
                     if viewModel.isHintVisible {
                         AppHintRow(text: LS("home.hint.hidden.apps")) {
@@ -212,6 +196,7 @@ struct HomeView: View {
                         .padding(.top, 8)
                 }
                 .padding(.init(top: 4, leading: 16, bottom: 28, trailing: 16))
+                }
             }
             // 扇形快切 pill（右边缘）；dock 内容为真实 guest 列表。
             AppFanSwitch(isDockOpen: $viewModel.isFanOpen, hasApps: !viewModel.filteredApps.isEmpty)
@@ -247,7 +232,7 @@ struct HomeView: View {
                 NavigationLink(destination: InstallView(installationService: installationService, certificateService: certificateService)) {
                     glassIcon("plus", label: LS("home.topbar.install"))
                 }
-                NavigationLink(destination: MyAppsView(database: database, refreshService: refreshService, installationService: installationService)) {
+                NavigationLink(destination: MyAppsView(database: database, installationService: installationService)) {
                     // 存疑（UI_SPECIFICATION §8）：原型灯泡/问号形图标
                     // 与其“我的应用”功能不匹配，Phase 1 暂用 apps 图标，
                     // 待 srv 复核图标语义后定夺（见 docs/UI_SKELETON.md）。

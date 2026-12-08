@@ -21,7 +21,6 @@ public struct ContentRootView: View {
                 HomeView(
                     certificateService: container.certificateService,
                     installationService: container.installationService,
-                    refreshService: container.refreshService,
                     database: container.databaseStack
                 )
                 .navigationDestination(for: AppRouter.Route.self) { route in
@@ -57,13 +56,11 @@ public struct ContentRootView: View {
             HomeView(
                 certificateService: container.certificateService,
                 installationService: container.installationService,
-                refreshService: container.refreshService,
                 database: container.databaseStack
             )
         case .apps:
             MyAppsView(
                 database: container.databaseStack,
-                refreshService: container.refreshService,
                 installationService: container.installationService
             )
         case .settings:

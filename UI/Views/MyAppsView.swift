@@ -10,19 +10,20 @@ import UniformTypeIdentifiers
 // 导航（NAVIGATION_MAP #6–#8）：文字返回 → 首页（真实导航栈回退）；
 // 刷新头整块 → 刷新记录；「全部刷新」触发刷新流程（屏内步骤卡内展示进度）。
 //
-// 真实接线（Wave 6）：
+// 真实接线：
 // - ID 签名安装列表：数据库 InstalledApp 记录中 target == sideloaded 的行，
 //   每行显示名称、版本与证书剩余天数，刷新按钮接单应用刷新。
-// - 刷新头：`AppState.lastRefreshDate` / `lastRefreshErrorCode` 的真实记录；
-//   无记录时保持原 Pending 文案。
-// - 全部刷新：经 RefreshService.refreshAll()，进行中在屏内步骤卡展示，
-//   失败时弹窗显示真实错误说明；刷新后重读列表（证书到期日可能变化）。
-// - 导入：文件选择器选 .ipa，经安装管线以 ID 签名安装；进行中在屏内
-//   步骤卡展示，失败时弹窗显示真实错误说明。
+// - 刷新头（Phase 7 Wave 2）：读刷新历史头（上次刷新 · 方式 ·
+//   时间 · 成败），整块点按进刷新记录；无记录如实显示无记录。
+// - 全部刷新 / 单刷：经刷新中心 ViewModel（出步进卡、管线阶段
+//   推进、完成清卡并更新历史头），失败时弹窗显示真实错误说明；
+//   刷新后重读列表（证书到期日可能变化）。
+// - 导入：文件选择器选 .ipa，经安装管线以 ID 签名安装；进行中
+//   出下载步进卡，失败时弹窗显示真实错误说明。
 // - 更新区：应用更新检测服务尚未落地，保持真实空态，不编造更新。
-// 服务经 init 注入（可选，默认为 nil）；Wave 7 在 ContentRootView
-// 接线依赖注入容器的真实服务。服务未注入时对应按钮禁用并
-// 配门控说明，不做假刷新、不写假步骤。
+// 刷新中心 ViewModel 经 environmentObject 注入；安装服务经 init
+// 注入（可选）。服务未接线时对应按钮禁用并配门控说明，
+// 不做假刷新、不写假步骤。
 
 final class MyAppsViewModel: ObservableObject {
     /// ID 签名安装的应用列表（数据库 InstalledApp 记录，target == sideloaded）。
@@ -48,20 +49,6 @@ final class MyAppsViewModel: ObservableObject {
     /// 刷新头点按 → 刷新记录（真实导航栈跳转）。
     @Published var showHistory: Bool = false
 
-    /// 进行中的步骤流程；nil = 无进行中任务（显示 Pending 空态）。
-    var activeFlow: AppStepCard.Flow? {
-        if isRefreshing { return .refresh }
-        if isImporting { return .download }
-        return nil
-    }
-
-    /// 步骤卡说明文字：进行中的真实状态。
-    var stepNote: String {
-        if isRefreshing { return LS("myapps.refresh.running") }
-        if isImporting { return LS("myapps.import.running") }
-        return LS("stepcard.note.pending")
-    }
-
     /// 加载 ID 签名安装列表。数据库未注入时列表保持空态。
     @MainActor
     func loadApps(database: DatabaseStack?) async {
@@ -74,18 +61,18 @@ final class MyAppsViewModel: ObservableObject {
         }
     }
 
-    /// 刷新全部应用（经刷新服务），完成后重读列表。
+    /// 刷新全部应用（经刷新中心，出步进卡），完成后重读列表。
     @MainActor
     func refreshAll(
-        refreshService: (any RefreshService)?,
+        refreshCenter: RefreshCenterViewModel,
         database: DatabaseStack?,
         appState: AppState
     ) async {
-        guard let refreshService, !isRefreshing else { return }
+        guard refreshCenter.canRefresh, !isRefreshing else { return }
         isRefreshing = true
         refreshError = nil
         do {
-            let result = try await refreshService.refreshAll()
+            let result = try await refreshCenter.refreshAll()
             appState.refreshState = result.failureCount == 0 ? .completed : .failed
             appState.lastRefreshDate = result.finishedAt
             appState.lastRefreshErrorCode = result.failureCount == 0 ? nil : AppError.runtime(reason: "").code
@@ -104,18 +91,18 @@ final class MyAppsViewModel: ObservableObject {
         isRefreshing = false
     }
 
-    /// 刷新单个应用（经刷新服务），完成后重读列表。
+    /// 刷新单个应用（经刷新中心，出步进卡），完成后重读列表。
     @MainActor
     func refreshApp(
         bundleID: String,
-        refreshService: (any RefreshService)?,
+        refreshCenter: RefreshCenterViewModel,
         database: DatabaseStack?,
         appState: AppState
     ) async {
-        guard let refreshService, !refreshingBundleIDs.contains(bundleID) else { return }
+        guard refreshCenter.canRefresh, !refreshingBundleIDs.contains(bundleID) else { return }
         refreshingBundleIDs.insert(bundleID)
         do {
-            let result = try await refreshService.refresh(bundleID: bundleID)
+            let result = try await refreshCenter.refresh(bundleID: bundleID)
             appState.lastRefreshDate = result.finishedAt
             if !result.isSuccess {
                 refreshError = result.errorDescription ?? LS("myapps.refresh.partial.failed")
@@ -130,16 +117,19 @@ final class MyAppsViewModel: ObservableObject {
     }
 
     /// 导入一个 .ipa 文件并以 ID 签名安装，完成后重读列表。
+    /// 进行中出下载步进卡（管线阶段推进），结束清卡。
     @MainActor
     func importIPA(
         fileURL: URL,
         installationService: (any InstallationService)?,
+        refreshCenter: RefreshCenterViewModel,
         database: DatabaseStack?
     ) async {
         guard let installationService, !isImporting else { return }
         isImporting = true
         importError = nil
         defer { isImporting = false }
+        refreshCenter.beginDownloadCard()
         let didStartAccessing = fileURL.startAccessingSecurityScopedResource()
         defer {
             if didStartAccessing { fileURL.stopAccessingSecurityScopedResource() }
@@ -148,8 +138,10 @@ final class MyAppsViewModel: ObservableObject {
             _ = try await installationService.install(
                 InstallationRequest(sourceURL: fileURL, target: .sideloaded)
             )
+            refreshCenter.finishDownloadCard(success: true)
             await loadApps(database: database)
         } catch {
+            refreshCenter.finishDownloadCard(success: false)
             importError = error.localizedDescription
             showImportError = true
         }
@@ -158,43 +150,27 @@ final class MyAppsViewModel: ObservableObject {
 
 struct MyAppsView: View {
     @EnvironmentObject private var appState: AppState
+    @EnvironmentObject private var refreshCenter: RefreshCenterViewModel
     @StateObject private var viewModel = MyAppsViewModel()
     @Environment(\.dismiss) private var dismiss
 
     private let database: DatabaseStack?
-    private let refreshService: (any RefreshService)?
     private let installationService: (any InstallationService)?
 
-    /// 创建我的应用视图。服务均为可选注入（Wave 7 接线真实服务）；
-    /// 未注入时对应按钮禁用并配门控说明，不做假刷新。
+    /// 创建我的应用视图。刷新经刷新中心 ViewModel
+    ///（environmentObject）；安装服务可选注入，未注入时对应按钮
+    /// 禁用并配门控说明，不做假刷新。
     init(
         database: DatabaseStack? = nil,
-        refreshService: (any RefreshService)? = nil,
         installationService: (any InstallationService)? = nil
     ) {
         self.database = database
-        self.refreshService = refreshService
         self.installationService = installationService
     }
 
-    /// 刷新头标题：有真实刷新记录时带上次刷新时间，否则为 Pending 文案。
-    private var refreshHeaderTitle: String {
-        guard let lastRefreshDate = appState.lastRefreshDate else {
-            return LS("myapps.refresh.header.title")
-        }
-        let dateText = lastRefreshDate.formatted(date: .abbreviated, time: .shortened)
-        return LS("myapps.refresh.last.title").replacingOccurrences(of: "%@", with: dateText)
-    }
-
-    /// 刷新头副标题与状态：按上次刷新的真实成败。
-    private var refreshHeaderSubtitle: (text: String, status: AppRefreshHeader.Status) {
-        guard appState.lastRefreshDate != nil else {
-            return (LS("myapps.refresh.header.subtitle"), .unknown)
-        }
-        if appState.lastRefreshErrorCode == nil {
-            return (LS("myapps.refresh.last.success"), .success)
-        }
-        return (LS("myapps.refresh.last.failed"), .failure)
+    /// 刷新头文案：读刷新历史头（上次刷新 · 方式 · 时间 · 成败）。
+    private var refreshHeaderText: (title: String, subtitle: String, status: AppRefreshHeader.Status) {
+        RefreshHistoryText.header(entry: refreshCenter.historyHeader)
     }
 
     var body: some View {
@@ -230,12 +206,12 @@ struct MyAppsView: View {
             ToolbarItem(placement: .navigationBarTrailing) {
                 AppPillButton(
                     title: LS("myapps.refresh.all"),
-                    isEnabled: refreshService != nil,
-                    gateNote: refreshService == nil ? LS("myapps.refresh.gate.note") : nil
+                    isEnabled: refreshCenter.canRefresh,
+                    gateNote: refreshCenter.canRefresh ? nil : LS("myapps.refresh.gate.note")
                 ) {
                     Task {
                         await viewModel.refreshAll(
-                            refreshService: refreshService,
+                            refreshCenter: refreshCenter,
                             database: database,
                             appState: appState
                         )
@@ -245,6 +221,7 @@ struct MyAppsView: View {
         }
         .task {
             await viewModel.loadApps(database: database)
+            await refreshCenter.reloadHistory()
         }
         .fileImporter(
             isPresented: $viewModel.showImporter,
@@ -258,6 +235,7 @@ struct MyAppsView: View {
                     await viewModel.importIPA(
                         fileURL: url,
                         installationService: installationService,
+                        refreshCenter: refreshCenter,
                         database: database
                     )
                 }
@@ -282,9 +260,9 @@ struct MyAppsView: View {
 
     private var refreshHeader: some View {
         AppRefreshHeader(
-            title: refreshHeaderTitle,
-            subtitle: refreshHeaderSubtitle.text,
-            status: refreshHeaderSubtitle.status
+            title: refreshHeaderText.title,
+            subtitle: refreshHeaderText.subtitle,
+            status: refreshHeaderText.status
         ) {
             viewModel.showHistory = true
         }
@@ -293,26 +271,12 @@ struct MyAppsView: View {
         }
     }
 
-    // MARK: - 步骤卡（无进行中任务时为 Pending 空态；无流程切换 chip）
+    // MARK: - 步骤卡（单卡一任务；空闲隐藏，finish 后清卡）
 
     @ViewBuilder
     private var stepCardSection: some View {
-        if let flow = viewModel.activeFlow {
-            // 步骤进度来自真实任务的进行状态；管线分步进度由任务管理器
-            // 驱动，视图层不直接持有任务管理器（见 Wave 6 报告），
-            // 此处只展示“进行中”的真实状态，不编造当前步骤。
-            AppStepCard(
-                flow: flow,
-                currentStepIndex: nil,
-                failedStepIndex: nil,
-                note: viewModel.stepNote
-            )
-        } else {
-            AppEmptyState(
-                title: LS("myapps.stepcard.empty.title"),
-                detail: LS("myapps.stepcard.empty.detail"),
-                featureRef: "FEATURE_INVENTORY §2 · 单步进卡片（每任务一张嵌入式进度卡）"
-            )
+        if let stepCard = refreshCenter.stepCard {
+            AppStepCard(state: stepCard)
         }
     }
 
@@ -335,12 +299,12 @@ struct MyAppsView: View {
                         name: app.name,
                         subtitle: signedAppSubtitle(for: app),
                         isRefreshing: viewModel.refreshingBundleIDs.contains(app.id),
-                        isRefreshDisabled: refreshService == nil || viewModel.isRefreshing
+                        isRefreshDisabled: !refreshCenter.canRefresh || viewModel.isRefreshing
                     ) {
                         Task {
                             await viewModel.refreshApp(
                                 bundleID: app.id,
-                                refreshService: refreshService,
+                                refreshCenter: refreshCenter,
                                 database: database,
                                 appState: appState
                             )

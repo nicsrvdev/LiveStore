@@ -11,61 +11,13 @@ import SwiftUI
 // 全应用只用一种步骤卡；同一时间只显示一张卡（单任务）。
 // 步骤卡上无取消按钮（原型没有；如需取消，需新增设计并登记）。
 //
-// 流程定义（静态步骤表，来自原型 §5.3；流程切换 chip 是演示工具，
-// Phase 1 已删除——真实流程由业务状态驱动，不由用户手动切换）：
-//  - refresh  刷新：7 步
-//  - download 下载：4 步
-//  - direct   直连刷新：4 步
-//  - cellular 蜂窝刷新：6 步
-// 接线点（Phase 2+）：Refresh 步骤状态机驱动 flow / currentStepIndex /
-// failedStepIndex；说明文字由当前步派生。
+// Phase 7 Wave 2：直接吃步进卡模型 StepProgressState——步序以模型
+// 为准（下载 4 步 / Wi-Fi·直连刷新 4 步 / 跳转刷新 6 步，开关步
+// 只在真的会开关数据时出现），废弃 Phase 1 的静态 7 步表。
+// 管线阶段经 advance(stage:) 推进 currentIndex；说明文字由
+// 当前步派生，不由调用方编造。
 
 struct AppStepCard: View {
-    enum Flow: Equatable {
-        case refresh
-        case download
-        case direct
-        case cellular
-
-        /// 静态步骤表（原型 §5.3）。
-        var steps: [String] {
-            switch self {
-            case .refresh:
-                return [
-                    LS("step.refresh.prepare"), LS("step.refresh.network"),
-                    LS("step.refresh.download"), LS("step.refresh.sign"),
-                    LS("step.refresh.install"), LS("step.refresh.verify"),
-                    LS("step.refresh.done"),
-                ]
-            case .download:
-                return [
-                    LS("step.download.prepare"), LS("step.download.download"),
-                    LS("step.download.sign"), LS("step.download.install"),
-                ]
-            case .direct:
-                return [
-                    LS("step.direct.prepare"), LS("step.direct.fetchProfile"),
-                    LS("step.direct.injectProfile"), LS("step.direct.done"),
-                ]
-            case .cellular:
-                return [
-                    LS("step.cellular.prepare"), LS("step.cellular.fetchProfile"),
-                    LS("step.cellular.dataOff"), LS("step.cellular.injectProfile"),
-                    LS("step.cellular.dataOn"), LS("step.cellular.done"),
-                ]
-            }
-        }
-
-        var title: String {
-            switch self {
-            case .refresh: return LS("stepcard.title.refresh")
-            case .download: return LS("stepcard.title.download")
-            case .direct: return LS("stepcard.title.direct")
-            case .cellular: return LS("stepcard.title.cellular")
-            }
-        }
-    }
-
     enum StepState {
         case done
         case current
@@ -73,47 +25,67 @@ struct AppStepCard: View {
         case failed
     }
 
-    let flow: Flow
-    /// 当前步下标（0-based）；nil 表示尚未开始。
-    let currentStepIndex: Int?
-    /// 失败步下标（nil 表示未失败）；失败步之后的步骤全部变灰（todo）。
-    let failedStepIndex: Int?
-    let note: String
+    let state: StepProgressState
 
-    init(flow: Flow, currentStepIndex: Int?, failedStepIndex: Int? = nil, note: String) {
-        self.flow = flow
-        self.currentStepIndex = currentStepIndex
-        self.failedStepIndex = failedStepIndex
-        self.note = note
+    init(state: StepProgressState) {
+        self.state = state
     }
 
-    private func state(for index: Int) -> StepState {
-        if let failedStepIndex, index == failedStepIndex { return .failed }
-        if let failedStepIndex, index > failedStepIndex { return .todo }
-        if let currentStepIndex {
-            if index < currentStepIndex { return .done }
-            if index == currentStepIndex { return .current }
-            return .todo
+    /// 卡标题（按步序种类）。
+    private var title: String {
+        switch state.kind {
+        case .download: return LS("stepcard.title.download")
+        case .refreshWiFi: return LS("stepcard.title.refresh")
+        case .refreshDirect: return LS("stepcard.title.direct")
+        case .refreshJumps: return LS("stepcard.title.cellular")
         }
+    }
+
+    /// 步骤标题（模型 titleKey 本地化）。
+    private var stepTitles: [String] {
+        state.kind.steps.map { LS($0.titleKey) }
+    }
+
+    /// 说明文字：当前步 / 失败步 / 已完成，由模型状态派生。
+    private var note: String {
+        if state.isFailed {
+            let step = stepTitles[min(state.currentIndex, stepTitles.count - 1)]
+            return LS("stepcard.note.failed").replacingOccurrences(of: "%@", with: step)
+        }
+        if state.isFinished {
+            return LS("stepcard.note.finished")
+        }
+        let step = stepTitles[min(state.currentIndex, stepTitles.count - 1)]
+        return LS("stepcard.note.running").replacingOccurrences(of: "%@", with: step)
+    }
+
+    private func stepState(for index: Int) -> StepState {
+        if state.isFailed {
+            if index == state.currentIndex { return .failed }
+            return index < state.currentIndex ? .done : .todo
+        }
+        if state.isFinished { return .done }
+        if index < state.currentIndex { return .done }
+        if index == state.currentIndex { return .current }
         return .todo
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text(flow.title)
+            Text(title)
                 .font(.system(size: 15, weight: .bold))
                 .foregroundStyle(AppColors.label)
             HStack(alignment: .top, spacing: 0) {
-                ForEach(Array(flow.steps.enumerated()), id: \.offset) { index, step in
+                ForEach(Array(stepTitles.enumerated()), id: \.offset) { index, step in
                     stepColumn(index: index, title: step)
-                    if index < flow.steps.count - 1 {
+                    if index < stepTitles.count - 1 {
                         stepLine(after: index)
                     }
                 }
             }
             Text(note)
                 .font(AppFont.small())
-                .foregroundStyle(failedStepIndex == nil ? AppColors.secondaryLabel : AppColors.danger)
+                .foregroundStyle(state.isFailed ? AppColors.danger : AppColors.secondaryLabel)
         }
         .padding(.init(top: 14, leading: 14, bottom: 12, trailing: 14))
         .background(AppColors.groupBackground)
@@ -123,13 +95,13 @@ struct AppStepCard: View {
 
     @ViewBuilder
     private func stepColumn(index: Int, title: String) -> some View {
-        let stepState = state(for: index)
+        let current = stepState(for: index)
         VStack(spacing: 4) {
-            stepDot(state: stepState)
+            stepDot(state: current)
             Text(title)
                 .font(AppFont.stepLabel())
-                .fontWeight(stepState == .current || stepState == .failed ? .bold : .regular)
-                .foregroundStyle(stepLabelColor(state: stepState))
+                .fontWeight(current == .current || current == .failed ? .bold : .regular)
+                .foregroundStyle(stepLabelColor(state: current))
                 .multilineTextAlignment(.center)
                 .lineLimit(2)
         }
@@ -145,7 +117,6 @@ struct AppStepCard: View {
                 Circle()
                     .fill(Color.white)
                     .overlay(Circle().stroke(AppColors.accent, lineWidth: 2))
-                    .shadow(color: AppColors.accent.opacity(0.25), radius: 0)
                     .overlay(Circle().stroke(AppColors.accent.opacity(0.25), lineWidth: 3))
             case .todo:
                 Circle().fill(Color(.systemGray4))
@@ -157,12 +128,14 @@ struct AppStepCard: View {
     }
 
     private func stepLine(after index: Int) -> some View {
-        let nextState = state(for: index + 1)
         let color: Color
-        switch state(for: index) {
-        case .failed: color = AppColors.danger
-        case .done, .current: color = nextState == .todo && state(for: index) == .current ? Color(.systemGray4) : AppColors.accent
-        case .todo: color = Color(.systemGray4)
+        switch stepState(for: index) {
+        case .failed:
+            color = AppColors.danger
+        case .done:
+            color = AppColors.accent
+        case .current, .todo:
+            color = Color(.systemGray4)
         }
         return Rectangle()
             .fill(color)

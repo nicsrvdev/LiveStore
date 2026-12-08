@@ -60,6 +60,10 @@ enum AppColors {
     /// 证书横幅橙底 rgba(255,149,0,.16)，字 #b25f00 / 深色 #ffb340
     static let certBannerBackground = warning.opacity(0.16)
     static let certBannerText = Color(red: 0.698, green: 0.373, blue: 0.0)
+    /// 证书横幅红底 rgba(255,59,48,.14)，字 #c81e1e / 深色 #ff6961
+    ///（已过期变体，Phase 7 Wave 2 按危险色补齐）
+    static let certBannerExpiredBackground = danger.opacity(0.14)
+    static let certBannerExpiredText = Color(red: 0.784, green: 0.118, blue: 0.118)
     /// 安装说明条底 rgba(0,122,255,.09)（深浅同）
     static let installNoteBackground = accent.opacity(0.09)
     /// 添加源按钮：边框 rgba(0,122,255,.5)，底 rgba(0,122,255,.07)

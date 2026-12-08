@@ -77,11 +77,17 @@ final class InstallViewModel: ObservableObject {
         }
     }
 
-    /// 经安装管线安装一个 IPA（ID 签名安装）。
+    /// 经安装管线安装一个 IPA（ID 签名安装）。进行中出下载
+    /// 步进卡（管线阶段推进），结束清卡。
     @MainActor
-    func install(from sourceURL: URL, installationService: (any InstallationService)?) async {
+    func install(
+        from sourceURL: URL,
+        installationService: (any InstallationService)?,
+        refreshCenter: RefreshCenterViewModel
+    ) async {
         guard let installationService, phase != .running else { return }
         phase = .running
+        refreshCenter.beginDownloadCard()
         let didStartAccessing = sourceURL.isFileURL ? sourceURL.startAccessingSecurityScopedResource() : false
         defer {
             if didStartAccessing { sourceURL.stopAccessingSecurityScopedResource() }
@@ -90,8 +96,10 @@ final class InstallViewModel: ObservableObject {
             let record = try await installationService.install(
                 InstallationRequest(sourceURL: sourceURL, target: .sideloaded)
             )
+            refreshCenter.finishDownloadCard(success: true)
             phase = .succeeded(record)
         } catch {
+            refreshCenter.finishDownloadCard(success: false)
             phase = .failed(error.localizedDescription)
         }
     }
@@ -127,6 +135,7 @@ final class InstallViewModel: ObservableObject {
 }
 
 struct InstallView: View {
+    @EnvironmentObject private var refreshCenter: RefreshCenterViewModel
     @StateObject private var viewModel = InstallViewModel()
     @Environment(\.dismiss) private var dismiss
 
@@ -189,6 +198,10 @@ struct InstallView: View {
                         .padding(.top, 12)
                     }
                 }
+                if let stepCard = refreshCenter.stepCard, stepCard.kind == .download {
+                    AppStepCard(state: stepCard)
+                        .padding(.top, 12)
+                }
                 resultSection
                 AppFootnote(LS("install.footnote"))
             }
@@ -205,7 +218,7 @@ struct InstallView: View {
             case .success(let urls):
                 guard let url = urls.first else { return }
                 Task {
-                    await viewModel.install(from: url, installationService: installationService)
+                    await viewModel.install(from: url, installationService: installationService, refreshCenter: refreshCenter)
                 }
             case .failure(let error):
                 viewModel.phase = .failed(error.localizedDescription)
@@ -246,7 +259,7 @@ struct InstallView: View {
                         return
                     }
                     Task {
-                        await viewModel.install(from: url, installationService: installationService)
+                        await viewModel.install(from: url, installationService: installationService, refreshCenter: refreshCenter)
                     }
                 }
                 Button(LS("common.cancel"), role: .cancel) {}
