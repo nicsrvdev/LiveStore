@@ -40,6 +40,9 @@ public struct LiveStoreApp: App {
                     // 数据库版本步骤（记录版本账本），再建运行时目录；失败只记
                     // 日志不阻塞启动，下次启动重试。必须在启动入口分支之前跑。
                     await container.startupInitializer.run()
+                    // 启动完成发布一次小组件快照（批次 2）：扩展
+                    // 读 App Group 共享容器，失败只记日志不阻断。
+                    container.publishWidgetData()
                     // 启动入口分支：上一次退出前记录的 `selected` Guest
                     // （经典单任务重启动路径）。无记录时静默跳过；失败时
                     // 错误可见地记进 `AppState.lastLaunchError`。

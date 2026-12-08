@@ -52,7 +52,10 @@ public final class WidgetDataPublisher: @unchecked Sendable {
     public func publish() async throws -> WidgetDataSnapshot {
         guard let containerURL = containerURLProvider() else {
             throw AppError.storage(
-                reason: "App Group 容器不可用（\(WidgetDataStore.appGroupIdentifier)），小组件数据未发布。"
+                reason: LocalizedText.string(
+                    "widget.error.publishContainerUnavailable",
+                    WidgetDataStore.appGroupIdentifier
+                )
             )
         }
         let records = try await recordsProvider()

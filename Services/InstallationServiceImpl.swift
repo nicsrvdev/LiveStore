@@ -52,6 +52,10 @@ public actor InstallationServiceImpl: InstallationService {
     /// AppState.downloadProgressByTask 供首页细线/圆圈读取。
     private var downloadProgressHandler: (@Sendable (UUID, Double?) async -> Void)?
 
+    /// 安装完成回调（批次 2 Widget 发布接线）：整条管线成功落盘
+    /// 记录后调用一次，DI 接到小组件数据发布；失败 / 取消不调用。
+    private var installCompletionHandler: (@Sendable () async -> Void)?
+
     /// 是否已有一次安装正在进行中（`install(_:)` 单飞守卫，见 `install(_:)`）。
     private var installInFlight = false
     /// 当前管线（`install(_:)` 或分步驱动）的任务标识。
@@ -132,6 +136,13 @@ public actor InstallationServiceImpl: InstallationService {
         _ handler: (@Sendable (UUID, Double?) async -> Void)?
     ) {
         downloadProgressHandler = handler
+    }
+
+    /// 设置安装完成回调（管线成功一次调用一次；小组件发布用）。
+    public func setInstallCompletionHandler(
+        _ handler: (@Sendable () async -> Void)?
+    ) {
+        installCompletionHandler = handler
     }
 
     private func emitStage(_ stage: String) async {
@@ -229,6 +240,7 @@ public actor InstallationServiceImpl: InstallationService {
             await taskManager.setSuccess(id: task.id)
             await emitStage("finishing")
             await downloadProgressHandler?(task.id, nil)
+            await installCompletionHandler?()
             return record
         } catch {
             await downloadProgressHandler?(task.id, nil)

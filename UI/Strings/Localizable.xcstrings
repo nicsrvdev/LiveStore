@@ -14001,6 +14001,22 @@
         }
       }
     },
+    "widget.error.publishContainerUnavailable": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The App Group container is unavailable (%1$@); widget data was not published."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "App Group 容器不可用（%1$@），小组件数据未发布。"
+          }
+        }
+      }
+    },
     "widget.expiresIn.label": {
       "localizations": {
         "en": {

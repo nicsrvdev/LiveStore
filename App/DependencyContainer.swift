@@ -143,6 +143,29 @@ public final class DependencyContainer: ObservableObject {
     /// AppDelegate handlerFor 分发；confirm/handle 同一实例）。
     public let legacyIntentHandlers: LegacyIntentHandlers
 
+    /// 小组件数据发布侧（批次 2）：数据库不可用时为 nil（无记录
+    /// 可发，不假装发布）；启动完成 / 刷新批次完成 / 安装完成时
+    /// 经 `publishWidgetData()` 发布，失败只记日志不阻断主流程。
+    public let widgetDataPublisher: WidgetDataPublisher?
+
+    /// 发布一次小组件快照（启动 / 刷新完成 / 安装后统一挂点）。
+    /// 异步执行不阻塞调用方；发布失败记日志，小组件保留上一份
+    /// 快照（读取侧按 lastUpdated 如实呈现新旧）。
+    public func publishWidgetData() {
+        guard let widgetDataPublisher else { return }
+        let logger = logger
+        Task {
+            do {
+                try await widgetDataPublisher.publish()
+            } catch {
+                logger.error(
+                    "小组件数据发布失败：\(error.localizedDescription)",
+                    category: .core
+                )
+            }
+        }
+    }
+
     /// 默认组装：真实实现。
     ///
     /// 尚未接线的部分（诚实说明，不填占位）：
@@ -177,6 +200,23 @@ public final class DependencyContainer: ObservableObject {
             databaseStack = nil
         }
         let migrationRunner = databaseStack.map { MigrationRunner(stack: $0) }
+        let widgetDataPublisher = databaseStack.map {
+            WidgetDataPublisher(database: $0)
+        }
+        // 统一发布挂点（批次 2）：刷新批次完成（成功与否都发，
+        // 到期日以库里为准）与安装完成各发布一次，不逐应用发布。
+        // 闭包只捕获 publisher 与 logger，不回指容器，不成环。
+        let publishWidgetData: @Sendable () async -> Void = {
+            guard let widgetDataPublisher else { return }
+            do {
+                try await widgetDataPublisher.publish()
+            } catch {
+                logger.error(
+                    "小组件数据发布失败：\(error.localizedDescription)",
+                    category: .core
+                )
+            }
+        }
 
         // 网络图（Phase 4，D-17）：回环 Provider → 健康检查 → 管理器 →
         // 网络中心 Store → 回环配置 ViewModel。端点一律从 Configuration 读。
@@ -314,6 +354,7 @@ public final class DependencyContainer: ObservableObject {
                     await renewalNotifications.handleBatchCompletion(
                         summary: summary, method: method
                     )
+                    await publishWidgetData()
                 }
             }
         }
@@ -370,6 +411,9 @@ public final class DependencyContainer: ObservableObject {
         }
         if let installationServiceImpl {
             Task {
+                await installationServiceImpl.setInstallCompletionHandler {
+                    await publishWidgetData()
+                }
                 await installationServiceImpl.setStageHandler(stageHandler)
                 await installationServiceImpl.setDownloadProgressHandler { taskID, progress in
                     await MainActor.run {
@@ -516,7 +560,8 @@ public final class DependencyContainer: ObservableObject {
             settingsDetailViewModel: settingsDetailViewModel,
             sourceManagerStore: sourceManagerStore,
             sourceManagerViewModel: sourceManagerViewModel,
-            legacyIntentHandlers: legacyIntentHandlers
+            legacyIntentHandlers: legacyIntentHandlers,
+            widgetDataPublisher: widgetDataPublisher
         )
     }
 
@@ -563,7 +608,8 @@ public final class DependencyContainer: ObservableObject {
         settingsDetailViewModel: SettingsDetailViewModel,
         sourceManagerStore: SourceManagerStoreImpl,
         sourceManagerViewModel: SourceManagerViewModel,
-        legacyIntentHandlers: LegacyIntentHandlers
+        legacyIntentHandlers: LegacyIntentHandlers,
+        widgetDataPublisher: WidgetDataPublisher? = nil
     ) {
         self.appState = appState
         self.eventBus = eventBus
@@ -608,6 +654,7 @@ public final class DependencyContainer: ObservableObject {
         self.sourceManagerStore = sourceManagerStore
         self.sourceManagerViewModel = sourceManagerViewModel
         self.legacyIntentHandlers = legacyIntentHandlers
+        self.widgetDataPublisher = widgetDataPublisher
     }
 }
 
