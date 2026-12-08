@@ -62,13 +62,20 @@ final class RuntimeTests: XCTestCase {
         dontSign: Bool = false,
         multitaskSpecified: Int = 0,
         classicMode: Bool = false,
-        classicModeCache: [String: Any]? = nil
+        classicModeCache: [String: Any]? = nil,
+        urlSchemes: [String] = []
     ) throws -> (bundlePath: URL, containerDir: URL) {
         let root = shared ? paths.lcGroupBundlePath : paths.bundlePath
         let bundlePath = root.appendingPathComponent("Guest.app", isDirectory: true)
+        var infoPlist: [String: Any] = [
+            "CFBundleIdentifier": bundleID, "CFBundleDisplayName": displayName,
+            "CFBundleShortVersionString": "1.2.3",
+        ]
+        if !urlSchemes.isEmpty {
+            infoPlist["CFBundleURLTypes"] = [["CFBundleURLSchemes": urlSchemes]]
+        }
         try writePlist(
-            ["CFBundleIdentifier": bundleID, "CFBundleDisplayName": displayName,
-             "CFBundleShortVersionString": "1.2.3"],
+            infoPlist,
             to: bundlePath.appendingPathComponent("Info.plist")
         )
         var appInfo: [String: Any] = [
@@ -166,6 +173,20 @@ final class RuntimeTests: XCTestCase {
         let bundlePath = paths.bundlePath.appendingPathComponent("Broken.app", isDirectory: true)
         try FileManager.default.createDirectory(at: bundlePath, withIntermediateDirectories: true)
         XCTAssertNil(GuestAppRecord.load(bundlePath: bundlePath, isShared: false, paths: paths))
+    }
+
+    func testGuestRecordLoadParsesURLSchemes() throws {
+        let (bundlePath, _) = try makeGuest(urlSchemes: ["stikjit", "example"])
+        let record = GuestAppRecord.load(bundlePath: bundlePath, isShared: false, paths: paths)
+        let loaded = try XCTUnwrap(record)
+        XCTAssertEqual(loaded.urlSchemes, ["stikjit", "example"])
+    }
+
+    func testGuestRecordLoadDefaultsURLSchemesEmpty() throws {
+        let (bundlePath, _) = try makeGuest()
+        let record = GuestAppRecord.load(bundlePath: bundlePath, isShared: false, paths: paths)
+        let loaded = try XCTUnwrap(record)
+        XCTAssertEqual(loaded.urlSchemes, [])
     }
 
     func testScanAllFindsPrivateAndSharedGuests() throws {

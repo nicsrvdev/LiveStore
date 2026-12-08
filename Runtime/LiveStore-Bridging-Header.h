@@ -5,9 +5,14 @@
 //（容器锁、经典重启动、证书密码 presence 检查）。Wave L L2 桥接多任务
 // 引擎：`LCMultitaskLauncher.h`（LiveProcess 扩展查找）与
 // `AppSceneViewController.h`（扩展请求 + 场景宿主，窗口宿主随 L3 /
-// Phase 7 落地）。
+// Phase 7 落地）。Wave L L3 桥接客人模型与 Mach-O 工具：`LCAppInfo.h`
+//（客人模型、图标、patch + 签名）与 `LCMachOUtils.h`
+//（`checkCodeSignature` / `LCPatchAppBundleFixupARM64eSlice`，供 Swift
+// 侧 `signTweaks` 用）。
 #import "JITCheck.h"
 #import "LCBootstrap.h"
 #import "LCSharedUtils.h"
 #import "LCMultitaskLauncher.h"
 #import "AppSceneViewController.h"
+#import "LCAppInfo.h"
+#import "LCMachOUtils.h"

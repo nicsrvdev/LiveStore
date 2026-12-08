@@ -181,6 +181,10 @@ public struct GuestAppRecord: Sendable, Equatable, Identifiable {
     public var containers: [GuestContainerRecord]
     /// JavaScript run after JIT is enabled, if any.
     public var jitLaunchScriptJs: String?
+    /// URL schemes the guest handles (`CFBundleURLTypes` in
+    /// `Info.plist`; base `LCAppInfo.urlSchemes`). Used by the JIT LC
+    /// flow (L3) to find the StikDebug / StosDebug tool guest.
+    public var urlSchemes: [String]
     /// Last launch date.
     public var lastLaunched: Date?
     /// Installation date.
@@ -207,6 +211,7 @@ public struct GuestAppRecord: Sendable, Equatable, Identifiable {
         dataUUID: String? = nil,
         containers: [GuestContainerRecord] = [],
         jitLaunchScriptJs: String? = nil,
+        urlSchemes: [String] = [],
         lastLaunched: Date? = nil,
         installationDate: Date? = nil,
         remark: String? = nil
@@ -229,6 +234,7 @@ public struct GuestAppRecord: Sendable, Equatable, Identifiable {
         self.dataUUID = dataUUID
         self.containers = containers
         self.jitLaunchScriptJs = jitLaunchScriptJs
+        self.urlSchemes = urlSchemes
         self.lastLaunched = lastLaunched
         self.installationDate = installationDate
         self.remark = remark
@@ -319,6 +325,12 @@ public struct GuestAppRecord: Sendable, Equatable, Identifiable {
             dataUUID: dataUUID,
             containers: containers,
             jitLaunchScriptJs: appInfo["jitLaunchScriptJs"] as? String,
+            urlSchemes: {
+                // Base `LCAppInfo.urlSchemes`: every scheme in every
+                // `CFBundleURLTypes` entry, in order.
+                guard let urlTypes = infoPlist["CFBundleURLTypes"] as? [[String: Any]] else { return [] }
+                return urlTypes.flatMap { $0["CFBundleURLSchemes"] as? [String] ?? [] }
+            }(),
             lastLaunched: appInfo["lastLaunched"] as? Date,
             installationDate: appInfo["installationDate"] as? Date,
             remark: appInfo["remark"] as? String

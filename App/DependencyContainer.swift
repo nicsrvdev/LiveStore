@@ -115,6 +115,13 @@ public final class DependencyContainer: ObservableObject {
             certificateService: certificateService,
             adapter: sideSignAdapter
         )
+        // Wave L (L3): the ObjC guest model (`LCAppInfo`) signs through
+        // this bridge — it forwards to the Phase 2 SPI with the active
+        // certificate, never touching plaintext certificate data (D-10).
+        GuestSigningBridge.shared = GuestSigningBridge(
+            adapter: sideSignAdapter,
+            certificateService: certificateService
+        )
         let ipaService: any IPAService = IPAServiceImpl()
         let installationService: (any InstallationService)? = databaseStack.map { stack in
             InstallationServiceImpl(

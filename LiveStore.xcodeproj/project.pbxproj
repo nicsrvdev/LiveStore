@@ -517,6 +517,7 @@
 					"$(SRCROOT)/Runtime/LaunchCore/Tweaks",
 					"$(SRCROOT)/Runtime/MultitaskSupport",
 					"$(SRCROOT)/Runtime/TweakLoader",
+					"$(SRCROOT)/Runtime/GuestModel",
 					"$(SRCROOT)/litehook/external/include",
 					"$(SRCROOT)/litehook/src",
 				);
@@ -562,6 +563,7 @@
 					"$(SRCROOT)/Runtime/LaunchCore/Tweaks",
 					"$(SRCROOT)/Runtime/MultitaskSupport",
 					"$(SRCROOT)/Runtime/TweakLoader",
+					"$(SRCROOT)/Runtime/GuestModel",
 					"$(SRCROOT)/litehook/external/include",
 					"$(SRCROOT)/litehook/src",
 				);
