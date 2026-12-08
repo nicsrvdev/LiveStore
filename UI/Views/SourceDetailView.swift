@@ -7,6 +7,7 @@ import SwiftUI
 // 源内安装按钮）、新闻条目。安装经 ViewModel 走 D-11 判定，
 // needsChoice 时本页呈现选择 sheet（与 SourcesView 同一
 // pendingInstallChoice 状态，任一页呈现即可）。
+// 批次 3 P10：应用行主体点按进 SourceAppDetailView。
 
 struct SourceDetailView: View {
     let sourceID: String
@@ -157,28 +158,43 @@ struct SourceDetailView: View {
         let latest = app.versions.first
         let installing = viewModel.installingBundleIdentifiers.contains(app.bundleIdentifier)
         return HStack(spacing: 10) {
-            appIcon(app)
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 6) {
-                    Text(app.name)
-                        .font(AppFont.body())
-                        .foregroundStyle(AppColors.label)
-                        .lineLimit(1)
-                    if update != nil {
-                        Text(LS("sources.detail.update.badge"))
-                            .font(AppFont.tiny())
-                            .foregroundStyle(.white)
-                            .padding(.init(top: 1, leading: 6, bottom: 1, trailing: 6))
-                            .background(AppColors.danger)
-                            .clipShape(Capsule())
+            // 行主体点按进应用详情；安装按钮独立于链接之外，
+            // 避免嵌套按钮与导航手势互相吞没。
+            NavigationLink(destination: SourceAppDetailView(
+                sourceID: sourceID,
+                bundleIdentifier: app.bundleIdentifier
+            )) {
+                HStack(spacing: 10) {
+                    appIcon(app)
+                    VStack(alignment: .leading, spacing: 2) {
+                        HStack(spacing: 6) {
+                            Text(app.name)
+                                .font(AppFont.body())
+                                .foregroundStyle(AppColors.label)
+                                .lineLimit(1)
+                            if update != nil {
+                                Text(LS("sources.detail.update.badge"))
+                                    .font(AppFont.tiny())
+                                    .foregroundStyle(.white)
+                                    .padding(.init(top: 1, leading: 6, bottom: 1, trailing: 6))
+                                    .background(AppColors.danger)
+                                    .clipShape(Capsule())
+                            }
+                        }
+                        Text(appSubtitle(app, latest: latest, update: update))
+                            .font(AppFont.small())
+                            .foregroundStyle(AppColors.secondaryLabel)
+                            .lineLimit(2)
+                            .multilineTextAlignment(.leading)
                     }
+                    Spacer()
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(AppColors.tertiaryLabel)
                 }
-                Text(appSubtitle(app, latest: latest, update: update))
-                    .font(AppFont.small())
-                    .foregroundStyle(AppColors.secondaryLabel)
-                    .lineLimit(2)
+                .contentShape(Rectangle())
             }
-            Spacer()
+            .buttonStyle(.plain)
             if latest == nil {
                 Text(LS("sources.detail.noVersion"))
                     .font(AppFont.small())

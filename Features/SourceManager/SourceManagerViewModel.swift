@@ -48,6 +48,19 @@ public final class SourceManagerViewModel: ObservableObject {
         store.records.first { $0.id == sourceID }
     }
 
+    /// 源内单个应用（应用详情页实时取行；源刷新或应用被
+    /// 源移除后返回最新行 / nil，详情页据此诚实空态）。
+    public func app(sourceID: String, bundleIdentifier: String) -> SourceApp? {
+        record(sourceID: sourceID)?.apps.first {
+            $0.bundleIdentifier == bundleIdentifier
+        }
+    }
+
+    /// 该应用是否正在安装（源行 / 详情页进度态共用判定）。
+    public func isInstalling(bundleIdentifier: String) -> Bool {
+        installingBundleIdentifiers.contains(bundleIdentifier)
+    }
+
     public func update(forBundleIdentifier bundleIdentifier: String) -> SourceAppUpdate? {
         store.update(forBundleIdentifier: bundleIdentifier)
     }
