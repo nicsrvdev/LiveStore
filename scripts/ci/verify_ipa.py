@@ -27,6 +27,8 @@ from pathlib import Path
 
 EXPECTED_BUNDLE_ID = "com.livestore.app"
 EXPECTED_EXTENSION_ID = "com.livestore.app.LiveProcess"
+EXPECTED_WIDGET_ID = "com.livestore.app.LiveStoreWidget"
+EXPECTED_WIDGET_EXTENSION_POINT = "com.apple.widgetkit-extension"
 EXPECTED_MIN_OS = "17.5"
 CPU_TYPE_ARM64 = 0x0100000C
 PLATFORM_IOS = 2
@@ -38,6 +40,9 @@ REQUIRED_PATHS = [
     "Payload/LiveStore.app/Assets.car",
     "Payload/LiveStore.app/PlugIns/LiveProcess.appex/Info.plist",
     "Payload/LiveStore.app/PlugIns/LiveProcess.appex/LiveProcess",
+    "Payload/LiveStore.app/PlugIns/LiveStoreWidget.appex/Info.plist",
+    "Payload/LiveStore.app/PlugIns/LiveStoreWidget.appex/LiveStoreWidget",
+    "Payload/LiveStore.app/PlugIns/LiveStoreWidget.appex/Assets.car",
     "Payload/LiveStore.app/Frameworks/TweakLoader.dylib",
     "Payload/LiveStore.app/Frameworks/CydiaSubstrate.framework/Info.plist",
     "Payload/LiveStore.app/Frameworks/CydiaSubstrate.framework/CydiaSubstrate",
@@ -200,6 +205,7 @@ def main() -> int:
     parser.add_argument("--expected-build", default="")
     parser.add_argument("--app-entitlements", type=Path)
     parser.add_argument("--extension-entitlements", type=Path)
+    parser.add_argument("--widget-entitlements", type=Path)
     parser.add_argument("--require-appintents", action="store_true",
                         help="fail when Metadata.appintents is absent (source defines AppIntent entities)")
     args = parser.parse_args()
@@ -281,6 +287,9 @@ def main() -> int:
         extension_info = load_plist_from_zip(
             ipa, "Payload/LiveStore.app/PlugIns/LiveProcess.appex/Info.plist") \
             if "Payload/LiveStore.app/PlugIns/LiveProcess.appex/Info.plist" in name_set else {}
+        widget_info = load_plist_from_zip(
+            ipa, "Payload/LiveStore.app/PlugIns/LiveStoreWidget.appex/Info.plist") \
+            if "Payload/LiveStore.app/PlugIns/LiveStoreWidget.appex/Info.plist" in name_set else {}
 
         report["app"] = {
             key: app_info.get(key)
@@ -292,10 +301,37 @@ def main() -> int:
             for key in ("CFBundleIdentifier", "CFBundleShortVersionString", "CFBundleVersion",
                         "CFBundleExecutable", "MinimumOSVersion")
         }
+        report["widget"] = {
+            key: widget_info.get(key)
+            for key in ("CFBundleIdentifier", "CFBundleShortVersionString", "CFBundleVersion",
+                        "CFBundleExecutable", "MinimumOSVersion")
+        }
+        report["widget"]["NSExtensionPointIdentifier"] = (
+            (widget_info.get("NSExtension") or {}).get("NSExtensionPointIdentifier"))
         require(app_info.get("CFBundleIdentifier") == EXPECTED_BUNDLE_ID,
                 f"app bundle id is {app_info.get('CFBundleIdentifier')!r}")
         require(extension_info.get("CFBundleIdentifier") == EXPECTED_EXTENSION_ID,
                 f"extension bundle id is {extension_info.get('CFBundleIdentifier')!r}")
+        require(widget_info.get("CFBundleIdentifier") == EXPECTED_WIDGET_ID,
+                f"widget bundle id is {widget_info.get('CFBundleIdentifier')!r}")
+        require(widget_info.get("CFBundleShortVersionString") == args.expected_version,
+                f"widget version is {widget_info.get('CFBundleShortVersionString')!r}, "
+                f"expected {args.expected_version!r}")
+        require(widget_info.get("CFBundleShortVersionString")
+                == app_info.get("CFBundleShortVersionString"),
+                f"widget version {widget_info.get('CFBundleShortVersionString')!r} "
+                f"does not match app version {app_info.get('CFBundleShortVersionString')!r}")
+        require(str(widget_info.get("CFBundleVersion")) == str(app_info.get("CFBundleVersion")),
+                f"widget build {widget_info.get('CFBundleVersion')!r} "
+                f"does not match app build {app_info.get('CFBundleVersion')!r}")
+        require(str(widget_info.get("MinimumOSVersion")) == EXPECTED_MIN_OS,
+                f"widget MinimumOSVersion is {widget_info.get('MinimumOSVersion')!r}, "
+                f"expected {EXPECTED_MIN_OS}")
+        require((widget_info.get("NSExtension") or {}).get("NSExtensionPointIdentifier")
+                == EXPECTED_WIDGET_EXTENSION_POINT,
+                "widget NSExtensionPointIdentifier is "
+                f"{(widget_info.get('NSExtension') or {}).get('NSExtensionPointIdentifier')!r}, "
+                f"expected {EXPECTED_WIDGET_EXTENSION_POINT}")
         require(app_info.get("CFBundleShortVersionString") == args.expected_version,
                 f"app version is {app_info.get('CFBundleShortVersionString')!r}, expected {args.expected_version!r}")
         if args.expected_build:
@@ -318,9 +354,11 @@ def main() -> int:
             warnings.append("IPA contains an embedded.mobileprovision; unsigned self-signing IPA should not carry one")
         app_entitlement_keys = entitlement_keys(args.app_entitlements)
         extension_entitlement_keys = entitlement_keys(args.extension_entitlements)
+        widget_entitlement_keys = entitlement_keys(args.widget_entitlements)
         report["source_entitlement_keys"] = {
             "app": app_entitlement_keys,
             "extension": extension_entitlement_keys,
+            "widget": widget_entitlement_keys,
         }
         if args.app_entitlements:
             require(bool(app_entitlement_keys), f"app entitlements unreadable: {args.app_entitlements}")
@@ -329,6 +367,11 @@ def main() -> int:
         if args.extension_entitlements:
             require(bool(extension_entitlement_keys),
                     f"extension entitlements unreadable: {args.extension_entitlements}")
+        if args.widget_entitlements:
+            require(bool(widget_entitlement_keys),
+                    f"widget entitlements unreadable: {args.widget_entitlements}")
+            require("com.apple.security.application-groups" in widget_entitlement_keys,
+                    "widget entitlements missing com.apple.security.application-groups")
 
         inventory = [
             {"path": info.filename, "size": info.file_size}
@@ -384,6 +427,7 @@ def main() -> int:
         for required_binary in (
             "Payload/LiveStore.app/LiveStore",
             "Payload/LiveStore.app/PlugIns/LiveProcess.appex/LiveProcess",
+            "Payload/LiveStore.app/PlugIns/LiveStoreWidget.appex/LiveStoreWidget",
             "Payload/LiveStore.app/Frameworks/TweakLoader.dylib",
             "Payload/LiveStore.app/Frameworks/CydiaSubstrate.framework/CydiaSubstrate",
         ):
@@ -391,6 +435,7 @@ def main() -> int:
         for primary in (
             "Payload/LiveStore.app/LiveStore",
             "Payload/LiveStore.app/PlugIns/LiveProcess.appex/LiveProcess",
+            "Payload/LiveStore.app/PlugIns/LiveStoreWidget.appex/LiveStoreWidget",
             "Payload/LiveStore.app/Frameworks/TweakLoader.dylib",
         ):
             entry = next((item for item in mach_o if item["path"] == primary), None)
@@ -416,6 +461,11 @@ def main() -> int:
         f"({report.get('app', {}).get('CFBundleVersion')}), minimum iOS "
         f"{report.get('app', {}).get('MinimumOSVersion')}",
         f"- Extension: {report.get('extension', {}).get('CFBundleIdentifier')}",
+        f"- Widget: {report.get('widget', {}).get('CFBundleIdentifier')} "
+        f"{report.get('widget', {}).get('CFBundleShortVersionString')} "
+        f"({report.get('widget', {}).get('CFBundleVersion')}), minimum iOS "
+        f"{report.get('widget', {}).get('MinimumOSVersion')}, extension point "
+        f"{report.get('widget', {}).get('NSExtensionPointIdentifier')}",
         f"- dSYMs in archive: {len(report.get('dsyms', []))}",
         f"- Embedded provisioning profile: {report.get('embedded_mobileprovision')}",
         f"- Errors: {len(errors)}; warnings: {len(warnings)}",
