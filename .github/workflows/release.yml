@@ -133,8 +133,12 @@ jobs:
         env:
           BUILD_NUMBER: ${{ steps.meta.outputs.build_number }}
         run: |
+          APPINTENTS_FLAG=""
+          if grep -R -q ': AppIntent' Automation App Core Services Features 2>/dev/null; then
+            APPINTENTS_FLAG="--require-appintents"
+          fi
           scripts/ci/run_logged.sh "Verify archive and IPA" -- \
-            python3 scripts/ci/verify_ipa.py \
+            python3 scripts/ci/verify_ipa.py $APPINTENTS_FLAG \
               --archive build/LiveStore.xcarchive \
               --ipa build/LiveStore.ipa \
               --diagnostics-dir build/diagnostics \
