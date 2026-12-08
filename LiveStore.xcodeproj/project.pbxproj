@@ -8,6 +8,7 @@
 
 /* Begin PBXBuildFile section */
 		296CA6577F7F47D7A615C32E /* SideSign in Frameworks */ = {isa = PBXBuildFile; productRef = 83B7E7EE6D314935B62506B4 /* SideSign */; };
+		A8625D84D75FBB4DEEF90444 /* Minimuxer in Frameworks */ = {isa = PBXBuildFile; productRef = 51BA3E78ECB216F4A22EA415 /* Minimuxer */; };
 		3BB1897AFF9E25A119C25867 /* TweakLoader.dylib in Embed Frameworks */ = {isa = PBXBuildFile; fileRef = 77C71FE6FDDD4F2D0F6EF905 /* TweakLoader.dylib */; settings = {ATTRIBUTES = (CodeSignOnCopy, ); }; };
 		C4F11C1D18370EEFE894BB41 /* LiveProcess.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 733CC584C364BF49869DDB97 /* LiveProcess.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 /* End PBXBuildFile section */
@@ -183,6 +184,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				296CA6577F7F47D7A615C32E /* SideSign in Frameworks */,
+				A8625D84D75FBB4DEEF90444 /* Minimuxer in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -277,6 +279,7 @@
 			name = LiveStore;
 			packageProductDependencies = (
 				83B7E7EE6D314935B62506B4 /* SideSign */,
+				51BA3E78ECB216F4A22EA415 /* Minimuxer */,
 			);
 			productName = LiveStore;
 			productReference = E8613C15AA3D261D46668DFB /* LiveStore.app */;
@@ -383,6 +386,7 @@
 			mainGroup = 3E55646611CD630C6193ABD5;
 			packageReferences = (
 				41D863416E51434AB3A65E29 /* XCLocalSwiftPackageReference "Packages/SideSign" */,
+				05A646250D8708ADA9F4C810 /* XCLocalSwiftPackageReference "Dependencies/minimuxer" */,
 			);
 			productRefGroup = 8C1969BC5989E871C77EB3CC /* Products */;
 			projectDirPath = "";
@@ -906,6 +910,10 @@
 			isa = XCLocalSwiftPackageReference;
 			relativePath = Packages/SideSign;
 		};
+		05A646250D8708ADA9F4C810 /* XCLocalSwiftPackageReference "Dependencies/minimuxer" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = Dependencies/minimuxer;
+		};
 /* End XCLocalSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
@@ -913,6 +921,11 @@
 			isa = XCSwiftPackageProductDependency;
 			package = 41D863416E51434AB3A65E29 /* XCLocalSwiftPackageReference "Packages/SideSign" */;
 			productName = SideSign;
+		};
+		51BA3E78ECB216F4A22EA415 /* Minimuxer */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 05A646250D8708ADA9F4C810 /* XCLocalSwiftPackageReference "Dependencies/minimuxer" */;
+			productName = Minimuxer;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};
