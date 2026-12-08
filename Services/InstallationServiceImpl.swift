@@ -162,7 +162,7 @@ public actor InstallationServiceImpl: InstallationService {
         // 单飞守卫：标志位在第一次 await 之前同步置位，杜绝两个 install
         // 在 submit 的挂起点交错通过检查。
         guard !installInFlight else {
-            throw AppError.runtime(reason: "已有一次安装正在进行中，请等待其完成后再开始新的安装。")
+            throw AppError.runtime(reason: LocalizedText.string("install.error.alreadyInProgress"))
         }
         installInFlight = true
         // 禁用空闲超时（真开关）：安装管线期间阻止自动休眠。
@@ -263,12 +263,12 @@ public actor InstallationServiceImpl: InstallationService {
         switch request.sourceURL.scheme?.lowercased() {
         case "file":
             guard FileManager.default.isReadableFile(atPath: request.sourceURL.path) else {
-                throw AppError.validation(reason: "本地 IPA 文件不可读：\(request.sourceURL.path)")
+                throw AppError.validation(reason: LocalizedText.string("install.error.localFileUnreadable", request.sourceURL.path))
             }
             do {
                 try FileManager.default.copyItem(at: request.sourceURL, to: stagedURL)
             } catch {
-                throw AppError.storage(reason: "无法复制 IPA 到临时目录：\(error.localizedDescription)")
+                throw AppError.storage(reason: LocalizedText.string("install.error.copyToTempFailed", error.localizedDescription))
             }
             return stagedURL
         case "http", "https":
@@ -284,23 +284,23 @@ public actor InstallationServiceImpl: InstallationService {
                 if let progressTaskID {
                     await downloadProgressHandler?(progressTaskID, nil)
                 }
-                throw AppError.network(reason: "下载 IPA 失败：\(error.localizedDescription)")
+                throw AppError.network(reason: LocalizedText.string("install.error.downloadFailed", error.localizedDescription))
             }
             if let progressTaskID {
                 await downloadProgressHandler?(progressTaskID, nil)
             }
             guard let httpResponse = response as? HTTPURLResponse, (200...299).contains(httpResponse.statusCode) else {
                 let status = (response as? HTTPURLResponse)?.statusCode
-                throw AppError.network(reason: "下载 IPA 失败：服务器返回状态码 \(status.map(String.init) ?? "未知")")
+                throw AppError.network(reason: LocalizedText.string("install.error.downloadStatusCode", status.map(String.init) ?? LocalizedText.string("install.error.downloadStatusUnknown")))
             }
             do {
                 try FileManager.default.moveItem(at: downloadedURL, to: stagedURL)
             } catch {
-                throw AppError.storage(reason: "无法保存下载的 IPA：\(error.localizedDescription)")
+                throw AppError.storage(reason: LocalizedText.string("install.error.saveDownloadFailed", error.localizedDescription))
             }
             return stagedURL
         default:
-            throw AppError.validation(reason: "不支持的安装来源：\(request.sourceURL.absoluteString)，仅支持本地文件与 http(s) 下载链接。")
+            throw AppError.validation(reason: LocalizedText.string("install.error.unsupportedSource", request.sourceURL.absoluteString))
         }
     }
 
@@ -314,7 +314,7 @@ public actor InstallationServiceImpl: InstallationService {
         } catch let error as AppError {
             throw error
         } catch {
-            throw AppError.validation(reason: "解析 IPA 失败：\(error.localizedDescription)")
+            throw AppError.validation(reason: LocalizedText.string("install.error.parseFailed", error.localizedDescription))
         }
     }
 
@@ -334,13 +334,13 @@ public actor InstallationServiceImpl: InstallationService {
         } catch let error as AppError {
             throw error
         } catch {
-            throw AppError.signing(reason: "无法列出证书：\(error.localizedDescription)")
+            throw AppError.signing(reason: LocalizedText.string("install.error.listCertificatesFailed", error.localizedDescription))
         }
         guard !certificates.isEmpty else {
-            throw AppError.validation(reason: "未登录 Apple ID：ID 签名安装需要先登录账号（无门户会话），请先在签名设置中登录并导入证书。")
+            throw AppError.validation(reason: LocalizedText.string("install.error.notSignedIn"))
         }
         guard let active = certificates.first(where: { $0.isActive }) else {
-            throw AppError.validation(reason: "没有活动证书：ID 签名安装需要一张活动证书，请先在签名设置中选择一张证书设为活动证书。")
+            throw AppError.validation(reason: LocalizedText.string("install.error.noActiveCertificate"))
         }
         let status: CertificateStatus
         do {
@@ -348,10 +348,10 @@ public actor InstallationServiceImpl: InstallationService {
         } catch let error as AppError {
             throw error
         } catch {
-            throw AppError.signing(reason: "无法查询活动证书状态：\(error.localizedDescription)")
+            throw AppError.signing(reason: LocalizedText.string("install.error.certificateStatusFailed", error.localizedDescription))
         }
         guard status.isValid else {
-            throw AppError.signing(reason: "活动证书不可用：\(status.reason ?? "证书已过期或已吊销")，请先更新证书。")
+            throw AppError.signing(reason: LocalizedText.string("install.error.activeCertificateUnavailable", status.reason ?? LocalizedText.string("cert.status.expiredOrRevoked")))
         }
         activeCertificateExpiry = status.expiryDate
         // App ID 上限（免费账号 7 天内最多 maximumFreeAppIDs 个）：
@@ -391,10 +391,10 @@ public actor InstallationServiceImpl: InstallationService {
         // 先校验能否兑现：缺数据的开关直接报精确错误，不动包体；
         // 绝不把引擎的 throw 当作用户看到的结果。
         if options.customizeInfoPlist && options.newBundleIdentifier == nil && options.displayName == nil {
-            throw AppError.validation(reason: "改写 Info.plist 需要新的 Bundle ID / 显示名称，但本次签名请求未携带这些值（SigningOptions 只有开关，没有改写内容）。请在请求中提供改写内容后再试。")
+            throw AppError.validation(reason: LocalizedText.string("install.error.rewriteInfoPlistValuesMissing"))
         }
         if options.customizeEntitlements {
-            throw AppError.validation(reason: "改写 Entitlements 需要新的 Entitlements 内容，但本次签名请求未携带这些值（SigningOptions 只有开关，没有改写内容）。请在请求中提供改写内容后再试。")
+            throw AppError.validation(reason: LocalizedText.string("install.error.rewriteEntitlementsValuesMissing"))
         }
         let extractDir = try makeStagingDirectory()
         defer { removeStagingDirectoryIfOurs(extractDir) }
@@ -403,7 +403,7 @@ public actor InstallationServiceImpl: InstallationService {
         } catch let error as AppError {
             throw error
         } catch {
-            throw AppError.storage(reason: "解压 IPA 失败：\(error.localizedDescription)")
+            throw AppError.storage(reason: LocalizedText.string("install.error.extractFailed", error.localizedDescription))
         }
         let appURL = try findSingleAppBundle(in: extractDir)
         if options.customizeInfoPlist {
@@ -426,7 +426,7 @@ public actor InstallationServiceImpl: InstallationService {
         } catch let error as AppError {
             throw error
         } catch {
-            throw AppError.storage(reason: "重新打包 IPA 失败：\(error.localizedDescription)")
+            throw AppError.storage(reason: LocalizedText.string("install.error.repackageFailed", error.localizedDescription))
         }
         // 四个定制开关已由本层兑现（或明确报出缺数据），交给引擎时清掉，
         // 否则引擎会因这些开关抛错；其余选项（证书标识、跳过预检）原样保留。
@@ -445,7 +445,7 @@ public actor InstallationServiceImpl: InstallationService {
         } catch let error as AppError {
             throw error
         } catch {
-            throw AppError.signing(reason: "签名失败：\(error.localizedDescription)")
+            throw AppError.signing(reason: LocalizedText.string("install.error.signingFailed", error.localizedDescription))
         }
     }
 
@@ -462,13 +462,13 @@ public actor InstallationServiceImpl: InstallationService {
             extensionURLs = try fileManager.contentsOfDirectory(at: plugInsDir, includingPropertiesForKeys: nil)
                 .filter { $0.pathExtension == "appex" }
         } catch {
-            throw AppError.storage(reason: "无法列出应用扩展：\(error.localizedDescription)")
+            throw AppError.storage(reason: LocalizedText.string("install.error.listExtensionsFailed", error.localizedDescription))
         }
         for extensionURL in extensionURLs {
             do {
                 try fileManager.removeItem(at: extensionURL)
             } catch {
-                throw AppError.storage(reason: "无法移除应用扩展 \(extensionURL.lastPathComponent)：\(error.localizedDescription)")
+                throw AppError.storage(reason: LocalizedText.string("install.error.removeExtensionFailed", extensionURL.lastPathComponent, error.localizedDescription))
             }
         }
         // 同步更新 SC_Info/Manifest.plist（若存在）：去掉 PlugIns/ 条目。
@@ -481,7 +481,7 @@ public actor InstallationServiceImpl: InstallationService {
         do {
             try manifest.write(to: manifestURL)
         } catch {
-            throw AppError.storage(reason: "无法更新 SC_Info/Manifest.plist")
+            throw AppError.storage(reason: LocalizedText.string("install.error.updateManifestFailed"))
         }
     }
 
@@ -497,10 +497,10 @@ public actor InstallationServiceImpl: InstallationService {
     private func applyInfoPlistCustomization(to appURL: URL, options: SigningOptions) throws {
         let infoPlistURL = appURL.appendingPathComponent("Info.plist")
         guard let plist = NSMutableDictionary(contentsOf: infoPlistURL) else {
-            throw AppError.validation(reason: "改写 Info.plist 失败：无法读取 \(appURL.lastPathComponent)/Info.plist。")
+            throw AppError.validation(reason: LocalizedText.string("install.error.rewriteInfoPlistReadFailed", appURL.lastPathComponent))
         }
         guard let originalBundleID = plist["CFBundleIdentifier"] as? String, !originalBundleID.isEmpty else {
-            throw AppError.validation(reason: "改写 Info.plist 失败：应用缺少 CFBundleIdentifier。")
+            throw AppError.validation(reason: LocalizedText.string("install.error.rewriteInfoPlistMissingBundleIdentifier"))
         }
         if let newBundleID = options.newBundleIdentifier {
             try validateBundleID(newBundleID)
@@ -513,7 +513,7 @@ public actor InstallationServiceImpl: InstallationService {
         do {
             try plist.write(to: infoPlistURL)
         } catch {
-            throw AppError.storage(reason: "改写 Info.plist 失败：无法写回 \(appURL.lastPathComponent)/Info.plist。")
+            throw AppError.storage(reason: LocalizedText.string("install.error.rewriteInfoPlistWriteFailed", appURL.lastPathComponent))
         }
         guard let newBundleID = options.newBundleIdentifier else { return }
         removeEmbeddedProvisioningProfile(from: appURL)
@@ -550,7 +550,7 @@ public actor InstallationServiceImpl: InstallationService {
             extensionURLs = try FileManager.default.contentsOfDirectory(at: plugInsDir, includingPropertiesForKeys: nil)
                 .filter { $0.pathExtension == "appex" }
         } catch {
-            throw AppError.storage(reason: "无法列出应用扩展：\(error.localizedDescription)")
+            throw AppError.storage(reason: LocalizedText.string("install.error.listExtensionsFailed", error.localizedDescription))
         }
         for extensionURL in extensionURLs {
             let infoPlistURL = extensionURL.appendingPathComponent("Info.plist")
@@ -562,7 +562,7 @@ public actor InstallationServiceImpl: InstallationService {
             do {
                 try plist.write(to: infoPlistURL)
             } catch {
-                throw AppError.storage(reason: "改写扩展 Info.plist 失败：无法写回 \(extensionURL.lastPathComponent)/Info.plist。")
+                throw AppError.storage(reason: LocalizedText.string("install.error.rewriteExtensionInfoPlistWriteFailed", extensionURL.lastPathComponent))
             }
             removeEmbeddedProvisioningProfile(from: extensionURL)
         }
@@ -576,10 +576,10 @@ public actor InstallationServiceImpl: InstallationService {
             appURLs = try FileManager.default.contentsOfDirectory(at: payloadDir, includingPropertiesForKeys: nil)
                 .filter { $0.pathExtension == "app" }
         } catch {
-            throw AppError.validation(reason: "IPA 内没有 Payload/*.app：\(error.localizedDescription)")
+            throw AppError.validation(reason: LocalizedText.string("install.error.noPayloadApp", error.localizedDescription))
         }
         guard appURLs.count == 1, let appURL = appURLs.first else {
-            throw AppError.validation(reason: "IPA 内应用包数量异常：找到 \(appURLs.count) 个 .app，期望恰好 1 个。")
+            throw AppError.validation(reason: LocalizedText.string("install.error.appBundleCountInvalid", appURLs.count))
         }
         return appURL
     }
@@ -593,7 +593,7 @@ public actor InstallationServiceImpl: InstallationService {
         } catch let error as AppError {
             throw error
         } catch {
-            throw AppError.validation(reason: "解析已签名 IPA 失败：\(error.localizedDescription)")
+            throw AppError.validation(reason: LocalizedText.string("install.error.parseSignedFailed", error.localizedDescription))
         }
         let bundleID = metadata.bundleIdentifier
         // S4：安装前再次校验 Bundle ID，之后所有落盘路径都由它派生。
@@ -616,7 +616,7 @@ public actor InstallationServiceImpl: InstallationService {
         } catch let error as AppError {
             throw error
         } catch {
-            throw AppError.storage(reason: "解压 IPA 失败：\(error.localizedDescription)")
+            throw AppError.storage(reason: LocalizedText.string("install.error.extractFailed", error.localizedDescription))
         }
         let appURL = try findSingleAppBundle(in: extractDir)
         // 解包出的 .app 的 Bundle ID 必须与 IPA 元数据一致，否则拒绝安装。
@@ -626,16 +626,16 @@ public actor InstallationServiceImpl: InstallationService {
         } catch let error as AppError {
             throw error
         } catch {
-            throw AppError.validation(reason: "解析已解包应用失败：\(error.localizedDescription)")
+            throw AppError.validation(reason: LocalizedText.string("install.error.parseUnpackedFailed", error.localizedDescription))
         }
         guard installedMetadata.bundleIdentifier == bundleID else {
-            throw AppError.validation(reason: "Bundle ID 不一致：IPA 元数据为 \(bundleID)，解包出的应用为 \(installedMetadata.bundleIdentifier)。")
+            throw AppError.validation(reason: LocalizedText.string("install.error.bundleIDMismatch", bundleID, installedMetadata.bundleIdentifier))
         }
         let appsDir = try appsDirectory()
         do {
             try FileManager.default.createDirectory(at: appsDir, withIntermediateDirectories: true)
         } catch {
-            throw AppError.storage(reason: "无法创建应用目录：\(error.localizedDescription)")
+            throw AppError.storage(reason: LocalizedText.string("install.error.createAppDirectoryFailed", error.localizedDescription))
         }
         let component = try BundleIDValidator.sanitizedPathComponent(for: bundleID)
         let destination = appsDir.appendingPathComponent(component + ".app", isDirectory: true)
@@ -655,10 +655,10 @@ public actor InstallationServiceImpl: InstallationService {
         do {
             try FileManager.default.copyItem(at: signedIPAURL, to: stagedURL)
         } catch {
-            throw AppError.storage(reason: "无法暂存已签名 IPA：\(error.localizedDescription)")
+            throw AppError.storage(reason: LocalizedText.string("install.error.stageSignedFailed", error.localizedDescription))
         }
         guard let provider = networkProvider else {
-            throw AppError.network(reason: "设备安装需要 Phase 4 设备层：当前没有可用的设备连接（NetworkProvider），无法把已签名 IPA 安装到设备。请连接设备后重试；本次安装未记录为成功。")
+            throw AppError.network(reason: LocalizedText.string("install.error.deviceLayerUnavailable"))
         }
         let request = DeviceRequest(
             command: "installIpa",
@@ -667,7 +667,7 @@ public actor InstallationServiceImpl: InstallationService {
         )
         let response = try await executeDevice(provider, request: request)
         guard response.isSuccess else {
-            throw AppError.network(reason: "设备安装失败：\(response.errorDescription ?? "设备未返回错误说明")")
+            throw AppError.network(reason: LocalizedText.string("install.error.deviceInstallFailed", response.errorDescription ?? LocalizedText.string("install.error.deviceNoErrorDescription")))
         }
         return bundleID
     }
@@ -681,7 +681,7 @@ public actor InstallationServiceImpl: InstallationService {
         case .guest:
             let appURL = try guestAppURL(for: bundleID)
             guard FileManager.default.fileExists(atPath: appURL.path) else {
-                throw AppError.validation(reason: "安装验证失败：未找到已安装应用 \(bundleID)。")
+                throw AppError.validation(reason: LocalizedText.string("install.error.verifyAppNotFound", bundleID))
             }
             let installed: IPAMetadata
             do {
@@ -689,21 +689,21 @@ public actor InstallationServiceImpl: InstallationService {
             } catch let error as AppError {
                 throw error
             } catch {
-                throw AppError.validation(reason: "安装验证失败：无法解析已安装应用：\(error.localizedDescription)")
+                throw AppError.validation(reason: LocalizedText.string("install.error.verifyParseFailed", error.localizedDescription))
             }
             guard installed.bundleIdentifier == bundleID else {
-                throw AppError.validation(reason: "安装验证失败：已安装应用的 Bundle ID（\(installed.bundleIdentifier)）与预期（\(bundleID)）不一致。")
+                throw AppError.validation(reason: LocalizedText.string("install.error.verifyBundleIDMismatch", installed.bundleIdentifier, bundleID))
             }
         case .sideloaded:
             guard let provider = networkProvider else {
-                throw AppError.network(reason: "设备安装验证需要 Phase 4 设备层：当前没有可用的设备连接（NetworkProvider），无法确认应用是否已装到设备。")
+                throw AppError.network(reason: LocalizedText.string("install.error.verifyDeviceLayerUnavailable"))
             }
             let response = try await executeDevice(
                 provider,
                 request: DeviceRequest(command: "isAppInstalled", parameters: ["bundleID": bundleID])
             )
             guard response.isSuccess, response.payload["installed"] == "true" else {
-                throw AppError.network(reason: "安装验证失败：设备上未确认到应用 \(bundleID)（\(response.errorDescription ?? "设备未返回确认")）。")
+                throw AppError.network(reason: LocalizedText.string("install.error.verifyNotConfirmed", bundleID, response.errorDescription ?? LocalizedText.string("install.error.deviceNoConfirmation")))
             }
         }
     }
@@ -737,7 +737,7 @@ public actor InstallationServiceImpl: InstallationService {
         } catch let error as AppError {
             throw error
         } catch {
-            throw AppError.storage(reason: "无法保存安装记录：\(error.localizedDescription)")
+            throw AppError.storage(reason: LocalizedText.string("install.error.saveRecordFailed", error.localizedDescription))
         }
         return record
     }
@@ -752,7 +752,7 @@ public actor InstallationServiceImpl: InstallationService {
         guard let groupURL = FileManager.default.containerURL(
             forSecurityApplicationGroupIdentifier: Configuration.appGroupIdentifier
         ) else {
-            throw AppError.storage(reason: "App Group 容器不可用：\(Configuration.appGroupIdentifier)，无法确定应用安装目录。")
+            throw AppError.storage(reason: LocalizedText.string("install.error.appGroupUnavailable", Configuration.appGroupIdentifier))
         }
         return groupURL
             .appendingPathComponent("LiveStore", isDirectory: true)
@@ -771,7 +771,7 @@ public actor InstallationServiceImpl: InstallationService {
         do {
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         } catch {
-            throw AppError.storage(reason: "无法创建临时目录：\(error.localizedDescription)")
+            throw AppError.storage(reason: LocalizedText.string("common.error.createTempDirectoryFailed", error.localizedDescription))
         }
         return directory
     }
@@ -810,7 +810,7 @@ public actor InstallationServiceImpl: InstallationService {
         } catch let error as AppError {
             throw error
         } catch {
-            throw AppError.validation(reason: "Bundle ID 不合法：\(bundleID)（\(error.localizedDescription)）")
+            throw AppError.validation(reason: LocalizedText.string("install.error.bundleIDInvalid", bundleID, error.localizedDescription))
         }
     }
 
@@ -820,7 +820,7 @@ public actor InstallationServiceImpl: InstallationService {
         let standardizedPath = path.standardizedFileURL.path
         let standardizedDirectory = directory.standardizedFileURL.path
         guard standardizedPath.hasPrefix(standardizedDirectory + "/") else {
-            throw AppError.validation(reason: "路径越界：\(path.path) 不在 \(directory.path) 之下。")
+            throw AppError.validation(reason: LocalizedText.string("install.error.pathEscapes", path.path, directory.path))
         }
     }
 
@@ -831,7 +831,7 @@ public actor InstallationServiceImpl: InstallationService {
         let current = ProcessInfo.processInfo.operatingSystemVersion
         let currentTuple = (current.majorVersion, current.minorVersion, current.patchVersion)
         guard currentTuple >= required else {
-            throw AppError.validation(reason: "该应用要求 iOS \(minimumOSVersion) 或更高版本，当前设备为 \(current.majorVersion).\(current.minorVersion).\(current.patchVersion)。")
+            throw AppError.validation(reason: LocalizedText.string("install.error.minimumOSVersion", minimumOSVersion, current.majorVersion, current.minorVersion, current.patchVersion))
         }
     }
 
@@ -856,7 +856,7 @@ public actor InstallationServiceImpl: InstallationService {
             do {
                 try fileManager.moveItem(at: destination, to: backupURL!)
             } catch {
-                throw AppError.storage(reason: "无法移开旧版应用：\(error.localizedDescription)")
+                throw AppError.storage(reason: LocalizedText.string("install.error.moveOldVersionFailed", error.localizedDescription))
             }
         }
         do {
@@ -865,7 +865,7 @@ public actor InstallationServiceImpl: InstallationService {
             if let backupURL {
                 try? fileManager.moveItem(at: backupURL, to: destination)
             }
-            throw AppError.storage(reason: "安装应用失败：\(error.localizedDescription)")
+            throw AppError.storage(reason: LocalizedText.string("install.error.installFailed", error.localizedDescription))
         }
         if let backupURL {
             try? fileManager.removeItem(at: backupURL)
@@ -881,7 +881,7 @@ public actor InstallationServiceImpl: InstallationService {
             } catch let error as AppError {
                 throw error
             } catch {
-                throw AppError.network(reason: "无法连接设备：\(error.localizedDescription)")
+                throw AppError.network(reason: LocalizedText.string("install.error.deviceConnectFailed", error.localizedDescription))
             }
         }
         do {
@@ -889,7 +889,7 @@ public actor InstallationServiceImpl: InstallationService {
         } catch let error as AppError {
             throw error
         } catch {
-            throw AppError.network(reason: "设备请求失败：\(error.localizedDescription)")
+            throw AppError.network(reason: LocalizedText.string("install.error.deviceRequestFailed", error.localizedDescription))
         }
     }
 
@@ -1011,7 +1011,7 @@ private final class DownloadProgressDelegate: NSObject, URLSessionDownloadDelega
         if let finished {
             resume(returning: finished)
         } else {
-            resume(throwing: AppError.network(reason: "下载未产生文件。"))
+            resume(throwing: AppError.network(reason: LocalizedText.string("install.error.downloadNoFile")))
         }
     }
 

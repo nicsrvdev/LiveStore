@@ -44,12 +44,12 @@ public final class SigningEngineImpl: SigningEngine, Sendable {
     /// 再签名打包，调用方传入的原始文件不被改动。
     public func signIPA(input: URL, options: SigningOptions) async throws -> URL {
         guard FileManager.default.fileExists(atPath: input.path) else {
-            throw AppError.signing(reason: "找不到待签名文件：\(input.lastPathComponent)。")
+            throw AppError.signing(reason: LocalizedText.string("signing.error.fileNotFound", input.lastPathComponent))
         }
         try validateOptions(options)
         let ext = input.pathExtension.lowercased()
         guard ext == "app" || ext == "ipa" else {
-            throw AppError.validation(reason: "不支持的文件类型：.\(input.pathExtension)，仅支持 .ipa 与 .app。")
+            throw AppError.validation(reason: LocalizedText.string("signing.error.unsupportedFileType", input.pathExtension))
         }
         let certificateIdentifier = try await resolveCertificateIdentifier(requested: options.certificateIdentifier)
 
@@ -67,7 +67,7 @@ public final class SigningEngineImpl: SigningEngine, Sendable {
                 try fileManager.copyItem(at: input, to: appURL)
             } catch {
                 logger.debug("复制 .app 失败：\(error.localizedDescription)", category: .signing)
-                throw AppError.signing(reason: "无法准备待签名应用包，请重试。")
+                throw AppError.signing(reason: LocalizedText.string("signing.error.prepareAppBundleFailed"))
             }
         case "ipa":
             try validateArchiveEntries(at: input)
@@ -75,10 +75,10 @@ public final class SigningEngineImpl: SigningEngine, Sendable {
                 appURL = try fileManager.unzipAppBundle(at: input, to: workDirectory)
             } catch {
                 logger.debug("解包 IPA 失败：\(error.localizedDescription)", category: .signing)
-                throw AppError.signing(reason: "无法解包 IPA 文件：文件可能已损坏。")
+                throw AppError.signing(reason: LocalizedText.string("signing.error.unpackIPAFailed"))
             }
         default:
-            throw AppError.validation(reason: "不支持的文件类型：.\(input.pathExtension)，仅支持 .ipa 与 .app。")
+            throw AppError.validation(reason: LocalizedText.string("signing.error.unsupportedFileType", input.pathExtension))
         }
 
         try await adapter.signAppBundle(
@@ -92,7 +92,7 @@ public final class SigningEngineImpl: SigningEngine, Sendable {
             packagedURL = try fileManager.zipAppBundle(at: appURL, compressionLevel: .none)
         } catch {
             logger.debug("打包 IPA 失败：\(error.localizedDescription)", category: .signing)
-            throw AppError.signing(reason: "签名后打包 IPA 失败，请重试。")
+            throw AppError.signing(reason: LocalizedText.string("signing.error.packageAfterSigningFailed"))
         }
         let outputURL = fileManager.temporaryDirectory
             .appendingPathComponent("\(input.deletingPathExtension().lastPathComponent)-signed.ipa")
@@ -103,7 +103,7 @@ public final class SigningEngineImpl: SigningEngine, Sendable {
             try fileManager.moveItem(at: packagedURL, to: outputURL)
         } catch {
             logger.debug("移动签名产物失败：\(error.localizedDescription)", category: .signing)
-            throw AppError.signing(reason: "签名后保存 IPA 失败，请重试。")
+            throw AppError.signing(reason: LocalizedText.string("signing.error.saveAfterSigningFailed"))
         }
         logger.debug("签名完成：\(outputURL.lastPathComponent)", category: .signing)
         return outputURL
@@ -113,7 +113,7 @@ public final class SigningEngineImpl: SigningEngine, Sendable {
     public func validateCertificate() async throws -> CertificateStatus {
         let certificates = try await certificateService.listCertificates()
         guard let active = certificates.first(where: \.isActive) else {
-            throw AppError.signing(reason: "没有活动证书，请先导入证书。")
+            throw AppError.signing(reason: LocalizedText.string("cert.error.noActive"))
         }
         return try await certificateService.certificateStatus(certificateID: active.id)
     }
@@ -130,7 +130,7 @@ public final class SigningEngineImpl: SigningEngine, Sendable {
             teamIdentifier: record.teamIdentifier,
             expiryDate: record.expiryDate,
             daysRemaining: daysRemaining,
-            reason: isValid ? nil : "证书已过期"
+            reason: isValid ? nil : LocalizedText.string("cert.status.expired")
         )
     }
 
@@ -163,12 +163,12 @@ public final class SigningEngineImpl: SigningEngine, Sendable {
         let certificates = try await certificateService.listCertificates()
         if let requested, !requested.isEmpty {
             guard certificates.contains(where: { $0.id == requested }) else {
-                throw AppError.signing(reason: "找不到证书：\(requested)。")
+                throw AppError.signing(reason: LocalizedText.string("signing.error.certificateNotFound", requested))
             }
             return requested
         }
         guard let active = certificates.first(where: \.isActive) else {
-            throw AppError.signing(reason: "没有活动证书，请先导入证书。")
+            throw AppError.signing(reason: LocalizedText.string("cert.error.noActive"))
         }
         return active.id
     }
@@ -176,16 +176,16 @@ public final class SigningEngineImpl: SigningEngine, Sendable {
     /// 校验签名选项：本引擎不支持的定制选项明确失败，不静默忽略。
     private func validateOptions(_ options: SigningOptions) throws {
         if options.customizeInfoPlist {
-            throw AppError.validation(reason: "改写 Info.plist 暂不支持，请使用安装流程的自定义选项。")
+            throw AppError.validation(reason: LocalizedText.string("signing.error.rewriteInfoPlistUnsupported"))
         }
         if options.customizeEntitlements {
-            throw AppError.validation(reason: "改写 Entitlements 暂不支持，签名使用描述文件中的 Entitlements。")
+            throw AppError.validation(reason: LocalizedText.string("signing.error.rewriteEntitlementsUnsupported"))
         }
         if options.removeAppExtensions {
-            throw AppError.validation(reason: "移除应用扩展暂不支持，请使用安装流程的扩展处理。")
+            throw AppError.validation(reason: LocalizedText.string("signing.error.removeExtensionsUnsupported"))
         }
         if options.replaceAppIcon {
-            throw AppError.validation(reason: "更换应用图标暂不支持，请使用安装流程的图标处理。")
+            throw AppError.validation(reason: LocalizedText.string("signing.error.replaceIconUnsupported"))
         }
     }
 
@@ -200,19 +200,19 @@ public final class SigningEngineImpl: SigningEngine, Sendable {
         do {
             reader = try Archive.Reader.open(at: ipaURL)
         } catch {
-            throw AppError.signing(reason: "无法读取 IPA 文件：文件可能已损坏。")
+            throw AppError.signing(reason: LocalizedText.string("signing.error.readIPAFailed"))
         }
         let entries: [Archive.Entry]
         do {
             entries = try reader.entries()
         } catch {
-            throw AppError.signing(reason: "无法读取 IPA 文件：文件可能已损坏。")
+            throw AppError.signing(reason: LocalizedText.string("signing.error.readIPAFailed"))
         }
         for entry in entries {
             let filename = entry.filename
             let components = filename.split(separator: "/")
             if filename.hasPrefix("/") || filename.hasPrefix("\\") || components.contains("..") {
-                throw AppError.validation(reason: "IPA 内含非法路径：\(filename)。")
+                throw AppError.validation(reason: LocalizedText.string("signing.error.illegalPathInIPA", filename))
             }
         }
     }
@@ -253,6 +253,6 @@ public final class SigningEngineImpl: SigningEngine, Sendable {
                 return candidate
             }
         }
-        throw AppError.runtime(reason: "找不到已安装应用 \(bundleID)，可能未安装或已被删除。")
+        throw AppError.runtime(reason: LocalizedText.string("signing.error.installedAppNotFound", bundleID))
     }
 }

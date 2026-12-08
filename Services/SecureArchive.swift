@@ -22,12 +22,12 @@ public enum SecureArchive {
     public static func extract(archiveURL: URL, to destinationURL: URL) async throws {
         let fileManager = FileManager.default
         guard fileManager.fileExists(atPath: archiveURL.path) else {
-            throw AppError.storage(reason: "归档文件不存在：\(archiveURL.lastPathComponent)")
+            throw AppError.storage(reason: LocalizedText.string("archive.error.fileNotFound", archiveURL.lastPathComponent))
         }
         do {
             try fileManager.createDirectory(at: destinationURL, withIntermediateDirectories: true)
         } catch {
-            throw AppError.storage(reason: "无法创建解压目录：\(error.localizedDescription)")
+            throw AppError.storage(reason: LocalizedText.string("archive.error.createExtractDirectoryFailed", error.localizedDescription))
         }
 
         let reader: Archive.Reader
@@ -36,14 +36,14 @@ public enum SecureArchive {
         } catch let error as Archive.Error {
             throw mapArchiveError(error, archiveURL: archiveURL)
         } catch {
-            throw AppError.storage(reason: "无法打开归档：\(error.localizedDescription)")
+            throw AppError.storage(reason: LocalizedText.string("archive.error.openFailed", error.localizedDescription))
         }
 
         let entries: [Archive.Entry]
         do {
             entries = try reader.entries()
         } catch {
-            throw AppError.storage(reason: "无法读取归档条目：\(error.localizedDescription)")
+            throw AppError.storage(reason: LocalizedText.string("archive.error.readEntryFailed", error.localizedDescription))
         }
 
         // 第一遍：验证全部条目并算出各自的目标路径，任一非法即中止（尚未写盘）。
@@ -62,7 +62,7 @@ public enum SecureArchive {
                 try reader.extractCurrentFile(to: destinations[index])
                 if index < entries.count - 1 {
                     guard reader.goToNextFile() else {
-                        throw AppError.validation(reason: "归档条目遍历不一致：\(archiveURL.lastPathComponent)")
+                        throw AppError.validation(reason: LocalizedText.string("archive.error.entryTraversalMismatch", archiveURL.lastPathComponent))
                     }
                 }
             }
@@ -71,7 +71,7 @@ public enum SecureArchive {
         } catch let error as Archive.Error {
             throw mapArchiveError(error, archiveURL: archiveURL)
         } catch {
-            throw AppError.storage(reason: "解压归档失败：\(error.localizedDescription)")
+            throw AppError.storage(reason: LocalizedText.string("archive.error.extractFailed", error.localizedDescription))
         }
     }
 
@@ -83,14 +83,14 @@ public enum SecureArchive {
     ) throws -> URL {
         let filename = entry.filename
         guard !filename.isEmpty else {
-            throw AppError.validation(reason: "归档中存在空路径条目，已拒绝解压")
+            throw AppError.validation(reason: LocalizedText.string("archive.error.emptyPathEntry"))
         }
         guard !filename.hasPrefix("/") else {
-            throw AppError.validation(reason: "归档条目为绝对路径，已拒绝：\(filename)")
+            throw AppError.validation(reason: LocalizedText.string("archive.error.absolutePathEntry", filename))
         }
         for component in filename.split(separator: "/", omittingEmptySubsequences: false) {
             guard component != ".." else {
-                throw AppError.validation(reason: "归档条目含路径穿越片段，已拒绝：\(filename)")
+                throw AppError.validation(reason: LocalizedText.string("archive.error.pathTraversalEntry", filename))
             }
         }
         // 外部属性高 16 位为 Unix 文件模式：只接受常规文件与目录。
@@ -98,15 +98,15 @@ public enum SecureArchive {
         // 由 isDirectory（以 "/" 结尾）区分目录。
         let mode = (entry.externalAttributes >> 16) & 0o170000
         if mode == 0o120000 {
-            throw AppError.validation(reason: "归档条目为符号链接，已拒绝：\(filename)")
+            throw AppError.validation(reason: LocalizedText.string("archive.error.symlinkEntry", filename))
         }
         if mode != 0 && mode != 0o100000 && mode != 0o040000 {
-            throw AppError.validation(reason: "归档条目不是常规文件或目录，已拒绝：\(filename)")
+            throw AppError.validation(reason: LocalizedText.string("archive.error.unsupportedEntryType", filename))
         }
         let destination = destinationURL.appendingPathComponent(filename)
         let standardized = destination.standardizedFileURL.path
         guard standardized == basePath || standardized.hasPrefix(basePath + "/") else {
-            throw AppError.validation(reason: "归档条目超出解压目录，已拒绝：\(filename)")
+            throw AppError.validation(reason: LocalizedText.string("archive.error.entryEscapesDirectory", filename))
         }
         return destination
     }
@@ -115,15 +115,15 @@ public enum SecureArchive {
     private static func mapArchiveError(_ error: Archive.Error, archiveURL: URL) -> AppError {
         switch error {
         case .corruptArchive:
-            return .validation(reason: "归档文件已损坏：\(archiveURL.lastPathComponent)")
+            return .validation(reason: LocalizedText.string("archive.error.corrupted", archiveURL.lastPathComponent))
         case .fileNotFound:
-            return .storage(reason: "归档文件不存在：\(archiveURL.lastPathComponent)")
+            return .storage(reason: LocalizedText.string("archive.error.fileNotFound", archiveURL.lastPathComponent))
         case .readFailed:
-            return .storage(reason: "读取归档失败：\(archiveURL.lastPathComponent)")
+            return .storage(reason: LocalizedText.string("archive.error.readFailed", archiveURL.lastPathComponent))
         case .writeFailed:
-            return .storage(reason: "写入归档失败：\(archiveURL.lastPathComponent)")
+            return .storage(reason: LocalizedText.string("archive.error.writeFailed", archiveURL.lastPathComponent))
         case .missingAppBundle:
-            return .validation(reason: "归档中未找到应用包")
+            return .validation(reason: LocalizedText.string("archive.error.appBundleNotFound"))
         }
     }
 }

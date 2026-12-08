@@ -103,7 +103,7 @@ public actor RefreshServiceImpl: RefreshService {
                 await runSideloadedBatch(records: [record], method: method)
             }
             return result.results.first ?? failureResult(
-                bundleID: bundleID, method: method, message: "刷新未执行。"
+                bundleID: bundleID, method: method, message: LocalizedText.string("refresh.message.notExecuted")
             )
         }
         // 客人应用（含无 DB 行但磁盘上有 guest bundle 的情况）。
@@ -187,7 +187,7 @@ public actor RefreshServiceImpl: RefreshService {
         // 刷新明确失败，不执行 TurnOffData / TurnOnData 转跳，
         // 更不恢复直刷。Wi-Fi 直刷与四步工作流不受影响。
         if mode == .shortcutJumps, !configuration.isCellularRefreshEnabled {
-            let message = "蜂窝转跳刷新已关闭：当前不在 Wi-Fi，应用内刷新需要经快捷指令转跳开关数据，已按设置不执行。可在设置「自动刷新」中开启，或连上 Wi-Fi 后重试。"
+            let message = LocalizedText.string("refresh.message.cellularJumpDisabled")
             var blocked: [RefreshResult] = []
             for record in records {
                 let result = failureResult(
@@ -288,7 +288,7 @@ public actor RefreshServiceImpl: RefreshService {
                                 )
                             )
                             guard response.isSuccess else {
-                                throw AppError.network(reason: "注入描述文件失败（\(profile.bundleIdentifier)）。")
+                                throw AppError.network(reason: LocalizedText.string("refresh.error.injectProfileFailed", profile.bundleIdentifier))
                             }
                         }
                         let expiration = profiles.first?.expirationDate
@@ -340,7 +340,7 @@ public actor RefreshServiceImpl: RefreshService {
             await taskManager.setFailure(
                 id: task.id,
                 errorCode: "refresh",
-                message: "\(summary.failureCount) 个应用刷新失败。"
+                message: LocalizedText.string("refresh.message.appsFailed", summary.failureCount)
             )
         }
         logger.info(
@@ -361,7 +361,7 @@ public actor RefreshServiceImpl: RefreshService {
             let result = failureResult(
                 bundleID: bundleID,
                 method: method,
-                message: "找不到应用 \(bundleID)，可能未安装或已被删除。"
+                message: LocalizedText.string("refresh.message.appNotFound", bundleID)
             )
             await recordHistory(result, expirationDate: nil)
             await emitStage("finishing")
@@ -383,7 +383,7 @@ public actor RefreshServiceImpl: RefreshService {
         do {
             let records = try await certificateService.listCertificates()
             guard let active = records.first(where: \.isActive) else {
-                throw AppError.signing(reason: "没有活动证书，请先导入证书。")
+                throw AppError.signing(reason: LocalizedText.string("cert.error.noActive"))
             }
             await emitStage("signing")
             try await adapter.signAppBundle(
@@ -475,7 +475,7 @@ public actor RefreshServiceImpl: RefreshService {
     }
 
     private func cancelledResult(bundleID: String, method: RefreshMethod) -> RefreshResult {
-        failureResult(bundleID: bundleID, method: method, message: "刷新已取消。")
+        failureResult(bundleID: bundleID, method: method, message: LocalizedText.string("refresh.message.cancelled"))
     }
 
     private func recordHistory(_ result: RefreshResult, expirationDate: Date?) async {

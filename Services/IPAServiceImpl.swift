@@ -44,14 +44,14 @@ public final class IPAServiceImpl: IPAService, @unchecked Sendable {
 
     public func parseIPA(at ipaURL: URL) async throws -> IPAMetadata {
         guard fileManager.fileExists(atPath: ipaURL.path) else {
-            throw AppError.storage(reason: "IPA 文件不存在：\(ipaURL.lastPathComponent)")
+            throw AppError.storage(reason: LocalizedText.string("ipa.error.fileNotFound", ipaURL.lastPathComponent))
         }
         let workDirectory = temporaryDirectory
             .appendingPathComponent("LiveStore-parse-\(UUID().uuidString)", isDirectory: true)
         do {
             try fileManager.createDirectory(at: workDirectory, withIntermediateDirectories: true)
         } catch {
-            throw AppError.storage(reason: "无法创建临时解压目录：\(error.localizedDescription)")
+            throw AppError.storage(reason: LocalizedText.string("ipa.error.createExtractDirectoryFailed", error.localizedDescription))
         }
         defer { try? fileManager.removeItem(at: workDirectory) }
 
@@ -61,16 +61,16 @@ public final class IPAServiceImpl: IPAService, @unchecked Sendable {
         var isDirectory: ObjCBool = false
         guard fileManager.fileExists(atPath: payloadURL.path, isDirectory: &isDirectory),
               isDirectory.boolValue else {
-            throw AppError.validation(reason: "IPA 内缺少 Payload 目录：\(ipaURL.lastPathComponent)")
+            throw AppError.validation(reason: LocalizedText.string("ipa.error.missingPayload", ipaURL.lastPathComponent))
         }
         let contents: [URL]
         do {
             contents = try fileManager.contentsOfDirectory(at: payloadURL, includingPropertiesForKeys: nil)
         } catch {
-            throw AppError.storage(reason: "无法列出 Payload 目录：\(error.localizedDescription)")
+            throw AppError.storage(reason: LocalizedText.string("ipa.error.listPayloadFailed", error.localizedDescription))
         }
         guard let appURL = contents.first(where: { $0.pathExtension == "app" }) else {
-            throw AppError.validation(reason: "IPA 内未找到 .app 包：\(ipaURL.lastPathComponent)")
+            throw AppError.validation(reason: LocalizedText.string("ipa.error.appBundleNotFound", ipaURL.lastPathComponent))
         }
         return try await parseAppBundle(at: appURL)
     }
@@ -79,14 +79,14 @@ public final class IPAServiceImpl: IPAService, @unchecked Sendable {
         var isDirectory: ObjCBool = false
         guard fileManager.fileExists(atPath: appURL.path, isDirectory: &isDirectory),
               isDirectory.boolValue else {
-            throw AppError.storage(reason: "应用包不存在：\(appURL.lastPathComponent)")
+            throw AppError.storage(reason: LocalizedText.string("ipa.error.appBundleMissing", appURL.lastPathComponent))
         }
         guard appURL.pathExtension == "app" else {
-            throw AppError.validation(reason: "不是 .app 包：\(appURL.lastPathComponent)")
+            throw AppError.validation(reason: LocalizedText.string("ipa.error.notAppBundle", appURL.lastPathComponent))
         }
         let infoPlist = try readInfoPlist(of: appURL)
         guard let bundleID = infoPlist["CFBundleIdentifier"] as? String, !bundleID.isEmpty else {
-            throw AppError.validation(reason: "Info.plist 缺少 CFBundleIdentifier")
+            throw AppError.validation(reason: LocalizedText.string("ipa.error.missingBundleIdentifier"))
         }
         try BundleIDValidator.validate(bundleID)
         return IPAMetadata(
@@ -107,15 +107,15 @@ public final class IPAServiceImpl: IPAService, @unchecked Sendable {
         var isDirectory: ObjCBool = false
         guard fileManager.fileExists(atPath: appURL.path, isDirectory: &isDirectory),
               isDirectory.boolValue else {
-            throw AppError.storage(reason: "应用包不存在：\(appURL.lastPathComponent)")
+            throw AppError.storage(reason: LocalizedText.string("ipa.error.appBundleMissing", appURL.lastPathComponent))
         }
         guard appURL.pathExtension == "app" else {
-            throw AppError.validation(reason: "不是 .app 包：\(appURL.lastPathComponent)")
+            throw AppError.validation(reason: LocalizedText.string("ipa.error.notAppBundle", appURL.lastPathComponent))
         }
         do {
             try fileManager.createDirectory(at: temporaryDirectory, withIntermediateDirectories: true)
         } catch {
-            throw AppError.storage(reason: "无法创建临时目录：\(error.localizedDescription)")
+            throw AppError.storage(reason: LocalizedText.string("common.error.createTempDirectoryFailed", error.localizedDescription))
         }
         let outputURL = temporaryDirectory
             .appendingPathComponent("LiveStore-export-\(UUID().uuidString).ipa")
@@ -123,7 +123,7 @@ public final class IPAServiceImpl: IPAService, @unchecked Sendable {
         do {
             writer = try Archive.Writer.create(at: outputURL)
         } catch {
-            throw AppError.storage(reason: "无法创建 IPA 文件：\(error.localizedDescription)")
+            throw AppError.storage(reason: LocalizedText.string("ipa.error.createFileFailed", error.localizedDescription))
         }
         do {
             let appName = appURL.deletingPathExtension().lastPathComponent
@@ -134,7 +134,7 @@ public final class IPAServiceImpl: IPAService, @unchecked Sendable {
             throw error
         } catch {
             try? fileManager.removeItem(at: outputURL)
-            throw AppError.storage(reason: "打包 IPA 失败：\(error.localizedDescription)")
+            throw AppError.storage(reason: LocalizedText.string("ipa.error.packageFailed", error.localizedDescription))
         }
         return outputURL
     }
@@ -154,7 +154,7 @@ public final class IPAServiceImpl: IPAService, @unchecked Sendable {
         ), let found = contents.first(where: { $0.pathExtension == "app" }) {
             appURL = found
         } else {
-            throw AppError.storage(reason: "未找到已安装应用：\(bundleID)")
+            throw AppError.storage(reason: LocalizedText.string("ipa.error.installedAppNotFound", bundleID))
         }
         return try await createIPA(from: appURL)
     }
@@ -168,7 +168,7 @@ public final class IPAServiceImpl: IPAService, @unchecked Sendable {
         let directory = appsDirectory.appendingPathComponent(component, isDirectory: true)
         let standardized = directory.standardizedFileURL.path
         guard standardized == basePath || standardized.hasPrefix(basePath + "/") else {
-            throw AppError.validation(reason: "Bundle ID 对应的安装目录超出应用目录")
+            throw AppError.validation(reason: LocalizedText.string("ipa.error.installDirectoryEscapes"))
         }
         return directory
     }
@@ -178,7 +178,7 @@ public final class IPAServiceImpl: IPAService, @unchecked Sendable {
         let infoPlistURL = appURL.appendingPathComponent("Info.plist")
         guard let data = try? Data(contentsOf: infoPlistURL),
               let plist = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any] else {
-            throw AppError.validation(reason: "无法读取 Info.plist：\(appURL.lastPathComponent)")
+            throw AppError.validation(reason: LocalizedText.string("ipa.error.readInfoPlistFailed", appURL.lastPathComponent))
         }
         return plist
     }

@@ -140,7 +140,7 @@ public final class CertificateServiceImpl: CertificateService, @unchecked Sendab
             p12Data = try keyStore.exportP12(password: password)
         } catch {
             logger.debug("导出新证书失败：\(error.localizedDescription)", category: .signing)
-            throw AppError.signing(reason: "生成证书后导出失败，请重试。")
+            throw AppError.signing(reason: LocalizedText.string("cert.error.exportAfterGenerateFailed"))
         }
         try await store.saveCertificate(p12Data: p12Data, password: password, identifier: serial)
         activeCertificateIdentifier = serial
@@ -159,12 +159,12 @@ public final class CertificateServiceImpl: CertificateService, @unchecked Sendab
         do {
             p12Data = try Data(contentsOf: fileURL)
         } catch {
-            throw AppError.signing(reason: "无法读取证书文件：\(fileURL.lastPathComponent)。")
+            throw AppError.signing(reason: LocalizedText.string("cert.error.readFileFailed", fileURL.lastPathComponent))
         }
         let effectivePassword = password ?? ""
         let parsed = try await adapter.parseCertificate(p12Data: p12Data, password: effectivePassword)
         guard let serial = parsed.serialNumber, !serial.isEmpty else {
-            throw AppError.signing(reason: "无法从该 .p12 文件中读取证书序列号。")
+            throw AppError.signing(reason: LocalizedText.string("cert.error.readSerialFailed"))
         }
         // 存入 Keychain 的密码必须是该 P12 的真实密码，否则后续取回
         // 密钥时会解析失败；无密码导入时记空字符串（与旧行为一致）。
@@ -200,7 +200,7 @@ public final class CertificateServiceImpl: CertificateService, @unchecked Sendab
             try p12Data.write(to: outputURL, options: .atomic)
         } catch {
             logger.debug("导出证书失败：\(error.localizedDescription)", category: .signing)
-            throw AppError.storage(reason: "导出证书失败，请重试。")
+            throw AppError.storage(reason: LocalizedText.string("cert.error.exportFailed"))
         }
         return outputURL
     }
@@ -217,7 +217,7 @@ public final class CertificateServiceImpl: CertificateService, @unchecked Sendab
     public func setActiveCertificate(certificateID: String) async throws {
         let identifiers = try await store.listCertificateIdentifiers()
         guard identifiers.contains(certificateID) else {
-            throw AppError.storage(reason: "找不到证书（\(certificateID)），可能已被删除。")
+            throw AppError.storage(reason: LocalizedText.string("cert.error.notFound", certificateID))
         }
         activeCertificateIdentifier = certificateID
     }
@@ -243,7 +243,7 @@ public final class CertificateServiceImpl: CertificateService, @unchecked Sendab
             throw mapError(error)
         }
         guard revoked else {
-            throw AppError.signing(reason: "门户吊销失败，请稍后重试。")
+            throw AppError.signing(reason: LocalizedText.string("cert.error.revokeFailed"))
         }
         try await store.deleteCertificate(identifier: certificateID)
         if activeCertificateIdentifier == certificateID {
@@ -260,7 +260,7 @@ public final class CertificateServiceImpl: CertificateService, @unchecked Sendab
            let session = try await provider.currentPortalSession() {
             return session
         }
-        throw AppError.signing(reason: "需要 Apple 开发者账号会话：请先在应用内登录 Apple ID，完成后再试。")
+        throw AppError.signing(reason: LocalizedText.string("cert.error.sessionRequired"))
     }
 
     /// 从 Keychain 取回 P12 与密码，建成 SideSign 的 KeyStore。
@@ -271,7 +271,7 @@ public final class CertificateServiceImpl: CertificateService, @unchecked Sendab
             return try KeyStore(p12Data: p12Data, password: password)
         } catch {
             logger.debug("解析已存证书失败：\(error.localizedDescription)", category: .signing)
-            throw AppError.signing(reason: "已存证书无法解析，请重新导入。")
+            throw AppError.signing(reason: LocalizedText.string("cert.error.storedParseFailed"))
         }
     }
 
@@ -294,10 +294,10 @@ public final class CertificateServiceImpl: CertificateService, @unchecked Sendab
         let reason: String?
         if let notAfter = certificate.notAfter, now >= notAfter {
             isValid = false
-            reason = "证书已过期"
+            reason = LocalizedText.string("cert.status.expired")
         } else if let notBefore = certificate.notBefore, now < notBefore {
             isValid = false
-            reason = "证书尚未生效"
+            reason = LocalizedText.string("cert.status.notYetValid")
         } else {
             isValid = true
             reason = nil
@@ -323,11 +323,11 @@ public final class CertificateServiceImpl: CertificateService, @unchecked Sendab
         if let serverError = error as? ServerError {
             switch serverError {
             case .badServerResponse(let reason, _):
-                return AppError.network(reason: "Apple 开发者门户响应异常：\(reason)")
+                return AppError.network(reason: LocalizedText.string("cert.error.portalResponseInvalid", reason))
             case .invalidResponseFormat:
-                return AppError.network(reason: "Apple 开发者门户返回了无法解析的响应，请稍后重试。")
+                return AppError.network(reason: LocalizedText.string("cert.error.portalResponseUnparseable"))
             case .missingKey(let key, _):
-                return AppError.network(reason: "Apple 开发者门户响应缺少字段：\(key)。")
+                return AppError.network(reason: LocalizedText.string("cert.error.portalResponseMissingField", key))
             case .underlyingError(_, let message):
                 return AppError.network(reason: message)
             }
@@ -336,6 +336,6 @@ public final class CertificateServiceImpl: CertificateService, @unchecked Sendab
             return AppError.signing(reason: description)
         }
         logger.debug("未分类的底层错误：\(error)", category: .signing)
-        return AppError.signing(reason: "操作失败，请重试。")
+        return AppError.signing(reason: LocalizedText.string("common.error.operationFailed"))
     }
 }

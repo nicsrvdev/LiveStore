@@ -20,13 +20,13 @@ public enum BundleIDValidator {
     /// - Throws: 为空、含白名单外字符、或含 ".." 时抛出 `AppError.validation`。
     public static func validate(_ bundleID: String) throws {
         guard !bundleID.isEmpty else {
-            throw AppError.validation(reason: "Bundle ID 为空")
+            throw AppError.validation(reason: LocalizedText.string("bundleid.error.empty"))
         }
         guard bundleID.unicodeScalars.allSatisfy({ allowedCharacters.contains($0) }) else {
-            throw AppError.validation(reason: "Bundle ID 含非法字符：\(bundleID)")
+            throw AppError.validation(reason: LocalizedText.string("bundleid.error.invalidCharacters", bundleID))
         }
         guard !bundleID.contains("..") else {
-            throw AppError.validation(reason: "Bundle ID 含路径穿越片段：\(bundleID)")
+            throw AppError.validation(reason: LocalizedText.string("bundleid.error.pathTraversal", bundleID))
         }
         // 点号分隔的每一段都不能为空："."、".com"、"com." 都不是合法 Bundle ID；
         // 单个 "." 作路径成分还是当前目录，绝不能用作安装路径。
