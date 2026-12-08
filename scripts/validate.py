@@ -949,6 +949,32 @@ for _p in files:
 check("iOS 26 符号带 compiler(>=6.2) 守卫", not _glass_hits,
       str(_glass_hits[:3]))
 
+# 编译上下文审计：Xcode 以 workspace 级 Package.resolved 为准。包内
+# resolved 不能代替工程级锁定；RemotePairingKit 跟 branch、ZIPFoundation
+# 用版本范围时，CI 全新 checkout 可能漂移。workspace 文件必须恰好等于
+# 两个本地包当前解析结果的并集（不升级依赖）。
+_workspace_resolved_path = (
+    ROOT / "LiveStore.xcodeproj/project.xcworkspace/xcshareddata/swiftpm"
+    / "Package.resolved")
+try:
+    _workspace_pins = {
+        _pin["identity"]: _pin
+        for _pin in json.loads(_workspace_resolved_path.read_text())["pins"]
+    }
+    _local_pins = {}
+    for _resolved in (ROOT / "Packages/SideSign/Package.resolved",
+                      ROOT / "Dependencies/minimuxer/Package.resolved"):
+        for _pin in json.loads(_resolved.read_text())["pins"]:
+            _local_pins[_pin["identity"]] = _pin
+    _resolved_ok = _workspace_pins == _local_pins
+    _resolved_detail = (
+        f"workspace={sorted(_workspace_pins)}，本地包并集={sorted(_local_pins)}")
+except Exception as _e:  # noqa: BLE001
+    _resolved_ok = False
+    _resolved_detail = str(_e)
+check("workspace Package.resolved 锁定当前解析版本",
+      _resolved_ok, _resolved_detail)
+
 # ---------------------------------------------------------------- 总结
 print(f"\n{len(PASS)} 通过，{len(FAIL)} 失败"
       + (f"，{len(SKIP)} 跳过" if SKIP else ""))
