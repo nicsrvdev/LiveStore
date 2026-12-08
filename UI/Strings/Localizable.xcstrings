@@ -321,6 +321,374 @@
         }
       }
     },
+    "account.error.accountRepairRequired": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This account needs to be repaired before you can sign in: %1$@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "账号需要修复后才能登录：%1$@"
+          }
+        }
+      }
+    },
+    "account.error.anisetteDataInvalid": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The Anisette data is invalid. Check the Anisette server settings and try again."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Anisette 数据无效，请检查 Anisette 服务器设置后重试。"
+          }
+        }
+      }
+    },
+    "account.error.anisetteFetchFailed": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Failed to get Anisette data: %1$@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "获取 Anisette 数据失败：%1$@"
+          }
+        }
+      }
+    },
+    "account.error.appSpecificPasswordRequired": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This account requires an app-specific password. Generate one at appleid.apple.com and try again."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "该账号需要 App 专用密码，请在 appleid.apple.com 生成后重试。"
+          }
+        }
+      }
+    },
+    "account.error.emptyCredentials": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enter your Apple ID and password."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请输入 Apple ID 与密码。"
+          }
+        }
+      }
+    },
+    "account.error.invalidAnisetteURL": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The custom Anisette server URL is invalid: %1$@."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自定义 Anisette 服务器地址无效：%1$@。"
+          }
+        }
+      }
+    },
+    "account.error.noTeam": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This account has no development team and cannot be used for signing."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "该账号没有任何开发团队，无法用于签名。"
+          }
+        }
+      }
+    },
+    "account.error.notSignedInSwitchTeam": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "You are not signed in to an Apple ID, so the team cannot be switched."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "尚未登录 Apple ID，无法切换团队。"
+          }
+        }
+      }
+    },
+    "account.error.sessionExpired": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "You are not signed in to an Apple ID, or the session has expired. Sign in on the account page first."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "尚未登录 Apple ID 或会话已过期，请先在账户页登录。"
+          }
+        }
+      }
+    },
+    "account.error.signInCancelled": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sign-in cancelled."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已取消登录。"
+          }
+        }
+      }
+    },
+    "account.error.signInInProgress": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sign-in is already in progress. Please wait."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "登录正在进行中，请稍候。"
+          }
+        }
+      }
+    },
+    "account.error.teamNotInAccount": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Team %1$@ does not belong to the current account."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "团队 %1$@ 不属于当前账号。"
+          }
+        }
+      }
+    },
+    "account.error.tooManyAttempts": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Too many attempts. Please try again later."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "尝试次数过多，请稍后再试。"
+          }
+        }
+      }
+    },
+    "account.error.twoFactorIncomplete": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This account requires two-factor authentication, but verification was not completed."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "该账号需要双重验证，但验证未完成。"
+          }
+        }
+      }
+    },
+    "account.error.wrongCredentials": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The Apple ID or password is incorrect."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apple ID 或密码不正确。"
+          }
+        }
+      }
+    },
+    "account.error.wrongVerificationCode": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The verification code is incorrect."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "验证码不正确。"
+          }
+        }
+      }
+    },
+    "account.session.error.anisetteHeaderEncodeFailed": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The Anisette headers could not be encoded and were not saved."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Anisette 头无法编码，未保存。"
+          }
+        }
+      }
+    },
+    "account.session.error.anisetteIdentifierEncodeFailed": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The Anisette identifier could not be encoded and was not saved."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Anisette 标识无法编码，未保存。"
+          }
+        }
+      }
+    },
+    "account.session.error.clearFailed": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Failed to clear the sign-in session. Please try again."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "清除登录会话失败，请重试。"
+          }
+        }
+      }
+    },
+    "account.session.error.corrupted": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The stored sign-in session is corrupted. Please sign in again."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已存登录会话损坏，请重新登录。"
+          }
+        }
+      }
+    },
+    "account.session.error.encodeFailed": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The sign-in session could not be encoded and was not saved."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "登录会话无法编码，未保存。"
+          }
+        }
+      }
+    },
+    "account.session.error.readFailed": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Failed to read the sign-in session. Please try again."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "读取登录会话失败，请重试。"
+          }
+        }
+      }
+    },
+    "account.session.error.saveFailed": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Failed to save the sign-in session. Please try again."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "登录会话保存失败，请重试。"
+          }
+        }
+      }
+    },
     "account.signin.appleid": {
       "localizations": {
         "en": {
@@ -701,6 +1069,454 @@
           "stringUnit": {
             "state": "translated",
             "value": "写入归档失败：%1$@"
+          }
+        }
+      }
+    },
+    "automation.error.activeCertificateUnavailable": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The active certificate is unavailable."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "活动证书不可用。"
+          }
+        }
+      }
+    },
+    "automation.error.cancelTaskFailed": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Failed to cancel the task: %1$@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "取消任务失败：%1$@"
+          }
+        }
+      }
+    },
+    "automation.error.cancelTaskMissingBundleID": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cancelling a task requires a Bundle ID, which this action did not provide."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "取消任务需要提供 Bundle ID，当前动作未携带。"
+          }
+        }
+      }
+    },
+    "automation.error.cellularWorkflowNotWired": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The cellular renewal workflow is not wired up yet."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "蜂窝续签工作流尚未接线。"
+          }
+        }
+      }
+    },
+    "automation.error.certificateServiceNotWired": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The certificate service is not wired up yet, so certificate status cannot be queried."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "证书服务尚未接线，无法查询证书状态。"
+          }
+        }
+      }
+    },
+    "automation.error.certificateStatusQueryFailed": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could not query the active certificate status: %1$@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法查询活动证书状态：%1$@"
+          }
+        }
+      }
+    },
+    "automation.error.databaseNotWired": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The database is not wired up yet."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "数据库尚未接线。"
+          }
+        }
+      }
+    },
+    "automation.error.downloadIPAMissingURL": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Downloading an IPA requires a download link: the shortcut action did not provide an install source. Use a deep link (install?url=) or enter a link in the app instead."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "下载 IPA 需要提供下载链接：快捷指令动作未携带安装来源，请改用深链（install?url=）或在应用内输入链接安装。"
+          }
+        }
+      }
+    },
+    "automation.error.extendedBackgroundTaskStartFailed": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could not start the extended background task: %1$@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法开始扩展后台任务：%1$@"
+          }
+        }
+      }
+    },
+    "automation.error.installIPAMissingFile": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Installing an IPA requires an IPA file: the shortcut action did not provide an install source. Use a deep link (install?url=) or choose a file in the app instead."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "安装 IPA 需要提供 IPA 文件：快捷指令动作未携带安装来源，请改用深链（install?url=）或在应用内选择文件安装。"
+          }
+        }
+      }
+    },
+    "automation.error.installationServiceNotWired": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The installation service is not wired up yet."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "安装服务尚未接线。"
+          }
+        }
+      }
+    },
+    "automation.error.listCertificatesFailed": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could not list certificates: %1$@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法列出证书：%1$@"
+          }
+        }
+      }
+    },
+    "automation.error.networkNotConnected": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The device network is not connected (current status: %1$@)."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "设备网络未连接（当前状态：%1$@）。"
+          }
+        }
+      }
+    },
+    "automation.error.networkServiceNotWired": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The network service is not wired up yet, so network status cannot be queried."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "网络服务尚未接线，无法查询网络状态。"
+          }
+        }
+      }
+    },
+    "automation.error.refreshAppMissingBundleID": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Refreshing a specific app requires a Bundle ID, which this action did not provide."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "刷新指定应用需要提供 Bundle ID，当前动作未携带。"
+          }
+        }
+      }
+    },
+    "automation.error.refreshFailedWithCode": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Refresh failed (%1$@)."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "刷新失败（%1$@）。"
+          }
+        }
+      }
+    },
+    "automation.error.refreshServiceNotWired": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The refresh service is not wired up yet."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "刷新服务尚未接线。"
+          }
+        }
+      }
+    },
+    "automation.error.refreshServiceNotWiredForCancel": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The refresh service is not wired up yet, so the task cannot be cancelled."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "刷新服务尚未接线，无法取消任务。"
+          }
+        }
+      }
+    },
+    "automation.error.refreshServiceNotWiredForRefresh": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The refresh service is not wired up yet, so apps cannot be refreshed."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "刷新服务尚未接线，无法刷新应用。"
+          }
+        }
+      }
+    },
+    "automation.error.refreshServiceNotWiredForStatus": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The refresh service is not wired up yet, so refresh status cannot be queried."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "刷新服务尚未接线，无法查询刷新状态。"
+          }
+        }
+      }
+    },
+    "automation.error.refreshStatusMissingBundleID": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Querying refresh status requires a Bundle ID, which this action did not provide."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "查询刷新状态需要提供 Bundle ID，当前动作未携带。"
+          }
+        }
+      }
+    },
+    "automation.error.refreshStatusQueryFailed": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Failed to query refresh status: %1$@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "查询刷新状态失败：%1$@"
+          }
+        }
+      }
+    },
+    "automation.error.unknownError": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unknown error"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未知错误"
+          }
+        }
+      }
+    },
+    "automation.summary.noAppsToRefresh": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No apps to refresh"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "没有可刷新的应用"
+          }
+        }
+      }
+    },
+    "automation.summary.renewalStartFailed": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Failed to start renewal: %1$@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "续签启动失败：%1$@"
+          }
+        }
+      }
+    },
+    "automation.summary.renewalStartFailedRefreshNotWired": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Failed to start renewal: the refresh service is not wired up yet"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "续签启动失败：刷新服务尚未接线"
+          }
+        }
+      }
+    },
+    "automation.summary.sessionInterrupted": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Session interrupted (the app process exited)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "会话已中断（应用进程退出）"
+          }
+        }
+      }
+    },
+    "automation.summary.successFailureCounts": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lld succeeded, %2$lld failed"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "成功 %1$lld 个，失败 %2$lld 个"
           }
         }
       }
@@ -2977,6 +3793,22 @@
         }
       }
     },
+    "cert.error.deleteFailed": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Failed to delete the certificate. Please try again."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "删除证书失败，请重试。"
+          }
+        }
+      }
+    },
     "cert.error.exportAfterGenerateFailed": {
       "localizations": {
         "en": {
@@ -3009,6 +3841,38 @@
         }
       }
     },
+    "cert.error.invalidIdentifier": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The certificate identifier is invalid."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "证书标识无效。"
+          }
+        }
+      }
+    },
+    "cert.error.listReadFailed": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Failed to read the certificate list. Please try again."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "读取证书列表失败，请重试。"
+          }
+        }
+      }
+    },
     "cert.error.noActive": {
       "localizations": {
         "en": {
@@ -3037,6 +3901,38 @@
           "stringUnit": {
             "state": "translated",
             "value": "找不到证书（%1$@），可能已被删除。"
+          }
+        }
+      }
+    },
+    "cert.error.passwordCorrupted": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The certificate password is corrupted. Please import the certificate again."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "证书密码损坏，请重新导入证书。"
+          }
+        }
+      }
+    },
+    "cert.error.passwordEncodeFailed": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The certificate password could not be encoded."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "证书密码无法编码。"
           }
         }
       }
@@ -3089,6 +3985,22 @@
         }
       }
     },
+    "cert.error.readFailed": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Failed to read the certificate. Please try again."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "读取证书失败，请重试。"
+          }
+        }
+      }
+    },
     "cert.error.readFileFailed": {
       "localizations": {
         "en": {
@@ -3133,6 +4045,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "门户吊销失败，请稍后重试。"
+          }
+        }
+      }
+    },
+    "cert.error.saveFailed": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Failed to save the certificate. Please try again."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "证书保存失败，请重试。"
           }
         }
       }
@@ -3665,6 +4593,198 @@
         }
       }
     },
+    "container.error.createFailed": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Failed to create container: %1$@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "创建容器失败：%1$@"
+          }
+        }
+      }
+    },
+    "container.error.deleteFailed": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Failed to delete container: %1$@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "删除容器失败：%1$@"
+          }
+        }
+      }
+    },
+    "container.error.invalidID": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Invalid container ID: %1$@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "容器标识无效：%1$@"
+          }
+        }
+      }
+    },
+    "container.error.nameEmpty": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Container name cannot be empty"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "容器名称不能为空"
+          }
+        }
+      }
+    },
+    "container.error.notFound": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Container not found: %1$@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "容器不存在：%1$@"
+          }
+        }
+      }
+    },
+    "container.error.readDirectoryFailed": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could not read container directory: %1$@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法读取容器目录：%1$@"
+          }
+        }
+      }
+    },
+    "container.error.switchFailed": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Failed to switch container: %1$@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "切换容器失败：%1$@"
+          }
+        }
+      }
+    },
+    "container.error.updateInfoFailed": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Failed to update container info: %1$@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "更新容器信息失败：%1$@"
+          }
+        }
+      }
+    },
+    "container.error.writeInfoFailed": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Failed to write container info: %1$@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "写入容器信息失败：%1$@"
+          }
+        }
+      }
+    },
+    "core.error.appGroupUnavailable": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The App Group container is unavailable: %1$@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "App Group 容器不可用：%1$@"
+          }
+        }
+      }
+    },
+    "database.error.createDirectoryFailed": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could not create the database directory: %1$@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法创建数据库目录：%1$@"
+          }
+        }
+      }
+    },
+    "database.error.openFailed": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could not open the database: %1$@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法打开数据库：%1$@"
+          }
+        }
+      }
+    },
     "days.remaining": {
       "localizations": {
         "en": {
@@ -3969,6 +5089,118 @@
         }
       }
     },
+    "error.message.migration": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Data migration failed: %1$@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "数据迁移失败：%1$@"
+          }
+        }
+      }
+    },
+    "error.message.network": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Network error: %1$@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "网络错误：%1$@"
+          }
+        }
+      }
+    },
+    "error.message.runtime": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Runtime error: %1$@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "运行时错误：%1$@"
+          }
+        }
+      }
+    },
+    "error.message.signing": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Signing failed: %1$@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "签名失败：%1$@"
+          }
+        }
+      }
+    },
+    "error.message.storage": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Storage error: %1$@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "存储错误：%1$@"
+          }
+        }
+      }
+    },
+    "error.message.unknown": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unknown error: %1$@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未知错误：%1$@"
+          }
+        }
+      }
+    },
+    "error.message.validation": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Data validation failed: %1$@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "数据校验失败：%1$@"
+          }
+        }
+      }
+    },
     "error.network.daemonNotListening": {
       "localizations": {
         "en": {
@@ -4237,6 +5469,294 @@
           "stringUnit": {
             "state": "translated",
             "value": "VPN Tunnel (utun)"
+          }
+        }
+      }
+    },
+    "health.detail.ddiMounted": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The Developer Disk Image is mounted"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "开发者磁盘映像已挂载"
+          }
+        }
+      }
+    },
+    "health.detail.ddiNotMounted": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The Developer Disk Image is not mounted"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "开发者磁盘映像未挂载"
+          }
+        }
+      }
+    },
+    "health.detail.ddiUnknown": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could not confirm the Developer Disk Image status"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未能确认开发者磁盘映像状态"
+          }
+        }
+      }
+    },
+    "health.detail.ipsecAvailable": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The secure channel is available"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "安全通道可用"
+          }
+        }
+      }
+    },
+    "health.detail.ipsecNotApplicable": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not applicable (remote pairing, or system version below 26.4)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "不适用（远程配对或系统版本低于 26.4）"
+          }
+        }
+      }
+    },
+    "health.detail.ipsecNotDetected": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No IPSec channel detected"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未检测到 IPSec 通道"
+          }
+        }
+      }
+    },
+    "health.detail.jitProbeNotIntegrated": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The JIT probe is not integrated yet"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "JIT 探针尚未接入"
+          }
+        }
+      }
+    },
+    "health.detail.loopbackAvailable": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The loopback channel is available"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "回环通道可用"
+          }
+        }
+      }
+    },
+    "health.detail.loopbackNotDetected": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No loopback channel detected"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未检测到回环通道"
+          }
+        }
+      }
+    },
+    "health.detail.networkReachable": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Network reachable"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "网络可达"
+          }
+        }
+      }
+    },
+    "health.detail.networkUnreachable": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No Wi-Fi/cellular, and the loopback endpoint is unreachable"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无 Wi-Fi/蜂窝且回环端点不可达"
+          }
+        }
+      }
+    },
+    "health.detail.pairingLoadedReachable": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The pairing file is loaded and the peer is reachable"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "配对文件已加载且对端可达"
+          }
+        }
+      }
+    },
+    "health.detail.pairingLoadedUnreachable": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The pairing file is loaded, but the device is unreachable"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "配对文件已加载但设备不可达"
+          }
+        }
+      }
+    },
+    "health.detail.pairingNotLoaded": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No pairing file loaded"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未加载配对文件"
+          }
+        }
+      }
+    },
+    "health.detail.pairingValid": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pairing is valid"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "配对有效"
+          }
+        }
+      }
+    },
+    "health.detail.simulatorNoDevice": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No device in the simulator"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "模拟器无设备"
+          }
+        }
+      }
+    },
+    "health.error.deviceCallNoResult": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The device call returned no result"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "设备调用无结果"
+          }
+        }
+      }
+    },
+    "health.error.deviceCallTimeout": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The device call timed out"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "设备调用超时"
           }
         }
       }
@@ -6369,6 +7889,38 @@
         }
       }
     },
+    "intent.error.renewalIncomplete": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Renewal did not fully complete (%1$lld succeeded, %2$lld failed): %3$@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "续签未全部完成（成功 %1$lld，失败 %2$lld）：%3$@"
+          }
+        }
+      }
+    },
+    "intent.error.wifiRenewalIncomplete": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wi-Fi renewal did not fully complete (%1$lld succeeded, %2$lld failed): %3$@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "WiFi续签未全部完成（成功 %1$lld，失败 %2$lld）：%3$@"
+          }
+        }
+      }
+    },
     "intent.installIPA.file": {
       "localizations": {
         "en": {
@@ -6801,6 +8353,390 @@
         }
       }
     },
+    "jit.error.browserOpenFailed": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could not open the browser to continue enabling JIT"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法打开浏览器继续 JIT 启用"
+          }
+        }
+      }
+    },
+    "jit.error.builtInNeedsLoopback": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Built-in JIT needs the loopback network and will be available after Phase 4"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "内置 JIT 需要回环网络，Phase 4 落地后可用"
+          }
+        }
+      }
+    },
+    "jit.error.disabled": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "JIT is disabled"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "JIT 已禁用"
+          }
+        }
+      }
+    },
+    "jit.error.hostBundleIDUnavailable": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could not get the host Bundle ID"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法获取宿主 Bundle ID"
+          }
+        }
+      }
+    },
+    "jit.error.invalidAddress": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Invalid %1$@ address: %2$@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ 地址无效：%2$@"
+          }
+        }
+      }
+    },
+    "jit.error.jitStreamerResponseUnparsable": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could not parse the JitStreamer-EB response: %1$@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "JitStreamer-EB 返回无法解析：%1$@"
+          }
+        }
+      }
+    },
+    "jit.error.methodMismatch": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The selected JIT method (%1$lld) does not match the configured JIT method (%2$@)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "所选 JIT 方式（%1$lld）与配置的 JIT 方式（%2$@）不一致"
+          }
+        }
+      }
+    },
+    "jit.error.mountDeveloperDiskImageFailed": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Failed to mount the developer disk image"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "挂载开发者磁盘映像失败"
+          }
+        }
+      }
+    },
+    "jit.error.sideJITServerAddressMissing": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No SideJITServer address configured. Enter one in Settings"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未配置 SideJITServer 地址，请在设置里填写"
+          }
+        }
+      }
+    },
+    "jit.error.sideJITServerBadStatus": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "SideJITServer returned an unexpected status"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "SideJITServer 返回异常状态"
+          }
+        }
+      }
+    },
+    "jit.error.sideStoreMethodRemoved": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The SideStore method has been removed: the new app has no built-in SideStore app to jump to. Choose another JIT method in Settings"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "SideStore 方式已取消：新 App 没有内置 SideStore 应用可跳转，请在设置里改选其他 JIT 方式"
+          }
+        }
+      }
+    },
+    "jit.error.stageNotWired": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The multitask stage is not wired up, so the %1$@ tool guest cannot be started"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "多任务舞台未接线，无法启动 %1$@ 工具客人"
+          }
+        }
+      }
+    },
+    "jit.error.toolLinkInvalid": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Invalid JIT tool link: %1$@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "JIT 工具链接无效：%1$@"
+          }
+        }
+      }
+    },
+    "jit.error.toolNotInContainer": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ is not installed in a container. Install %1$@ into a container first, then enable JIT"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ 未安装到容器中，请先把 %1$@ 安装到容器再启用 JIT"
+          }
+        }
+      }
+    },
+    "jit.error.toolNotInstalled": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ is not installed. Install %1$@ first, then enable JIT"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未安装 %1$@，请先安装 %1$@ 再启用 JIT"
+          }
+        }
+      }
+    },
+    "jit.error.toolNotShared": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ is installed in a container but is not a shared app. Convert it to a shared app first, then enable JIT"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ 已安装到容器中，但不是共享应用。请先把它转为共享应用再启用 JIT"
+          }
+        }
+      }
+    },
+    "jit.error.udidMissing": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could not get the device UDID. Complete pairing first"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未获取到设备 UDID，请先完成配对"
+          }
+        }
+      }
+    },
+    "jit.error.unknownMethod": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unknown JIT method (%1$lld). Please choose again in Settings"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未知的 JIT 方式（%1$lld），请在设置里重新选择"
+          }
+        }
+      }
+    },
+    "keychain.error.generateSigningKeyFailed": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Failed to generate the registry signing key"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "生成注册表签名密钥失败"
+          }
+        }
+      }
+    },
+    "keychain.error.invalidGroupID": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Invalid keychain group ID: only letters, digits, dots, and hyphens are allowed"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "钥匙串组 ID 无效：只允许字母、数字、点与连字符"
+          }
+        }
+      }
+    },
+    "keychain.error.readSigningKeyFailed": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Failed to read the registry signing key"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "读取注册表签名密钥失败"
+          }
+        }
+      }
+    },
+    "keychain.error.saveSigningKeyFailed": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Failed to save the registry signing key (keychain status %1$lld)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "保存注册表签名密钥失败（钥匙串状态 %1$lld）"
+          }
+        }
+      }
+    },
+    "keychain.error.serializeMappingFailed": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Failed to serialize the keychain group mapping: %1$@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "序列化钥匙串组映射失败：%1$@"
+          }
+        }
+      }
+    },
+    "keychain.error.writeRegistryFailed": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Failed to write the keychain group registry: %1$@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "写入钥匙串组注册表失败：%1$@"
+          }
+        }
+      }
+    },
     "lc.common.copy": {
       "localizations": {
         "en": {
@@ -6961,6 +8897,230 @@
         }
       }
     },
+    "loopback.error.installMissingBundleID": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "installIpa is missing bundleID"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "installIpa 缺少 bundleID"
+          }
+        }
+      }
+    },
+    "loopback.error.installMissingIPAPath": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "installIpa is missing ipaPath"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "installIpa 缺少 ipaPath"
+          }
+        }
+      }
+    },
+    "loopback.error.installProfileMissingInput": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "installProvisioningProfile is missing profilePath or profileBase64"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "installProvisioningProfile 缺少 profilePath 或 profileBase64"
+          }
+        }
+      }
+    },
+    "loopback.error.invalidEndpoint": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Invalid loopback address: %1$@:%2$lld"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "回环地址无效：%1$@:%2$lld"
+          }
+        }
+      }
+    },
+    "loopback.error.invalidPort": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Invalid port: enter a number from 1 to 65535"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "端口无效：请输入 1–65535 的数字"
+          }
+        }
+      }
+    },
+    "loopback.error.isAppInstalledMissingBundleID": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "isAppInstalled is missing bundleID"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "isAppInstalled 缺少 bundleID"
+          }
+        }
+      }
+    },
+    "loopback.error.onlyLoopbackSupported": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Only the loopback provider is supported; cannot register %1$@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "只支持回环 Provider（loopback），无法注册 %1$@"
+          }
+        }
+      }
+    },
+    "loopback.error.operationFailed": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Loopback operation failed: %1$@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "回环操作失败：%1$@"
+          }
+        }
+      }
+    },
+    "loopback.error.profileBase64DecodeFailed": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Failed to decode the provisioning profile from base64"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "描述文件 base64 解码失败"
+          }
+        }
+      }
+    },
+    "loopback.error.providerAlreadyRegistered": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Loopback provider %1$@ is already registered"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "回环 Provider %1$@ 已注册"
+          }
+        }
+      }
+    },
+    "loopback.error.readProfileFailed": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could not read the provisioning profile: %1$@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法读取描述文件：%1$@"
+          }
+        }
+      }
+    },
+    "loopback.error.readSignedIPAFailed": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could not read the signed IPA: %1$@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法读取已签名 IPA：%1$@"
+          }
+        }
+      }
+    },
+    "loopback.error.unknownDeviceCommand": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unknown device command: %1$@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未知的设备命令：%1$@"
+          }
+        }
+      }
+    },
+    "loopback.error.unknownProvider": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unknown loopback provider: %1$@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未知的回环 Provider：%1$@"
+          }
+        }
+      }
+    },
     "loopback.footnote": {
       "localizations": {
         "en": {
@@ -7105,6 +9265,22 @@
         }
       }
     },
+    "loopback.provider.displayName": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Loopback"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "回环"
+          }
+        }
+      }
+    },
     "loopback.save": {
       "localizations": {
         "en": {
@@ -7117,6 +9293,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "保存"
+          }
+        }
+      }
+    },
+    "loopback.status.connecting": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Loopback connecting (%1$@:%2$lld)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "回环连接中（%1$@:%2$lld）"
           }
         }
       }
@@ -7137,6 +9329,38 @@
         }
       }
     },
+    "loopback.status.notConnected": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Loopback not connected"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "回环未连接"
+          }
+        }
+      }
+    },
+    "loopback.status.ready": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Loopback ready (%1$@:%2$lld)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "回环就绪（%1$@:%2$lld）"
+          }
+        }
+      }
+    },
     "loopback.status.title": {
       "localizations": {
         "en": {
@@ -7153,6 +9377,38 @@
         }
       }
     },
+    "loopback.status.unreachable": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Loopback unreachable (%1$@:%2$lld)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "回环不可达（%1$@:%2$lld）"
+          }
+        }
+      }
+    },
+    "migration.error.stepFailed": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Step %1$lld → %2$lld failed: %3$@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "步骤 %1$lld → %2$lld 失败：%3$@"
+          }
+        }
+      }
+    },
     "multitask.breathing.color": {
       "localizations": {
         "en": {
@@ -7165,6 +9421,54 @@
           "stringUnit": {
             "state": "translated",
             "value": "呼吸灯颜色"
+          }
+        }
+      }
+    },
+    "multitask.error.appNotFoundOrNoContainer": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "App not found or has no container: %1$@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "应用未找到或没有容器：%1$@"
+          }
+        }
+      }
+    },
+    "multitask.error.appNotOnStage": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "App is not on the multitask stage: %1$@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "应用不在多任务舞台上：%1$@"
+          }
+        }
+      }
+    },
+    "multitask.error.guestPIDUnavailable": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could not get the multitask guest process PID"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法获取多任务客人进程 PID"
           }
         }
       }
@@ -7649,6 +9953,22 @@
         }
       }
     },
+    "network.error.deviceUDIDUnavailable": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could not get the device UDID"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未取到设备 UDID"
+          }
+        }
+      }
+    },
     "notification.expiry.24h.body": {
       "localizations": {
         "en": {
@@ -7777,6 +10097,22 @@
         }
       }
     },
+    "refresh.error.failed": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Refresh failed"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "刷新失败"
+          }
+        }
+      }
+    },
     "refresh.error.injectProfileFailed": {
       "localizations": {
         "en": {
@@ -7789,6 +10125,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "注入描述文件失败（%1$@）。"
+          }
+        }
+      }
+    },
+    "refresh.error.serviceNotWired": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The refresh service is not wired yet."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "刷新服务尚未接线。"
           }
         }
       }
@@ -7997,6 +10349,134 @@
           "stringUnit": {
             "state": "translated",
             "value": "未知方式"
+          }
+        }
+      }
+    },
+    "runtime.error.appNoContainer": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The app has no container. Assign a container to the app first"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "应用没有容器，请先为应用指定容器"
+          }
+        }
+      }
+    },
+    "runtime.error.appNotFound": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "App not found: %1$@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "应用未找到：%1$@"
+          }
+        }
+      }
+    },
+    "runtime.error.appNotRunning": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "App is not running: %1$@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "应用未在运行：%1$@"
+          }
+        }
+      }
+    },
+    "runtime.error.guestInfoUnreadable": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could not read the guest info, so it cannot be signed."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法读取客人信息，无法签名。"
+          }
+        }
+      }
+    },
+    "runtime.error.jitServiceNotWired": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The JIT service is not wired up yet (Phase 4), so JIT cannot be enabled for apps that need it"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "JIT 服务尚未接线（Phase 4），无法为需要 JIT 的应用启用 JIT"
+          }
+        }
+      }
+    },
+    "runtime.error.signingBridgeNotWired": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The signing bridge is not wired up, so tweak files cannot be signed."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "签名桥未接线，无法签名 tweak 文件。"
+          }
+        }
+      }
+    },
+    "runtime.error.signingFailed": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Signing failed"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "签名失败"
+          }
+        }
+      }
+    },
+    "runtime.error.signingServiceNotWired": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The signing service is not wired up yet (GuestSigningBridge.shared is not set)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "签名服务尚未接线（GuestSigningBridge.shared 未设置）"
           }
         }
       }
@@ -8285,6 +10765,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "当前构建未接线证书服务。"
+          }
+        }
+      }
+    },
+    "settings.backup.error.unsupportedVersion": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unsupported backup version: %1$lld"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "不支持的备份版本：%1$lld"
           }
         }
       }
@@ -10145,6 +12641,54 @@
         }
       }
     },
+    "signing.error.appBundleParseFailed": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could not parse the app bundle: %1$@."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法解析应用包：%1$@。"
+          }
+        }
+      }
+    },
+    "signing.error.certificateExpired": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The certificate has expired (%1$@). Import or generate a new certificate first."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "证书已过期（%1$@），请先导入或生成新证书。"
+          }
+        }
+      }
+    },
+    "signing.error.certificateLoadFailed": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could not load the certificate (%1$@). Please import it again."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法加载证书（%1$@），请重新导入。"
+          }
+        }
+      }
+    },
     "signing.error.certificateNotFound": {
       "localizations": {
         "en": {
@@ -10157,6 +12701,38 @@
           "stringUnit": {
             "state": "translated",
             "value": "找不到证书：%1$@。"
+          }
+        }
+      }
+    },
+    "signing.error.customEntitlementsUnsupported": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Injecting custom Entitlements is not supported yet; signing uses the Entitlements from the provisioning profile."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "暂不支持注入自定义 Entitlements，签名使用描述文件中的 Entitlements。"
+          }
+        }
+      }
+    },
+    "signing.error.failedRetry": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Signing failed. Please try again."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "签名失败，请重试。"
           }
         }
       }
@@ -10209,6 +12785,54 @@
         }
       }
     },
+    "signing.error.missingProfileAndNotSignedIn": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The app has no embedded provisioning profile, and you are not signed in to an Apple Developer account, so no profile can be downloaded from the portal."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "应用缺少内置描述文件，且未登录 Apple 开发者账号，无法从门户下载描述文件。"
+          }
+        }
+      }
+    },
+    "signing.error.p12CertificateParseFailed": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could not parse the certificate in this .p12 file."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法解析该 .p12 文件中的证书。"
+          }
+        }
+      }
+    },
+    "signing.error.p12ParseFailed": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could not parse this .p12 file: it is corrupted, or the password is incorrect (leave the password blank if the certificate has none)."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法解析该 .p12 文件：文件损坏，或密码不正确（无密码的证书请留空密码）。"
+          }
+        }
+      }
+    },
     "signing.error.packageAfterSigningFailed": {
       "localizations": {
         "en": {
@@ -10221,6 +12845,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "签名后打包 IPA 失败，请重试。"
+          }
+        }
+      }
+    },
+    "signing.error.portalSignInRequired": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "You are not signed in to an Apple Developer account, so a new provisioning profile cannot be obtained. Sign in under Signing Settings first."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未登录 Apple 开发者账号，无法获取新的描述文件。请先在签名设置中登录。"
           }
         }
       }
@@ -11229,6 +13869,374 @@
           "stringUnit": {
             "state": "translated",
             "value": "正在刷新"
+          }
+        }
+      }
+    },
+    "widget.activeApps.description": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "View remaining days until your active apps expire. Tap the countdown to refresh them."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "查看活动应用的到期剩余天数，点按倒计时可续签。"
+          }
+        }
+      }
+    },
+    "widget.activeApps.name": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Active Apps"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "活动应用"
+          }
+        }
+      }
+    },
+    "widget.appDetail.description": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "View remaining days until your app expires. Tap the countdown to refresh."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "查看应用的到期剩余天数，点按倒计时可续签。"
+          }
+        }
+      }
+    },
+    "widget.appDetail.name": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "App Status"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "应用状态"
+          }
+        }
+      }
+    },
+    "widget.day.many": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld days"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld 天"
+          }
+        }
+      }
+    },
+    "widget.day.one": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 day"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 天"
+          }
+        }
+      }
+    },
+    "widget.empty.detail": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Launch the app to update this widget"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "启动应用以更新小组件"
+          }
+        }
+      }
+    },
+    "widget.empty.title": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open LiveStore"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "打开 LiveStore"
+          }
+        }
+      }
+    },
+    "widget.expiresIn.label": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Expires in"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "到期剩余"
+          }
+        }
+      }
+    },
+    "widget.expiresIn.many": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Expires in %lld days"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld 天后到期"
+          }
+        }
+      }
+    },
+    "widget.expiresIn.one": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Expires in 1 day"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 天后到期"
+          }
+        }
+      }
+    },
+    "widget.intent.page.title": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Page Navigation"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "页面导航"
+          }
+        }
+      }
+    },
+    "widget.intent.selectApp.description": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choose the app to display."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "选择要显示的应用。"
+          }
+        }
+      }
+    },
+    "widget.intent.selectApp.entity": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Installed App"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已安装的应用"
+          }
+        }
+      }
+    },
+    "widget.intent.selectApp.parameter": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "App"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "应用"
+          }
+        }
+      }
+    },
+    "widget.intent.selectApp.title": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Select App"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "选择应用"
+          }
+        }
+      }
+    },
+    "widget.intent.updateID.parameter.description": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A number identifying this widget"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "用于标识这个小组件的数字"
+          }
+        }
+      }
+    },
+    "widget.intent.updateID.title": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Widget ID"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "小组件 ID"
+          }
+        }
+      }
+    },
+    "widget.lock.day": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "DAY"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "天"
+          }
+        }
+      }
+    },
+    "widget.lock.days": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "DAYS"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "天"
+          }
+        }
+      }
+    },
+    "widget.lock.description": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "View remaining days until your app expires."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "查看应用的到期剩余天数。"
+          }
+        }
+      }
+    },
+    "widget.lockIcon.name": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "LiveStore (Icon)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "LiveStore（图标）"
+          }
+        }
+      }
+    },
+    "widget.lockText.name": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "LiveStore (Text)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "LiveStore（文字）"
           }
         }
       }
