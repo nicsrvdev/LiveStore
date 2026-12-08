@@ -26,7 +26,7 @@ import UniformTypeIdentifiers
 // - 更新区（Wave 4b）：源管理更新检测真数据（已装版本 vs 源
 //   最新版，Beta 通道消费在此）；无更新时真实空态。
 // 刷新中心 ViewModel 经 environmentObject 注入；安装服务经 init
-// 注入（可选）。服务未接线时对应按钮禁用并配门控说明，
+// 注入（可选）。服务不可用时对应按钮禁用并配门控说明，
 // 不做假刷新、不写假步骤。
 
 final class MyAppsViewModel: ObservableObject {
@@ -266,8 +266,7 @@ struct MyAppsView: View {
         if sourceManager.updates.isEmpty {
             AppEmptyState(
                 title: LS("myapps.updates.empty.title"),
-                detail: LS("myapps.updates.empty.detail"),
-                featureRef: LS("myapps.updates.empty.featureRef")
+                detail: LS("myapps.updates.empty.detail")
             )
         } else {
             AppGroupCard {
@@ -462,8 +461,7 @@ struct MyAppsView: View {
         } else if viewModel.signedApps.isEmpty {
             AppEmptyState(
                 title: LS("myapps.signed.empty.title"),
-                detail: LS("myapps.signed.empty.detail"),
-                featureRef: LS("myapps.signed.empty.featureRef")
+                detail: LS("myapps.signed.empty.detail")
             )
         } else {
             AppGroupCard {
@@ -560,7 +558,7 @@ struct MyAppsView: View {
         }
     }
 
-    // MARK: - 导入 pill（服务未接线时禁用 + 门控说明）
+    // MARK: - 导入 pill（服务不可用时禁用 + 门控说明）
 
     private var importSection: some View {
         AppPillButton(

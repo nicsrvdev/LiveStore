@@ -11,8 +11,7 @@ import SwiftUI
 //  - ready：绿渐变（原型原样）
 //  - actionRequired：红渐变 +「Action Required」+ 中文说明
 //  - undetermined：橙渐变 +「结论未定」+ 中文说明
-// 接线点（Phase 2+）：HealthCheck verdict（FEATURE_INVENTORY §2 ·
-// 四核健康 verdict）驱动 variant；正文说明由未通过项派生。
+// HealthCheck 四核 verdict 驱动 variant；正文说明由未通过项派生。
 
 struct AppHealthBanner: View {
     enum Variant {

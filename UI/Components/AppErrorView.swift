@@ -7,8 +7,7 @@ import SwiftUI
 // 均缺失。本组件按 iOS 规范补统一错误态（非原型设计）：
 // 错误图标 + 错误文案 + 重试按钮（调用方传入真实重试动作；
 // 无重试动作时不显示按钮，不得放无实际作用的按钮）。
-// 接线点（Phase 2+）：各业务错误（FEATURE_INVENTORY §2 · 刷新失败处理 /
-// 错误映射与日志）映射为本组件的 title / detail。
+// 各业务错误映射为本组件的 title / detail。
 
 struct AppErrorView: View {
     let title: String

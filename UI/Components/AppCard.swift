@@ -19,8 +19,7 @@ struct AppCard: View {
 
     let name: String
     let subtitle: String
-    /// 剩余天数（nil = 未知，不渲染徽章）。
-    /// 0–1 天 / 已过期态原型未定义，见 AppDaysBadge 注释。
+    /// 剩余天数（nil = 未知，不渲染徽章；0–1 天时徽章显示「即将到期」）。
     let daysRemaining: Int?
     /// 应用图标渐变（由真实应用图标派生；Phase 1 占位用 accent 单色）。
     let iconGradient: [Color]

@@ -1126,13 +1126,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "The cellular renewal workflow is not wired up yet."
+            "value": "The cellular renewal workflow is unavailable."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "蜂窝续签工作流尚未接线。"
+            "value": "蜂窝续签工作流不可用。"
           }
         }
       }
@@ -1142,13 +1142,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "The certificate service is not wired up yet, so certificate status cannot be queried."
+            "value": "The certificate service is unavailable, so certificate status cannot be queried."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "证书服务尚未接线，无法查询证书状态。"
+            "value": "证书服务不可用，无法查询证书状态。"
           }
         }
       }
@@ -1174,13 +1174,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "The database is not wired up yet."
+            "value": "The database is unavailable."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "数据库尚未接线。"
+            "value": "数据库不可用。"
           }
         }
       }
@@ -1238,13 +1238,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "The installation service is not wired up yet."
+            "value": "The installation service is unavailable."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "安装服务尚未接线。"
+            "value": "安装服务不可用。"
           }
         }
       }
@@ -1286,13 +1286,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "The network service is not wired up yet, so network status cannot be queried."
+            "value": "The network service is unavailable, so network status cannot be queried."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "网络服务尚未接线，无法查询网络状态。"
+            "value": "网络服务不可用，无法查询网络状态。"
           }
         }
       }
@@ -1334,13 +1334,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "The refresh service is not wired up yet."
+            "value": "The refresh service is unavailable."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "刷新服务尚未接线。"
+            "value": "刷新服务不可用。"
           }
         }
       }
@@ -1350,13 +1350,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "The refresh service is not wired up yet, so the task cannot be cancelled."
+            "value": "The refresh service is unavailable, so the task cannot be cancelled."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "刷新服务尚未接线，无法取消任务。"
+            "value": "刷新服务不可用，无法取消任务。"
           }
         }
       }
@@ -1366,13 +1366,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "The refresh service is not wired up yet, so apps cannot be refreshed."
+            "value": "The refresh service is unavailable, so apps cannot be refreshed."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "刷新服务尚未接线，无法刷新应用。"
+            "value": "刷新服务不可用，无法刷新应用。"
           }
         }
       }
@@ -1382,13 +1382,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "The refresh service is not wired up yet, so refresh status cannot be queried."
+            "value": "The refresh service is unavailable, so refresh status cannot be queried."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "刷新服务尚未接线，无法查询刷新状态。"
+            "value": "刷新服务不可用，无法查询刷新状态。"
           }
         }
       }
@@ -1478,13 +1478,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Failed to start renewal: the refresh service is not wired up yet"
+            "value": "Failed to start renewal: the refresh service is unavailable"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "续签启动失败：刷新服务尚未接线"
+            "value": "续签启动失败：刷新服务不可用"
           }
         }
       }
@@ -1606,13 +1606,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Sign in with your Apple ID to sign and renew apps. No demo account data is shown."
+            "value": "Sign in with your Apple ID to sign and renew apps."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "登录 Apple ID 后可签名与续签应用。不展示演示账户数据。"
+            "value": "登录 Apple ID 后可签名与续签应用。"
           }
         }
       }
@@ -1654,13 +1654,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Account session service is not wired in this build."
+            "value": "Account service is unavailable, so account details can't be shown right now."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "当前构建未接线账号会话服务。"
+            "value": "账号服务不可用，暂时无法显示账号信息。"
           }
         }
       }
@@ -2118,7 +2118,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Appearance follows the system. There is no in-app light/dark switch in the prototype."
+            "value": "Appearance follows the system. There is no in-app light/dark switch."
           }
         },
         "zh-Hans": {
@@ -2422,13 +2422,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Certificate service is not wired in this build."
+            "value": "Certificate service is unavailable, so certificates can't be managed right now."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "当前构建未接线证书服务。"
+            "value": "证书服务不可用，暂时无法管理证书。"
           }
         }
       }
@@ -4534,13 +4534,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Pending"
+            "value": "Coming soon"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "待定"
+            "value": "即将推出"
           }
         }
       }
@@ -4806,13 +4806,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Days remaining: pending"
+            "value": "Expiring soon"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "剩余天数待定"
+            "value": "即将到期"
           }
         }
       }
@@ -4822,13 +4822,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Days remaining state is not defined in the prototype"
+            "value": "No more than one day remaining"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "剩余天数状态未定义"
+            "value": "剩余天数不超过 1 天"
           }
         }
       }
@@ -5526,13 +5526,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "The JIT probe is not integrated yet"
+            "value": "JIT status check is unavailable"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "JIT 探针尚未接入"
+            "value": "暂无法检测 JIT 状态"
           }
         }
       }
@@ -6054,29 +6054,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Guest apps will appear here once Container is connected."
+            "value": "Container apps you import or install from a source will appear here."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "容器接线后，已安装的 guest 应用将显示在这里。"
-          }
-        }
-      }
-    },
-    "home.apps.empty.featureRef": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "FEATURE_INVENTORY §4 · Guest list (grid / list, search, custom sorting)"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "FEATURE_INVENTORY §4 · Guest 列表（网格 / 列表、搜索、自定义排序）"
+            "value": "导入或从软件源安装的容器应用将显示在这里。"
           }
         }
       }
@@ -6774,13 +6758,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Device installation requires the Phase 4 device layer: no device connection (NetworkProvider) is currently available, so the signed IPA cannot be installed on the device. Connect a device and try again; this installation was not recorded as successful."
+            "value": "Device installation is unavailable: no device connection is currently available, so the signed IPA cannot be installed on the device. Connect a device and try again; this installation was not recorded as successful."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "设备安装需要 Phase 4 设备层：当前没有可用的设备连接（NetworkProvider），无法把已签名 IPA 安装到设备。请连接设备后重试；本次安装未记录为成功。"
+            "value": "设备安装不可用：当前没有可用的设备连接，无法把已签名 IPA 安装到设备。请连接设备后重试；本次安装未记录为成功。"
           }
         }
       }
@@ -7382,13 +7366,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Device install verification requires the Phase 4 device layer: no device connection (NetworkProvider) is currently available, so it cannot be confirmed whether the app was installed on the device."
+            "value": "Could not confirm whether the app was installed on the device: no device connection is currently available."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "设备安装验证需要 Phase 4 设备层：当前没有可用的设备连接（NetworkProvider），无法确认应用是否已装到设备。"
+            "value": "无法确认应用是否已装到设备：当前没有可用的设备连接。"
           }
         }
       }
@@ -7446,13 +7430,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "File and link installs are connected; module import is coming in a later version."
+            "value": "Install apps from files or links; module import is coming in a later version."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "文件与链接安装已接线；模块导入待后续版本。"
+            "value": "可通过文件与链接安装应用；模块导入将在后续版本提供。"
           }
         }
       }
@@ -8342,13 +8326,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Built-in JIT needs the loopback network and will be available after Phase 4"
+            "value": "Built-in JIT is unavailable; use another JIT method instead."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "内置 JIT 需要回环网络，Phase 4 落地后可用"
+            "value": "内置 JIT 暂不可用，请改用其他 JIT 方式。"
           }
         }
       }
@@ -8502,13 +8486,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "The multitask stage is not wired up, so the %1$@ tool guest cannot be started"
+            "value": "The multitask stage is unavailable, so %1$@ cannot be started"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "多任务舞台未接线，无法启动 %1$@ 工具客人"
+            "value": "多任务舞台不可用，无法启动 %1$@"
           }
         }
       }
@@ -9510,13 +9494,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Import is unavailable until the app limit is connected. (Pending)"
+            "value": "Import is unavailable right now."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "导入上限未接线，暂不可用。（Pending）"
+            "value": "导入服务不可用，暂时无法导入。"
           }
         }
       }
@@ -9654,13 +9638,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "The refresh service is not connected yet, so this is unavailable for now."
+            "value": "Refresh service unavailable."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "刷新服务尚未接线，暂不可用。"
+            "value": "刷新服务不可用。"
           }
         }
       }
@@ -9825,22 +9809,6 @@
         }
       }
     },
-    "myapps.signed.empty.featureRef": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "FEATURE_INVENTORY §4 · Installed app list (active / inactive / updatable groups)"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "FEATURE_INVENTORY §4 · 已安装应用列表（活动 / 非活动 / 可更新分组）"
-          }
-        }
-      }
-    },
     "myapps.signed.empty.title": {
       "localizations": {
         "en": {
@@ -9885,22 +9853,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "有可用更新时将显示在这里。"
-          }
-        }
-      }
-    },
-    "myapps.updates.empty.featureRef": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "FEATURE_INVENTORY §6 · App update detection / updates page (automatic update checks)"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "FEATURE_INVENTORY §6 · 应用更新检测 / 更新页（自动检查更新）"
           }
         }
       }
@@ -10134,13 +10086,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "The refresh service is not wired yet."
+            "value": "The refresh service is unavailable."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "刷新服务尚未接线。"
+            "value": "刷新服务不可用。"
           }
         }
       }
@@ -10422,13 +10374,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "The JIT service is not wired up yet (Phase 4), so JIT cannot be enabled for apps that need it"
+            "value": "The JIT service is unavailable, so JIT cannot be enabled for apps that need it"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "JIT 服务尚未接线（Phase 4），无法为需要 JIT 的应用启用 JIT"
+            "value": "JIT 服务不可用，无法为需要 JIT 的应用启用 JIT"
           }
         }
       }
@@ -10438,13 +10390,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "The signing bridge is not wired up, so tweak files cannot be signed."
+            "value": "The signing service is unavailable, so tweak files cannot be signed."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "签名桥未接线，无法签名 tweak 文件。"
+            "value": "签名服务不可用，无法签名 tweak 文件。"
           }
         }
       }
@@ -10470,13 +10422,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "The signing service is not wired up yet (GuestSigningBridge.shared is not set)"
+            "value": "The signing service is unavailable"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "签名服务尚未接线（GuestSigningBridge.shared 未设置）"
+            "value": "签名服务不可用"
           }
         }
       }
@@ -10758,13 +10710,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Certificate service is not wired in this build."
+            "value": "Certificate service is unavailable, so the certificate can't be exported."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "当前构建未接线证书服务。"
+            "value": "证书服务不可用，无法导出证书。"
           }
         }
       }
@@ -12102,13 +12054,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Account session service is not wired in this build."
+            "value": "Account service is unavailable, so portal details can't be loaded right now."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "当前构建未接线账号会话服务。"
+            "value": "账号服务不可用，暂时无法加载门户信息。"
           }
         }
       }
@@ -13046,13 +12998,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Adding a source is pending — wire up in Phase 2+ (FEATURE_INVENTORY §6 · 源列表 / 添加源 / 删除源 · Pending)."
+            "value": "Adding a source is unavailable right now."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "添加源待 Phase 2+ 接线（FEATURE_INVENTORY §6 · 源列表 / 添加源 / 删除源 · Pending）。"
+            "value": "暂时无法添加软件源。"
           }
         }
       }
@@ -13958,13 +13910,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "The installation service is not wired up, so apps cannot be installed from a source"
+            "value": "The installation service is unavailable, so apps cannot be installed from a source"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "安装服务未接线，无法从源内安装"
+            "value": "安装服务不可用，无法从软件源安装应用"
           }
         }
       }

@@ -23,10 +23,10 @@ import SwiftUI
 //  - segmented：右侧分段控件（见 AppSegmentedControl）
 //  - colorDot：右侧颜色点 + chevron（见 AppColorDot）
 //
-// 死端规则（硬性）：原型死端行（SCREEN_INVENTORY 附表）不得保留
-// “有箭头、无反应”的行——要么去掉 chevron 并标注 Pending（pending: true），
+// 死端规则（硬性）：不得保留“有箭头、无反应”的行——
+// 要么去掉 chevron 并标注「即将推出」（pending: true），
 // 要么 disabled 配门控说明（isDisabled + 门控说明由调用方在行下放 AppFootnote）。
-// 本组件用 pending 参数在行尾显示一个可见的 Pending 胶囊。
+// 本组件用 pending 参数在行尾显示一个可见的「即将推出」胶囊。
 //
 // 实现注意：只有 action != nil 的行才包 Button；无 action 的行
 //（开关行、步进器行等）直接渲染内容，否则 Button 的 disabled 环境
@@ -60,7 +60,7 @@ struct AppListRow: View {
     let trailing: Trailing
     /// 左侧 29pt 彩色图标（icon 变体）：图标名 + 底色。
     let icon: (systemImage: String, background: Color)?
-    /// 死端行标注：行尾显示 Pending 胶囊，chevron 必须为 false。
+    /// 死端行标注：行尾显示「即将推出」胶囊，chevron 必须为 false。
     let pending: Bool
     let isDisabled: Bool
     let showsDivider: Bool

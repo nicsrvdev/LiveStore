@@ -529,8 +529,7 @@ struct HomeView: View {
         } else if viewModel.filteredApps.isEmpty {
             AppEmptyState(
                 title: LS("home.apps.empty.title"),
-                detail: LS("home.apps.empty.detail"),
-                featureRef: LS("home.apps.empty.featureRef")
+                detail: LS("home.apps.empty.detail")
             )
         } else if viewModel.layout == .list {
             ForEach(viewModel.filteredApps) { app in

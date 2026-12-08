@@ -157,6 +157,30 @@ try:
           {"en", "zh-Hans"} <= all_langs, f"实际语言：{sorted(all_langs)}")
     n_keys = len(xcstrings.get("strings", {}))
     check("xcstrings key 数 > 0", n_keys > 0, f"{n_keys} keys")
+    # 防占位文案回潮（Phase 8 真机截图）：任一语言的本地化值不得含
+    # 开发占位词。只查值不查键名（NotWired 等键名保留）；Pending
+    # 大小写敏感，小写 pending（如 pending notifications）是正常文案。
+    _banned = ("FEATURE_INVENTORY", "Pending", "未接线")
+    _hits = []
+
+    def _scan_values(node, key, lang):
+        if isinstance(node, dict):
+            unit = node.get("stringUnit")
+            if isinstance(unit, dict) and isinstance(unit.get("value"), str):
+                for word in _banned:
+                    if word in unit["value"]:
+                        _hits.append(f"{key} [{lang}] 含 {word}: {unit['value']}")
+            for child in node.values():
+                _scan_values(child, key, lang)
+        elif isinstance(node, list):
+            for child in node:
+                _scan_values(child, key, lang)
+
+    for _key, _entry in xcstrings.get("strings", {}).items():
+        for _lang, _loc in (_entry.get("localizations") or {}).items():
+            _scan_values(_loc, _key, _lang)
+    check("xcstrings 值无占位文案 (FEATURE_INVENTORY/Pending/未接线)",
+          not _hits, "；".join(_hits[:10]))
 except Exception as e:  # noqa: BLE001
     check("Localizable.xcstrings 可解析", False, str(e))
 

@@ -1184,7 +1184,7 @@ struct CategoryDetailContentView: View {
 // 证书列表 / 导入 / 设为活动 / 删除 / 刷新均接证书服务；
 // 导入 .p12 时弹出密码框（SecureField），密码只在本次导入调用期间持有，
 // 不做任何持久化。删除只删活动证书，且须经确认框确认。
-// 证书服务未接线时本组件不被渲染（见 certContent），不填演示数据。
+// 证书服务不可用时本组件不被渲染（见 certContent），不填演示数据。
 
 final class CertManagementViewModel: ObservableObject {
     /// 本地证书列表（真实值）。

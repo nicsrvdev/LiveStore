@@ -6,8 +6,7 @@ import SwiftUI
 // 整块可点的分组卡（圆角 14pt）：主行 15.5/600 + 副行 12.5pt 次要文字；
 // 右侧绿点 10pt + chevron。仅我的应用屏顶部，点按进刷新记录。
 // 这是「摘要卡片 + 跳转」的唯一实例；其他屏的摘要入口应复用此形态。
-// 接线点（Phase 2+）：title / subtitle 由真实上次刷新记录派生
-//（FEATURE_INVENTORY §2 · My Apps 顶部刷新历史头）；
+// title / subtitle 由真实上次刷新记录派生；
 // status 为成功 / 失败 / 未知三态，未知时圆点为橙色。
 
 struct AppRefreshHeader: View {

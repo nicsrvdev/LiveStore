@@ -9,7 +9,7 @@ import SwiftUI
 //    字 #b25f00（深色 #ffb340），证书将过期时显示（原型原样）。
 //  - expired：红底 rgba(255,59,48,.14)，字 #c81e1e，证书已过期
 //    时显示（原型未定义，Phase 7 Wave 2 按危险色补齐）。
-// 无证书数据时调用方不渲染本横幅（不常驻 Pending 卡）。
+// 无证书数据时调用方不渲染本横幅。
 
 /// 证书横幅状态（由到期日派生，纯逻辑供测试）。
 enum CertBannerState: Equatable {

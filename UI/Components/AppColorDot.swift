@@ -5,9 +5,8 @@ import SwiftUI
 // 原型：COMPONENT_GUIDELINES §3.5，类名 `.colordot`。
 // 22pt 圆形色块（原型为 #0a84ff）+ 右侧 chevron。
 // 仅多任务页「呼吸灯颜色」。
-// 缺失：点按后的颜色选择器未在原型中出现——Phase 1 只做颜色点外观，
-// 点按行为标注 Pending（调用方传 pending: true 的行内使用），
-// 颜色选择器待 Phase 2+ 按 iOS 规范设计（ColorPicker），不得声称按原型。
+// 点按后的颜色选择器未在原型中出现，按 iOS 规范设计（ColorPicker），
+// 不得声称按原型；无 action 时颜色点禁用。
 
 struct AppColorDot: View {
     let color: Color

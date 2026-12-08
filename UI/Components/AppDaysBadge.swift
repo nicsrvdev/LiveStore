@@ -8,9 +8,8 @@ import SwiftUI
 // 警告（演示 2 天）橙底 rgba(255,149,0,.18) + 字 #b25f00（深色 #ffb340）。
 // 绿/橙分界天数原型未说明（演示仅显示 6/5 天绿、2 天橙），
 // Phase 1 按演示分界：>2 天绿，==2 天橙。
-// ⚠️ 0–1 天 / 已过期态原型未定义：本组件不编造红/灰态。
-// daysRemaining <= 1 时渲染一个可见的“待定”灰 pill（Pending），
-// 真实态待 Phase 2+ 定义；调用方不得用本组件渲染假的剩余天数。
+// daysRemaining <= 1（0–1 天 / 已过期）渲染灰色「即将到期」pill；
+// 调用方不得用本组件渲染假的剩余天数。
 
 struct AppDaysBadge: View {
     let daysRemaining: Int
@@ -33,7 +32,7 @@ struct AppDaysBadge: View {
                 foreground: AppColors.daysBadgeOrangeText
             )
         } else {
-            // 0–1 天 / 已过期：原型未定义，不编造颜色态，可见地标注待定。
+            // 0–1 天 / 已过期：灰色「即将到期」。
             badge(
                 text: LS("days.remaining.pending"),
                 background: AppColors.insetBackground,
