@@ -43,6 +43,37 @@ enum CategoryDetailKind: String, CaseIterable {
         .account, .autorefresh, .tech, .beta, .advanced, .diag, .connection,
     ]
 
+    /// 详情页设置行数（Phase 7 Wave 2 核实 15 分类；不含脚注 /
+    /// 分区标题 / 空态，动态内容取最少行数）：
+    /// 证书 ≥5（证书列表动态 + 导入/刷新/删除 + 诊断 + 开关）、
+    /// 续签 3、多任务 16、JIT 8（选择器 + 7 勾选）、外观 3、
+    /// 静默 2、存储 3、开发者 11、账户 ≥6（登录态动态）、
+    /// 自动刷新 3、技术 4、Beta 2、高级 11、诊断 2、回环 ≥7。
+    /// 当前无单行子分类；行数变化时同步更新本表，内联判定
+    /// 自动生效。
+    var settingRowCount: Int {
+        switch self {
+        case .cert: return 5
+        case .renew: return 3
+        case .multi: return 16
+        case .jit: return 8
+        case .appearance: return 3
+        case .silent: return 2
+        case .storage: return 3
+        case .dev: return 11
+        case .account: return 6
+        case .autorefresh: return 3
+        case .tech: return 4
+        case .beta: return 2
+        case .advanced: return 11
+        case .diag: return 2
+        case .connection: return 7
+        }
+    }
+
+    /// 单行子分类在设置总览直接内联渲染，不进详情页。
+    var isSingleRowInline: Bool { settingRowCount == 1 }
+
     var title: String {
         switch self {
         case .cert: return LS("cat.cert.title")
@@ -167,15 +198,14 @@ final class CategoryDetailViewModel: ObservableObject {
 
 struct CategoryDetailView: View {
     let kind: CategoryDetailKind
-    @StateObject private var viewModel = CategoryDetailViewModel()
     @Environment(\.dismiss) private var dismiss
 
     private let certificateService: (any CertificateService)?
     private let accountViewModel: AccountViewModel?
 
-    /// 创建设置详情视图。证书服务为可选注入（Wave 7 接线真实服务），
-    /// 供证书页与账户页使用；未注入时相关页显示真实空态。
-    /// 账户 ViewModel 供账户页登录 / 登出 / 切团队（Wave 1b）。
+    /// 创建设置详情视图。证书服务为可选注入，供证书页与账户页
+    /// 使用；未注入时相关页显示真实空态。账户 ViewModel 供账户页
+    /// 登录 / 登出 / 切团队（Wave 1b）。
     init(
         kind: CategoryDetailKind,
         certificateService: (any CertificateService)? = nil,
@@ -199,24 +229,54 @@ struct CategoryDetailView: View {
                     Spacer()
                 }
                 .padding(.bottom, 4)
-                content
+                CategoryDetailContentView(
+                    kind: kind,
+                    certificateService: certificateService,
+                    accountViewModel: accountViewModel
+                )
             }
             .padding(.init(top: 4, leading: 16, bottom: 28, trailing: 16))
         }
         .background(AppColors.pageBackground)
         .toolbar(.hidden, for: .navigationBar)
-        .navigationDestination(isPresented: $viewModel.showHealth) {
-            HealthView()
-        }
-        .navigationDestination(isPresented: $viewModel.showHistory) {
-            HistoryView()
-        }
-        .task {
-            if kind == .account {
-                await viewModel.loadAccount(certificateService: certificateService)
-                await accountViewModel?.refresh()
+    }
+}
+
+/// 设置详情内容（不含导航头）：详情页与设置总览单行内联共用
+/// 同一渲染（Phase 7 Wave 2 单行子分类内联判定）。开关状态由
+/// 本视图的 ViewModel 持有，两处呈现互不共享本地态（与每次
+/// 进详情页新建一致；真开关绑定 Configuration 在 Wave 4）。
+struct CategoryDetailContentView: View {
+    let kind: CategoryDetailKind
+    @StateObject private var viewModel = CategoryDetailViewModel()
+
+    private let certificateService: (any CertificateService)?
+    private let accountViewModel: AccountViewModel?
+
+    init(
+        kind: CategoryDetailKind,
+        certificateService: (any CertificateService)? = nil,
+        accountViewModel: AccountViewModel? = nil
+    ) {
+        self.kind = kind
+        self.certificateService = certificateService
+        self.accountViewModel = accountViewModel
+    }
+
+    var body: some View {
+        content
+            .navigationDestination(isPresented: $viewModel.showHealth) {
+                HealthView()
             }
-        }
+            .navigationDestination(isPresented: $viewModel.showHistory) {
+                HistoryView()
+            }
+            .task {
+                if kind == .account {
+                    await viewModel.loadAccount(certificateService: certificateService)
+                    await accountViewModel?.refresh()
+                }
+            }
     }
 
     // MARK: - 各分类内容（边界以 SCREEN_INVENTORY §4 为准）

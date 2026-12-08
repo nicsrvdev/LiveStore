@@ -4,24 +4,49 @@ import SwiftUI
 //
 // 原型：SCREEN_INVENTORY Screen 3（settings）。
 // 结构：文字返回「‹ 首页」+ 大标题「设置」；
-// 大类头「容器设置」（8 行）+ 大类头「签名设置」（6 行）；
-// 「关于 LiveStore」行 + 版本行。
+// 大类头「容器设置」（LC 图标，8 行）+ 大类头「签名设置」
+//（SS 图标，7 行）；「关于 LiveStore」行 + 版本行。
 // 导航（NAVIGATION_MAP #9–#24）：文字返回 → 首页（真实导航栈回退）；
-// 14 个子分类行 → 设置详情（CategoryDetailView，动态单屏）；
+// 子分类行 → 设置详情（CategoryDetailView，动态单屏）；
 // 「关于 LiveStore」行 → 关于。
-// 原型两大类始终展开（无折叠/展开控件），Phase 1 同样默认展开。
-// 设置总览页无死端（14 行全部可进详情）；所有开关都在详情页内，
-// 总览页不直接暴露开关。
+//
+// Phase 7 Wave 2 设置壳：两大类可折叠，展开状态持久化
+//（默认展开，与原型一致）；大类头换 LC/SS 真实图标；
+// 单行子分类（详情只有一个设置项）在总览直接内联渲染
+//（与详情共用 CategoryDetailContentView，不进详情页）——
+// 当前 15 分类经核实均非单行（见 settingRowCount），
+// 判定机制就绪，行数变化时自动生效。
+
+/// 设置大类展开状态持久化（UI 状态，存标准 UserDefaults）。
+enum SettingsExpansionStore {
+    static let containerKey = "settings.category.container.expanded"
+    static let signingKey = "settings.category.signing.expanded"
+
+    /// 读展开状态；无记录时默认展开。
+    static func isExpanded(key: String, defaults: UserDefaults = .standard) -> Bool {
+        defaults.object(forKey: key) as? Bool ?? true
+    }
+
+    static func setExpanded(_ expanded: Bool, key: String, defaults: UserDefaults = .standard) {
+        defaults.set(expanded, forKey: key)
+    }
+}
 
 struct SettingsView: View {
     @Environment(\.dismiss) private var dismiss
+    @State private var containerExpanded = SettingsExpansionStore.isExpanded(
+        key: SettingsExpansionStore.containerKey
+    )
+    @State private var signingExpanded = SettingsExpansionStore.isExpanded(
+        key: SettingsExpansionStore.signingKey
+    )
 
     private let certificateService: (any CertificateService)?
     private let accountViewModel: AccountViewModel?
 
-    /// 创建设置视图。证书服务为可选注入（Wave 7 接线真实服务），
-    /// 供设置详情的证书/账户页使用；未注入时相关页显示真实空态。
-    /// 账户 ViewModel 透传给账户页登录接线（Wave 1b）。
+    /// 创建设置视图。证书服务为可选注入，供设置详情的证书/账户页
+    /// 使用；未注入时相关页显示真实空态。账户 ViewModel 透传给
+    /// 账户页登录接线（Wave 1b）。
     init(
         certificateService: (any CertificateService)? = nil,
         accountViewModel: AccountViewModel? = nil
@@ -46,34 +71,36 @@ struct SettingsView: View {
                 .padding(.bottom, 4)
                 AppCategoryHeader(
                     title: LS("settings.category.container"),
-                    systemImage: "shippingbox.fill",
-                    gradient: [Color(red: 0.282, green: 0.282, blue: 0.306),
-                               Color(red: 0.090, green: 0.090, blue: 0.102)]
-                )
-                AppGroupCard {
-                    ForEach(Array(CategoryDetailKind.containerKinds.enumerated()), id: \.element) { index, kind in
-                        NavigationLink(destination: CategoryDetailView(kind: kind, certificateService: certificateService, accountViewModel: accountViewModel)) {
-                            categoryRow(kind: kind, showsDivider: index < CategoryDetailKind.containerKinds.count - 1)
-                        }
-                        .buttonStyle(.plain)
+                    imageName: "LCAppIcon",
+                    isExpanded: containerExpanded
+                ) {
+                    withAnimation(.easeInOut(duration: 0.2)) {
+                        containerExpanded.toggle()
                     }
+                    SettingsExpansionStore.setExpanded(
+                        containerExpanded,
+                        key: SettingsExpansionStore.containerKey
+                    )
                 }
-                .padding(.top, 8)
+                if containerExpanded {
+                    categoryGroup(kinds: CategoryDetailKind.containerKinds)
+                }
                 AppCategoryHeader(
                     title: LS("settings.category.signing"),
-                    systemImage: "balloon.fill",
-                    gradient: [Color(red: 0.039, green: 0.518, blue: 1.0),
-                               Color(red: 0.0, green: 0.333, blue: 0.702)]
-                )
-                AppGroupCard {
-                    ForEach(Array(CategoryDetailKind.signingKinds.enumerated()), id: \.element) { index, kind in
-                        NavigationLink(destination: CategoryDetailView(kind: kind, certificateService: certificateService, accountViewModel: accountViewModel)) {
-                            categoryRow(kind: kind, showsDivider: index < CategoryDetailKind.signingKinds.count - 1)
-                        }
-                        .buttonStyle(.plain)
+                    imageName: "SSAppIcon",
+                    isExpanded: signingExpanded
+                ) {
+                    withAnimation(.easeInOut(duration: 0.2)) {
+                        signingExpanded.toggle()
                     }
+                    SettingsExpansionStore.setExpanded(
+                        signingExpanded,
+                        key: SettingsExpansionStore.signingKey
+                    )
                 }
-                .padding(.top, 8)
+                if signingExpanded {
+                    categoryGroup(kinds: CategoryDetailKind.signingKinds)
+                }
                 AppGroupCard {
                     NavigationLink(destination: AboutView()) {
                         AppListRow(title: LS("settings.about.row"))
@@ -95,9 +122,50 @@ struct SettingsView: View {
         .toolbar(.hidden, for: .navigationBar)
     }
 
+    /// 一个大类的子分类分组：单行子分类内联渲染其详情内容，
+    /// 其余行点按进详情页。
+    private func categoryGroup(kinds: [CategoryDetailKind]) -> some View {
+        AppGroupCard {
+            ForEach(Array(kinds.enumerated()), id: \.element) { index, kind in
+                if kind.isSingleRowInline {
+                    inlineCategory(kind: kind, showsDivider: index < kinds.count - 1)
+                } else {
+                    NavigationLink(destination: CategoryDetailView(kind: kind, certificateService: certificateService, accountViewModel: accountViewModel)) {
+                        categoryRow(kind: kind, showsDivider: index < kinds.count - 1)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        }
+        .padding(.top, 8)
+    }
+
+    /// 单行子分类内联：行头（图标 + 标题，无 chevron）下直接渲染
+    /// 与详情页共用的内容视图。
+    private func inlineCategory(kind: CategoryDetailKind, showsDivider: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            categoryRow(kind: kind, showsDivider: false, showsChevron: false)
+            CategoryDetailContentView(
+                kind: kind,
+                certificateService: certificateService,
+                accountViewModel: accountViewModel
+            )
+            .padding(.init(top: 0, leading: 14, bottom: 12, trailing: 14))
+            if showsDivider {
+                Divider()
+                    .padding(.leading, 53)
+            }
+        }
+        .background(AppColors.groupBackground)
+    }
+
     /// 子分类行内容（NavigationLink 的 label；行本身不包 Button，
     /// 避免 NavigationLink 与 Button 嵌套抢点按）。
-    private func categoryRow(kind: CategoryDetailKind, showsDivider: Bool) -> some View {
+    private func categoryRow(
+        kind: CategoryDetailKind,
+        showsDivider: Bool,
+        showsChevron: Bool = true
+    ) -> some View {
         VStack(spacing: 0) {
             HStack(spacing: 10) {
                 Image(systemName: kind.systemImage)
@@ -110,9 +178,11 @@ struct SettingsView: View {
                     .font(AppFont.body())
                     .foregroundStyle(AppColors.label)
                 Spacer()
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(AppColors.tertiaryLabel)
+                if showsChevron {
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(AppColors.tertiaryLabel)
+                }
             }
             .padding(.init(top: 9, leading: 14, bottom: 9, trailing: 14))
             .frame(minHeight: 44)
