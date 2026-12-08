@@ -61,6 +61,10 @@ public actor InstallationServiceImpl: InstallationService {
     private var activeMetadata: IPAMetadata?
     /// 当前管线（ID 签名安装）的活动证书过期日期，供 `record` 写记录用。
     private var activeCertificateExpiry: Date?
+    /// 当前下载的 delegate（取消时中断网络下载）；非下载阶段为 nil。
+    private var activeDownloadDelegate: DownloadProgressDelegate?
+    /// 已请求取消的任务标识（阶段检查点据此中止管线）。
+    private var cancelledTaskIDs: Set<UUID> = []
 
     /// 创建一个安装服务。
     ///
@@ -130,6 +134,24 @@ public actor InstallationServiceImpl: InstallationService {
         await stageHandler?(stage)
     }
 
+    /// 取消一次进行中的安装（下载圆圈 ×）：下载中立即中断
+    /// 网络下载，其余阶段在下一个检查点中止且不落盘记录。
+    /// 标识不匹配当前管线或任务已结束时无操作。
+    public func cancelInstall(taskID: UUID) async {
+        guard activeTaskID == taskID else { return }
+        cancelledTaskIDs.insert(taskID)
+        activeDownloadDelegate?.cancel()
+        await taskManager.cancel(id: taskID)
+        await downloadProgressHandler?(taskID, nil)
+    }
+
+    /// 阶段检查点：当前管线已被取消时抛 `CancellationError`。
+    private func checkNotCancelled() throws {
+        if let activeTaskID, cancelledTaskIDs.contains(activeTaskID) {
+            throw CancellationError()
+        }
+    }
+
     // MARK: - 整条管线
 
     public func install(_ request: InstallationRequest) async throws -> InstallationRecord {
@@ -141,10 +163,14 @@ public actor InstallationServiceImpl: InstallationService {
         installInFlight = true
         defer {
             installInFlight = false
+            if let activeTaskID {
+                cancelledTaskIDs.remove(activeTaskID)
+            }
             activeTaskID = nil
             activeRequest = nil
             activeMetadata = nil
             activeCertificateExpiry = nil
+            activeDownloadDelegate = nil
         }
         let task = await taskManager.submit(type: .install)
         activeTaskID = task.id
@@ -154,15 +180,18 @@ public actor InstallationServiceImpl: InstallationService {
         do {
             await taskManager.setProgress(id: task.id, progress: 0.10, stage: TaskStage(rawValue: InstallationStage.receive.rawValue))
             let receivedURL = try await receive(request, progressTaskID: task.id)
+            try checkNotCancelled()
             // receive 的 staging 目录在管线结束时清理（安装产物已移出）。
             let receiveStagingDir = receivedURL.deletingLastPathComponent()
             defer { removeStagingDirectoryIfOurs(receiveStagingDir) }
 
             await taskManager.setProgress(id: task.id, progress: 0.25, stage: TaskStage(rawValue: InstallationStage.parse.rawValue))
             let metadata = try await parse(ipaURL: receivedURL)
+            try checkNotCancelled()
 
             await taskManager.setProgress(id: task.id, progress: 0.40, stage: TaskStage(rawValue: InstallationStage.check.rawValue))
             try await check(metadata: metadata, target: request.target)
+            try checkNotCancelled()
 
             await taskManager.setProgress(id: task.id, progress: 0.55, stage: TaskStage(rawValue: InstallationStage.sign.rawValue))
             await emitStage("signing")
@@ -178,7 +207,9 @@ public actor InstallationServiceImpl: InstallationService {
 
             await taskManager.setProgress(id: task.id, progress: 0.75, stage: TaskStage(rawValue: InstallationStage.install.rawValue))
             await emitStage("installing")
+            try checkNotCancelled()
             let bundleID = try await installSignedIPA(signedURL, target: request.target)
+            try checkNotCancelled()
 
             await taskManager.setProgress(id: task.id, progress: 0.90, stage: TaskStage(rawValue: InstallationStage.verify.rawValue))
             try await verify(bundleID: bundleID)
@@ -191,9 +222,16 @@ public actor InstallationServiceImpl: InstallationService {
             await downloadProgressHandler?(task.id, nil)
             return record
         } catch {
+            await downloadProgressHandler?(task.id, nil)
+            if cancelledTaskIDs.contains(task.id) {
+                // 用户取消：任务记 cancelled（cancelInstall 已置位），
+                // 不记失败、不落盘记录，抛 CancellationError 供 UI
+                // 回到空闲态而非显示失败。
+                await taskManager.cancel(id: task.id)
+                throw CancellationError()
+            }
             let appError = asAppError(error)
             await taskManager.setFailure(id: task.id, errorCode: appError.code, message: appError.message)
-            await downloadProgressHandler?(task.id, nil)
             throw appError
         }
     }
@@ -680,7 +718,10 @@ public actor InstallationServiceImpl: InstallationService {
             bundleIdentifier: bundleID,
             target: target,
             installedAt: Date(),
-            certificateExpiryDate: target == .sideloaded ? activeCertificateExpiry : nil
+            certificateExpiryDate: target == .sideloaded ? activeCertificateExpiry : nil,
+            appName: activeMetadata?.displayName,
+            appVersion: activeMetadata?.version,
+            iconData: activeMetadata?.iconData
         )
         do {
             try await database.recordInstallation(record)
@@ -870,6 +911,9 @@ public actor InstallationServiceImpl: InstallationService {
             delegateQueue: nil
         )
         defer { session.finishTasksAndInvalidate() }
+        // 注册为当前下载，cancelInstall 据此中断网络下载。
+        activeDownloadDelegate = delegate
+        defer { activeDownloadDelegate = nil }
         return try await delegate.download(from: url, session: session)
     }
 }
@@ -890,11 +934,24 @@ private final class DownloadProgressDelegate: NSObject, URLSessionDownloadDelega
         self.onProgress = onProgress
     }
 
+    private var downloadTask: URLSessionDownloadTask?
+
     func download(from url: URL, session: URLSession) async throws -> (URL, URLResponse) {
         try await withCheckedThrowingContinuation { continuation in
-            lock.withLock { self.continuation = continuation }
-            session.downloadTask(with: url).resume()
+            let task = session.downloadTask(with: url)
+            lock.withLock {
+                self.continuation = continuation
+                self.downloadTask = task
+            }
+            task.resume()
         }
+    }
+
+    /// 中断下载；完成回调带 cancelled 错误 resume continuation，
+    /// 管线据取消标记抛 CancellationError。
+    func cancel() {
+        let task: URLSessionDownloadTask? = lock.withLock { downloadTask }
+        task?.cancel()
     }
 
     func urlSession(

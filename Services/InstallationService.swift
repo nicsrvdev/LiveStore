@@ -85,6 +85,13 @@ public struct InstallationRecord: Sendable, Equatable {
     public var installedAt: Date
     /// 签名证书过期日期（ID 签名安装时有值）。
     public var certificateExpiryDate: Date?
+    /// 应用显示名（IPA 元数据；未知为 nil，落盘时回退 Bundle ID）。
+    public var appName: String?
+    /// 应用版本号（IPA 元数据；未知为 nil）。
+    public var appVersion: String?
+    /// 应用图标数据（IPA 元数据；包内无可读图标文件时为 nil，
+    /// 列表显示占位，不伪造图标）。
+    public var iconData: Data?
 
     /// 创建一个安装记录。
     public init(
@@ -92,13 +99,19 @@ public struct InstallationRecord: Sendable, Equatable {
         bundleIdentifier: String,
         target: InstallationTarget,
         installedAt: Date,
-        certificateExpiryDate: Date? = nil
+        certificateExpiryDate: Date? = nil,
+        appName: String? = nil,
+        appVersion: String? = nil,
+        iconData: Data? = nil
     ) {
         self.taskIdentifier = taskIdentifier
         self.bundleIdentifier = bundleIdentifier
         self.target = target
         self.installedAt = installedAt
         self.certificateExpiryDate = certificateExpiryDate
+        self.appName = appName
+        self.appVersion = appVersion
+        self.iconData = iconData
     }
 }
 
@@ -167,4 +180,13 @@ public protocol InstallationService: AnyObject, Sendable {
     /// - Returns: 落盘后的安装记录。
     /// - Throws: 记录失败时抛出 Core 的 `AppError`。
     func record(bundleID: String) async throws -> InstallationRecord
+
+    /// 取消一次进行中的安装（下载圆圈 ×）。
+    ///
+    /// `taskID` 为进度上报用的任务标识（与 `AppState` 下载进度
+    /// 字典的键一致）。下载中取消会中断网络下载；其余阶段在
+    /// 下一个阶段检查点中止、且不落盘记录。任务已结束或标识
+    /// 不匹配时无操作。被取消的 `install(_:)` 抛
+    /// `CancellationError`，任务状态记为 cancelled 而非 failed。
+    func cancelInstall(taskID: UUID) async
 }

@@ -103,6 +103,15 @@ public final class Configuration: @unchecked Sendable {
 
         // MARK: - App Group suite：其他
         public static let lcInstallURLHistory = "LCInstallURLHistory"
+
+        // MARK: - 标准 suite：安装目标选择（D-11，Phase 7 Wave 3 新增）
+        /// 安装时是否询问目标（侧载 / 容器）；默认开。关时一律装进容器。
+        public static let promptInstallTarget = "promptInstallTarget"
+
+        // MARK: - 标准 suite：首页偏好（Phase 7 Wave 3 新增）
+        public static let homeAppLayout = "homeAppLayout"
+        public static let homeSortAscending = "homeSortAscending"
+        public static let homeHiddenAppsHintDismissed = "homeHiddenAppsHintDismissed"
     }
 
     private let standard: UserDefaults
@@ -463,6 +472,36 @@ public final class Configuration: @unchecked Sendable {
     public var lcCertificateUpdateDate: Date? {
         get { appGroup.object(forKey: Keys.lcCertificateUpdateDate) as? Date }
         set { appGroup.set(newValue, forKey: Keys.lcCertificateUpdateDate) }
+    }
+
+    // MARK: - 安装目标选择（D-11，标准 suite）
+
+    /// 安装时是否询问目标（ID 签名侧载 / 装进容器）；默认开。
+    /// 关时文件 / 链接 / 源内 / 深链安装一律直达容器，不弹选择；
+    /// 开且活动侧载应用已达 3 个时同样直达容器（见判定助手）。
+    public var promptInstallTarget: Bool {
+        get { bool(Keys.promptInstallTarget, in: standard, default: true) }
+        set { standard.set(newValue, forKey: Keys.promptInstallTarget) }
+    }
+
+    // MARK: - 首页偏好（标准 suite）
+
+    /// 首页应用布局（"list" / "grid"）；默认列表。
+    public var homeAppLayout: String {
+        get { string(Keys.homeAppLayout, in: standard, default: "list") }
+        set { standard.set(newValue, forKey: Keys.homeAppLayout) }
+    }
+
+    /// 首页按名称升序排序；默认升序。
+    public var homeSortAscending: Bool {
+        get { bool(Keys.homeSortAscending, in: standard, default: true) }
+        set { standard.set(newValue, forKey: Keys.homeSortAscending) }
+    }
+
+    /// 首页「三击显示隐藏应用」提示行是否已被关闭；默认未关闭。
+    public var homeHiddenAppsHintDismissed: Bool {
+        get { bool(Keys.homeHiddenAppsHintDismissed, in: standard, default: false) }
+        set { standard.set(newValue, forKey: Keys.homeHiddenAppsHintDismissed) }
     }
 
     // MARK: - 其他（App Group suite）

@@ -29,6 +29,10 @@ public struct InstalledAppRecord: Sendable, Equatable, Identifiable {
     public var refreshedDate: Date
     /// 扩展的 Bundle ID 列表（刷新时逐个取描述文件注入）。
     public var extensionBundleIdentifiers: [String]
+    /// 是否隐藏（模型 v3；首页默认不显示，三击计数后显示）。
+    public var isHidden: Bool
+    /// 应用图标数据（模型 v3；安装时从 IPA 元数据落盘，未知为 nil）。
+    public var iconData: Data?
 
     public var id: String { bundleIdentifier }
 
@@ -39,7 +43,9 @@ public struct InstalledAppRecord: Sendable, Equatable, Identifiable {
         isActive: Bool,
         expirationDate: Date?,
         refreshedDate: Date,
-        extensionBundleIdentifiers: [String] = []
+        extensionBundleIdentifiers: [String] = [],
+        isHidden: Bool = false,
+        iconData: Data? = nil
     ) {
         self.bundleIdentifier = bundleIdentifier
         self.name = name
@@ -48,6 +54,8 @@ public struct InstalledAppRecord: Sendable, Equatable, Identifiable {
         self.expirationDate = expirationDate
         self.refreshedDate = refreshedDate
         self.extensionBundleIdentifiers = extensionBundleIdentifiers
+        self.isHidden = isHidden
+        self.iconData = iconData
     }
 }
 
@@ -206,7 +214,9 @@ extension DatabaseStack {
             isActive: object.value(forKey: "isActive") as? Bool ?? false,
             expirationDate: object.value(forKey: "expirationDate") as? Date,
             refreshedDate: object.value(forKey: "refreshedDate") as? Date ?? Date(timeIntervalSince1970: 0),
-            extensionBundleIdentifiers: extensionIDs
+            extensionBundleIdentifiers: extensionIDs,
+            isHidden: object.value(forKey: "isHidden") as? Bool ?? false,
+            iconData: object.value(forKey: "iconData") as? Data
         )
     }
 
