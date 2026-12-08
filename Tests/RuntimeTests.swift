@@ -428,7 +428,13 @@ final class RuntimeTests: XCTestCase {
             multitaskService: multitask,
             jitService: jit,
             launchEntry: entry,
-            classicRelauncher: classicRelauncher,
+            // Never the real relauncher in tests: it re-opens this app
+            // and its completion handler raise(SIGKILL)s the process,
+            // which kills the test host asynchronously — the SIGKILL
+            // lands in whichever test happens to be running then
+            // (CI runs 48022422229 / 48025478252: a different
+            // RuntimeTests victim each run, 0.000s, no assertion).
+            classicRelauncher: classicRelauncher ?? { _ in },
             guestSigner: guestSigner
         )
         return (service, signingEngine)

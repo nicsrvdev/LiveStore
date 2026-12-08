@@ -773,6 +773,32 @@ for _p in files:
 check("switch 覆盖枚举全部 case（无 default 时）", not _switch_hits,
       str(_switch_hits[:3]))
 
+# 防重犯（CI 48022422229 / 48025478252）：测试里构造 RuntimeServiceImpl
+# 必须注入 classicRelauncher。默认的真实 relauncher 会重开本 App 并在
+# completion handler 里 raise(SIGKILL)，异步杀掉测试宿主，失败随机落在
+# 当时正在跑的测试上（0.000 秒、无断言详情），极难定位。
+_relauncher_hits = []
+for _p in files:
+    if "Tests" not in _p.parts:
+        continue
+    _t = _strip_comments_and_strings(_p.read_text())
+    for _m in re.finditer(r"\bRuntimeServiceImpl\s*\(", _t):
+        _depth, _i = 1, _m.end()
+        while _i < len(_t) and _depth:
+            if _t[_i] == "(":
+                _depth += 1
+            elif _t[_i] == ")":
+                _depth -= 1
+            _i += 1
+        _args = _t[_m.end():_i]
+        # 必须传非空闭包/记录器；裸传可空变量（classicRelauncher,）
+        # 等于没注入，nil 时仍会走真实 relauncher。
+        if not re.search(r"classicRelauncher\s*:\s*(?!classicRelauncher\s*[,)])\S", _args):
+            _line = _t[:_m.start()].count("\n") + 1
+            _relauncher_hits.append(f"{_p.relative_to(ROOT)}:{_line}")
+check("测试构造 RuntimeServiceImpl 注入 classicRelauncher",
+      not _relauncher_hits, str(_relauncher_hits[:3]))
+
 # ---------------------------------------------------------------- 总结
 print(f"\n{len(PASS)} 通过，{len(FAIL)} 失败"
       + (f"，{len(SKIP)} 跳过" if SKIP else ""))
