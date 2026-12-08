@@ -33,6 +33,14 @@ public final class DependencyContainer: ObservableObject {
     /// 建运行时目录；由 `LiveStoreApp` 在启动入口分支之前调用。
     public let startupInitializer: StartupInitializer
 
+    /// 账号会话服务（Apple ID 登录 + 门户会话，Phase 7 Wave 1b）；
+    /// 同一实例同时是 `PortalSessionProvider`（传给适配器与证书服务）
+    /// 与 `SigningCenterStore`（账户页 UI）。
+    public let accountSessionService: AccountSessionService
+
+    /// 账户页 ViewModel（UI 经此访问账号会话，不直接引用 Store 协议）。
+    public let accountViewModel: AccountViewModel
+
     /// 证书服务（Keychain-only 存储 + SideSign 解析 + 门户操作）。
     public let certificateService: any CertificateService
 
@@ -115,10 +123,10 @@ public final class DependencyContainer: ObservableObject {
     /// 默认组装：真实实现。
     ///
     /// 尚未接线的部分（诚实说明，不填占位）：
-    /// - 门户会话提供方为 nil：生成 / 吊销证书、刷新取描述文件等门户
-    ///   操作在未登录时以“未登录 Apple 开发者账号”失败，不伪造会话。
     /// - 配对文件已接入（Wave 1a）：导入后 connect 幂等启动 core；
     ///   未导入时描述文件注入明确失败，不假装续签成功。
+    /// 已接线：Apple ID 登录 / 门户会话（Wave 1b，AccountSessionService
+    /// 同一实例传适配器与证书服务，未登录时门户操作明确失败）。
     /// 已接线：回环 Provider / 健康检查 / 网络中心（Phase 4）；统一
     /// 刷新管线 / 四步工作流 / 数据开关 / 续签通知 / App Intents
     /// （Phase 5）。
@@ -169,11 +177,18 @@ public final class DependencyContainer: ObservableObject {
         // 签名 / 安装服务图。证书只走宿主 Keychain（Phase 2 决策 6）：
         // `KeychainCertificateStore` 默认不设访问组，条目落入宿主专属组。
         let certificateStore = KeychainCertificateStore()
-        let sideSignAdapter = SideSignAdapterImpl(store: certificateStore, configuration: configuration)
+        let accountSessionService = AccountSessionService(configuration: configuration, logger: logger)
+        let accountViewModel = AccountViewModel(store: accountSessionService)
+        let sideSignAdapter = SideSignAdapterImpl(
+            store: certificateStore,
+            configuration: configuration,
+            portalSessionProvider: accountSessionService
+        )
         let certificateService: any CertificateService = CertificateServiceImpl(
             store: certificateStore,
             adapter: sideSignAdapter,
-            configuration: configuration
+            configuration: configuration,
+            portalSessionProvider: accountSessionService
         )
         let signingEngine: any SigningEngine = SigningEngineImpl(
             certificateService: certificateService,
@@ -352,6 +367,8 @@ public final class DependencyContainer: ObservableObject {
             databaseStack: databaseStack,
             migrationRunner: migrationRunner,
             startupInitializer: startupInitializer,
+            accountSessionService: accountSessionService,
+            accountViewModel: accountViewModel,
             certificateService: certificateService,
             signingEngine: signingEngine,
             installationService: installationService,
@@ -391,6 +408,8 @@ public final class DependencyContainer: ObservableObject {
         databaseStack: DatabaseStack?,
         migrationRunner: MigrationRunner?,
         startupInitializer: StartupInitializer,
+        accountSessionService: AccountSessionService,
+        accountViewModel: AccountViewModel,
         certificateService: any CertificateService,
         signingEngine: any SigningEngine,
         installationService: (any InstallationService)?,
@@ -427,6 +446,8 @@ public final class DependencyContainer: ObservableObject {
         self.databaseStack = databaseStack
         self.migrationRunner = migrationRunner
         self.startupInitializer = startupInitializer
+        self.accountSessionService = accountSessionService
+        self.accountViewModel = accountViewModel
         self.certificateService = certificateService
         self.signingEngine = signingEngine
         self.installationService = installationService

@@ -65,6 +65,10 @@ public final class Configuration: @unchecked Sendable {
         public static let useOnDeviceAnisette = "useOnDeviceAnisette"
         public static let isAnisetteOfflineMode = "isAnisetteOfflineMode"
         public static let disableAnisetteRotation = "disableAnisetteRotation"
+        // 账号非敏感元数据（Phase 7 Wave 1b 新增；会话本体只在 Keychain）。
+        public static let accountDisplayName = "accountDisplayName"
+        public static let accountEmail = "accountEmail"
+        public static let accountTeamID = "accountTeamID"
 
         // MARK: - 标准 suite：Beta / 调试
         public static let isBetaUpdatesEnabled = "isBetaUpdatesEnabled"
@@ -325,6 +329,24 @@ public final class Configuration: @unchecked Sendable {
     public var disableAnisetteRotation: Bool {
         get { bool(Keys.disableAnisetteRotation, in: standard, default: false) }
         set { standard.set(newValue, forKey: Keys.disableAnisetteRotation) }
+    }
+
+    /// 已登录账号显示名（非敏感元数据；会话本体只在 Keychain）。
+    public var accountDisplayName: String? {
+        get { standard.string(forKey: Keys.accountDisplayName) }
+        set { standard.set(newValue, forKey: Keys.accountDisplayName) }
+    }
+
+    /// 已登录账号邮箱 / Apple ID（非敏感元数据）。
+    public var accountEmail: String? {
+        get { standard.string(forKey: Keys.accountEmail) }
+        set { standard.set(newValue, forKey: Keys.accountEmail) }
+    }
+
+    /// 当前选中团队 ID（非敏感元数据）。
+    public var accountTeamID: String? {
+        get { standard.string(forKey: Keys.accountTeamID) }
+        set { standard.set(newValue, forKey: Keys.accountTeamID) }
     }
 
     // MARK: - Beta / 调试（标准 suite）

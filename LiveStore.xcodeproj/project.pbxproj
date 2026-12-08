@@ -347,6 +347,7 @@
 			);
 			name = LiveStoreTests;
 			packageProductDependencies = (
+				B1B1B1B1B1B1B1B1B1B1B101 /* SideSign */,
 			);
 			productName = LiveStoreTests;
 			productReference = 4695D13A433577E47EC3D6F8 /* LiveStoreTests.xctest */;
@@ -947,6 +948,11 @@
 			isa = XCSwiftPackageProductDependency;
 			package = 05A646250D8708ADA9F4C810 /* XCLocalSwiftPackageReference "Dependencies/minimuxer" */;
 			productName = Minimuxer;
+		};
+		B1B1B1B1B1B1B1B1B1B1B101 /* SideSign */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 41D863416E51434AB3A65E29 /* XCLocalSwiftPackageReference "Packages/SideSign" */;
+			productName = SideSign;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};

@@ -134,13 +134,13 @@
     "en": {
      "stringUnit": {
       "state": "translated",
-      "value": "Name, team, email and account type will appear here once Signing is connected. No demo account data is shown."
+      "value": "Sign in with your Apple ID to sign and renew apps. No demo account data is shown."
      }
     },
     "zh-Hans": {
      "stringUnit": {
       "state": "translated",
-      "value": "签名模块接线后，名称、团队、邮箱与类型将显示在这里。不展示演示账户数据。"
+      "value": "登录 Apple ID 后可签名与续签应用。不展示演示账户数据。"
      }
     }
    }
@@ -150,13 +150,13 @@
     "en": {
      "stringUnit": {
       "state": "translated",
-      "value": "Account info pending"
+      "value": "Not Signed In"
      }
     },
     "zh-Hans": {
      "stringUnit": {
       "state": "translated",
-      "value": "账户信息待接线"
+      "value": "未登录"
      }
     }
    }
@@ -166,13 +166,13 @@
     "en": {
      "stringUnit": {
       "state": "translated",
-      "value": "Sign-out is pending — wire up in Phase 2+ (FEATURE_INVENTORY §1 · 登出 / 停用当前账号与团队 · Pending)."
+      "value": "Account session service is not wired in this build."
      }
     },
     "zh-Hans": {
      "stringUnit": {
       "state": "translated",
-      "value": "退出登录待 Phase 2+ 接线（FEATURE_INVENTORY §1 · 登出 / 停用当前账号与团队 · Pending）。"
+      "value": "当前构建未接线账号会话服务。"
      }
     }
    }
@@ -5741,6 +5741,438 @@
      "stringUnit": {
       "state": "translated",
       "value": "完成"
+     }
+    }
+   }
+  },
+  "account.signin.title": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Sign In with Apple ID"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "登录 Apple ID"
+     }
+    }
+   }
+  },
+  "account.signin.appleid": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Apple ID (email)"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Apple ID（邮箱）"
+     }
+    }
+   }
+  },
+  "account.signin.password": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Password"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "密码"
+     }
+    }
+   }
+  },
+  "account.signin.button": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Sign In"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "登录"
+     }
+    }
+   }
+  },
+  "account.signin.footnote": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Your password is used only for this sign-in and is never stored. The session is kept in the Keychain on this device only."
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "密码仅用于本次登录，绝不保存。会话只存放在本机钥匙串中。"
+     }
+    }
+   }
+  },
+  "account.signin.error.title": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Account Error"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "账户错误"
+     }
+    }
+   }
+  },
+  "account.2fa.title": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Two-Factor Authentication"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "双重验证"
+     }
+    }
+   }
+  },
+  "account.2fa.select.detail": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Choose how to receive your verification code."
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "选择验证码的接收方式。"
+     }
+    }
+   }
+  },
+  "account.2fa.trusted": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Trusted Device"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "受信任设备"
+     }
+    }
+   }
+  },
+  "account.2fa.sms.to": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Text Message to %@"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "短信发送到 %@"
+     }
+    }
+   }
+  },
+  "account.2fa.voice.to": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Phone Call to %@"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "语音发送到 %@"
+     }
+    }
+   }
+  },
+  "account.2fa.code.placeholder": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Verification Code"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "验证码"
+     }
+    }
+   }
+  },
+  "account.2fa.code.detail.trusted": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Enter the verification code shown on your trusted device."
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "输入受信任设备上显示的验证码。"
+     }
+    }
+   }
+  },
+  "account.2fa.code.detail.sms": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Enter the verification code sent by text message."
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "输入短信收到的验证码。"
+     }
+    }
+   }
+  },
+  "account.2fa.code.detail.voice": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Enter the verification code from the phone call."
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "输入语音电话播报的验证码。"
+     }
+    }
+   }
+  },
+  "account.2fa.submit": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Verify"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "验证"
+     }
+    }
+   }
+  },
+  "account.2fa.resend.sms": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Resend by Text Message"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "重新短信发送"
+     }
+    }
+   }
+  },
+  "account.2fa.resend.voice": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Resend by Phone Call"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "重新语音发送"
+     }
+    }
+   }
+  },
+  "cat.account.signin": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Sign In with Apple ID"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "登录 Apple ID"
+     }
+    }
+   }
+  },
+  "cat.account.name": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Name"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "名称"
+     }
+    }
+   }
+  },
+  "cat.account.email": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Email"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "邮箱"
+     }
+    }
+   }
+  },
+  "cat.account.team.name": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Team"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "团队"
+     }
+    }
+   }
+  },
+  "cat.account.switch.team": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Switch Team"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "切换团队"
+     }
+    }
+   }
+  },
+  "cat.account.team.free": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Free"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "免费"
+     }
+    }
+   }
+  },
+  "cat.account.expired.detail": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Your session has expired. Sign in again to continue signing and renewing."
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "登录会话已过期，请重新登录以继续签名与续签。"
+     }
+    }
+   }
+  },
+  "cat.account.signout.confirm.title": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Sign Out?"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "退出登录？"
+     }
+    }
+   }
+  },
+  "cat.account.signout.confirm.message": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "The stored session will be removed from this device. Certificates are kept."
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "本机保存的登录会话将被清除，证书会保留。"
      }
     }
    }

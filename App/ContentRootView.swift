@@ -64,10 +64,10 @@ public struct ContentRootView: View {
                 installationService: container.installationService
             )
         case .settings:
-            SettingsView(certificateService: container.certificateService)
+            SettingsView(certificateService: container.certificateService, accountViewModel: container.accountViewModel)
         case .categoryDetail(let id):
             if let kind = CategoryDetailKind(rawValue: id) {
-                CategoryDetailView(kind: kind, certificateService: container.certificateService)
+                CategoryDetailView(kind: kind, certificateService: container.certificateService, accountViewModel: container.accountViewModel)
             } else {
                 AppEmptyState(title: LS("app.unknown.route"), detail: id)
             }
@@ -85,7 +85,7 @@ public struct ContentRootView: View {
         case .history:
             HistoryView()
         case .account:
-            CategoryDetailView(kind: .account, certificateService: container.certificateService)
+            CategoryDetailView(kind: .account, certificateService: container.certificateService, accountViewModel: container.accountViewModel)
         }
     }
 }

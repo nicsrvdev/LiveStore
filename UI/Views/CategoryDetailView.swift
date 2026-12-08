@@ -171,12 +171,19 @@ struct CategoryDetailView: View {
     @Environment(\.dismiss) private var dismiss
 
     private let certificateService: (any CertificateService)?
+    private let accountViewModel: AccountViewModel?
 
     /// 创建设置详情视图。证书服务为可选注入（Wave 7 接线真实服务），
     /// 供证书页与账户页使用；未注入时相关页显示真实空态。
-    init(kind: CategoryDetailKind, certificateService: (any CertificateService)? = nil) {
+    /// 账户 ViewModel 供账户页登录 / 登出 / 切团队（Wave 1b）。
+    init(
+        kind: CategoryDetailKind,
+        certificateService: (any CertificateService)? = nil,
+        accountViewModel: AccountViewModel? = nil
+    ) {
         self.kind = kind
         self.certificateService = certificateService
+        self.accountViewModel = accountViewModel
     }
 
     var body: some View {
@@ -207,6 +214,7 @@ struct CategoryDetailView: View {
         .task {
             if kind == .account {
                 await viewModel.loadAccount(certificateService: certificateService)
+                await accountViewModel?.refresh()
             }
         }
     }
@@ -401,15 +409,23 @@ struct CategoryDetailView: View {
         }
     }
 
-    // MARK: 4.9 账户（第 10 逻辑屏；账户信息为业务数据，Phase 1 不填演示值）
+    // MARK: 4.9 账户（第 10 逻辑屏；账户信息为业务数据，不填演示值）
     //
-    // 真实接线（Wave 6）：证书服务已接线时显示真实的团队 ID 与已导入
-    // 证书数；未接线或查询失败时保持原空态。登录 / 登出无会话服务，
-    // 仍为禁用态 + 门控说明，不假装已登录。
+    // 真实接线（Wave 1b）：AccountViewModel 快照驱动（AccountSectionView）——
+    // 未登录显示登录行，已登录显示名称 + 邮箱 + 团队，多团队可切换，
+    // 退出登录走确认框；ViewModel 未注入时保持空态 + 禁用行。
 
     private var accountContent: some View {
         Group {
-            if let certCount = viewModel.accountCertCount {
+            if let accountViewModel {
+                AccountSectionView(
+                    viewModel: accountViewModel,
+                    certCount: viewModel.accountCertCount,
+                    onSignedIn: {
+                        Task { await viewModel.loadAccount(certificateService: certificateService) }
+                    }
+                )
+            } else if let certCount = viewModel.accountCertCount {
                 AppGroupCard {
                     AppListRow(
                         title: LS("cat.account.team"),
@@ -423,6 +439,11 @@ struct CategoryDetailView: View {
                         trailing: .value(LS("cert.list.count").replacingOccurrences(of: "%lld", with: "\(certCount)"))
                     )
                 }
+                AppGroupCard {
+                    AppListRow(title: LS("cat.account.signout"), style: .danger, trailing: .none, isDisabled: true)
+                }
+                .padding(.top, 12)
+                AppFootnote(LS("cat.account.gate.note"))
             } else {
                 AppEmptyState(
                     title: LS("cat.account.empty.title"),
@@ -430,12 +451,6 @@ struct CategoryDetailView: View {
                     featureRef: "FEATURE_INVENTORY §1 · 账号状态行（名称/团队/邮箱/类型）与账号验证提示"
                 )
             }
-            AppGroupCard {
-                AppListRow(title: LS("cat.account.verify"), trailing: .none, pending: true, showsDivider: true)
-                AppListRow(title: LS("cat.account.signout"), style: .danger, trailing: .none, isDisabled: true)
-            }
-            .padding(.top, 12)
-            AppFootnote(LS("cat.account.gate.note"))
         }
     }
 

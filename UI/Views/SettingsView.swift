@@ -17,11 +17,17 @@ struct SettingsView: View {
     @Environment(\.dismiss) private var dismiss
 
     private let certificateService: (any CertificateService)?
+    private let accountViewModel: AccountViewModel?
 
     /// 创建设置视图。证书服务为可选注入（Wave 7 接线真实服务），
     /// 供设置详情的证书/账户页使用；未注入时相关页显示真实空态。
-    init(certificateService: (any CertificateService)? = nil) {
+    /// 账户 ViewModel 透传给账户页登录接线（Wave 1b）。
+    init(
+        certificateService: (any CertificateService)? = nil,
+        accountViewModel: AccountViewModel? = nil
+    ) {
         self.certificateService = certificateService
+        self.accountViewModel = accountViewModel
     }
 
     var body: some View {
@@ -46,7 +52,7 @@ struct SettingsView: View {
                 )
                 AppGroupCard {
                     ForEach(Array(CategoryDetailKind.containerKinds.enumerated()), id: \.element) { index, kind in
-                        NavigationLink(destination: CategoryDetailView(kind: kind, certificateService: certificateService)) {
+                        NavigationLink(destination: CategoryDetailView(kind: kind, certificateService: certificateService, accountViewModel: accountViewModel)) {
                             categoryRow(kind: kind, showsDivider: index < CategoryDetailKind.containerKinds.count - 1)
                         }
                         .buttonStyle(.plain)
@@ -61,7 +67,7 @@ struct SettingsView: View {
                 )
                 AppGroupCard {
                     ForEach(Array(CategoryDetailKind.signingKinds.enumerated()), id: \.element) { index, kind in
-                        NavigationLink(destination: CategoryDetailView(kind: kind, certificateService: certificateService)) {
+                        NavigationLink(destination: CategoryDetailView(kind: kind, certificateService: certificateService, accountViewModel: accountViewModel)) {
                             categoryRow(kind: kind, showsDivider: index < CategoryDetailKind.signingKinds.count - 1)
                         }
                         .buttonStyle(.plain)
