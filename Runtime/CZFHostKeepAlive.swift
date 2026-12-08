@@ -486,7 +486,7 @@ public final class CZFHostKeepAlive: @unchecked Sendable {
         let config: [String: Any] = [
             "limitSeconds": limit,
             "logEnabled": configuration.lcKeepAliveLogEnabled,
-            "watchdogEnabled": configuration.lcKeepAliveWatchdogEnabled,
+            "watchdogEnabled": configuration.lcKeepAliveWatchdogEnabled && !configuration.bkNoWatchdogs,
         ]
         if let data = try? PropertyListSerialization.data(fromPropertyList: config, format: .xml, options: 0) {
             try? data.write(to: logDirectory.appendingPathComponent("config.plist"), options: .atomic)
