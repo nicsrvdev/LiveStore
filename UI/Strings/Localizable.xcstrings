@@ -5009,6 +5009,86 @@
     }
    }
   },
+  "loopback.pairing.title": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Pairing file"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "配对文件"
+     }
+    }
+   }
+  },
+  "loopback.pairing.imported": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Imported"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "已导入"
+     }
+    }
+   }
+  },
+  "loopback.pairing.notImported": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Not imported"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "未导入"
+     }
+    }
+   }
+  },
+  "loopback.pairing.import": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Import pairing file"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "导入配对文件"
+     }
+    }
+   }
+  },
+  "loopback.pairing.delete": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Delete pairing file"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "删除配对文件"
+     }
+    }
+   }
+  },
   "lc.multitaskAppWindow.appTerminated": {
    "localizations": {
     "en": {

@@ -25,8 +25,10 @@
 //     桌面图标 / 跨宿主切换启动客人应用，转调
 //     `LCSharedUtils.launchToGuestAppWithURL:`（写 selected 并经典
 //     重启动），返回其结果。
-//   - `pairing` / `certificate` / `appbackupresponse` / `enable-jit`：
-//     对应服务尚未落地（配对文件导出、证书导出、备份回调、JIT），
+//   - `pairing?url=<file URL>`：导入配对文件（校验落盘 + core
+//     生效分流，同一导入路径）；`.plist` 文件 URL 同样导入。
+//   - `certificate` / `appbackupresponse` / `enable-jit`：
+//     对应服务尚未落地（证书导出、备份回调、JIT），
 //     返回 false 并记日志，不假装已处理。
 // 导航目标（`AutomationDestination`）由调用方（Wave 7 的路由层）经
 // `setNavigator` 接线；未接线时导航类深链返回 false 并记日志。
@@ -100,6 +102,9 @@ public final class LiveStoreAutomationService: AutomationService, @unchecked Sen
     /// `LCSharedUtils.launchToGuestAppWithURL:`，会写 defaults 并可能
     /// 触发经典重启动；可注入供测试记录调用、不真重启动）。
     private let guestLaunchHandler: @Sendable (URL) -> Bool
+    /// 配对文件导入钩子（DI 接回环 Provider 的导入路径）；为 nil 时
+    /// pairing 深链 / .plist 文件返回 false 并记日志，不假装已导入。
+    private let pairingImportHandler: (@Sendable (URL) async throws -> Void)?
     /// 保护 `schemeHandlers` / `navigator` 的锁。
     private let stateLock = NSLock()
 
@@ -115,6 +120,8 @@ public final class LiveStoreAutomationService: AutomationService, @unchecked Sen
     ///     `lastRefreshDate` / `lastRefreshErrorCode`），为 nil 时不写回。
     ///   - guestLaunchHandler: `livestore-launch` 启动钩子；nil 用
     ///     `LCSharedUtils.launchToGuestAppWithURL:` 真实现。
+    ///   - pairingImportHandler: 配对文件导入钩子；nil 时 pairing
+    ///     深链返回 false。
     ///   - logger: 统一日志。
     public init(
         refreshService: (any RefreshService)? = nil,
@@ -125,6 +132,7 @@ public final class LiveStoreAutomationService: AutomationService, @unchecked Sen
         appState: AppState? = nil,
         workflowCoordinator: CellularWorkflowCoordinator? = nil,
         guestLaunchHandler: (@Sendable (URL) -> Bool)? = nil,
+        pairingImportHandler: (@Sendable (URL) async throws -> Void)? = nil,
         logger: UnifiedLogger = .shared
     ) {
         self.refreshService = refreshService
@@ -137,6 +145,7 @@ public final class LiveStoreAutomationService: AutomationService, @unchecked Sen
         self.guestLaunchHandler = guestLaunchHandler ?? { url in
             LCSharedUtils.launchToGuestApp(with: url)
         }
+        self.pairingImportHandler = pairingImportHandler
         self.logger = logger
     }
 
@@ -238,12 +247,14 @@ public final class LiveStoreAutomationService: AutomationService, @unchecked Sen
 
     /// 内置深链路由（无注册处理器认领时）。
     private func handleBuiltInDeepLink(_ url: URL) async -> Bool {
+        // 文件 URL（.ipa 安装 / .plist 配对导入）先于 scheme 门：
+        // file scheme 不在多宿主 scheme 之列。
+        if url.isFileURL {
+            return await handleFileDeepLink(url)
+        }
         guard let scheme = url.scheme, Self.isKnownScheme(scheme) else {
             logger.debug("忽略未知 scheme 的深链：\(url.scheme ?? "(none)")", category: .automation)
             return false
-        }
-        if url.isFileURL {
-            return await handleFileDeepLink(url)
         }
         guard let components = URLComponents(url: url, resolvingAgainstBaseURL: false) else {
             logger.debug("无法解析深链：\(url.absoluteString)", category: .automation)
@@ -304,8 +315,16 @@ public final class LiveStoreAutomationService: AutomationService, @unchecked Sen
                 logger.debug("livestore-launch 深链未启动客人应用：\(url.absoluteString)", category: .automation)
             }
             return launched
-        case "pairing", "certificate", "appbackupresponse", "enable-jit":
-            // 对应服务尚未落地（配对文件导出、证书导出、备份回调、JIT），
+        case "pairing":
+            guard let fileURLString = query["url"],
+                  let fileURL = URL(string: fileURLString),
+                  fileURL.isFileURL else {
+                logger.debug("pairing 深链缺少 file URL 参数：\(url.absoluteString)", category: .automation)
+                return false
+            }
+            return await importPairingFile(from: fileURL)
+        case "certificate", "appbackupresponse", "enable-jit":
+            // 对应服务尚未落地（证书导出、备份回调、JIT），
             // 不假装已处理。
             logger.debug("深链暂不支持（对应服务尚未落地）：\(host)", category: .automation)
             return false
@@ -315,13 +334,35 @@ public final class LiveStoreAutomationService: AutomationService, @unchecked Sen
         }
     }
 
-    /// 文件深链：.ipa 文件经安装管线安装；其他文件返回 false。
+    /// 文件深链：.ipa 文件经安装管线安装；.plist 文件按配对文件
+    /// 导入；其他文件返回 false。
     private func handleFileDeepLink(_ url: URL) async -> Bool {
-        guard url.pathExtension.lowercased() == "ipa" else {
-            logger.debug("文件深链不是 .ipa：\(url.lastPathComponent)", category: .automation)
+        switch url.pathExtension.lowercased() {
+        case "ipa":
+            return await installIPA(from: url)
+        case "plist":
+            return await importPairingFile(from: url)
+        default:
+            logger.debug("不支持的文件深链：\(url.lastPathComponent)", category: .automation)
             return false
         }
-        return await installIPA(from: url)
+    }
+
+    /// 经导入钩子导入配对文件；未接线或导入失败返回 false 并记
+    /// 明确日志，不假装已导入。
+    private func importPairingFile(from fileURL: URL) async -> Bool {
+        guard let pairingImportHandler else {
+            logger.debug("配对导入尚未接线，无法导入：\(fileURL.lastPathComponent)", category: .automation)
+            return false
+        }
+        do {
+            try await pairingImportHandler(fileURL)
+            logger.debug("配对文件已导入：\(fileURL.lastPathComponent)", category: .automation)
+            return true
+        } catch {
+            logger.debug("配对文件导入失败：\(error.localizedDescription)", category: .automation)
+            return false
+        }
     }
 
     /// 经安装管线安装一个 IPA（ID 签名安装）；成功返回 true。

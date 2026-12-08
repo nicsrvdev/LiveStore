@@ -30,7 +30,9 @@ public final class NetworkCenterStoreImpl: NetworkCenterStore {
     public init(provider: MinimuxerLoopbackProvider, healthService: MinimuxerHealthCheckService) {
         self.provider = provider
         self.healthService = healthService
-        self.snapshot = NetworkCenterSnapshot()
+        self.snapshot = NetworkCenterSnapshot(
+            hasPairingFile: provider.hasStoredPairingFile
+        )
     }
 
     /// 建立与设备的连接，成功后刷新快照。
@@ -66,13 +68,27 @@ public final class NetworkCenterStoreImpl: NetworkCenterStore {
             pairingStatus: pairingStatus,
             loopbackEndpoint: provider.loopbackEndpoint,
             isLoopbackReady: status == .connected,
-            deviceInfo: deviceInfo
+            deviceInfo: deviceInfo,
+            hasPairingFile: provider.hasStoredPairingFile
         )
     }
 
     /// 更新回环端点配置，成功后刷新快照。
     public func updateEndpoint(_ endpoint: LoopbackEndpoint) async throws {
         try await provider.updateEndpoint(endpoint)
+        try await refreshNetworkStatus()
+    }
+
+    /// 导入配对文件，成功后刷新快照（导入动作封装在此层，
+    /// UI 只调用本方法）。
+    public func importPairingFile(from url: URL) async throws {
+        try await provider.importPairingFile(from: url)
+        try await refreshNetworkStatus()
+    }
+
+    /// 删除已存配对文件，成功后刷新快照。
+    public func deletePairingFile() async throws {
+        try await provider.deletePairingFile()
         try await refreshNetworkStatus()
     }
 

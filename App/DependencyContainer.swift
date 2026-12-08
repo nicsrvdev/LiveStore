@@ -75,6 +75,9 @@ public final class DependencyContainer: ObservableObject {
     /// 回环 Provider（minimuxer 适配，Phase 4）。
     public let loopbackProvider: MinimuxerLoopbackProvider
 
+    /// 配对文件存储（宿主沙盒 + 完全文件保护，Phase 7 Wave 1a）。
+    public let pairingFileStore: PairingFileStore
+
     /// 回环 Provider 管理器（单回环 Provider，Phase 4）。
     public let loopbackProviderManager: any LoopbackProviderManager
 
@@ -114,8 +117,8 @@ public final class DependencyContainer: ObservableObject {
     /// 尚未接线的部分（诚实说明，不填占位）：
     /// - 门户会话提供方为 nil：生成 / 吊销证书、刷新取描述文件等门户
     ///   操作在未登录时以“未登录 Apple 开发者账号”失败，不伪造会话。
-    /// - 配对文件存储尚未接入：minimuxer core 启动（需配对文件）留待
-    ///   配对流程，描述文件注入在此之前明确失败，不假装续签成功。
+    /// - 配对文件已接入（Wave 1a）：导入后 connect 幂等启动 core；
+    ///   未导入时描述文件注入明确失败，不假装续签成功。
     /// 已接线：回环 Provider / 健康检查 / 网络中心（Phase 4）；统一
     /// 刷新管线 / 四步工作流 / 数据开关 / 续签通知 / App Intents
     /// （Phase 5）。
@@ -146,7 +149,11 @@ public final class DependencyContainer: ObservableObject {
 
         // 网络图（Phase 4，D-17）：回环 Provider → 健康检查 → 管理器 →
         // 网络中心 Store → 回环配置 ViewModel。端点一律从 Configuration 读。
-        let loopbackProvider = MinimuxerLoopbackProvider(configuration: configuration)
+        let pairingFileStore = PairingFileStore(configuration: configuration)
+        let loopbackProvider = MinimuxerLoopbackProvider(
+            configuration: configuration,
+            pairingFileStore: pairingFileStore
+        )
         let healthCheckService = MinimuxerHealthCheckService(
             provider: loopbackProvider,
             configuration: configuration
@@ -314,6 +321,9 @@ public final class DependencyContainer: ObservableObject {
             database: databaseStack,
             appState: appState,
             workflowCoordinator: workflowCoordinator,
+            pairingImportHandler: { url in
+                try await loopbackProvider.importPairingFile(from: url)
+            },
             logger: logger
         )
         let router = AppRouter(automationService: automation)
@@ -355,6 +365,7 @@ public final class DependencyContainer: ObservableObject {
             keepAlive: keepAlive,
             runtimeManagerStore: runtimeManagerStore,
             loopbackProvider: loopbackProvider,
+            pairingFileStore: pairingFileStore,
             loopbackProviderManager: loopbackProviderManager,
             healthCheckService: healthCheckService,
             networkCenterStore: networkCenterStore,
@@ -393,6 +404,7 @@ public final class DependencyContainer: ObservableObject {
         keepAlive: CZFHostKeepAlive,
         runtimeManagerStore: any RuntimeManagerStore,
         loopbackProvider: MinimuxerLoopbackProvider,
+        pairingFileStore: PairingFileStore,
         loopbackProviderManager: any LoopbackProviderManager,
         healthCheckService: any HealthCheckService,
         networkCenterStore: any NetworkCenterStore,
@@ -428,6 +440,7 @@ public final class DependencyContainer: ObservableObject {
         self.keepAlive = keepAlive
         self.runtimeManagerStore = runtimeManagerStore
         self.loopbackProvider = loopbackProvider
+        self.pairingFileStore = pairingFileStore
         self.loopbackProviderManager = loopbackProviderManager
         self.healthCheckService = healthCheckService
         self.networkCenterStore = networkCenterStore

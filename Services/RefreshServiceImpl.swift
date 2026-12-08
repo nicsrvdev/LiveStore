@@ -11,7 +11,8 @@
 // - 取消协作式：应用之间与注入前检查；取消也恢复数据、写历史。
 //
 // 诚实接缝（不伪造成功）：门户会话未接线时取描述文件明确失败
-// （未登录）；配对文件未接线时注入明确失败（回环未连接）。
+// （未登录）；注入前先 connect（Wave 1a：有配对文件时启动 core），
+// connect 失败整批如实失败；未导入配对文件时注入明确失败。
 
 import Foundation
 
@@ -207,6 +208,9 @@ public actor RefreshServiceImpl: RefreshService {
                 await taskManager.setProgress(
                     id: task.id, progress: 0.5, stage: TaskStage(rawValue: "injectingProfiles")
                 )
+                // 注入前补 connect：绑定配置 + 有已存配对文件时
+                // 幂等启动 core；失败抛错走整批失败，不伪造。
+                try await loopbackProvider.connect()
                 guard await loopbackProvider.isLoopbackReady(timeout: 2.0) else {
                     throw AppError.network(
                         reason: "回环端点不可达，无法注入描述文件。请确认回环工具已连接后重试。"

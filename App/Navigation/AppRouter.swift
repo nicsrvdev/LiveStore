@@ -53,6 +53,11 @@ public final class AppRouter: ObservableObject {
     /// 未知 scheme 返回 `false`；已知 scheme 的内部处理交给 deep link 处理器。
     @discardableResult
     public func handleURL(_ url: URL) async -> Bool {
+        // 文件 URL（.ipa / .plist 经文档类型打开）不走 scheme 门，
+        // 由自动化服务按扩展名分发。
+        if url.isFileURL {
+            return await automationService.handleDeepLink(url)
+        }
         guard let scheme = url.scheme, Self.isKnownScheme(scheme) else {
             logger.warning("忽略未知 scheme 的 URL：\(url.scheme ?? "(none)")", category: .app)
             return false

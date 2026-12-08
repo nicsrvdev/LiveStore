@@ -15,10 +15,14 @@
 //   不可达不是错误，只返回 false；Wi-Fi 不参与结论（去 Wi-Fi 门，fork 行为）。
 // - 模拟器上没有设备：`execute` 直接抛 `NetworkError.notConnected`，
 //   不伪造成功（D-09）；`isLoopbackReady` 只跑纯 TCP 探针，不碰设备握手。
-// - `connect()` 只做绑定配置 + 启动网络观察，不启动 minimuxer core——
-//   core 启动需要配对文件，归配对流程管；回环可达性由 `healthCheck()` /
-//   `isLoopbackReady()` 单独报告。
-// - 证书只走统一 Keychain（D-10）；本文件不碰证书与配对文件内容。
+// - `connect()` 做绑定配置 + 启动网络观察，并（Phase 7 Wave 1a）
+//   在有已存配对文件时幂等启动 minimuxer core（`PairingFileStore`
+//   注入，mountPath 用 RuntimePaths 的 doc 路径，preferred 读
+//   Configuration）；无配对文件时保持原行为不报错，健康检查如实
+//   报未配对。启动成功后 `fetchUDID()` 回写
+//   `Configuration.lcDeviceUDID`（取不到只记警告，不伪造）。
+// - 证书只走统一 Keychain（D-10）；配对文件内容只经
+//   `PairingFileStore` 校验落盘，本文件不另存副本。
 // 状态：Implemented（未真机验收）。
 
 import Foundation
@@ -30,7 +34,49 @@ public final class MinimuxerLoopbackProvider: LoopbackProvider, LoopbackEnvironm
 
     public let identifier = "loopback"
 
+    /// minimuxer core 操作接缝：默认真实现（`Minimuxer.shared.core`），
+    /// 测试注入计数替身验证 connect 幂等 / 导入分流，不真启动 core。
+    public struct CoreOperations: Sendable {
+        public var start: @Sendable (String, String, PairingProtocol?) async throws -> Void
+        public var stop: @Sendable () async throws -> Void
+        public var reinitializePairingData: @Sendable (String) async throws -> Void
+        public var fetchUDID: @Sendable () async throws -> String
+        public var isPairingFileLoaded: @Sendable () -> Bool
+
+        public init(
+            start: @escaping @Sendable (String, String, PairingProtocol?) async throws -> Void,
+            stop: @escaping @Sendable () async throws -> Void,
+            reinitializePairingData: @escaping @Sendable (String) async throws -> Void,
+            fetchUDID: @escaping @Sendable () async throws -> String,
+            isPairingFileLoaded: @escaping @Sendable () -> Bool
+        ) {
+            self.start = start
+            self.stop = stop
+            self.reinitializePairingData = reinitializePairingData
+            self.fetchUDID = fetchUDID
+            self.isPairingFileLoaded = isPairingFileLoaded
+        }
+
+        /// 真实现：直调 minimuxer core（D-17 原样 vendored）。
+        public static let live = CoreOperations(
+            start: { pairingFile, mountPath, preferred in
+                try await Minimuxer.shared.core.start(
+                    pairingFile: pairingFile, mountPath: mountPath, preferred: preferred
+                )
+            },
+            stop: { try await Minimuxer.shared.core.stop() },
+            reinitializePairingData: { pairingFile in
+                try await Minimuxer.shared.core.reinitializePairingData(pairingFile: pairingFile)
+            },
+            fetchUDID: { try await Minimuxer.shared.core.fetchUDID() },
+            isPairingFileLoaded: { Minimuxer.shared.core.isPairingFileLoaded }
+        )
+    }
+
     private let configuration: Configuration
+    private let pairingFileStore: PairingFileStore
+    private let mountPath: String
+    private let core: CoreOperations
     private let logger = UnifiedLogger.shared
 
     /// 互斥锁：守护 `_endpoint` 与 `_connected`（`Configuration` 自身
@@ -38,6 +84,12 @@ public final class MinimuxerLoopbackProvider: LoopbackProvider, LoopbackEnvironm
     private let lock = NSLock()
     private var _endpoint: LoopbackEndpoint
     private var _connected = false
+    /// core 是否已由本 Provider 启动（connect 幂等与导入分流的依据；
+    /// reinitialize 要求先 start 过，故以此标记为准，不看
+    /// `isPairingFileLoaded`——stop 后配对数据仍可能留在 gateway）。
+    private var _coreStarted = false
+    /// core 启动进行中（并发 connect 防重复启动）。
+    private var _coreStarting = false
 
     /// fork 绑定回调回写的隧道状态（仅供诊断记录；UI 展示待 Phase 7）。
     private var _tunnelPeerIP: String?
@@ -47,9 +99,23 @@ public final class MinimuxerLoopbackProvider: LoopbackProvider, LoopbackEnvironm
 
     /// 创建一个回环 Provider。
     ///
-    /// - Parameter configuration: 端点、覆盖对端、排除列表、后端等一律由此读。
-    public init(configuration: Configuration) {
+    /// - Parameters:
+    ///   - configuration: 端点、覆盖对端、排除列表、后端等一律由此读。
+    ///   - pairingFileStore: 配对文件存储；nil 用默认目录新建。
+    ///   - mountPath: core 启动的 mountPath；nil 用 RuntimePaths 的
+    ///     doc 路径。
+    ///   - core: core 操作接缝；默认真实现，测试注入替身。
+    public init(
+        configuration: Configuration,
+        pairingFileStore: PairingFileStore? = nil,
+        mountPath: String? = nil,
+        core: CoreOperations = .live
+    ) {
         self.configuration = configuration
+        self.pairingFileStore = pairingFileStore
+            ?? PairingFileStore(configuration: configuration)
+        self.mountPath = mountPath ?? RuntimePaths.standard.docPath.path
+        self.core = core
         let host = Self.effectiveHost(
             override: configuration.tunnelOverridePeerIp,
             remoteServerIp: configuration.remoteServerIp
@@ -104,7 +170,13 @@ public final class MinimuxerLoopbackProvider: LoopbackProvider, LoopbackEnvironm
     /// 是否已加载配对文件（供 Store 推导配对状态用：配对失败但已加载
     /// 配对文件时，状态是“设备不可达”而非“未配对”）。
     public var isPairingFileLoaded: Bool {
-        Minimuxer.shared.core.isPairingFileLoaded
+        core.isPairingFileLoaded()
+    }
+
+    /// 是否已有已存配对文件（导入状态展示用；与 core 是否已加载
+    /// 是两回事——导入后未 connect 时此处为 true、上面为 false）。
+    public var hasStoredPairingFile: Bool {
+        pairingFileStore.hasPairingFile
     }
 
     // MARK: - LoopbackEnvironmentReporting（Phase 5 模式判定）
@@ -137,10 +209,12 @@ public final class MinimuxerLoopbackProvider: LoopbackProvider, LoopbackEnvironm
 
     // MARK: - NetworkProvider
 
-    /// 建立与设备的连接：应用 minimuxer 参数、绑定连接配置、启动网络观察。
+    /// 建立与设备的连接：应用 minimuxer 参数、绑定连接配置、启动网络
+    /// 观察，并（有已存配对文件时）幂等启动 core。
     ///
-    /// 不抛“回环不可达”——可达性由 `healthCheck()` 单独报告；绑定或观察
-    /// 启动本身失败时才抛错。
+    /// 不抛“回环不可达”——可达性由 `healthCheck()` 单独报告；绑定或
+    /// core 启动本身失败时抛错（明确报错，不伪造已配对）。无配对
+    /// 文件时不启动 core、不报错，健康检查如实报未配对。
     public func connect() async throws {
         let backend = GatewayBackend(rawValue: configuration.minimuxerGatewayBackend) ?? .idevice
         let remotePort = Self.resolveRemotePairingPort(configuration: configuration)
@@ -152,13 +226,97 @@ public final class MinimuxerLoopbackProvider: LoopbackProvider, LoopbackEnvironm
         _ = await Minimuxer.shared.network.start()
         lock.withLock { _connected = true }
         logger.info("回环已连接（后端 \(backend.rawValue)，远端配对端口 \(remotePort))", category: .network)
+        try await startCoreIfNeeded()
+    }
+
+    /// 有已存配对文件且 core 未启动时启动 core；已启动 / 启动中 /
+    /// 无配对文件均为无操作（幂等）。启动失败抛错且不留半启动标记，
+    /// 下次 connect 可重试。
+    private func startCoreIfNeeded() async throws {
+        let shouldStart: Bool = lock.withLock {
+            guard !_coreStarted, !_coreStarting else { return false }
+            _coreStarting = true
+            return true
+        }
+        guard shouldStart else { return }
+        defer { lock.withLock { _coreStarting = false } }
+
+        guard let content = pairingFileStore.load() else {
+            logger.info("无已存配对文件，core 未启动（健康检查将报未配对）", category: .network)
+            return
+        }
+        do {
+            try await core.start(content, mountPath, pairingFileStore.preferredProtocol)
+        } catch let error as MinimuxerError {
+            throw Self.mapMinimuxerError(error)
+        } catch {
+            throw NetworkError.connectionFailed(reason: error.localizedDescription)
+        }
+        lock.withLock { _coreStarted = true }
+        logger.info("minimuxer core 已启动（已存配对文件）", category: .network)
+        // UDID 回写：取不到（设备暂不可达等）只记警告，core 已启动
+        // 是事实，不因 UDID 失败把 connect 说成失败。
+        do {
+            let udid = try await core.fetchUDID()
+            if !udid.isEmpty {
+                configuration.lcDeviceUDID = udid
+            }
+        } catch {
+            logger.warning(
+                "core 启动后取 UDID 失败，未回写：\(error.localizedDescription)",
+                category: .network
+            )
+        }
+    }
+
+    /// 导入配对文件内容：校验落盘；core 已启动时
+    /// `reinitializePairingData` 立即生效，否则下次 `connect()` 启动。
+    ///
+    /// - Throws: 校验/落盘失败抛 `AppError`；reinitialize 失败抛
+    ///   `NetworkError` 且清启动标记（磁盘已是新文件、core 仍是旧
+    ///   数据，下次 connect 以新文件重启动，不假装已生效）。
+    public func importPairingFile(content: String) async throws {
+        try pairingFileStore.save(content: content)
+        guard lock.withLock({ _coreStarted }) else {
+            logger.info("配对文件已导入，core 未启动，下次连接时启动", category: .network)
+            return
+        }
+        do {
+            try await core.reinitializePairingData(content)
+        } catch {
+            lock.withLock { _coreStarted = false }
+            if let minimuxerError = error as? MinimuxerError {
+                throw Self.mapMinimuxerError(minimuxerError)
+            }
+            throw NetworkError.connectionFailed(reason: error.localizedDescription)
+        }
+        logger.info("配对文件已导入并重初始化 core 配对数据", category: .network)
+    }
+
+    /// 从文件 URL 导入配对文件（深链 / 文件打开 / fileImporter 同路径）。
+    public func importPairingFile(from url: URL) async throws {
+        let content = try PairingFileStore.readContent(from: url)
+        try await importPairingFile(content: content)
+    }
+
+    /// 删除已存配对文件；core 已启动时一并停止（内存中的旧配对
+    /// 数据不得在删除后继续冒充已配对）。
+    public func deletePairingFile() async throws {
+        try pairingFileStore.delete()
+        guard lock.withLock({ _coreStarted }) else { return }
+        lock.withLock { _coreStarted = false }
+        try await core.stop()
+        logger.info("配对文件已删除，core 已停止", category: .network)
     }
 
     /// 断开与设备的连接：停网络观察，core 停止（core 未启动时也安全）。
     public func disconnect() async throws {
         _ = await Minimuxer.shared.network.stop()
-        try await Minimuxer.shared.core.stop()
-        lock.withLock { _connected = false }
+        try await core.stop()
+        lock.withLock {
+            _connected = false
+            _coreStarted = false
+        }
         logger.info("回环已断开", category: .network)
     }
 

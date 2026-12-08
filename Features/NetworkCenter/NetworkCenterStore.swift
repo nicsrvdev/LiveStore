@@ -40,6 +40,8 @@ public struct NetworkCenterSnapshot: Sendable, Equatable {
     public var isLoopbackReady: Bool
     /// 设备信息（nil 表示未连接）。
     public var deviceInfo: DeviceInfo?
+    /// 是否已有已存配对文件（导入状态；与 core 是否已加载分开）。
+    public var hasPairingFile: Bool
 
     /// 创建一个网络中心状态快照。
     public init(
@@ -47,13 +49,15 @@ public struct NetworkCenterSnapshot: Sendable, Equatable {
         pairingStatus: PairingStatus = .unpaired,
         loopbackEndpoint: LoopbackEndpoint = .default,
         isLoopbackReady: Bool = false,
-        deviceInfo: DeviceInfo? = nil
+        deviceInfo: DeviceInfo? = nil,
+        hasPairingFile: Bool = false
     ) {
         self.networkStatus = networkStatus
         self.pairingStatus = pairingStatus
         self.loopbackEndpoint = loopbackEndpoint
         self.isLoopbackReady = isLoopbackReady
         self.deviceInfo = deviceInfo
+        self.hasPairingFile = hasPairingFile
     }
 }
 
@@ -83,4 +87,16 @@ public protocol NetworkCenterStore: AnyObject, ObservableObject {
     /// - Parameter endpoint: 新的回环端点。
     /// - Throws: 配置非法时抛出 Core 的 `AppError`。
     func updateEndpoint(_ endpoint: LoopbackEndpoint) async throws
+
+    /// 导入配对文件（校验落盘；core 已启动时立即重初始化，
+    /// 否则下次连接时启动），成功后刷新快照。
+    ///
+    /// - Parameter url: 配对文件 URL（fileImporter / 深链 / 文件打开）。
+    /// - Throws: 校验、落盘或 core 重初始化失败时抛出明确错误。
+    func importPairingFile(from url: URL) async throws
+
+    /// 删除已存配对文件（core 已启动时一并停止），成功后刷新快照。
+    ///
+    /// - Throws: 删除或停止 core 失败时抛出明确错误。
+    func deletePairingFile() async throws
 }
