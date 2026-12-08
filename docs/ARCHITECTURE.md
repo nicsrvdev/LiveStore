@@ -38,7 +38,7 @@ LiveStore-unified/
 ├── Resources/
 │   ├── Info.plist                与 base 逐字一致（见 §7）
 │   ├── LiveStore.entitlements    与 base entitlements.xml 逐字一致
-│   └── Assets.xcassets           AppIcon 空占位 + AccentColor #007AFF
+│   └── Assets.xcassets           AppIcon（Phase 2 已补真实图标）+ AccentColor #007AFF
 ├── Tests/LiveStoreTests/         单元测试（Core 层行为）
 ├── Features/ Services/ Network/ Runtime/ Signing/ Automation/ UI/
 │                                 接口层 + Feature Stores + UI 骨架（Phase 1 已落地，见 docs/FEATURE_MAPPING.md 与 docs/UI_SKELETON.md）
@@ -167,18 +167,17 @@ LiveStore-unified/
 
 ## 6. 数据库选型理由：Core Data，而不是 SQLite 直调
 
-- **迁移成本最低**：SS 已用 Core Data（`AltStore.xcdatamodeld`，当前版 `17_8`，
-  19 个实体）；新架构沿用同一套模型演进路线。D-12：不做旧库搬运，新库用
-  全新 v2 模型，用户重新配置。
-- **已有迁移机制可复用**：base 的 `PersistentContainer` 已有渐进式迁移
-  （显式 mapping model → 推断 mapping，降级拒绝）；新栈沿用
-  `shouldMigrateStoreAutomatically` / `shouldInferMappingModelAutomatically`。
+- **模型复用**：SS 已用 Core Data（`AltStore.xcdatamodeld`，当前版 `17_8`，
+  19 个实体）；新架构沿用同一套模型设计与演进路线。D-12：不做旧库搬运，
+  新库用全新 v2 模型，用户重新配置。
+- **模型演进机制现成**：Core Data 轻量迁移（推断 mapping）覆盖新 App 自身
+  的模型版本演进；新栈启用 `shouldMigrateStoreAutomatically` /
+  `shouldInferMappingModelAutomatically`，版本账本由 `MigrationRunner` 记录。
 - **模型即文档**：实体与关系在 `.xcdatamodeld` 里可视化，`FEATURE_INVENTORY` 的
   实体扩展（InstalledApp / StoreApp / Source / RefreshAttempt 等）直接在模型
   文件里加版本，不用手写建表 SQL 与手动维护 schema 版本号。
 - **SQLite 直调的代价**：要手写全部建表、索引、唯一约束、关系维护与版本迁移，
-  与 base 的 19 个实体等价的工作量大，且与 `DatabaseManager` 的现有行为
-  （跨形态记录归位、外来 feed 清理）难以一一对应，回归风险更高。
+  与 base 的 19 个实体等价的工作量大，回归风险更高。
 - **新库与旧库的关系**：新库是 `Database/LiveStore.sqlite`（与 base 的
   `Database/SideStore.sqlite` 同目录、不同文件名）。不直接复用旧库文件——
   D-12：不做数据迁移，旧库文件不读不动，新库从空库启动。
@@ -195,7 +194,7 @@ LiveStore-unified/
 - `Resources/LiveStore.entitlements`：与 base `entitlements.xml` 解析后逐字一致
   （App Group `$(APP_GROUP_LIVESTORE)` + 129 个钥匙串组，
   `com.nicsrvdev.livestore.shared[.0–.127]` 与 `com.livestore.app`，Scenario A 保持不变）。
-- `Resources/Assets.xcassets`：`AppIcon` 为空占位（无图片，Phase 2 补真实图标），
+- `Resources/Assets.xcassets`：`AppIcon` 已补真实图标（Phase 2），
   `AccentColor` 为 `#007AFF`。
 - `Info.plist` 里的 `UILaunchStoryboardName = LaunchScreen` 已落地：
   `Resources/Base.lproj/LaunchScreen.storyboard` 为中性空白启动屏（系统背景，
@@ -234,14 +233,14 @@ LiveStore-unified/
 3. **视图落地**：10 个路由的真实视图由各 Features 模块提供，
    `ContentRootView.navigationDestination` 的占位分支逐个替换。
 4. **服务替换**：`taskManager` 接持久化实现；`databaseStack == nil` 时在 UI 上
-   显性提示；补真实 AppIcon。
+   显性提示。
 5. **全新安装验证**：空库启动、配置默认、证书重导（D-12：不迁移旧数据，
    新 App 从空库启动，用户重新配置）。
 
 ## 10. 本地验证
 
 验证脚本：`scripts/validate.py`（入库存档，随 CI 一起跑，见 `.github/workflows/build.yml`）。
-2026-12-07 运行：**78 项全部通过**（结构、plist/entitlements/模型/Assets 解析、
+2026-12-08 运行：**87 项全部通过**（结构、plist/entitlements/模型/Assets 解析、
 Swift 括号平衡、模块依赖方向、pbxproj 完整性、接口↔功能清单对应、禁用内容、
 字符串覆盖）。以下为结果摘要。
 
@@ -254,7 +253,7 @@ Swift 括号平衡、模块依赖方向、pbxproj 完整性、接口↔功能清
 | ATS（`NSAllowsArbitraryLoads` + `NSAllowsLocalNetworking`）与 base 一致 | 通过 |
 | `Resources/LiveStore.entitlements` 可解析；与 base 解析后逐字一致；钥匙串组 129 个；App Group `$(APP_GROUP_LIVESTORE)` | 通过 |
 | `Info.plist` 与 base 解析后逐字一致 | 通过 |
-| `.xccurrentversion` 指向 `LiveStore.xcdatamodel`；模型 XML 合法；`MigrationRecord` 含 `version:String` + `appliedAt:Date` | 通过 |
+| `.xccurrentversion` 指向 v2 模型（`LiveStore 2.xcdatamodel`，8 个实体）；模型 XML 合法；`MigrationRecord` 含 `version:String` + `appliedAt:Date` | 通过 |
 | Assets 三个 `Contents.json` 合法；`AccentColor` 为 #007AFF | 通过 |
 | `Global.xcconfig` 含 `APP_GROUP` / Bundle ID / team 占位；Debug / Release `#include Global.xcconfig` | 通过 |
 | 全仓 91 个 Swift 文件（App / Core / Features / Services / Network / Runtime / Signing / Automation / UI / Tests）大括号、圆括号全部平衡 | 通过 |
@@ -264,12 +263,6 @@ Swift 括号平衡、模块依赖方向、pbxproj 完整性、接口↔功能清
 | `project.pbxproj` 对象 ID 定义唯一（37 个定义）、无悬空引用、大括号平衡 | 通过 |
 | `LiveStore.xcscheme` 合法 XML，引用两个 target（`LiveStore.app` + `LiveStoreTests.xctest`）；workspace 合法 XML | 通过 |
 
-**未做的验证（明确声明）：本机无 Xcode，未做真实编译。**
-首个真实编译需远程仓库 + Actions（`xcodebuild -project LiveStore.xcodeproj
--scheme LiveStore build` 与 `xcodebuild test`），在有 Xcode 16 的机器或 CI 上跑。
-首编译时重点确认两点：
-1. `LiveStoreApp` 的 `@StateObject` 初始化与 `App` 协议的 `@MainActor` 隔离是否
-   一致——若编译器报错，在 `LiveStoreApp.init` 上显式加 `@MainActor` 注解即可。
-2. 同步组里的 `.xcdatamodeld` 是否被正确编译进 `LiveStore.momd`（单元测试
-   `testMigrationRunnerAppliesDefaultStepsOnce` 依赖它；测试 target 以
-   `TEST_HOST` 挂在主 App 上，故 `NSPersistentContainer(name:)` 能找到模型）。
+**真实编译与测试在 CI 跑**（本机无 Xcode）：GitHub Actions 的 Build workflow
+做静态验证 + iOS 模拟器构建与单元测试，Phase 1 起多次全绿（见
+`refactor/PROGRESS.md` 各阶段 CI run 记录）。
