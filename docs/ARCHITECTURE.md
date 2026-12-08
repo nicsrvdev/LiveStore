@@ -235,9 +235,8 @@ LiveStore-unified/
    `ContentRootView.navigationDestination` 的占位分支逐个替换。
 4. **服务替换**：`taskManager` 接持久化实现；`databaseStack == nil` 时在 UI 上
    显性提示；补真实 AppIcon。
-5. **迁移验证**：按 `DATA_MIGRATION_PLAN.md` §4–§5 的清单逐项核对
-   （Guest 数量、证书、配对、覆盖 IP `10.7.0.1`、刷新历史、06:00 自动化等），
-   验证完成前不删旧数据。
+5. **全新安装验证**：空库启动、配置默认、证书重导（D-12：不迁移旧数据，
+   新 App 从空库启动，用户重新配置）。
 
 ## 10. 本地验证
 
