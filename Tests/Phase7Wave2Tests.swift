@@ -242,7 +242,8 @@ final class Phase7Wave2Tests: XCTestCase {
 
     func testHistoryBatchGrouping() {
         // 同一分钟同方式归一批；不同分钟或不同方式拆批。
-        let base = Date()
+        // base 对齐到分钟中段，避免 -20 秒跨分钟边界（CI 实挂）。
+        let base = Date(timeIntervalSince1970: 1_700_000_040)
         func at(_ seconds: TimeInterval, _ id: String, method: String? = "inAppManual",
                 succeeded: Bool = true) -> RefreshHistoryEntry {
             RefreshHistoryEntry(
