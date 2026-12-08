@@ -1,0 +1,45 @@
+# Linux-only validation for script and workflow changes.
+#
+# Commits that touch only scripts/** or .github/workflows/** do not need a
+# macOS runner: build.yml ignores those paths, and this workflow runs the
+# static validation plus shell syntax checks on Linux instead. Mixed
+# code+script commits still run the full Build workflow (paths-ignore only
+# skips when every changed file is ignored).
+name: Validate
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'scripts/**'
+      - '.github/workflows/**'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'scripts/**'
+      - '.github/workflows/**'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: validate-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  validate:
+    name: Static validation (Linux)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - name: Static validation
+        run: python3 scripts/validate.py
+      - name: Shell syntax check
+        run: |
+          for script in scripts/ci/*.sh; do
+            bash -n "$script"
+          done

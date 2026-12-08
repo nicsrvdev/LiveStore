@@ -1260,6 +1260,16 @@ if re.search(r"\btoggles\s*:\s*\[String\s*:\s*Bool\]", _detail):
 check("设置死端行清零（无 pending / 假开关，Wave 4a）",
       not _pending_bad, "; ".join(_pending_bad[:5]))
 
+# 生成 intent 无参数构造器（批次1 run 48133471769）：ViewAppIntent
+# 生成代码只有 init()，app 属性后设；ViewAppIntent(app:) 不存在。
+bad_intent_init = []
+for p in list((ROOT / "Tests").rglob("*.swift")) + list(
+        (ROOT / "Automation").rglob("*.swift")):
+    if "ViewAppIntent(app:" in p.read_text():
+        bad_intent_init.append(str(p.relative_to(ROOT)))
+check("生成 intent 构造器用法（无 ViewAppIntent(app:)）",
+      not bad_intent_init, f"命中 {bad_intent_init}")
+
 # ---------------------------------------------------------------- 总结
 print(f"\n{len(PASS)} 通过，{len(FAIL)} 失败"
       + (f"，{len(SKIP)} 跳过" if SKIP else ""))
@@ -1273,12 +1283,3 @@ if FAIL:
         print(f"  - {f}")
     sys.exit(1)
 
-# 生成 intent 无参数构造器（批次1 run 48133471769）：ViewAppIntent
-# 生成代码只有 init()，app 属性后设；ViewAppIntent(app:) 不存在。
-bad_intent_init = []
-for p in list((ROOT / "Tests").rglob("*.swift")) + list(
-        (ROOT / "Automation").rglob("*.swift")):
-    if "ViewAppIntent(app:" in p.read_text():
-        bad_intent_init.append(str(p.relative_to(ROOT)))
-check("生成 intent 构造器用法（无 ViewAppIntent(app:)）",
-      not bad_intent_init, f"命中 {bad_intent_init}")

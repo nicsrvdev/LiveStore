@@ -20,6 +20,8 @@ on:
       - '**/*.md'
       - 'docs/**'
       - '.github/ISSUE_TEMPLATE/**'
+      - '.github/workflows/**'
+      - 'scripts/**'
       - 'LICENSE*'
   pull_request:
     branches: [main]
@@ -28,6 +30,8 @@ on:
       - '**/*.md'
       - 'docs/**'
       - '.github/ISSUE_TEMPLATE/**'
+      - '.github/workflows/**'
+      - 'scripts/**'
       - 'LICENSE*'
   workflow_dispatch:
 
