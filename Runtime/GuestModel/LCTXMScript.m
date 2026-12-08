@@ -6,7 +6,13 @@
 // `LCUtils.h/.m` itself is NOT vendored (see `LCIconServices.h`).
 
 #import "LCTXMScript.h"
-#import <IOKit/IOKitLib.h>
+// `@import` (not `#import <IOKit/IOKitLib.h>`): modules auto-link the
+// IOKit framework. The app target links no IOKit.framework and no
+// Swift file imports IOKit, so the plain header import left
+// `IORegistryEntryFromPath` / `IORegistryEntryCreateCFProperty` /
+// `IOObjectRelease` undefined at link (CI run 48017759408).
+// (Base links IOKit.framework in its project instead; same effect.)
+@import IOKit;
 
 BOOL LCTXMScriptRequired(void) {
     if (@available(iOS 19.0, *)) {

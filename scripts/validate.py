@@ -449,6 +449,45 @@ for _p in sorted(q for q in list(ROOT.rglob("*.m")) + list(ROOT.rglob("*.h"))
 check("ObjC 访问的 Swift 符号均已 @objc 暴露", not _objc_visibility_bad,
       "; ".join(_objc_visibility_bad[:3]))
 
+# 回归（L3 run 48017759408）：`LCTXMScript.m` 用 `#import <IOKit/...>`
+# 调 IOKit 函数，但 app target 没链接 IOKit.framework，链接失败
+# ("Undefined symbols ... _IORegistryEntryFromPath ... in LCTXMScript.o")。
+# 静态检查：app target 编译的 ObjC 文件（Runtime/ 除 TweakLoader/
+# ——后者属 TweakLoader.dylib target）里 `#import <Framework/...>` 用
+# 到的框架，必须有链接来源：本仓库某处 `@import Framework`（模块自
+# 动链接）、某 Swift 文件 `import Framework`（同理）、属 libSystem
+# 附带（无需单独链接）、或 pbxproj 里显式 `-framework Framework`。
+_LIBSYSTEM_FRAMEWORKS = {
+    # libSystem / libobjc 附带：符号在 libSystem.dylib，无需链接框架
+    "CommonCrypto", "Darwin", "mach", "objc", "xpc",
+    # Swift 侧 import 即自动链接，ObjC #import 只是补声明
+    "Foundation", "UIKit", "CoreGraphics", "Security",
+}
+_pbx_text = (ROOT / "LiveStore.xcodeproj/project.pbxproj").read_text()
+_linked_fw = set(re.findall(r"-framework\s+([A-Za-z0-9_]+)", _pbx_text))
+_atimported_fw = set()
+_swiftimported_fw = set()
+for _p in files:
+    _t = _p.read_text()
+    _swiftimported_fw |= set(re.findall(r"^import\s+([A-Za-z0-9_]+)\s*$", _t, re.M))
+for _p in sorted(q for q in ROOT.rglob("*.m") if _own_source(q)):
+    _t = _p.read_text()
+    _atimported_fw |= set(re.findall(r"@import\s+([A-Za-z0-9_]+)\s*;", _t))
+_fw_bad = []
+_app_m = [q for q in ROOT.rglob("*.m")
+         if _own_source(q) and str(q.relative_to(ROOT)).startswith("Runtime/")
+         and "TweakLoader" not in q.parts]
+for _p in sorted(_app_m):
+    _t = _p.read_text()
+    for _fw in sorted(set(re.findall(r"#import\s+<([A-Za-z0-9_]+)/", _t))):
+        if (_fw not in _LIBSYSTEM_FRAMEWORKS
+                and _fw not in _atimported_fw
+                and _fw not in _swiftimported_fw
+                and _fw not in _linked_fw):
+            _fw_bad.append(f"{_p.relative_to(ROOT)}: #{_fw} 无链接来源")
+check("ObjC #import 的框架均有链接来源", not _fw_bad,
+      "; ".join(_fw_bad[:3]))
+
 # ---------------------------------------------------------------- 模块依赖方向
 CORE_TYPES = ["AppError", "UnifiedTask", "TaskState", "TaskStage",
               "TaskManager", "UnifiedLogger", "Configuration",
