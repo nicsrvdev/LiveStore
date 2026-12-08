@@ -53,7 +53,8 @@ def swift_files():
 # ---------------------------------------------------------------- 结构
 EXPECTED_DIRS = ["App", "Core", "Features", "Services", "Network",
                  "Runtime", "Signing", "Automation", "UI", "Resources",
-                 "Tests", "docs", ".github/workflows", "scripts", "xcconfigs"]
+                 "Tests", "Widget", "docs", ".github/workflows", "scripts",
+                 "xcconfigs"]
 for d in EXPECTED_DIRS:
     check(f"目录存在: {d}", (ROOT / d).is_dir())
 _git_config = (ROOT / ".git" / "config").read_text() \
@@ -594,7 +595,8 @@ for key in ("PRODUCT_BUNDLE_IDENTIFIER = com.livestore.app",
             "MARKETING_VERSION = 1.0"):
     check(f"pbxproj 含 {key.split(' =')[0]}", key in pbx)
 for d in ("App", "Automation", "Core", "Features", "Network", "Resources",
-          "Runtime", "Services", "Signing", "Tests", "UI", "xcconfigs"):
+          "Runtime", "Services", "Signing", "Tests", "UI", "Widget",
+          "xcconfigs"):
     check(f"pbxproj 同步组: {d}",
           re.search(rf"isa = PBXFileSystemSynchronizedRootGroup;.*?path = {d};",
                     pbx, re.DOTALL) is not None)
@@ -792,6 +794,35 @@ check("LiveProcess 的 16 个 LaunchCore 文件有效 membership 已钉死",
       _runtime_owners == {"LiveStore"} and not _launchcore_bad,
       f"Runtime 组归属={sorted(_runtime_owners)}，异常={_launchcore_bad}")
 
+# Widget target membership 钉死（批次 2 接线）：Widget 组只挂
+# LiveStoreWidget；共享两文件经异 target 例外包含进主 App；
+# Info.plist / entitlements 经同 target 例外排除出扩展 Resources；
+# Localizable.xcstrings 经 UI 组异 target 例外包含进扩展（与主
+# App 共用同一张表）。方向反转会静默丢文件/丢字符串，故逐项钉死。
+_widget_owners = _group_owners.get(_group_by_path.get("Widget"), set())
+_ui_owners = _group_owners.get(_group_by_path.get("UI"), set())
+_widget_membership_expected = {
+    ("Widget", "WidgetDataModels.swift"): {"LiveStore", "LiveStoreWidget"},
+    ("Widget", "Intents/RefreshAllAppsWidgetIntent.swift"):
+        {"LiveStore", "LiveStoreWidget"},
+    ("Widget", "LiveStoreWidgetBundle.swift"): {"LiveStoreWidget"},
+    ("Widget", "Info.plist"): set(),
+    ("Widget", "LiveStoreWidget.entitlements"): set(),
+    ("UI", "Strings/Localizable.xcstrings"): {"LiveStore", "LiveStoreWidget"},
+}
+_widget_membership_bad = [
+    f"{_g}/{_rel}={sorted(_effective_membership(_g, _rel))}"
+    for (_g, _rel), _want in _widget_membership_expected.items()
+    if _effective_membership(_g, _rel) != _want
+    or not (ROOT / _g / _rel).is_file()
+]
+check("Widget target 有效 membership 已钉死",
+      _widget_owners == {"LiveStoreWidget"}
+      and _ui_owners == {"LiveStore"}
+      and not _widget_membership_bad,
+      f"Widget 组归属={sorted(_widget_owners)}，UI 组归属={sorted(_ui_owners)}，"
+      f"异常={_widget_membership_bad}")
+
 # ---------------------------------------------------------------- 预编译二进制校验（S16）
 # CydiaSubstrate.framework 是 base Resources/Frameworks 里唯一的预编译
 # 二进制；SHA-256 必须与审计记录一致，换了就说明被篡改。
@@ -838,7 +869,8 @@ for doc in ("docs/ARCHITECTURE.md", "docs/UI_SKELETON.md"):
 xc_keys = set(json.loads((ROOT / "UI/Strings/Localizable.xcstrings")
                          .read_text()).get("strings", {}).keys())
 missing = set()
-for p in (ROOT / "UI").rglob("*.swift"):
+for p in list((ROOT / "UI").rglob("*.swift")) + \
+        list((ROOT / "Widget").rglob("*.swift")):
     for m in re.finditer(r'NSLocalizedString\("([^"]+)"', p.read_text()):
         if m.group(1) not in xc_keys:
             missing.add(m.group(1))
@@ -852,7 +884,7 @@ check("NSLocalizedString key 全在 xcstrings", not missing,
 # 下层 LocalizedText.string 与 UI LS() 的字面量 key 必须已补键）
 missing_lt = set()
 for top in ("UI", "Features", "Services", "Runtime", "Automation",
-            "App", "Network", "Signing", "Core"):
+            "App", "Network", "Signing", "Core", "Widget"):
     for p in (ROOT / top).rglob("*.swift"):
         text = p.read_text()
         for m in re.finditer(r'LocalizedText\.string\("([^"]+)"', text):
@@ -861,7 +893,32 @@ for top in ("UI", "Features", "Services", "Runtime", "Automation",
         for m in re.finditer(r'\bLS\("([a-z][a-zA-Z0-9_.]*\.[a-zA-Z0-9_.]+)"', text):
             if m.group(1) not in xc_keys:
                 missing_lt.add(m.group(1))
-check("LocalizedText/LS key 全在 xcstrings", not missing_lt,
+        # Widget 扩展侧 WLS()：含三元选键（WLS(cond ? "a" : "b")），
+        # 故扫 WLS(...) 括号内全部点分 key 形态字面量。
+        for m in re.finditer(r'\bWLS\(', text):
+            _depth, _i = 1, m.end()
+            while _i < len(text) and _depth:
+                if text[_i] == "(":
+                    _depth += 1
+                elif text[_i] == ")":
+                    _depth -= 1
+                _i += 1
+            for _km in re.finditer(
+                    r'"([a-z][a-zA-Z0-9_.]*\.[a-zA-Z0-9_.]+)"',
+                    text[m.end():_i]):
+                if _km.group(1) not in xc_keys:
+                    missing_lt.add(_km.group(1))
+        # AppIntent 标题等 LocalizedStringResource 两种形态：
+        # LocalizedStringResource("key") 与 = "key"（属性类型推断）。
+        for m in re.finditer(r'LocalizedStringResource\("([^"]+)"', text):
+            if m.group(1) not in xc_keys:
+                missing_lt.add(m.group(1))
+        for m in re.finditer(
+                r'LocalizedStringResource\s*=\s*"([a-z][a-zA-Z0-9_.]*\.[a-zA-Z0-9_.]+)"',
+                text):
+            if m.group(1) not in xc_keys:
+                missing_lt.add(m.group(1))
+check("LocalizedText/LS/WLS key 全在 xcstrings", not missing_lt,
       f"缺失 {sorted(missing_lt)[:5]}")
 
 # ---------------------------------------------------------------- 防重犯（Phase 4 run 48020909961）
@@ -1269,6 +1326,63 @@ for p in list((ROOT / "Tests").rglob("*.swift")) + list(
         bad_intent_init.append(str(p.relative_to(ROOT)))
 check("生成 intent 构造器用法（无 ViewAppIntent(app:)）",
       not bad_intent_init, f"命中 {bad_intent_init}")
+
+# ---------------------------------------------------------------- 硬编码中文防回潮（批次 2）
+# 非测试自有 Swift 的字符串字面量不得再出现中文用户文案：一律走
+# LocalizedText / LS / WLS / LocalizedStringResource + xcstrings。
+# 豁免口径（清单可核，逐项对应现存代码）：
+# - 注释行（//、/* */、* 开头）：不进产品；
+# - 纯日志行：logger./log./UnifiedLogger.shared./Logger(...). 的
+#   debug/info/warning/error/event 调用，含跨行调用的续行
+#   （按括号深度追踪）；日志只进诊断，不呈现给用户；
+# - keepalive 宿主标签：CZFHostKeepAlive 的 log.event("宿主", ...)
+#   属上一条日志豁免（事件分类标签，非用户文案）；
+# - AppShortcut phrases：phrases: [...] 内的 Siri 触发短语按语言
+#   写死是 App Intents 的要求（每种语言一条短语），不走 xcstrings。
+# 测试代码不在扫描内（断言文案与替身数据允许中文）。
+_ZH_LOG_START = re.compile(
+    r"\b(?:logger|log|UnifiedLogger\.shared)\s*\.\s*"
+    r"(?:debug|info|warning|error|event)\s*\("
+    r"|\bLogger\s*\([^)]*\)\s*\.\s*(?:debug|info|warning|error)\s*\(")
+_ZH_STRING = re.compile(r'"(?:\\.|[^"\\])*"')
+_zh_bad = []
+for _p in files:
+    _rel = _p.relative_to(ROOT)
+    if _rel.parts[0] == "Tests":
+        continue
+    _log_depth = 0
+    _in_phrases = False
+    _in_block_comment = False
+    for _i, _line in enumerate(_p.read_text(errors="ignore").splitlines(), 1):
+        _s = _line.strip()
+        if _in_block_comment:
+            if "*/" in _line:
+                _in_block_comment = False
+            continue
+        if _s.startswith("/*"):
+            if "*/" not in _line[2:]:
+                _in_block_comment = True
+            continue
+        if _s.startswith(("//", "*")):
+            continue
+        _is_log = _log_depth > 0 or bool(_ZH_LOG_START.search(_line))
+        if _is_log:
+            _code = _ZH_STRING.sub('""', _line.split("//")[0])
+            _log_depth = max(
+                0, _log_depth + _code.count("(") - _code.count(")"))
+        if "phrases:" in _line and "[" in _line:
+            _in_phrases = True
+        _is_phrase = _in_phrases
+        if _in_phrases and "]" in _line:
+            _in_phrases = False
+        if _is_log or _is_phrase:
+            continue
+        for _m in _ZH_STRING.finditer(_line):
+            if re.search(r"[\u4e00-\u9fff]", _m.group(0)):
+                _zh_bad.append(f"{_rel}:{_i}: {_s[:80]}")
+                break
+check("非测试 Swift 无硬编码中文用户文案", not _zh_bad,
+      "; ".join(_zh_bad[:5]))
 
 # ---------------------------------------------------------------- 总结
 print(f"\n{len(PASS)} 通过，{len(FAIL)} 失败"
