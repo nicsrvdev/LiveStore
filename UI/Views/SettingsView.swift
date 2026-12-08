@@ -81,13 +81,13 @@ struct SettingsView: View {
                     .buttonStyle(.plain)
                 }
                 .padding(.top, 20)
-                Text(LS("settings.version.line"))
+                // 版本行与关于页同源：Bundle 派生 Version 1.0 (N)。
+                Text(AppVersionText.current)
                     .font(.system(size: 13.5))
                     .foregroundStyle(AppColors.secondaryLabel)
                     .frame(maxWidth: .infinity)
                     .multilineTextAlignment(.center)
                     .padding(.top, 12)
-                AppFootnote(LS("settings.version.pending.note"))
             }
             .padding(.init(top: 4, leading: 16, bottom: 28, trailing: 16))
         }

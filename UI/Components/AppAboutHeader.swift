@@ -4,37 +4,29 @@ import SwiftUI
 //
 // 原型：COMPONENT_GUIDELINES §9（`.abouthead` / `.abouticon`），
 // SCREEN_INVENTORY Screen 5。
-// 居中：92×92pt 渐变圆角图标（圆角 22pt，渐变 #3a3a3f → #101012，
-// 白色盒子图标）+ 应用名 24/700 + 版本 15pt 次要文字。
-// 版本号由调用方传入真实版本号；Phase 1 骨架无真实版本，
-// 调用方传 "Version 1.0" 并在下方用 AppFootnote 标注构建号 Pending。
+// 居中：92×92pt 真实 App 图标（圆角 22pt；asset `LiveStoreAppIcon`，
+// 与 AppIcon.appiconset 的 1024 图逐字节一致，源自 base
+// LiveStore-rename 的同名 imageset）+ 应用名 24/700 +
+// 版本 15pt 次要文字。版本号由调用方从 Bundle 派生传入
+//（见 AppVersionText），本组件不写死版本。
 
 struct AppAboutHeader: View {
     let appName: String
     let versionText: String
-    let systemImage: String
 
-    init(appName: String, versionText: String, systemImage: String = "shippingbox.fill") {
+    init(appName: String, versionText: String) {
         self.appName = appName
         self.versionText = versionText
-        self.systemImage = systemImage
     }
 
     var body: some View {
         VStack(spacing: 8) {
-            Image(systemName: systemImage)
-                .font(.system(size: 44))
-                .foregroundStyle(.white)
+            Image("LiveStoreAppIcon")
+                .resizable()
+                .scaledToFill()
                 .frame(width: 92, height: 92)
-                .background(
-                    LinearGradient(
-                        colors: [Color(red: 0.227, green: 0.227, blue: 0.247),
-                                 Color(red: 0.063, green: 0.063, blue: 0.071)],
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
-                    )
-                )
                 .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+                .accessibilityLabel(appName)
             Text(appName)
                 .font(AppFont.largeTitle())
                 .foregroundStyle(AppColors.label)

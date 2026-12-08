@@ -3,16 +3,20 @@ import SwiftUI
 // MARK: - AboutView（关于）
 //
 // 原型：SCREEN_INVENTORY Screen 5（about）。
-// 结构：圆形返回按钮（回设置）+ 标题「关于」；居中头（92pt 图标 +
-// 应用名「LiveStore」+ 版本）；「致谢」分组（键值行）；
-// 「项目」分组（GitHub 蓝色链接行 + chevron，外链）。
+// 结构：圆形返回按钮（回设置）+ 标题「关于」；居中头（92pt 真实
+// App 图标 + 应用名「LiveStore」+ Bundle 派生版本）；
+// 「致谢」分组（开发者 / 资源设计器 / 许可证三行键值，许可证行
+// 点按打开许可证全文）；「项目」分组（Bundle ID 行 + GitHub
+// 蓝色链接行，外链）。
 // 导航（NAVIGATION_MAP #24/#28）：设置 → 关于；返回 → 设置
 //（真实导航栈回退，不写死目标）。
-// 致谢信息为业务/项目数据：Phase 1 以 Pending 空态呈现，
-// 不填演示的致谢名单；GitHub 链接为原型写明的真实项目地址，予以保留。
+// 许可证全文为仓内 LICENSE（AGPL-3.0，源自 base LiveStore-rename），
+// 打包副本在 Resources/LICENSE.txt，sheet 直接读 Bundle 内文本；
+// 读不到时如实提示并给出 GNU 官网链接，不编造文本。
 
 struct AboutView: View {
     @Environment(\.dismiss) private var dismiss
+    @State private var showLicense = false
 
     var body: some View {
         ScrollView {
@@ -27,16 +31,37 @@ struct AboutView: View {
                     Spacer()
                 }
                 .padding(.bottom, 4)
-                AppAboutHeader(appName: "LiveStore", versionText: LS("about.version.line"))
-                AppFootnote(LS("settings.version.pending.note"))
+                AppAboutHeader(appName: "LiveStore", versionText: AppVersionText.current)
                 AppSectionTitle(LS("about.section.credits"))
-                AppEmptyState(
-                    title: LS("about.credits.empty.title"),
-                    detail: LS("about.credits.empty.detail"),
-                    featureRef: "FEATURE_INVENTORY §7 · 关于页 / 赞助头（Patreon）"
-                )
+                AppGroupCard {
+                    AppListRow(
+                        title: LS("about.credits.developer"),
+                        style: .keyValue,
+                        trailing: .value("SideStore Team"),
+                        showsDivider: true
+                    )
+                    AppListRow(
+                        title: LS("about.credits.designer"),
+                        style: .keyValue,
+                        trailing: .value("Chris (LitRitt)"),
+                        showsDivider: true
+                    )
+                    AppListRow(
+                        title: LS("about.credits.license"),
+                        style: .keyValue,
+                        trailing: .value("AGPL-3.0")
+                    ) {
+                        showLicense = true
+                    }
+                }
                 AppSectionTitle(LS("about.section.project"))
                 AppGroupCard {
+                    AppListRow(
+                        title: LS("about.bundle.id"),
+                        style: .keyValue,
+                        trailing: .value(AppVersionText.bundleIdentifier),
+                        showsDivider: true
+                    )
                     Link(destination: URL(string: "https://github.com/nicsrvdev/LiveStore")!) {
                         AppListRow(title: "GitHub", style: .link, trailing: .chevron)
                     }
@@ -47,5 +72,55 @@ struct AboutView: View {
         }
         .background(AppColors.pageBackground)
         .toolbar(.hidden, for: .navigationBar)
+        .sheet(isPresented: $showLicense) {
+            LicenseTextView()
+        }
+    }
+}
+
+/// 许可证全文（读 Bundle 内 LICENSE.txt；缺失时如实提示 + 官网链接）。
+struct LicenseTextView: View {
+    @Environment(\.dismiss) private var dismiss
+
+    /// Bundle 内许可证文本；读不到为 nil。
+    private var licenseText: String? {
+        guard let url = Bundle.main.url(forResource: "LICENSE", withExtension: "txt") else {
+            return nil
+        }
+        return try? String(contentsOf: url, encoding: .utf8)
+    }
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    if let licenseText {
+                        Text(licenseText)
+                            .font(.system(size: 12, design: .monospaced))
+                            .foregroundStyle(AppColors.label)
+                            .textSelection(.enabled)
+                    } else {
+                        Text(LS("about.license.unavailable"))
+                            .font(AppFont.body())
+                            .foregroundStyle(AppColors.secondaryLabel)
+                        Link(
+                            "GNU Affero General Public License v3",
+                            destination: URL(string: "https://www.gnu.org/licenses/agpl-3.0.html")!
+                        )
+                        .font(AppFont.body())
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(16)
+            }
+            .background(AppColors.pageBackground)
+            .navigationTitle(LS("about.credits.license"))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(LS("common.done")) { dismiss() }
+                }
+            }
+        }
     }
 }

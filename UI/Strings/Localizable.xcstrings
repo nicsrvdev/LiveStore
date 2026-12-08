@@ -1,38 +1,6 @@
 {
  "sourceLanguage": "en",
  "strings": {
-  "about.credits.empty.detail": {
-   "localizations": {
-    "en": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "Developer, designer and license info will appear here."
-     }
-    },
-    "zh-Hans": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "开发者、资源设计器与许可证信息将显示在这里。"
-     }
-    }
-   }
-  },
-  "about.credits.empty.title": {
-   "localizations": {
-    "en": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "Credits pending"
-     }
-    },
-    "zh-Hans": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "致谢信息待接线"
-     }
-    }
-   }
-  },
   "about.section.credits": {
    "localizations": {
     "en": {
@@ -77,22 +45,6 @@
      "stringUnit": {
       "state": "translated",
       "value": "关于"
-     }
-    }
-   }
-  },
-  "about.version.line": {
-   "localizations": {
-    "en": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "Version 1.0"
-     }
-    },
-    "zh-Hans": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "Version 1.0"
      }
     }
    }
@@ -3409,38 +3361,6 @@
     }
    }
   },
-  "settings.version.line": {
-   "localizations": {
-    "en": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "Version 1.0"
-     }
-    },
-    "zh-Hans": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "Version 1.0"
-     }
-    }
-   }
-  },
-  "settings.version.pending.note": {
-   "localizations": {
-    "en": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "Build number pending — wire up in Phase 2+ (FEATURE_INVENTORY §10 · Shell · Pending)."
-     }
-    },
-    "zh-Hans": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "构建号待 Phase 2+ 接线（FEATURE_INVENTORY §10 · Shell · Pending）。"
-     }
-    }
-   }
-  },
   "sources.add.gate.note": {
    "localizations": {
     "en": {
@@ -6173,6 +6093,86 @@
      "stringUnit": {
       "state": "translated",
       "value": "本机保存的登录会话将被清除，证书会保留。"
+     }
+    }
+   }
+  },
+  "about.credits.developer": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Developer"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "开发者"
+     }
+    }
+   }
+  },
+  "about.credits.designer": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Asset Designer"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "资源设计器"
+     }
+    }
+   }
+  },
+  "about.credits.license": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "License"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "许可证"
+     }
+    }
+   }
+  },
+  "about.bundle.id": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Bundle ID"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Bundle ID"
+     }
+    }
+   }
+  },
+  "about.license.unavailable": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "The license text could not be loaded from the app bundle. Read it on the GNU website:"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "无法从应用包内加载许可证文本。可在 GNU 官网阅读："
      }
     }
    }
