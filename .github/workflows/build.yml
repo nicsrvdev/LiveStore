@@ -77,7 +77,7 @@ jobs:
         run: |
           XCRESULT=$(ls -dt /Users/runner/Library/Developer/Xcode/DerivedData/LiveStore-*/Logs/Test/*.xcresult | head -1)
           echo "xcresult: $XCRESULT"
-          xcrun xcresulttool get --path "$XCRESULT" --format json > /tmp/xcresult.json
+          xcrun xcresulttool get object --legacy --path "$XCRESULT" --format json > /tmp/xcresult.json
           python3 -c "import json; d=json.load(open('/tmp/xcresult.json')); print(json.dumps(d.get('issues', {}), indent=1)[:15000])"
       - name: Upload test diagnostics on failure
         if: failure()

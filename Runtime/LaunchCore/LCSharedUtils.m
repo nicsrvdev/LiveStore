@@ -62,10 +62,22 @@ NSString* FBSOpenApplicationOptionKeyPayloadURL = @"__PayloadURL";
         // LiveContainer/SideStore groups. The bare form matches the
         // Release entitlements; the team-suffixed form matches Debug
         // (DEVELOPMENT_TEAM_SUFFIX is empty in Release).
-        NSArray* possibleAppGroups = @[
-            @"group.com.nicsrvdev.livestore",
-            [@"group.com.nicsrvdev.livestore" stringByAppendingPathExtension:[self teamIdentifier]]
-        ];
+        // teamIdentifier is nil when there is no signing identity
+        // (unsigned simulator build in CI): stringByAppendingPathExtension:
+        // throws NSInvalidArgumentException on a nil argument, which
+        // aborted the test host at launch (CI run 47995596832,
+        // LiveStoreRunGuestIfSelected -> appGroupID). Only build the
+        // suffixed candidate when a team ID exists.
+        NSString *teamID = [self teamIdentifier];
+        NSArray* possibleAppGroups;
+        if (teamID) {
+            possibleAppGroups = @[
+                @"group.com.nicsrvdev.livestore",
+                [@"group.com.nicsrvdev.livestore" stringByAppendingPathExtension:teamID]
+            ];
+        } else {
+            possibleAppGroups = @[ @"group.com.nicsrvdev.livestore" ];
+        }
         
         // we prefer app groups with "Apps" in it, which indicate this app group is actually used by the store.
         for (NSString *group in possibleAppGroups) {
