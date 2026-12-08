@@ -173,3 +173,110 @@ final class NetworkTests: XCTestCase {
         XCTAssertEqual(afterDisconnect, .disconnected)
     }
 }
+
+// MARK: - 回环 Provider 管理器
+
+final class LoopbackProviderManagerTests: XCTestCase {
+
+    private func makeManager() -> (
+        MinimuxerLoopbackProviderManager, MinimuxerLoopbackProvider, InMemoryTaskManager, String
+    ) {
+        let suiteName = "com.livestore.app.tests.\(UUID().uuidString)"
+        guard let suite = UserDefaults(suiteName: suiteName) else {
+            XCTFail("无法创建测试 UserDefaults suite")
+            let config = Configuration(standard: .standard, appGroup: .standard)
+            let provider = MinimuxerLoopbackProvider(configuration: config)
+            let taskManager = InMemoryTaskManager()
+            return (MinimuxerLoopbackProviderManager(provider: provider, taskManager: taskManager), provider, taskManager, suiteName)
+        }
+        let config = Configuration(standard: suite, appGroup: suite)
+        let provider = MinimuxerLoopbackProvider(configuration: config)
+        let taskManager = InMemoryTaskManager()
+        return (MinimuxerLoopbackProviderManager(provider: provider, taskManager: taskManager), provider, taskManager, suiteName)
+    }
+
+    private func cleanup(_ suiteName: String) {
+        UserDefaults(suiteName: suiteName)?.removePersistentDomain(forName: suiteName)
+    }
+
+    func testRegisterLoopbackBecomesCurrent() async throws {
+        let (manager, provider, _, suiteName) = makeManager()
+        defer { cleanup(suiteName) }
+        XCTAssertNil(manager.currentProvider)
+        try await manager.registerProvider(
+            LoopbackProviderDescriptor(identifier: "loopback", displayName: "回环"))
+        XCTAssertEqual(manager.availableProviders.count, 1)
+        let current = manager.currentProvider
+        XCTAssertNotNil(current)
+        XCTAssertEqual(current?.identifier, provider.identifier)
+    }
+
+    func testRegisterDuplicateThrows() async throws {
+        let (manager, _, _, suiteName) = makeManager()
+        defer { cleanup(suiteName) }
+        let descriptor = LoopbackProviderDescriptor(identifier: "loopback", displayName: "回环")
+        try await manager.registerProvider(descriptor)
+        do {
+            try await manager.registerProvider(descriptor)
+            XCTFail("重复注册应抛错")
+        } catch {
+            XCTAssertTrue(error is AppError)
+        }
+        XCTAssertEqual(manager.availableProviders.count, 1)
+    }
+
+    func testRegisterNonLoopbackThrows() async throws {
+        let (manager, _, _, suiteName) = makeManager()
+        defer { cleanup(suiteName) }
+        do {
+            try await manager.registerProvider(
+                LoopbackProviderDescriptor(identifier: "other-tool", displayName: "其它"))
+            XCTFail("非回环标识应抛错")
+        } catch {
+            XCTAssertTrue(error is AppError)
+        }
+        XCTAssertNil(manager.currentProvider)
+    }
+
+    func testSwitchToLoopbackIsNoopSuccess() async throws {
+        let (manager, _, _, suiteName) = makeManager()
+        defer { cleanup(suiteName) }
+        try await manager.registerProvider(
+            LoopbackProviderDescriptor(identifier: "loopback", displayName: "回环"))
+        try await manager.switchProvider(to: "loopback")
+        XCTAssertNotNil(manager.currentProvider)
+    }
+
+    func testSwitchToUnknownThrowsAndKeepsCurrent() async throws {
+        let (manager, _, _, suiteName) = makeManager()
+        defer { cleanup(suiteName) }
+        try await manager.registerProvider(
+            LoopbackProviderDescriptor(identifier: "loopback", displayName: "回环"))
+        do {
+            try await manager.switchProvider(to: "unknown-tool")
+            XCTFail("切到未知标识应抛错")
+        } catch {
+            XCTAssertTrue(error is AppError)
+        }
+        XCTAssertEqual(manager.currentProvider?.identifier, "loopback")
+    }
+
+    func testHasRunningTasksTracksLifecycle() async throws {
+        let (manager, _, taskManager, suiteName) = makeManager()
+        defer { cleanup(suiteName) }
+        let empty = await manager.hasRunningTasks()
+        XCTAssertFalse(empty)
+        let task = await taskManager.submit(type: .refresh)
+        let pending = await manager.hasRunningTasks()
+        XCTAssertTrue(pending)
+        await taskManager.setStatus(id: task.id, status: .running)
+        let running = await manager.hasRunningTasks()
+        XCTAssertTrue(running)
+        await taskManager.setStatus(id: task.id, status: .waiting)
+        let waiting = await manager.hasRunningTasks()
+        XCTAssertTrue(waiting)
+        await taskManager.setStatus(id: task.id, status: .completed)
+        let done = await manager.hasRunningTasks()
+        XCTAssertFalse(done)
+    }
+}
