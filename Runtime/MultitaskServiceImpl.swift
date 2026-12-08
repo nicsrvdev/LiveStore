@@ -61,7 +61,7 @@ public final class MultitaskServiceImpl: MultitaskService, @unchecked Sendable {
                 } else if let pid {
                     continuation.resume(returning: pid.int32Value)
                 } else {
-                    continuation.resume(throwing: AppError.runtime(reason: "无法获取多任务客人进程 PID"))
+                    continuation.resume(throwing: AppError.runtime(reason: LocalizedText.string("multitask.error.guestPIDUnavailable")))
                 }
             }
         }
@@ -110,7 +110,7 @@ public final class MultitaskServiceImpl: MultitaskService, @unchecked Sendable {
         try BundleIDValidator.validate(bundleID)
         guard let record = GuestAppRecord.scanAll(paths: paths).first(where: { $0.id == bundleID }),
               let container = record.containers.first else {
-            throw AppError.validation(reason: "应用未找到或没有容器：\(bundleID)")
+            throw AppError.validation(reason: LocalizedText.string("multitask.error.appNotFoundOrNoContainer", bundleID))
         }
         // Already running in a native window: bring that window to
         // the front instead of relaunching the guest (base
@@ -137,10 +137,10 @@ public final class MultitaskServiceImpl: MultitaskService, @unchecked Sendable {
         try BundleIDValidator.validate(bundleID)
         guard let record = GuestAppRecord.scanAll(paths: paths).first(where: { $0.id == bundleID }),
               let container = record.containers.first else {
-            throw AppError.validation(reason: "应用未找到或没有容器：\(bundleID)")
+            throw AppError.validation(reason: LocalizedText.string("multitask.error.appNotFoundOrNoContainer", bundleID))
         }
         guard MultitaskManager.isUsing(container: container.folderName) else {
-            throw AppError.runtime(reason: "应用不在多任务舞台上：\(bundleID)")
+            throw AppError.runtime(reason: LocalizedText.string("multitask.error.appNotOnStage", bundleID))
         }
         // Really close the window: the native window hosting this
         // container listens for the request, terminates the guest

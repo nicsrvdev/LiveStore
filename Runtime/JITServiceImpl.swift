@@ -118,18 +118,18 @@ public final class JITServiceImpl: JITService, @unchecked Sendable {
         }
         let enabler = try configuredEnabler()
         guard enabler != .sideStore else {
-            throw AppError.validation(reason: "SideStore 方式已取消：新 App 没有内置 SideStore 应用可跳转，请在设置里改选其他 JIT 方式")
+            throw AppError.validation(reason: LocalizedText.string("jit.error.sideStoreMethodRemoved"))
         }
         switch tool {
         case .unspecified:
             break
         case .disabled:
-            throw AppError.validation(reason: "JIT 已禁用")
+            throw AppError.validation(reason: LocalizedText.string("jit.error.disabled"))
         case .builtIn:
-            throw AppError.runtime(reason: "内置 JIT 需要回环网络，Phase 4 落地后可用")
+            throw AppError.runtime(reason: LocalizedText.string("jit.error.builtInNeedsLoopback"))
         default:
             guard let mapped = enabler.tool, mapped == tool else {
-                throw AppError.validation(reason: "所选 JIT 方式（\(tool.rawValue)）与配置的 JIT 方式（\(enabler.displayName)）不一致")
+                throw AppError.validation(reason: LocalizedText.string("jit.error.methodMismatch", tool.rawValue, enabler.displayName))
             }
         }
         switch enabler {
@@ -138,15 +138,15 @@ public final class JITServiceImpl: JITService, @unchecked Sendable {
         case .jitStreamerEBLegacy:
             try await enableViaJITStreamerEB()
         case .stikJIT:
-            try await openOrThrow(urlString: stikJITURLString(), notInstalled: "未安装 StikDebug，请先安装 StikDebug 再启用 JIT")
+            try await openOrThrow(urlString: stikJITURLString(), notInstalled: LocalizedText.string("jit.error.toolNotInstalled", "StikDebug"))
         case .stosDebug:
-            try await openOrThrow(urlString: stosDebugURLString(bundleID: bundleID), notInstalled: "未安装 StosDebug，请先安装 StosDebug 再启用 JIT")
+            try await openOrThrow(urlString: stosDebugURLString(bundleID: bundleID), notInstalled: LocalizedText.string("jit.error.toolNotInstalled", "StosDebug"))
         case .stikJITLC:
             try await enableViaToolGuest(scheme: "stikjit", toolName: "StikDebug", enableJITURLString: stikJITURLString())
         case .stosDebugLC:
             try await enableViaToolGuest(scheme: "stosdebug", toolName: "StosDebug", enableJITURLString: stosDebugURLString(bundleID: bundleID))
         case .sideStore:
-            throw AppError.validation(reason: "SideStore 方式已取消：新 App 没有内置 SideStore 应用可跳转，请在设置里改选其他 JIT 方式")
+            throw AppError.validation(reason: LocalizedText.string("jit.error.sideStoreMethodRemoved"))
         }
     }
 
@@ -180,14 +180,14 @@ public final class JITServiceImpl: JITService, @unchecked Sendable {
 
     private func configuredEnabler() throws -> JITEnabler {
         guard let enabler = JITEnabler(rawValue: configuration.lcJITEnablerType) else {
-            throw AppError.validation(reason: "未知的 JIT 方式（\(configuration.lcJITEnablerType)），请在设置里重新选择")
+            throw AppError.validation(reason: LocalizedText.string("jit.error.unknownMethod", configuration.lcJITEnablerType))
         }
         return enabler
     }
 
     private func hostBundleID() throws -> String {
         guard let bundleID = Bundle.main.bundleIdentifier, !bundleID.isEmpty else {
-            throw AppError.runtime(reason: "无法获取宿主 Bundle ID")
+            throw AppError.runtime(reason: LocalizedText.string("jit.error.hostBundleIDUnavailable"))
         }
         return bundleID
     }
@@ -198,18 +198,18 @@ public final class JITServiceImpl: JITService, @unchecked Sendable {
         let address = configuration.lcSideJITServerAddress
         let udid = configuration.lcDeviceUDID
         guard !address.isEmpty else {
-            throw AppError.validation(reason: "未配置 SideJITServer 地址，请在设置里填写")
+            throw AppError.validation(reason: LocalizedText.string("jit.error.sideJITServerAddressMissing"))
         }
         guard !udid.isEmpty else {
-            throw AppError.validation(reason: "未获取到设备 UDID，请先完成配对")
+            throw AppError.validation(reason: LocalizedText.string("jit.error.udidMissing"))
         }
         let urlString = "\(address)/\(udid)/\(try hostBundleID())"
         guard let url = URL(string: urlString) else {
-            throw AppError.validation(reason: "SideJITServer 地址无效：\(address)")
+            throw AppError.validation(reason: LocalizedText.string("jit.error.invalidAddress", "SideJITServer", address))
         }
         let (_, response) = try await session.data(from: url)
         guard let httpResponse = response as? HTTPURLResponse, (200...299).contains(httpResponse.statusCode) else {
-            throw AppError.network(reason: "SideJITServer 返回异常状态")
+            throw AppError.network(reason: LocalizedText.string("jit.error.sideJITServerBadStatus"))
         }
     }
 
@@ -219,17 +219,17 @@ public final class JITServiceImpl: JITService, @unchecked Sendable {
             ? "http://[fd00::]:9172"
             : configuration.lcSideJITServerAddress
         guard let mountURL = URL(string: "\(address)/mount") else {
-            throw AppError.validation(reason: "JitStreamer-EB 地址无效：\(address)")
+            throw AppError.validation(reason: LocalizedText.string("jit.error.invalidAddress", "JitStreamer-EB", address))
         }
         let (data, _) = try await session.data(from: mountURL)
         let mount: JITStreamerEBMountResponse
         do {
             mount = try JSONDecoder().decode(JITStreamerEBMountResponse.self, from: data)
         } catch {
-            throw AppError.network(reason: "JitStreamer-EB 返回无法解析：\(error.localizedDescription)")
+            throw AppError.network(reason: LocalizedText.string("jit.error.jitStreamerResponseUnparsable", error.localizedDescription))
         }
         guard mount.ok else {
-            throw AppError.validation(reason: mount.error ?? "挂载开发者磁盘映像失败")
+            throw AppError.validation(reason: mount.error ?? LocalizedText.string("jit.error.mountDeveloperDiskImageFailed"))
         }
         let page: String
         if mount.mounting {
@@ -238,10 +238,10 @@ public final class JITServiceImpl: JITService, @unchecked Sendable {
             page = "\(address)/launch_app/\(try hostBundleID())"
         }
         guard let url = URL(string: page) else {
-            throw AppError.validation(reason: "JitStreamer-EB 地址无效：\(address)")
+            throw AppError.validation(reason: LocalizedText.string("jit.error.invalidAddress", "JitStreamer-EB", address))
         }
         guard await openURL(url) else {
-            throw AppError.runtime(reason: "无法打开浏览器继续 JIT 启用")
+            throw AppError.runtime(reason: LocalizedText.string("jit.error.browserOpenFailed"))
         }
     }
 
@@ -269,20 +269,20 @@ public final class JITServiceImpl: JITService, @unchecked Sendable {
     private func enableViaToolGuest(scheme: String, toolName: String, enableJITURLString: String) async throws {
         guard let toolGuest = GuestAppRecord.scanAll(paths: paths)
             .first(where: { $0.urlSchemes.contains(scheme) }) else {
-            throw AppError.validation(reason: "\(toolName) 未安装到容器中，请先把 \(toolName) 安装到容器再启用 JIT")
+            throw AppError.validation(reason: LocalizedText.string("jit.error.toolNotInContainer", toolName))
         }
         guard toolGuest.isShared else {
-            throw AppError.validation(reason: "\(toolName) 已安装到容器中，但不是共享应用。请先把它转为共享应用再启用 JIT")
+            throw AppError.validation(reason: LocalizedText.string("jit.error.toolNotShared", toolName))
         }
         guard let toolGuestLauncher else {
-            throw AppError.runtime(reason: "多任务舞台未接线，无法启动 \(toolName) 工具客人")
+            throw AppError.runtime(reason: LocalizedText.string("jit.error.stageNotWired", toolName))
         }
         try await toolGuestLauncher(toolGuest.id, enableJITURLString)
     }
 
     private func openOrThrow(urlString: String, notInstalled: String) async throws {
         guard let url = URL(string: urlString) else {
-            throw AppError.validation(reason: "JIT 工具链接无效：\(urlString)")
+            throw AppError.validation(reason: LocalizedText.string("jit.error.toolLinkInvalid", urlString))
         }
         guard await openURL(url) else {
             throw AppError.validation(reason: notInstalled)

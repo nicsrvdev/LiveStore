@@ -32,7 +32,7 @@ public final class ContainerServiceImpl: ContainerService, @unchecked Sendable {
     public func createContainer(name: String) async throws -> ContainerInfo {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else {
-            throw AppError.validation(reason: "容器名称不能为空")
+            throw AppError.validation(reason: LocalizedText.string("container.error.nameEmpty"))
         }
         let folderName = UUID().uuidString
         let directory = paths.dataPath.appendingPathComponent(folderName, isDirectory: true)
@@ -48,7 +48,7 @@ public final class ContainerServiceImpl: ContainerService, @unchecked Sendable {
         } catch let error as AppError {
             throw error
         } catch {
-            throw AppError.storage(reason: "创建容器失败：\(error.localizedDescription)")
+            throw AppError.storage(reason: LocalizedText.string("container.error.createFailed", error.localizedDescription))
         }
         return ContainerInfo(id: folderName, name: trimmed, appIdentifiers: [], isShared: false)
     }
@@ -80,7 +80,7 @@ public final class ContainerServiceImpl: ContainerService, @unchecked Sendable {
     public func deleteContainer(containerID: String, deleteData: Bool) async throws {
         try validateContainerID(containerID)
         guard let (directory, _) = containerDirectory(containerID: containerID) else {
-            throw AppError.validation(reason: "容器不存在：\(containerID)")
+            throw AppError.validation(reason: LocalizedText.string("container.error.notFound", containerID))
         }
         do {
             if deleteData {
@@ -93,7 +93,7 @@ public final class ContainerServiceImpl: ContainerService, @unchecked Sendable {
                 )
             }
         } catch {
-            throw AppError.storage(reason: "删除容器失败：\(error.localizedDescription)")
+            throw AppError.storage(reason: LocalizedText.string("container.error.deleteFailed", error.localizedDescription))
         }
     }
 
@@ -101,10 +101,10 @@ public final class ContainerServiceImpl: ContainerService, @unchecked Sendable {
         try BundleIDValidator.validate(bundleID)
         try validateContainerID(containerID)
         guard let record = GuestAppRecord.scanAll(paths: paths).first(where: { $0.id == bundleID }) else {
-            throw AppError.validation(reason: "应用未找到：\(bundleID)")
+            throw AppError.validation(reason: LocalizedText.string("runtime.error.appNotFound", bundleID))
         }
         guard let (containerDirectory, _) = containerDirectory(containerID: containerID) else {
-            throw AppError.validation(reason: "容器不存在：\(containerID)")
+            throw AppError.validation(reason: LocalizedText.string("container.error.notFound", containerID))
         }
         let containerName: String
         if let plist = NSDictionary(contentsOf: containerDirectory.appendingPathComponent("LCContainerInfo.plist")) as? [String: Any],
@@ -125,7 +125,7 @@ public final class ContainerServiceImpl: ContainerService, @unchecked Sendable {
             )
             try data.write(to: appInfoURL, options: [.atomic])
         } catch {
-            throw AppError.storage(reason: "切换容器失败：\(error.localizedDescription)")
+            throw AppError.storage(reason: LocalizedText.string("container.error.switchFailed", error.localizedDescription))
         }
         // Update the container plist's appIdentifier hint (S5: hint only).
         if var plist = NSDictionary(contentsOf: containerDirectory.appendingPathComponent("LCContainerInfo.plist")) as? [String: Any] {
@@ -135,7 +135,7 @@ public final class ContainerServiceImpl: ContainerService, @unchecked Sendable {
             } catch let error as AppError {
                 throw error
             } catch {
-                throw AppError.storage(reason: "更新容器信息失败：\(error.localizedDescription)")
+                throw AppError.storage(reason: LocalizedText.string("container.error.updateInfoFailed", error.localizedDescription))
             }
         }
     }
@@ -143,13 +143,13 @@ public final class ContainerServiceImpl: ContainerService, @unchecked Sendable {
     public func containerStorageSize(containerID: String) async throws -> Int64 {
         try validateContainerID(containerID)
         guard let (directory, _) = containerDirectory(containerID: containerID) else {
-            throw AppError.validation(reason: "容器不存在：\(containerID)")
+            throw AppError.validation(reason: LocalizedText.string("container.error.notFound", containerID))
         }
         var total: Int64 = 0
         guard let enumerator = FileManager.default.enumerator(
             at: directory, includingPropertiesForKeys: [.isRegularFileKey, .fileSizeKey]
         ) else {
-            throw AppError.storage(reason: "无法读取容器目录：\(containerID)")
+            throw AppError.storage(reason: LocalizedText.string("container.error.readDirectoryFailed", containerID))
         }
         for case let fileURL as URL in enumerator {
             guard let values = try? fileURL.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey]),
@@ -167,7 +167,7 @@ public final class ContainerServiceImpl: ContainerService, @unchecked Sendable {
     private func validateContainerID(_ containerID: String) throws {
         guard !containerID.isEmpty,
               containerID.allSatisfy({ $0.isLetter || $0.isNumber || $0 == "-" || $0 == "_" }) else {
-            throw AppError.validation(reason: "容器标识无效：\(containerID)")
+            throw AppError.validation(reason: LocalizedText.string("container.error.invalidID", containerID))
         }
     }
 
@@ -192,7 +192,7 @@ public final class ContainerServiceImpl: ContainerService, @unchecked Sendable {
                 options: [.atomic]
             )
         } catch {
-            throw AppError.storage(reason: "写入容器信息失败：\(error.localizedDescription)")
+            throw AppError.storage(reason: LocalizedText.string("container.error.writeInfoFailed", error.localizedDescription))
         }
     }
 }

@@ -84,7 +84,7 @@ public final class RuntimeServiceImpl: RuntimeService, @unchecked Sendable {
     public func launchGuest(bundleID: String) async throws {
         try BundleIDValidator.validate(bundleID)
         guard let record = GuestAppRecord.scanAll(paths: paths).first(where: { $0.id == bundleID }) else {
-            throw AppError.validation(reason: "应用未找到：\(bundleID)")
+            throw AppError.validation(reason: LocalizedText.string("runtime.error.appNotFound", bundleID))
         }
         lock.lock()
         let current = states[bundleID] ?? .notRunning
@@ -94,7 +94,7 @@ public final class RuntimeServiceImpl: RuntimeService, @unchecked Sendable {
             return
         }
         guard let container = record.containers.first else {
-            throw AppError.validation(reason: "应用没有容器，请先为应用指定容器")
+            throw AppError.validation(reason: LocalizedText.string("runtime.error.appNoContainer"))
         }
         setState(.launching, for: bundleID)
         var didLaunch = false
@@ -126,7 +126,7 @@ public final class RuntimeServiceImpl: RuntimeService, @unchecked Sendable {
         // JIT, when the guest needs it.
         if record.isJITNeeded {
             guard let jitService else {
-                throw AppError.runtime(reason: "JIT 服务尚未接线（Phase 4），无法为需要 JIT 的应用启用 JIT")
+                throw AppError.runtime(reason: LocalizedText.string("runtime.error.jitServiceNotWired"))
             }
             let status = try await jitService.jitStatus(bundleID: bundleID)
             if !status.isEnabled {
@@ -162,7 +162,7 @@ public final class RuntimeServiceImpl: RuntimeService, @unchecked Sendable {
         let current = states[bundleID] ?? .notRunning
         lock.unlock()
         guard current == .launching || current == .running || current == .suspended else {
-            throw AppError.runtime(reason: "应用未在运行：\(bundleID)")
+            throw AppError.runtime(reason: LocalizedText.string("runtime.error.appNotRunning", bundleID))
         }
         // Interim: forget the in-memory state. Killing the guest process
         // needs the Wave L core (process registry).
@@ -212,14 +212,14 @@ public final class RuntimeServiceImpl: RuntimeService, @unchecked Sendable {
         // returns nil. Unwrap explicitly (CI run 48016523828:
         // "value of optional type 'LCAppInfo?' must be unwrapped").
         guard let appInfo = LCAppInfo(bundlePath: record.bundlePath.path) else {
-            throw AppError.signing(reason: "无法读取客人信息，无法签名。")
+            throw AppError.signing(reason: LocalizedText.string("runtime.error.guestInfoUnreadable"))
         }
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
             appInfo.patchExecAndSignIfNeed(completionHandler: { success, errorInfo in
                 if success || errorInfo == nil {
                     continuation.resume()
                 } else {
-                    continuation.resume(throwing: AppError.signing(reason: errorInfo ?? "签名失败"))
+                    continuation.resume(throwing: AppError.signing(reason: errorInfo ?? LocalizedText.string("runtime.error.signingFailed")))
                 }
             }, progressHandler: { _ in }, forceSign: false)
         }
@@ -235,14 +235,14 @@ public final class RuntimeServiceImpl: RuntimeService, @unchecked Sendable {
     /// (set by `DependencyContainer` at startup).
     private func bridgeFileSigner(fileURLs: [URL]) async throws {
         guard let bridge = GuestSigningBridge.shared else {
-            throw AppError.signing(reason: "签名桥未接线，无法签名 tweak 文件。")
+            throw AppError.signing(reason: LocalizedText.string("runtime.error.signingBridgeNotWired"))
         }
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
             bridge.signFiles(at: fileURLs) { success, error in
                 if success || error == nil {
                     continuation.resume()
                 } else {
-                    continuation.resume(throwing: error ?? AppError.signing(reason: "签名失败"))
+                    continuation.resume(throwing: error ?? AppError.signing(reason: LocalizedText.string("runtime.error.signingFailed")))
                 }
             }
         }

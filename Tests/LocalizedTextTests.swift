@@ -46,6 +46,18 @@ final class LocalizedTextTests: XCTestCase {
         )
     }
 
+    func testRepeatedPositionalPlaceholderReusesArgument() {
+        // Runtime 文案（如 jit.error.toolNotInContainer）同一参数出现两次，
+        // 位置占位符 %1$@ 重复使用应两次都填同一参数。
+        XCTAssertEqual(
+            LocalizedText.format(
+                template: "%1$@ is not installed; install %1$@ first",
+                arguments: ["StikDebug"]
+            ),
+            "StikDebug is not installed; install StikDebug first"
+        )
+    }
+
     func testNoArgumentsReturnsTemplateVerbatim() {
         // 无参数时不走 String(format:)，模板里的字面 % 原样保留。
         XCTAssertEqual(

@@ -86,7 +86,7 @@ public final class KeychainGroupRegistry: @unchecked Sendable {
         do {
             try BundleIDValidator.validate(groupID)
         } catch {
-            throw AppError.validation(reason: "钥匙串组 ID 无效：只允许字母、数字、点与连字符")
+            throw AppError.validation(reason: LocalizedText.string("keychain.error.invalidGroupID"))
         }
         lock.lock()
         defer { lock.unlock() }
@@ -141,7 +141,7 @@ public final class KeychainGroupRegistry: @unchecked Sendable {
         } catch let error as AppError {
             throw error
         } catch {
-            throw AppError.storage(reason: "写入钥匙串组注册表失败：\(error.localizedDescription)")
+            throw AppError.storage(reason: LocalizedText.string("keychain.error.writeRegistryFailed", error.localizedDescription))
         }
     }
 
@@ -150,7 +150,7 @@ public final class KeychainGroupRegistry: @unchecked Sendable {
         do {
             return try JSONSerialization.data(withJSONObject: mappings, options: [.sortedKeys])
         } catch {
-            throw AppError.storage(reason: "序列化钥匙串组映射失败：\(error.localizedDescription)")
+            throw AppError.storage(reason: LocalizedText.string("keychain.error.serializeMappingFailed", error.localizedDescription))
         }
     }
 
@@ -183,7 +183,7 @@ public final class KeychainGroupRegistry: @unchecked Sendable {
         }
         var bytes = [UInt8](repeating: 0, count: 32)
         guard SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes) == errSecSuccess else {
-            throw AppError.storage(reason: "生成注册表签名密钥失败")
+            throw AppError.storage(reason: LocalizedText.string("keychain.error.generateSigningKeyFailed"))
         }
         let keyData = Data(bytes)
         var addQuery = keyQuery
@@ -194,12 +194,12 @@ public final class KeychainGroupRegistry: @unchecked Sendable {
         if status == errSecDuplicateItem {
             // 并发创建：重新读取已落盘的密钥。
             guard let key = existingSigningKey() else {
-                throw AppError.storage(reason: "读取注册表签名密钥失败")
+                throw AppError.storage(reason: LocalizedText.string("keychain.error.readSigningKeyFailed"))
             }
             return key
         }
         guard status == errSecSuccess else {
-            throw AppError.storage(reason: "保存注册表签名密钥失败（钥匙串状态 \(status)）")
+            throw AppError.storage(reason: LocalizedText.string("keychain.error.saveSigningKeyFailed", Int(status)))
         }
         return SymmetricKey(data: keyData)
     }
