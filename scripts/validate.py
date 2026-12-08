@@ -612,6 +612,26 @@ _no_sdkroot = [cid for cid, body in _cfg_blocks
                if cid not in _proj_cfgs and "SDKROOT = iphoneos;" not in body]
 check("pbxproj 每个 target 级配置都设 SDKROOT = iphoneos", not _no_sdkroot,
       f"缺 SDKROOT：{_no_sdkroot[:3]}")
+# 编译上下文审计：base 工程级 ARC=YES，TweakLoader 靠继承；新工程
+# 工程级无 ARC，TweakLoader 若不在 target 级显式开启就会以 MRC 编译，
+# Localization.m 还会与 App 侧形成双内存模型。钉死 Debug/Release 两配置。
+_cfg_body_by_id = {cid: body for cid, body in _cfg_blocks}
+_tweakloader_cfg_ids = []
+_tweakloader_list_m = re.search(
+    r'/\* Build configuration list for PBXNativeTarget "TweakLoader" \*/ = \{'
+    r".*?buildConfigurations = \((.*?)\);",
+    pbx, re.DOTALL)
+if _tweakloader_list_m:
+    _tweakloader_cfg_ids = re.findall(
+        r"\b([0-9A-F]{24})\b", _tweakloader_list_m.group(1))
+_tweakloader_arc_bad = [
+    cid for cid in _tweakloader_cfg_ids
+    if "CLANG_ENABLE_OBJC_ARC = YES;" not in _cfg_body_by_id.get(cid, "")
+    or "CLANG_ENABLE_OBJC_WEAK = YES;" not in _cfg_body_by_id.get(cid, "")
+]
+check("TweakLoader Debug/Release 均开 ARC + weak",
+      len(_tweakloader_cfg_ids) == 2 and not _tweakloader_arc_bad,
+      f"配置={_tweakloader_cfg_ids}，缺失={_tweakloader_arc_bad}")
 
 
 # 编译上下文审计：同步组例外集是双向语义。例外 target 与同步组所属
