@@ -1,88 +1,157 @@
-# LiveStore — Phase 1 骨架 CI
+# Daily CI for LiveStore.
 #
-# 注意：本仓库目前没有远程仓库（由用户以后定），本 workflow 文件只随工程
-# 一起建立，尚未在任何 Actions 运行器上执行过。首个真实编译的阻塞点：
-# 新远程未定（macOS 免费分钟需要公开库；私有库 macOS 分钟极少）。
-# 一旦建好远程（公开库），push 即触发本 workflow。
-#
-# 设计要点：
-# - GitHub 托管 runner macos-15（预装 Xcode 16，与工程 objectVersion 73 /
-#   LastUpgradeCheck 1600 一致）。不用 base 的 xcode-27 自建 runner 标签。
-# - 不做 archive / 不签名：DEVELOPMENT_TEAM 只是占位 AAAAA11111；
-#   用 iOS Simulator 目标 + CODE_SIGNING_ALLOWED=NO 做编译与测试验证。
-# - 每次 push 与 PR 都跑：静态验证（scripts/validate.py）+ build + test。
-
+# Resource policy (GitHub Free, public repository, standard runners only):
+# - Linux static validation runs first; macOS is not allocated when it fails.
+# - One macOS job builds once (build-for-testing) and reuses that build for
+#   tests (test-without-building), so a commit is not compiled twice.
+# - Push and pull-request triggers are scoped so the same commit is not
+#   compiled by both events, and pure-documentation changes do not allocate
+#   a macOS runner at all.
+# - A newer commit cancels the outdated development validation for the same
+#   branch/PR.  Release archives live in release.yml with a separate,
+#   non-cancelling concurrency group and are never cancelled by this workflow.
 name: Build
 
 on:
   push:
+    branches: [main]
+    paths-ignore:
+      - '*.md'
+      - '**/*.md'
+      - 'docs/**'
+      - '.github/ISSUE_TEMPLATE/**'
+      - 'LICENSE*'
   pull_request:
+    branches: [main]
+    paths-ignore:
+      - '*.md'
+      - '**/*.md'
+      - 'docs/**'
+      - '.github/ISSUE_TEMPLATE/**'
+      - 'LICENSE*'
   workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  XCODE_VERSION: '16.4'
+  IOS_SDK_VERSION: '18.5'
+  DEPLOYMENT_TARGET: '17.5'
+  CI_DIAGNOSTICS_DIR: build/diagnostics
 
 jobs:
   validate:
-    name: Static validation
-    runs-on: ubuntu-latest
+    name: Static validation (Linux)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
         with:
           submodules: recursive
-      - name: Set up Python
-        uses: actions/setup-python@v5
+          persist-credentials: false
+      - uses: actions/setup-python@v5
         with:
-          python-version: "3.12"
-      - name: Run Phase 1 validation script
+          python-version: '3.12'
+      - name: Static validation
         run: python3 scripts/validate.py
 
-  build:
+  build-test:
     name: Build and test (iOS Simulator)
+    needs: validate
     runs-on: macos-15
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
         with:
           submodules: recursive
-      - name: Show Xcode version
-        run: xcodebuild -version
-      - name: Build
-        # Same destination as Test (arm64 simulator only). NOT
-        # generic/platform=iOS Simulator: that builds the x86_64 slice
-        # too, and the vendored launch core is arm64-device code —
-        # upstream litehook's non-arm64 fallback is 32-bit ARM asm
-        # (marked "// broken...." upstream) which does not assemble
-        # for x86_64 (CI run 47990659519). The x86_64 simulator slice
-        # has no consumer: runners are Apple Silicon, devices are
-        # arm64, and the Test step below runs on an arm64 simulator.
-        run: >
-          xcodebuild build
-          -project LiveStore.xcodeproj
-          -scheme LiveStore
-          -destination 'platform=iOS Simulator,name=iPhone 16'
-          -configuration Debug
-          CODE_SIGNING_ALLOWED=NO
-      - name: Test
-        run: >
-          xcodebuild test
-          -project LiveStore.xcodeproj
-          -scheme LiveStore
-          -destination 'platform=iOS Simulator,name=iPhone 16'
-          -configuration Debug
-          CODE_SIGNING_ALLOWED=NO
-      # Wave L: the test host is the app itself, so a launch crash
-      # (e.g. an uncaught exception in the C entry point) only shows
-      # as "Early unexpected exit" in the log. Dump the xcresult
-      # failure summary into the log and keep the bundle, so the
-      # next failure can be read instead of guessed.
-      - name: Show test failure diagnostics
+          persist-credentials: false
+
+      - name: Select and verify toolchain
+        run: scripts/ci/toolchain.sh
+
+      # Build once, then test that exact build.  The destination stays a
+      # named arm64 simulator, not generic/platform=iOS Simulator: the
+      # generic destination also builds the x86_64 slice, and the vendored
+      # launch core is arm64 code whose non-arm64 fallback does not assemble
+      # for x86_64 (CI run 47990659519).  COMPILER_INDEX_STORE_ENABLE is off
+      # because CI never queries the index; it only costs time and space.
+      - name: Build for testing
+        id: build
+        run: |
+          scripts/ci/run_logged.sh "Build for testing" -- \
+            xcodebuild build-for-testing \
+              -project LiveStore.xcodeproj \
+              -scheme LiveStore \
+              -configuration Debug \
+              -destination 'platform=iOS Simulator,name=iPhone 16' \
+              -derivedDataPath build/DerivedData \
+              -clonedSourcePackagesDirPath build/SourcePackages \
+              CODE_SIGNING_ALLOWED=NO \
+              COMPILER_INDEX_STORE_ENABLE=NO
+
+      - name: Test without building
+        id: test
+        run: |
+          scripts/ci/run_logged.sh "Test without building" -- \
+            xcodebuild test-without-building \
+              -project LiveStore.xcodeproj \
+              -scheme LiveStore \
+              -configuration Debug \
+              -destination 'platform=iOS Simulator,name=iPhone 16' \
+              -derivedDataPath build/DerivedData \
+              -clonedSourcePackagesDirPath build/SourcePackages \
+              -resultBundlePath build/TestResults.xcresult \
+              CODE_SIGNING_ALLOWED=NO \
+              COMPILER_INDEX_STORE_ENABLE=NO
+
+      - name: Record result
+        if: always()
+        env:
+          BUILD_OUTCOME: ${{ steps.build.outcome }}
+          TEST_OUTCOME: ${{ steps.test.outcome }}
+        run: |
+          {
+            echo
+            echo "## Result"
+            echo
+            echo "| Stage | Outcome |"
+            echo "| --- | --- |"
+            echo "| Build for testing | ${BUILD_OUTCOME} |"
+            echo "| Test without building | ${TEST_OUTCOME} |"
+            echo "| Commit | \`${GITHUB_SHA}\` |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      # Failure evidence only, short-lived: xcresult bundles are large and
+      # are diagnosis material, not deliverables.  The test host is the app
+      # itself, so a launch crash only shows as an early exit in the log;
+      # the xcresult summary makes the next failure readable, not guessed.
+      - name: Extract test failure summary
         if: failure()
         run: |
-          XCRESULT=$(ls -dt /Users/runner/Library/Developer/Xcode/DerivedData/LiveStore-*/Logs/Test/*.xcresult | head -1)
-          echo "xcresult: $XCRESULT"
-          xcrun xcresulttool get object --legacy --path "$XCRESULT" --format json > /tmp/xcresult.json
-          python3 -c "import json; d=json.load(open('/tmp/xcresult.json')); print(json.dumps(d.get('issues', {}), indent=1)[:15000])"
-      - name: Upload test diagnostics on failure
+          mkdir -p build/diagnostics
+          if [ -d build/TestResults.xcresult ]; then
+            xcrun xcresulttool get test-results summary \
+              --path build/TestResults.xcresult \
+              > build/diagnostics/test-summary.json 2>/dev/null || \
+            xcrun xcresulttool get object --legacy \
+              --path build/TestResults.xcresult --format json \
+              > build/diagnostics/test-summary.json 2>/dev/null || true
+            head -c 15000 build/diagnostics/test-summary.json || true
+          fi
+
+      - name: Upload failure diagnostics
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: test-diagnostics-${{ github.run_number }}
-          path: /Users/runner/Library/Developer/Xcode/DerivedData/LiveStore-*/Logs/Test/*.xcresult
-          if-no-files-found: warn
+          name: build-diagnostics-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            build/diagnostics/
+            build/TestResults.xcresult
+          if-no-files-found: ignore
+          retention-days: 7
+          compression-level: 9

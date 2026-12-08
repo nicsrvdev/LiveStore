@@ -1,0 +1,283 @@
+# Release archive: real iOS Device build -> unsigned self-signing IPA.
+#
+# Frequency is deliberately controlled.  Ordinary commits never trigger this
+# workflow and never publish a Release; only a manual dispatch or a v* tag
+# allocates a macOS runner for archiving.  Manual runs produce a short-lived
+# Actions artifact (download requires GitHub sign-in).  A tag, or a manual
+# run with publish_release=true, additionally publishes the IPA as a public
+# GitHub Release asset for direct download.
+#
+# The IPA is unsigned by design: LiveStore is installed by re-signing with
+# the user's own Apple ID at install time, not through the App Store.  No
+# certificate, private key, or password exists in CI or in these logs.
+name: Release Archive
+
+on:
+  workflow_dispatch:
+    inputs:
+      publish_release:
+        description: 'Also publish a GitHub Release with the IPA'
+        type: boolean
+        default: false
+      release_tag:
+        description: 'Release tag when publishing manually (blank = nightly-YYYYMMDD-<sha>)'
+        type: string
+        default: ''
+      prerelease:
+        description: 'Mark a manually published release as prerelease'
+        type: boolean
+        default: true
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: read
+
+# Formal archives queue instead of cancelling each other, and this group is
+# separate from daily CI so an ordinary commit can never cancel a release.
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  XCODE_VERSION: '16.4'
+  IOS_SDK_VERSION: '18.5'
+  DEPLOYMENT_TARGET: '17.5'
+  CI_DIAGNOSTICS_DIR: build/diagnostics
+  MARKETING_VERSION: '1.0'
+
+jobs:
+  validate:
+    name: Static validation (Linux)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Static validation
+        run: python3 scripts/validate.py
+
+  archive:
+    name: Archive and package IPA (iOS Device)
+    needs: validate
+    runs-on: macos-15
+    timeout-minutes: 60
+    outputs:
+      artifact_name: ${{ steps.meta.outputs.artifact_name }}
+      build_number: ${{ steps.meta.outputs.build_number }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          persist-credentials: false
+
+      - name: Select and verify toolchain
+        run: scripts/ci/toolchain.sh
+
+      - name: Release metadata
+        id: meta
+        run: |
+          SHA7="$(printf '%s' "$GITHUB_SHA" | cut -c1-7)"
+          {
+            echo "build_number=$GITHUB_RUN_NUMBER"
+            echo "artifact_name=livestore-ipa-${SHA7}-${GITHUB_RUN_NUMBER}"
+          } >> "$GITHUB_OUTPUT"
+          {
+            echo
+            echo "## Release metadata"
+            echo
+            echo "| Item | Value |"
+            echo "| --- | --- |"
+            echo "| Commit | \`${GITHUB_SHA}\` |"
+            echo "| Version | ${MARKETING_VERSION} (${GITHUB_RUN_NUMBER}) |"
+            echo "| Trigger | ${GITHUB_EVENT_NAME} |"
+            echo "| Ref | \`${GITHUB_REF}\` |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      # Generic iOS Device, Release, arm64 device slices only.  Signing is
+      # disabled; the archive is packaged as Payload/LiveStore.app and
+      # re-signed by the user at install time.
+      - name: Archive for iOS Device
+        id: archive
+        run: |
+          scripts/ci/run_logged.sh "Archive for iOS Device" -- \
+            xcodebuild archive \
+              -project LiveStore.xcodeproj \
+              -scheme LiveStore \
+              -configuration Release \
+              -destination 'generic/platform=iOS' \
+              -archivePath build/LiveStore.xcarchive \
+              -derivedDataPath build/DerivedData \
+              -clonedSourcePackagesDirPath build/SourcePackages \
+              CODE_SIGNING_ALLOWED=NO \
+              CODE_SIGNING_REQUIRED=NO \
+              CODE_SIGN_IDENTITY= \
+              COMPILER_INDEX_STORE_ENABLE=NO
+
+      - name: Package unsigned IPA
+        id: package
+        env:
+          BUILD_NUMBER: ${{ steps.meta.outputs.build_number }}
+        run: |
+          scripts/ci/run_logged.sh "Package unsigned IPA" -- \
+            scripts/ci/package_ipa.sh build/LiveStore.xcarchive build/LiveStore.ipa
+
+      - name: Verify archive and IPA
+        id: verify
+        env:
+          BUILD_NUMBER: ${{ steps.meta.outputs.build_number }}
+        run: |
+          scripts/ci/run_logged.sh "Verify archive and IPA" -- \
+            python3 scripts/ci/verify_ipa.py \
+              --archive build/LiveStore.xcarchive \
+              --ipa build/LiveStore.ipa \
+              --diagnostics-dir build/diagnostics \
+              --expected-version "$MARKETING_VERSION" \
+              --expected-build "$BUILD_NUMBER" \
+              --app-entitlements Resources/LiveStore.entitlements \
+              --extension-entitlements LiveProcess/LiveProcess.entitlements
+
+      - name: Record result
+        if: always()
+        env:
+          ARCHIVE_OUTCOME: ${{ steps.archive.outcome }}
+          PACKAGE_OUTCOME: ${{ steps.package.outcome }}
+          VERIFY_OUTCOME: ${{ steps.verify.outcome }}
+        run: |
+          {
+            echo
+            echo "## Result"
+            echo
+            echo "| Stage | Outcome |"
+            echo "| --- | --- |"
+            echo "| Archive | ${ARCHIVE_OUTCOME} |"
+            echo "| Package IPA | ${PACKAGE_OUTCOME} |"
+            echo "| Verify IPA | ${VERIFY_OUTCOME} |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      # Deliverable + evidence.  Fourteen days is enough to download and
+      # install a manual build; anything meant to last goes to a Release.
+      # The full .xcarchive is not uploaded: it is large, and the IPA plus
+      # diagnostics carry everything needed to install and audit the build.
+      - name: Upload IPA and diagnostics
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.meta.outputs.artifact_name }}
+          path: |
+            build/LiveStore.ipa
+            build/LiveStore.ipa.sha256
+            build/diagnostics/
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 9
+
+      - name: Upload failure diagnostics
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-diagnostics-${{ github.run_id }}-${{ github.run_attempt }}
+          path: build/diagnostics/
+          if-no-files-found: ignore
+          retention-days: 7
+          compression-level: 9
+
+  publish:
+    name: Publish GitHub Release
+    needs: archive
+    if: github.event_name == 'push' || inputs.publish_release
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - name: Download IPA artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: ${{ needs.archive.outputs.artifact_name }}
+          path: release-assets
+
+      - name: Publish release assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INPUT_TAG: ${{ inputs.release_tag }}
+          INPUT_PRERELEASE: ${{ inputs.prerelease }}
+          BUILD_NUMBER: ${{ needs.archive.outputs.build_number }}
+        run: |
+          set -euo pipefail
+          cd release-assets
+          test -f LiveStore.ipa
+          test -f LiveStore.ipa.sha256
+          sha256sum -c LiveStore.ipa.sha256
+
+          SHA7="$(printf '%s' "$GITHUB_SHA" | cut -c1-7)"
+          if [ "$GITHUB_EVENT_NAME" = "push" ]; then
+            TAG="$GITHUB_REF_NAME"
+            PRERELEASE=false
+            case "$TAG" in *-*) PRERELEASE=true ;; esac
+          else
+            TAG="$INPUT_TAG"
+            if [ -z "$TAG" ]; then
+              TAG="nightly-$(date -u +%Y%m%d)-${SHA7}"
+            fi
+            PRERELEASE="$INPUT_PRERELEASE"
+          fi
+          case "$TAG" in
+            *[!A-Za-z0-9._-]*|'')
+              echo "error: invalid release tag: $TAG" >&2
+              exit 1
+              ;;
+          esac
+
+          zip -qr "livestore-diagnostics-${SHA7}.zip" diagnostics
+
+          {
+            echo "LiveStore ${MARKETING_VERSION} (${BUILD_NUMBER})"
+            echo
+            echo "- Commit: \`$GITHUB_SHA\`"
+            echo "- Signing: unsigned IPA; re-sign with your Apple ID at install time (keep app extensions)."
+            echo "- Minimum iOS: ${DEPLOYMENT_TARGET}"
+            echo
+            if [ -f diagnostics/ipa-verification.md ]; then
+              cat diagnostics/ipa-verification.md
+              echo
+            fi
+            if [ -f diagnostics/toolchain.txt ]; then
+              echo '```text'
+              cat diagnostics/toolchain.txt
+              echo '```'
+            fi
+          } > release-notes.md
+
+          ASSETS="LiveStore.ipa LiveStore.ipa.sha256 livestore-diagnostics-${SHA7}.zip"
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            # Never silently replace a published IPA: upload fails if an
+            # asset with the same name already exists on the release.
+            # shellcheck disable=SC2086
+            gh release upload "$TAG" $ASSETS --repo "$GITHUB_REPOSITORY"
+          else
+            PRERELEASE_FLAG=""
+            if [ "$PRERELEASE" = "true" ]; then
+              PRERELEASE_FLAG="--prerelease"
+            fi
+            # shellcheck disable=SC2086
+            gh release create "$TAG" $ASSETS \
+              --repo "$GITHUB_REPOSITORY" \
+              --target "$GITHUB_SHA" \
+              --title "LiveStore ${MARKETING_VERSION} (${BUILD_NUMBER})" \
+              --notes-file release-notes.md \
+              $PRERELEASE_FLAG
+          fi
+
+          {
+            echo "## Published release"
+            echo
+            echo "- Tag: \`$TAG\`"
+            echo "- Assets: \`LiveStore.ipa\`, \`LiveStore.ipa.sha256\`, \`livestore-diagnostics-${SHA7}.zip\`"
+            echo "- URL: https://github.com/${GITHUB_REPOSITORY}/releases/tag/${TAG}"
+          } >> "$GITHUB_STEP_SUMMARY"
