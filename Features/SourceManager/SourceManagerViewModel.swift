@@ -1,0 +1,173 @@
+// SourceManagerViewModel.swift — LiveStore Phase 7 Wave 4b（P1）
+//
+// 源管理 UI 状态层：SourcesView / SourceDetailView 经
+// environmentObject 读取本 ViewModel（协调者在
+// ContentRootView 注入，见交付报告接线清单）；MyApps「更新」
+// 分区读 `updates` + `installUpdate(_:)`。
+//
+// 选择需求暴露：源内安装判定为 needsChoice 时
+// `pendingInstallChoice` 非空，UI 呈现 InstallTargetChoiceView，
+// 选定调 `resolveInstallChoice(target:)`、取消调
+// `cancelInstallChoice()`。错误一律进 `errorMessage` 诚实展示。
+
+import Combine
+import Foundation
+
+@MainActor
+public final class SourceManagerViewModel: ObservableObject {
+
+    public let store: SourceManagerStoreImpl
+    private var cancellables: Set<AnyCancellable> = []
+
+    /// 进行中的动作标识（刷新/添加/安装），UI 禁用重复触发。
+    @Published public private(set) var busyAction: String?
+    /// 最近一次动作的诚实错误文案（UI 弹窗展示后清空）。
+    @Published public var errorMessage: String?
+    /// 待用户选择安装目标的源内安装（D-11 needsChoice）。
+    @Published public private(set) var pendingInstallChoice: PendingSourceInstall?
+    /// 正在安装的应用 Bundle ID 集合（源行进度态）。
+    @Published public private(set) var installingBundleIdentifiers: Set<String> = []
+
+    public init(store: SourceManagerStoreImpl) {
+        self.store = store
+        store.objectWillChange
+            .sink { [weak self] _ in self?.objectWillChange.send() }
+            .store(in: &cancellables)
+        if let loadError = store.loadError {
+            errorMessage = loadError
+        }
+    }
+
+    public var sources: [SourceRow] { store.snapshot.sources }
+    public var records: [SourceRecord] { store.records }
+    /// MyApps「更新」分区数据。
+    public var updates: [SourceAppUpdate] { store.updates }
+    public var isBusy: Bool { busyAction != nil }
+
+    public func record(sourceID: String) -> SourceRecord? {
+        store.records.first { $0.id == sourceID }
+    }
+
+    public func update(forBundleIdentifier bundleIdentifier: String) -> SourceAppUpdate? {
+        store.update(forBundleIdentifier: bundleIdentifier)
+    }
+
+    // MARK: - 动作
+
+    /// 首次进入源页：重算更新徽章（不联网，读缓存+已装版本）。
+    public func onAppear() {
+        Task { await store.recomputeUpdates() }
+    }
+
+    public func refreshAll() {
+        run("refreshAll") { try await self.store.refreshSources() }
+    }
+
+    public func refresh(sourceID: String) {
+        run("refresh:\(sourceID)") {
+            try await self.store.refreshSource(sourceID: sourceID)
+        }
+    }
+
+    public func checkForUpdates() {
+        run("checkForUpdates") { try await self.store.checkForUpdates() }
+    }
+
+    /// 添加源：校验输入 → fetch/parse/去重（Store 内）。
+    /// - Returns: 是否添加成功（UI 据此关 sheet）。
+    @discardableResult
+    public func addSource(input: String) async -> Bool {
+        guard let url = SourceIdentifier.parseUserInput(input) else {
+            errorMessage = LS("sources.add.invalid")
+            return false
+        }
+        busyAction = "addSource"
+        defer { busyAction = nil }
+        do {
+            try await store.addSource(url: url)
+            return true
+        } catch {
+            errorMessage = Self.message(for: error)
+            return false
+        }
+    }
+
+    public func removeSource(sourceID: String) {
+        run("remove:\(sourceID)") {
+            try await self.store.removeSource(sourceID: sourceID)
+        }
+    }
+
+    /// 源内安装：D-11 直达则直接装；需要选择则置
+    /// pendingInstallChoice 等 UI sheet 回调。
+    public func install(app: SourceApp, sourceID: String) {
+        guard !installingBundleIdentifiers.contains(app.bundleIdentifier) else { return }
+        installingBundleIdentifiers.insert(app.bundleIdentifier)
+        Task {
+            defer { installingBundleIdentifiers.remove(app.bundleIdentifier) }
+            do {
+                if let pending = try await store.beginInstall(
+                    app: app, sourceID: sourceID
+                ) {
+                    pendingInstallChoice = pending
+                }
+            } catch {
+                errorMessage = Self.message(for: error)
+            }
+        }
+    }
+
+    /// MyApps「更新」分区一键更新：与源内安装同一判定/管线。
+    public func installUpdate(_ update: SourceAppUpdate) {
+        guard let record = record(sourceID: update.sourceID),
+              let app = record.apps.first(where: {
+                  $0.bundleIdentifier == update.bundleIdentifier
+              })
+        else {
+            errorMessage = LS("sources.update.sourceMissing")
+            return
+        }
+        install(app: app, sourceID: update.sourceID)
+    }
+
+    /// 选择 sheet 选定目标。
+    public func resolveInstallChoice(target: InstallationTarget) {
+        guard let pending = pendingInstallChoice else { return }
+        pendingInstallChoice = nil
+        installingBundleIdentifiers.insert(pending.bundleIdentifier)
+        Task {
+            defer { installingBundleIdentifiers.remove(pending.bundleIdentifier) }
+            do {
+                try await store.install(pending, target: target)
+            } catch {
+                errorMessage = Self.message(for: error)
+            }
+        }
+    }
+
+    /// 选择 sheet 取消：放弃，不安装。
+    public func cancelInstallChoice() {
+        guard let pending = pendingInstallChoice else { return }
+        pendingInstallChoice = nil
+        store.cancelPendingInstall(pending)
+    }
+
+    // MARK: - 内部
+
+    private func run(_ action: String, _ work: @escaping () async throws -> Void) {
+        guard busyAction == nil else { return }
+        busyAction = action
+        Task {
+            defer { busyAction = nil }
+            do {
+                try await work()
+            } catch {
+                errorMessage = Self.message(for: error)
+            }
+        }
+    }
+
+    private static func message(for error: Error) -> String {
+        (error as? AppError)?.message ?? error.localizedDescription
+    }
+}

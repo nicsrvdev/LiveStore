@@ -1,54 +1,598 @@
-// SourceManagerStore.swift — LiveStore Phase 1 接口层
+// SourceManagerStore.swift — LiveStore Phase 7 Wave 4b（P1 源服务）
 //
-// 源管理（SourceManager）Store 协议。只暴露读状态快照 + 触发动作的方法签名，
-// 不含 SwiftUI View，不含方法实现；实现在 Phase 2。
-// Features 之间只通过 Services 协议通信，本文件不引用其他 Features 的类型。
-// 依赖约定：错误类型为 Core 的 `AppError`（本文件不重定义）。
-// 全部方法均为 async / async throws，不用 completion 回调。
-// 状态：Pending。
+// 源管理模型 + Store 协议 + 自身 feed 白名单（P2-9）。
 //
-// 对应 FEATURE_INVENTORY 行：
-// - FEATURE_INVENTORY §6 SourceManager · 源列表 / 添加源 / 删除源
-// - FEATURE_INVENTORY §6 SourceManager · 源详情 / 源内应用浏览
-// - FEATURE_INVENTORY §6 SourceManager · 源抓取 / 刷新全部源 / 已知源更新
-// - FEATURE_INVENTORY §6 SourceManager · 应用详情页（介绍、截图、权限、版本）
-// - FEATURE_INVENTORY §6 SourceManager · 应用更新检测 / 更新页（自动检查更新）
-// - FEATURE_INVENTORY §6 SourceManager · 新闻流（源新闻）
-// - FEATURE_INVENTORY §6 SourceManager · 应用权限审查页（安装前展示权限清单）
-// - FEATURE_INVENTORY §6 SourceManager · 应用截图浏览 / 预览
-// - FEATURE_INVENTORY §6 SourceManager · 源图标 / 源安装提示 Toast
+// 官方源与自身 nightly feed（base 核实，LiveStore-rename 只读参考）：
+// - 官方源 = base `Source.altStoreSourceURL`，即 LiveStore 自身
+//   apps_ss_lc.json（nicsrvdev/LiveStore release 1.0）；base 中该源
+//   不可删除（SourcesViewController 无删除动作、AppManager.remove
+//   对 altStoreIdentifier 抛 forbidden），本实现同规则。
+// - 自身 nightly feed = base `AppConstants.Sources
+//   .liveStoreNightlyFeedURL`（release nightly 的 apps_nightly.json）。
+// 两者同列 `ownFeedURLs` 白名单：外来 feed 清理永不触碰自身 feed
+// （P2-9 footgun 预防，清理逻辑与白名单同处定义，单测钉死
+// own ∩ foreign = ∅）。
+//
+// 源标识 = 规范化 URL（base `URL.normalized()` /
+// `Source.sourceID(from:)` 语义：忽略 scheme、去 www.、小写、
+// 去尾斜杠、非默认端口保留、丢 query/fragment）。
+//
+// 对应 FEATURE_INVENTORY §6 SourceManager 全部行（源列表 / 添加 /
+// 删除 / 详情 / 抓取刷新 / 更新检测 / 新闻流数据随源解析保留）。
 
 import Combine
 import Foundation
 
+/// LiveStore 自身 feed 常量与白名单（P2-9）。
+public enum LiveStoreFeeds {
+
+    /// 官方源 URL（base `Source.altStoreSourceURL`）：LiveStore
+    /// 自身 apps_ss_lc.json，列 LiveStore 本体，更新检查据此匹配。
+    public static let officialSourceURL = URL(
+        string: "https://github.com/nicsrvdev/LiveStore/releases/download/1.0/apps_ss_lc.json"
+    )!
+
+    /// 自身 nightly feed URL（base `AppConstants.Sources
+    /// .liveStoreNightlyFeedURL`）。
+    public static let nightlyFeedURL = URL(
+        string: "https://github.com/nicsrvdev/LiveStore/releases/download/nightly/apps_nightly.json"
+    )!
+
+    /// 自身 feed 白名单：官方源 + nightly feed。外来 feed 清理
+    /// （`foreignFeedURLs(in:)` / Store 的清理动作）永不删除
+    /// 其中任何一条，即使它们以等价写法（http / www. / 尾斜杠 /
+    /// 大小写）出现在候选列表里。
+    public static let ownFeedURLs: [URL] = [officialSourceURL, nightlyFeedURL]
+
+    /// 白名单的规范化标识集合。
+    public static var ownFeedIdentifiers: Set<String> {
+        Set(ownFeedURLs.compactMap { SourceIdentifier.normalized($0) })
+    }
+
+    /// 某 URL 是否为自身 feed（按规范化标识比对）。
+    public static func isOwnFeed(_ url: URL) -> Bool {
+        guard let identifier = SourceIdentifier.normalized(url) else { return false }
+        return ownFeedIdentifiers.contains(identifier)
+    }
+
+    /// 某源标识是否为自身 feed。
+    public static func isOwnFeed(identifier: String) -> Bool {
+        ownFeedIdentifiers.contains(identifier)
+    }
+
+    /// 从候选 URL 中挑出外来 feed（可清理对象）：自身 feed
+    /// 一律排除——own ∩ foreign = ∅ 由构造保证，单测钉死。
+    /// 无法规范化的 URL 不算外来（不误删无法识别的条目）。
+    public static func foreignFeedURLs(in candidates: [URL]) -> [URL] {
+        candidates.filter { url in
+            guard let identifier = SourceIdentifier.normalized(url) else { return false }
+            return !ownFeedIdentifiers.contains(identifier)
+        }
+    }
+}
+
+/// 源标识规范化（base `URL.normalized()` 语义）。
+public enum SourceIdentifier {
+
+    /// 规范化 URL 为源标识；无 host 时返回 nil。
+    public static func normalized(_ url: URL) -> String? {
+        guard var components = URLComponents(url: url, resolvingAgainstBaseURL: true) else {
+            return nil
+        }
+        if components.scheme == nil && components.host == nil {
+            guard let updated = URLComponents(string: "https://" + url.absoluteString) else {
+                return nil
+            }
+            components = updated
+        }
+        guard let host = components.host, !host.isEmpty else { return nil }
+        var normalized = host
+        if let port = components.port, port != 80 && port != 443 {
+            normalized += ":\(port)"
+        }
+        var path = components.path
+        while path.contains("//") {
+            path = path.replacingOccurrences(of: "//", with: "/")
+        }
+        normalized += path
+        normalized = normalized.lowercased()
+        if normalized.hasSuffix("/") {
+            normalized.removeLast()
+        }
+        if normalized.hasPrefix("www.") {
+            normalized.removeFirst(4)
+        }
+        return normalized
+    }
+
+    /// 解析用户输入的源地址：无 scheme 时补 https://（base
+    /// AddSource 行为）；只接受 http/https 且有 host。
+    public static func parseUserInput(_ raw: String) -> URL? {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        let candidate: URL?
+        if trimmed.contains("://") {
+            candidate = URL(string: trimmed)
+        } else {
+            candidate = URL(string: "https://" + trimmed)
+        }
+        guard let url = candidate,
+              let scheme = url.scheme?.lowercased(),
+              scheme == "http" || scheme == "https",
+              let host = url.host, !host.isEmpty,
+              normalized(url) != nil
+        else { return nil }
+        return url
+    }
+}
+
+/// 源内一个应用版本（AltSource `versions[]` / 旧格式顶层
+/// version+downloadURL 归一后的形态）。
+public struct SourceAppVersion: Sendable, Equatable, Codable {
+    public var version: String
+    public var buildVersion: String?
+    public var date: Date?
+    public var localizedDescription: String?
+    public var downloadURL: URL
+    public var size: Int64?
+    public var sha256: String?
+    public var minOSVersion: String?
+    public var maxOSVersion: String?
+    /// 通道（releaseChannels 的 track 名，如 nightly / stable；
+    /// 无通道信息为 nil，按 stable 处理）。
+    public var channel: String?
+
+    public init(
+        version: String,
+        buildVersion: String? = nil,
+        date: Date? = nil,
+        localizedDescription: String? = nil,
+        downloadURL: URL,
+        size: Int64? = nil,
+        sha256: String? = nil,
+        minOSVersion: String? = nil,
+        maxOSVersion: String? = nil,
+        channel: String? = nil
+    ) {
+        self.version = version
+        self.buildVersion = buildVersion
+        self.date = date
+        self.localizedDescription = localizedDescription
+        self.downloadURL = downloadURL
+        self.size = size
+        self.sha256 = sha256
+        self.minOSVersion = minOSVersion
+        self.maxOSVersion = maxOSVersion
+        self.channel = channel
+    }
+}
+
+/// 源内一个应用（AltSource `apps[]` 一行，容错解析后形态）。
+public struct SourceApp: Sendable, Equatable, Codable, Identifiable {
+    public var name: String
+    public var bundleIdentifier: String
+    public var developerName: String?
+    public var subtitle: String?
+    public var localizedDescription: String?
+    public var iconURL: URL?
+    public var screenshotURLs: [URL]
+    public var tintColorHex: String?
+    public var category: String?
+    /// 全部版本（源内顺序，首个为源宣称的最新版）。
+    public var versions: [SourceAppVersion]
+
+    public var id: String { bundleIdentifier }
+
+    public init(
+        name: String,
+        bundleIdentifier: String,
+        developerName: String? = nil,
+        subtitle: String? = nil,
+        localizedDescription: String? = nil,
+        iconURL: URL? = nil,
+        screenshotURLs: [URL] = [],
+        tintColorHex: String? = nil,
+        category: String? = nil,
+        versions: [SourceAppVersion] = []
+    ) {
+        self.name = name
+        self.bundleIdentifier = bundleIdentifier
+        self.developerName = developerName
+        self.subtitle = subtitle
+        self.localizedDescription = localizedDescription
+        self.iconURL = iconURL
+        self.screenshotURLs = screenshotURLs
+        self.tintColorHex = tintColorHex
+        self.category = category
+        self.versions = versions
+    }
+
+    /// 按 Beta 通道设置挑「最新可用版本」（base StoreApp
+    /// betaReleases 语义）：Beta 开且所选通道有版本、且其
+    /// 版本 ≥ stable 最新版时用通道版，否则用 stable 版；
+    /// 无通道标注的版本按 stable 计。无任何版本为 nil。
+    public func latestVersion(
+        betaUpdatesEnabled: Bool,
+        betaTrack: String
+    ) -> SourceAppVersion? {
+        let stable = versions.first { ($0.channel ?? "stable") == "stable" }
+        guard betaUpdatesEnabled else { return stable ?? versions.first }
+        let track = betaTrack.lowercased()
+        guard let beta = versions.first(where: { $0.channel?.lowercased() == track })
+        else { return stable ?? versions.first }
+        guard let stable else { return beta }
+        return VersionComparison.compare(beta.version, stable.version) == .orderedAscending
+            ? stable
+            : beta
+    }
+}
+
+/// 源新闻条目（AltSource `news[]`，随源解析保留供展示）。
+public struct SourceNewsItem: Sendable, Equatable, Codable, Identifiable {
+    public var title: String
+    public var identifier: String
+    public var caption: String?
+    public var date: Date?
+    public var imageURL: URL?
+    public var appBundleIdentifier: String?
+    public var url: URL?
+
+    public var id: String { identifier }
+
+    public init(
+        title: String,
+        identifier: String,
+        caption: String? = nil,
+        date: Date? = nil,
+        imageURL: URL? = nil,
+        appBundleIdentifier: String? = nil,
+        url: URL? = nil
+    ) {
+        self.title = title
+        self.identifier = identifier
+        self.caption = caption
+        self.date = date
+        self.imageURL = imageURL
+        self.appBundleIdentifier = appBundleIdentifier
+        self.url = url
+    }
+}
+
+/// 一个已添加的软件源（含最近一次成功抓取的应用列表缓存）。
+public struct SourceRecord: Sendable, Equatable, Codable, Identifiable {
+    /// 源标识（规范化 URL）。
+    public var id: String
+    /// 抓取地址（用户添加时的 URL；官方源为官方 feed URL）。
+    public var sourceURL: URL
+    public var name: String
+    public var subtitle: String?
+    public var localizedDescription: String?
+    public var iconURL: URL?
+    public var headerImageURL: URL?
+    public var websiteURL: URL?
+    public var tintColorHex: String?
+    public var apps: [SourceApp]
+    public var news: [SourceNewsItem]
+    public var featuredAppBundleIdentifiers: [String]
+    /// 最近一次成功抓取时间；从未成功为 nil（种子行初始态）。
+    public var lastRefreshedAt: Date?
+    /// 最近一次抓取失败的诚实错误文案；成功后清空。
+    public var lastRefreshError: String?
+
+    public init(
+        id: String,
+        sourceURL: URL,
+        name: String,
+        subtitle: String? = nil,
+        localizedDescription: String? = nil,
+        iconURL: URL? = nil,
+        headerImageURL: URL? = nil,
+        websiteURL: URL? = nil,
+        tintColorHex: String? = nil,
+        apps: [SourceApp] = [],
+        news: [SourceNewsItem] = [],
+        featuredAppBundleIdentifiers: [String] = [],
+        lastRefreshedAt: Date? = nil,
+        lastRefreshError: String? = nil
+    ) {
+        self.id = id
+        self.sourceURL = sourceURL
+        self.name = name
+        self.subtitle = subtitle
+        self.localizedDescription = localizedDescription
+        self.iconURL = iconURL
+        self.headerImageURL = headerImageURL
+        self.websiteURL = websiteURL
+        self.tintColorHex = tintColorHex
+        self.apps = apps
+        self.news = news
+        self.featuredAppBundleIdentifiers = featuredAppBundleIdentifiers
+        self.lastRefreshedAt = lastRefreshedAt
+        self.lastRefreshError = lastRefreshError
+    }
+
+    /// 是否官方源（不可删除，与 base 一致）。
+    public var isOfficial: Bool {
+        id == SourceIdentifier.normalized(LiveStoreFeeds.officialSourceURL)
+    }
+
+    /// 是否自身 feed（官方源或 nightly feed，清理免疫）。
+    public var isOwnFeed: Bool {
+        LiveStoreFeeds.isOwnFeed(identifier: id)
+    }
+
+    /// 官方源种子行：首次启动即存在（base makeAltStoreSource
+    /// 占位名 "LiveStore"，首次刷新被 feed 自身名称替换）。
+    public static func officialSeed() -> SourceRecord {
+        SourceRecord(
+            id: SourceIdentifier.normalized(LiveStoreFeeds.officialSourceURL)
+                ?? LiveStoreFeeds.officialSourceURL.absoluteString,
+            sourceURL: LiveStoreFeeds.officialSourceURL,
+            name: "LiveStore"
+        )
+    }
+}
+
 /// 源行（只读展示模型）。
 public struct SourceRow: Sendable, Equatable, Identifiable {
-    /// 源标识（URL）。
+    /// 源标识（规范化 URL）。
     public var id: String
     /// 源名称。
     public var name: String
     /// 该源内应用数量。
     public var appCount: Int
+    /// 抓取地址。
+    public var sourceURL: URL?
+    public var subtitle: String?
+    public var iconURL: URL?
+    /// 是否官方源（UI 不给删除入口）。
+    public var isOfficial: Bool
+    public var lastRefreshedAt: Date?
+    /// 最近一次抓取失败文案（诚实展示，不藏失败）。
+    public var lastRefreshError: String?
 
-    /// 创建一个源行。
-    public init(id: String, name: String, appCount: Int = 0) {
+    public init(
+        id: String,
+        name: String,
+        appCount: Int = 0,
+        sourceURL: URL? = nil,
+        subtitle: String? = nil,
+        iconURL: URL? = nil,
+        isOfficial: Bool = false,
+        lastRefreshedAt: Date? = nil,
+        lastRefreshError: String? = nil
+    ) {
         self.id = id
         self.name = name
         self.appCount = appCount
+        self.sourceURL = sourceURL
+        self.subtitle = subtitle
+        self.iconURL = iconURL
+        self.isOfficial = isOfficial
+        self.lastRefreshedAt = lastRefreshedAt
+        self.lastRefreshError = lastRefreshError
+    }
+
+    public init(record: SourceRecord) {
+        self.init(
+            id: record.id,
+            name: record.name,
+            appCount: record.apps.count,
+            sourceURL: record.sourceURL,
+            subtitle: record.subtitle,
+            iconURL: record.iconURL ?? record.apps.first?.iconURL,
+            isOfficial: record.isOfficial,
+            lastRefreshedAt: record.lastRefreshedAt,
+            lastRefreshError: record.lastRefreshError
+        )
+    }
+}
+
+/// 一条可用更新（已装应用 vs 源最新版本；MyApps「更新」分区
+/// 与源详情更新徽章共用同一判定结果）。
+public struct SourceAppUpdate: Sendable, Equatable, Identifiable {
+    public var bundleIdentifier: String
+    public var appName: String
+    public var installedVersion: String
+    public var latestVersion: String
+    public var downloadURL: URL
+    public var sourceID: String
+    public var sourceName: String
+    public var iconURL: URL?
+    public var versionDate: Date?
+    public var versionDescription: String?
+
+    public var id: String { bundleIdentifier }
+
+    public init(
+        bundleIdentifier: String,
+        appName: String,
+        installedVersion: String,
+        latestVersion: String,
+        downloadURL: URL,
+        sourceID: String,
+        sourceName: String,
+        iconURL: URL? = nil,
+        versionDate: Date? = nil,
+        versionDescription: String? = nil
+    ) {
+        self.bundleIdentifier = bundleIdentifier
+        self.appName = appName
+        self.installedVersion = installedVersion
+        self.latestVersion = latestVersion
+        self.downloadURL = downloadURL
+        self.sourceID = sourceID
+        self.sourceName = sourceName
+        self.iconURL = iconURL
+        self.versionDate = versionDate
+        self.versionDescription = versionDescription
+    }
+}
+
+/// 已装应用的版本投影（更新检测输入；由数据库 InstalledApp
+/// 的 bundleIdentifier / originalBundleIdentifier / version 组装）。
+public struct InstalledAppVersion: Sendable, Equatable {
+    public var bundleIdentifier: String
+    public var originalBundleIdentifier: String?
+    public var version: String
+
+    public init(
+        bundleIdentifier: String,
+        originalBundleIdentifier: String? = nil,
+        version: String
+    ) {
+        self.bundleIdentifier = bundleIdentifier
+        self.originalBundleIdentifier = originalBundleIdentifier
+        self.version = version
+    }
+}
+
+/// 版本号比较（点分数字段为主，非数字后缀按字符串比；
+/// 空版本视为最低，绝不把未知版本判成有更新）。
+public enum VersionComparison {
+
+    public static func compare(_ lhs: String, _ rhs: String) -> ComparisonResult {
+        let left = lhs.trimmingCharacters(in: .whitespaces)
+        let right = rhs.trimmingCharacters(in: .whitespaces)
+        if left.isEmpty && right.isEmpty { return .orderedSame }
+        if left.isEmpty { return .orderedAscending }
+        if right.isEmpty { return .orderedDescending }
+        let leftParts = left.split(separator: ".", omittingEmptySubsequences: false)
+        let rightParts = right.split(separator: ".", omittingEmptySubsequences: false)
+        for index in 0..<max(leftParts.count, rightParts.count) {
+            let leftPart = index < leftParts.count ? String(leftParts[index]) : "0"
+            let rightPart = index < rightParts.count ? String(rightParts[index]) : "0"
+            let leftDigits = leftPart.prefix(while: { $0.isNumber })
+            let rightDigits = rightPart.prefix(while: { $0.isNumber })
+            if let leftNumber = Int(leftDigits), let rightNumber = Int(rightDigits) {
+                if leftNumber != rightNumber {
+                    return leftNumber < rightNumber ? .orderedAscending : .orderedDescending
+                }
+                // 数字段相等时再比后缀（如 1.0beta < 1.0）。
+                let leftSuffix = String(leftPart.dropFirst(leftDigits.count))
+                let rightSuffix = String(rightPart.dropFirst(rightDigits.count))
+                if leftSuffix != rightSuffix {
+                    if leftSuffix.isEmpty { return .orderedDescending }
+                    if rightSuffix.isEmpty { return .orderedAscending }
+                    return leftSuffix < rightSuffix ? .orderedAscending : .orderedDescending
+                }
+            } else if leftPart != rightPart {
+                return leftPart < rightPart ? .orderedAscending : .orderedDescending
+            }
+        }
+        return .orderedSame
+    }
+
+    /// 源版本是否严格新于已装版本（已装版本为空/未知不判更新）。
+    public static func isUpdate(installed: String, latest: String) -> Bool {
+        guard !installed.trimmingCharacters(in: .whitespaces).isEmpty,
+              !latest.trimmingCharacters(in: .whitespaces).isEmpty
+        else { return false }
+        return compare(latest, installed) == .orderedDescending
+    }
+}
+
+/// 更新检测纯判定：已装应用 × 全部源应用 → 可用更新列表。
+/// 同一应用多源都有时取版本最高者（同版取先出现者）。
+public enum SourceUpdateDetector {
+
+    public static func updates(
+        installed: [InstalledAppVersion],
+        sources: [SourceRecord],
+        betaUpdatesEnabled: Bool,
+        betaTrack: String
+    ) -> [SourceAppUpdate] {
+        var bestByBundleID: [String: SourceAppUpdate] = [:]
+        for app in installed {
+            // 源内 bundleIdentifier 对应原始 ID；重签 ID 与原始
+            // ID 都尝试匹配（容器/侧载记录形态不同）。
+            let candidateIDs = [app.originalBundleIdentifier, app.bundleIdentifier]
+                .compactMap { $0 }
+                .filter { !$0.isEmpty }
+            for source in sources {
+                for sourceApp in source.apps
+                where candidateIDs.contains(sourceApp.bundleIdentifier) {
+                    guard let latest = sourceApp.latestVersion(
+                        betaUpdatesEnabled: betaUpdatesEnabled,
+                        betaTrack: betaTrack
+                    ), VersionComparison.isUpdate(
+                        installed: app.version,
+                        latest: latest.version
+                    ) else { continue }
+                    let update = SourceAppUpdate(
+                        bundleIdentifier: sourceApp.bundleIdentifier,
+                        appName: sourceApp.name,
+                        installedVersion: app.version,
+                        latestVersion: latest.version,
+                        downloadURL: latest.downloadURL,
+                        sourceID: source.id,
+                        sourceName: source.name,
+                        iconURL: sourceApp.iconURL,
+                        versionDate: latest.date,
+                        versionDescription: latest.localizedDescription
+                    )
+                    if let existing = bestByBundleID[sourceApp.bundleIdentifier] {
+                        if VersionComparison.compare(
+                            update.latestVersion, existing.latestVersion
+                        ) == .orderedDescending {
+                            bestByBundleID[sourceApp.bundleIdentifier] = update
+                        }
+                    } else {
+                        bestByBundleID[sourceApp.bundleIdentifier] = update
+                    }
+                }
+            }
+        }
+        return bestByBundleID.values.sorted {
+            $0.appName.localizedCaseInsensitiveCompare($1.appName) == .orderedAscending
+        }
+    }
+}
+
+/// 源内安装待用户选择目标的请求（D-11 判定为 needsChoice 时
+/// 由 ViewModel 暴露，UI 呈现选择 sheet 后回调 resolve/cancel）。
+public struct PendingSourceInstall: Sendable, Equatable, Identifiable {
+    public var id: UUID
+    public var appName: String
+    public var bundleIdentifier: String
+    public var version: String
+    public var downloadURL: URL
+    public var sourceID: String
+
+    public init(
+        id: UUID = UUID(),
+        appName: String,
+        bundleIdentifier: String,
+        version: String,
+        downloadURL: URL,
+        sourceID: String
+    ) {
+        self.id = id
+        self.appName = appName
+        self.bundleIdentifier = bundleIdentifier
+        self.version = version
+        self.downloadURL = downloadURL
+        self.sourceID = sourceID
     }
 }
 
 /// 源管理状态快照（只读）。
 public struct SourceManagerSnapshot: Sendable, Equatable {
-    /// 源列表。
+    /// 源列表（官方源在首位）。
     public var sources: [SourceRow]
     /// 有可用更新的应用 Bundle ID 列表。
     public var appsWithUpdates: [String]
+    /// 可用更新明细（MyApps「更新」分区数据）。
+    public var updates: [SourceAppUpdate]
 
-    /// 创建一个源管理状态快照。
-    public init(sources: [SourceRow] = [], appsWithUpdates: [String] = []) {
+    public init(
+        sources: [SourceRow] = [],
+        appsWithUpdates: [String] = [],
+        updates: [SourceAppUpdate] = []
+    ) {
         self.sources = sources
         self.appsWithUpdates = appsWithUpdates
+        self.updates = updates
     }
 }
 
@@ -58,25 +602,29 @@ public protocol SourceManagerStore: AnyObject, ObservableObject {
     /// 当前源管理状态快照（只读）。
     var snapshot: SourceManagerSnapshot { get }
 
-    /// 刷新全部源。
-    ///
-    /// - Throws: 刷新失败时抛出 Core 的 `AppError`。
+    /// 全部源记录（含应用缓存；源详情页数据）。
+    var records: [SourceRecord] { get }
+
+    /// 刷新全部源（逐源抓取；单源失败记在该源行上，
+    /// 全部失败才抛错）。
     func refreshSources() async throws
 
-    /// 添加一个源。
-    ///
-    /// - Parameter sourceURL: 源的 URL。
-    /// - Throws: 添加失败时抛出 Core 的 `AppError`。
+    /// 刷新单个源。
+    func refreshSource(sourceID: String) async throws
+
+    /// 添加一个源（fetch + parse + 校验 + 去重后落盘）。
     func addSource(url sourceURL: URL) async throws
 
-    /// 删除一个源。
-    ///
-    /// - Parameter sourceID: 源的标识（URL）。
-    /// - Throws: 删除失败时抛出 Core 的 `AppError`。
+    /// 删除一个源（官方源不可删，抛 validation 错误）。
     func removeSource(sourceID: String) async throws
 
-    /// 检查应用更新。
-    ///
-    /// - Throws: 检查失败时抛出 Core 的 `AppError`。
+    /// 检查应用更新（刷新全部源后按已装版本判定；
+    /// 结果进 snapshot.updates）。
     func checkForUpdates() async throws
+
+    /// 清理外来 feed：删除不在自身白名单内的源记录，
+    /// 自身 feed（官方源 / nightly）永不删除（P2-9）。
+    /// - Returns: 被删除的源标识列表。
+    @discardableResult
+    func cleanupForeignFeeds() async throws -> [String]
 }
