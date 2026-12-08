@@ -32,19 +32,19 @@ public enum AppError: Error, LocalizedError, Sendable {
     public var message: String {
         switch self {
         case .signing(let reason):
-            return "签名失败：\(reason)"
+            return LocalizedText.string("error.message.signing", reason)
         case .network(let reason):
-            return "网络错误：\(reason)"
+            return LocalizedText.string("error.message.network", reason)
         case .runtime(let reason):
-            return "运行时错误：\(reason)"
+            return LocalizedText.string("error.message.runtime", reason)
         case .migration(let reason):
-            return "数据迁移失败：\(reason)"
+            return LocalizedText.string("error.message.migration", reason)
         case .validation(let reason):
-            return "数据校验失败：\(reason)"
+            return LocalizedText.string("error.message.validation", reason)
         case .storage(let reason):
-            return "存储错误：\(reason)"
+            return LocalizedText.string("error.message.storage", reason)
         case .unknown(let reason):
-            return "未知错误：\(reason)"
+            return LocalizedText.string("error.message.unknown", reason)
         }
     }
 

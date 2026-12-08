@@ -37,7 +37,7 @@ public final class DatabaseStack: @unchecked Sendable {
                 forSecurityApplicationGroupIdentifier: Self.appGroupIdentifier
             ) else {
                 throw AppError.storage(
-                    reason: "App Group 容器不可用：\(Self.appGroupIdentifier)"
+                    reason: LocalizedText.string("core.error.appGroupUnavailable", Self.appGroupIdentifier)
                 )
             }
             let databaseDirectory = groupURL.appendingPathComponent("Database", isDirectory: true)
@@ -47,7 +47,7 @@ public final class DatabaseStack: @unchecked Sendable {
                     withIntermediateDirectories: true
                 )
             } catch {
-                throw AppError.storage(reason: "无法创建数据库目录：\(error.localizedDescription)")
+                throw AppError.storage(reason: LocalizedText.string("database.error.createDirectoryFailed", error.localizedDescription))
             }
             let url = databaseDirectory.appendingPathComponent(Self.storeFileName)
             storeURL = url
@@ -62,7 +62,7 @@ public final class DatabaseStack: @unchecked Sendable {
             loadError = error
         }
         if let loadError {
-            throw AppError.storage(reason: "无法打开数据库：\(loadError.localizedDescription)")
+            throw AppError.storage(reason: LocalizedText.string("database.error.openFailed", loadError.localizedDescription))
         }
         container.viewContext.automaticallyMergesChangesFromParent = true
     }

@@ -120,7 +120,7 @@ public final class MinimuxerHealthCheckService: HealthCheckService, @unchecked S
         return HealthCheckItemResult(
             item: .net,
             isPassing: passing,
-            detail: passing ? "网络可达" : "无 Wi-Fi/蜂窝且回环端点不可达"
+            detail: passing ? LocalizedText.string("health.detail.networkReachable") : LocalizedText.string("health.detail.networkUnreachable")
         )
     }
 
@@ -130,7 +130,7 @@ public final class MinimuxerHealthCheckService: HealthCheckService, @unchecked S
         return HealthCheckItemResult(
             item: .vpn,
             isPassing: available,
-            detail: available ? "回环通道可用" : "未检测到回环通道"
+            detail: available ? LocalizedText.string("health.detail.loopbackAvailable") : LocalizedText.string("health.detail.loopbackNotDetected")
         )
     }
 
@@ -149,14 +149,14 @@ public final class MinimuxerHealthCheckService: HealthCheckService, @unchecked S
                 isPassing: false,
                 isUnknown: true,
                 isApplicable: false,
-                detail: "不适用（远程配对或系统版本低于 26.4）"
+                detail: LocalizedText.string("health.detail.ipsecNotApplicable")
             )
         }
         let available = Minimuxer.shared.network.isIKEv2IPSecAvailable
         return HealthCheckItemResult(
             item: .ipsec,
             isPassing: available,
-            detail: available ? "安全通道可用" : "未检测到 IPSec 通道"
+            detail: available ? LocalizedText.string("health.detail.ipsecAvailable") : LocalizedText.string("health.detail.ipsecNotDetected")
         )
     }
 
@@ -191,26 +191,26 @@ public final class MinimuxerHealthCheckService: HealthCheckService, @unchecked S
             return HealthCheckItemResult(
                 item: .pairing,
                 isPassing: false,
-                detail: "未加载配对文件"
+                detail: LocalizedText.string("health.detail.pairingNotLoaded")
             )
         }
         let udid: String? = try? await Self.withTimeout(seconds: Self.deviceCallTimeoutSeconds) {
             try await Minimuxer.shared.core.fetchUDID()
         }
         if udid != nil {
-            return HealthCheckItemResult(item: .pairing, isPassing: true, detail: "配对有效")
+            return HealthCheckItemResult(item: .pairing, isPassing: true, detail: LocalizedText.string("health.detail.pairingValid"))
         }
         if ping.isPassing {
             return HealthCheckItemResult(
                 item: .pairing,
                 isPassing: true,
-                detail: "配对文件已加载且对端可达"
+                detail: LocalizedText.string("health.detail.pairingLoadedReachable")
             )
         }
         return HealthCheckItemResult(
             item: .pairing,
             isPassing: false,
-            detail: "配对文件已加载但设备不可达"
+            detail: LocalizedText.string("health.detail.pairingLoadedUnreachable")
         )
     }
 
@@ -222,7 +222,7 @@ public final class MinimuxerHealthCheckService: HealthCheckService, @unchecked S
             isPassing: false,
             isUnknown: true,
             isApplicable: false,
-            detail: "模拟器无设备"
+            detail: LocalizedText.string("health.detail.simulatorNoDevice")
         )
         #else
         let mounted: Bool? = try? await Self.withTimeout(seconds: Self.deviceCallTimeoutSeconds) {
@@ -233,13 +233,13 @@ public final class MinimuxerHealthCheckService: HealthCheckService, @unchecked S
                 item: .ddi,
                 isPassing: false,
                 isUnknown: true,
-                detail: "未能确认开发者磁盘映像状态"
+                detail: LocalizedText.string("health.detail.ddiUnknown")
             )
         }
         return HealthCheckItemResult(
             item: .ddi,
             isPassing: mounted,
-            detail: mounted ? "开发者磁盘映像已挂载" : "开发者磁盘映像未挂载"
+            detail: mounted ? LocalizedText.string("health.detail.ddiMounted") : LocalizedText.string("health.detail.ddiNotMounted")
         )
         #endif
     }
@@ -252,14 +252,14 @@ public final class MinimuxerHealthCheckService: HealthCheckService, @unchecked S
             isPassing: false,
             isUnknown: true,
             isApplicable: false,
-            detail: "模拟器无设备"
+            detail: LocalizedText.string("health.detail.simulatorNoDevice")
         )
         #else
         return HealthCheckItemResult(
             item: .jit,
             isPassing: false,
             isUnknown: true,
-            detail: "JIT 探针尚未接入"
+            detail: LocalizedText.string("health.detail.jitProbeNotIntegrated")
         )
         #endif
     }
@@ -276,10 +276,10 @@ public final class MinimuxerHealthCheckService: HealthCheckService, @unchecked S
             group.addTask { try await operation() }
             group.addTask {
                 try await Task.sleep(nanoseconds: UInt64(max(0, seconds) * 1_000_000_000))
-                throw AppError.network(reason: "设备调用超时")
+                throw AppError.network(reason: LocalizedText.string("health.error.deviceCallTimeout"))
             }
             guard let result = try await group.next() else {
-                throw AppError.network(reason: "设备调用无结果")
+                throw AppError.network(reason: LocalizedText.string("health.error.deviceCallNoResult"))
             }
             group.cancelAll()
             return result

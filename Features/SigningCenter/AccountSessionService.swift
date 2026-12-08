@@ -137,10 +137,10 @@ public final class AccountSessionService: ObservableObject, SigningCenterStore, 
     ) async throws {
         let trimmedID = appleID.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedID.isEmpty, !password.isEmpty else {
-            throw AppError.validation(reason: "请输入 Apple ID 与密码。")
+            throw AppError.validation(reason: LocalizedText.string("account.error.emptyCredentials"))
         }
         guard !isSigningIn else {
-            throw AppError.validation(reason: "登录正在进行中，请稍候。")
+            throw AppError.validation(reason: LocalizedText.string("account.error.signInInProgress"))
         }
         isSigningIn = true
         defer { isSigningIn = false }
@@ -179,14 +179,14 @@ public final class AccountSessionService: ObservableObject, SigningCenterStore, 
                 session: authSession.session
             )
             guard !teams.isEmpty else {
-                throw AppError.signing(reason: "该账号没有任何开发团队，无法用于签名。")
+                throw AppError.signing(reason: LocalizedText.string("account.error.noTeam"))
             }
             let previousRecord = (try? storage.loadRecord()) ?? nil
             let preferredTeamID = (previousRecord?.authSession.account.appleID == authSession.account.appleID)
                 ? previousRecord?.selectedTeamID
                 : nil
             guard let selectedTeam = Self.selectTeam(from: teams, preferredTeamID: preferredTeamID) else {
-                throw AppError.signing(reason: "该账号没有任何开发团队，无法用于签名。")
+                throw AppError.signing(reason: LocalizedText.string("account.error.noTeam"))
             }
 
             let record = StoredAccountRecord(
@@ -241,10 +241,10 @@ public final class AccountSessionService: ObservableObject, SigningCenterStore, 
 
     public func switchTeam(teamIdentifier: String) async throws {
         guard var record = try storage.loadRecord() else {
-            throw AppError.signing(reason: "尚未登录 Apple ID，无法切换团队。")
+            throw AppError.signing(reason: LocalizedText.string("account.error.notSignedInSwitchTeam"))
         }
         guard record.teams.contains(where: { $0.identifier == teamIdentifier }) else {
-            throw AppError.validation(reason: "团队 \(teamIdentifier) 不属于当前账号。")
+            throw AppError.validation(reason: LocalizedText.string("account.error.teamNotInAccount", teamIdentifier))
         }
         record.selectedTeamID = teamIdentifier
         try storage.saveRecord(record)
@@ -255,7 +255,7 @@ public final class AccountSessionService: ObservableObject, SigningCenterStore, 
     /// 门户总览（只读）：当前团队 App ID + 设备列表。
     public func fetchPortalOverview() async throws -> PortalOverview {
         guard let portalSession = try await currentPortalSession() else {
-            throw AppError.signing(reason: "尚未登录 Apple ID 或会话已过期，请先在账户页登录。")
+            throw AppError.signing(reason: LocalizedText.string("account.error.sessionExpired"))
         }
         async let appIDs = portal.fetchAppIDs(for: portalSession.team, session: portalSession.session)
         async let devices = portal.fetchDevices(for: portalSession.team, types: .all, session: portalSession.session)
@@ -287,7 +287,7 @@ public final class AccountSessionService: ObservableObject, SigningCenterStore, 
             !custom.isEmpty
         {
             guard let url = URL(string: custom), url.scheme != nil, url.host != nil else {
-                throw AppError.validation(reason: "自定义 Anisette 服务器地址无效：\(custom)。")
+                throw AppError.validation(reason: LocalizedText.string("account.error.invalidAnisetteURL", custom))
             }
             return .remote(server: url)
         }
@@ -466,29 +466,29 @@ public final class AccountSessionService: ObservableObject, SigningCenterStore, 
         if let portalError = error as? SideSign.DeveloperPortalError {
             switch portalError {
             case .incorrectCredentials:
-                return .signing(reason: "Apple ID 或密码不正确。")
+                return .signing(reason: LocalizedText.string("account.error.wrongCredentials"))
             case .userCancelled:
-                return .signing(reason: "已取消登录。")
+                return .signing(reason: LocalizedText.string("account.error.signInCancelled"))
             case .requiresTwoFactorAuthentication:
-                return .signing(reason: "该账号需要双重验证，但验证未完成。")
+                return .signing(reason: LocalizedText.string("account.error.twoFactorIncomplete"))
             case .incorrectVerificationCode:
-                return .signing(reason: "验证码不正确。")
+                return .signing(reason: LocalizedText.string("account.error.wrongVerificationCode"))
             case .noTeams:
-                return .signing(reason: "该账号没有任何开发团队，无法用于签名。")
+                return .signing(reason: LocalizedText.string("account.error.noTeam"))
             case .tooManyAttempts:
-                return .signing(reason: "尝试次数过多，请稍后再试。")
+                return .signing(reason: LocalizedText.string("account.error.tooManyAttempts"))
             case .appSpecificPasswordRequired:
-                return .signing(reason: "该账号需要 App 专用密码，请在 appleid.apple.com 生成后重试。")
+                return .signing(reason: LocalizedText.string("account.error.appSpecificPasswordRequired"))
             case .accountRepairRequired(_, let message):
-                return .signing(reason: "账号需要修复后才能登录：\(message)")
+                return .signing(reason: LocalizedText.string("account.error.accountRepairRequired", message))
             case .invalidAnisetteData:
-                return .network(reason: "Anisette 数据无效，请检查 Anisette 服务器设置后重试。")
+                return .network(reason: LocalizedText.string("account.error.anisetteDataInvalid"))
             default:
                 return .signing(reason: portalError.localizedDescription)
             }
         }
         if let anisetteError = error as? SideSign.AnisetteError {
-            return .network(reason: "获取 Anisette 数据失败：\(anisetteError.localizedDescription)")
+            return .network(reason: LocalizedText.string("account.error.anisetteFetchFailed", anisetteError.localizedDescription))
         }
         return .signing(reason: error.localizedDescription)
     }

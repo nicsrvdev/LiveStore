@@ -77,17 +77,17 @@ public final class SideSignAdapterImpl: SideSignServiceProvider, Sendable {
         // 底层签名器（AppBundleSigner）的 Entitlements 取自描述文件，没有
         // 注入外部 Entitlements 的入口；收到外部数据时明确失败，不静默丢弃。
         if let entitlements, !entitlements.isEmpty {
-            throw AppError.validation(reason: "暂不支持注入自定义 Entitlements，签名使用描述文件中的 Entitlements。")
+            throw AppError.validation(reason: LocalizedText.string("signing.error.customEntitlementsUnsupported"))
         }
 
         let keyStore = try await loadKeyStore(identifier: certificateIdentifier)
 
         if let notAfter = keyStore.certificate.notAfter, notAfter <= Date() {
-            throw AppError.signing(reason: "证书已过期（\(certificateIdentifier)），请先导入或生成新证书。")
+            throw AppError.signing(reason: LocalizedText.string("signing.error.certificateExpired", certificateIdentifier))
         }
 
         guard let appBundle = AppBundle(fileURL: appURL) else {
-            throw AppError.signing(reason: "无法解析应用包：\(appURL.lastPathComponent)。")
+            throw AppError.signing(reason: LocalizedText.string("signing.error.appBundleParseFailed", appURL.lastPathComponent))
         }
 
         let portalSession = await currentPortalSession()
@@ -114,7 +114,7 @@ public final class SideSignAdapterImpl: SideSignServiceProvider, Sendable {
         let keyStore = try await loadKeyStore(identifier: certificateIdentifier)
 
         if let notAfter = keyStore.certificate.notAfter, notAfter <= Date() {
-            throw AppError.signing(reason: "证书已过期（\(certificateIdentifier)），请先导入或生成新证书。")
+            throw AppError.signing(reason: LocalizedText.string("signing.error.certificateExpired", certificateIdentifier))
         }
 
         let portalSession = await currentPortalSession()
@@ -153,10 +153,10 @@ public final class SideSignAdapterImpl: SideSignServiceProvider, Sendable {
             extracted = try PKCS12Parser.extract(p12Data, password: password ?? "")
         } catch {
             logger.debug("解析 .p12 失败：\(error.localizedDescription)", category: .signing)
-            throw AppError.signing(reason: "无法解析该 .p12 文件：文件损坏，或密码不正确（无密码的证书请留空密码）。")
+            throw AppError.signing(reason: LocalizedText.string("signing.error.p12ParseFailed"))
         }
         guard let parsed = CertificateParser.parseCertificate(extracted.cert) else {
-            throw AppError.signing(reason: "无法解析该 .p12 文件中的证书。")
+            throw AppError.signing(reason: LocalizedText.string("signing.error.p12CertificateParseFailed"))
         }
         return makeStatus(
             serial: parsed.serial,
@@ -170,7 +170,7 @@ public final class SideSignAdapterImpl: SideSignServiceProvider, Sendable {
     /// 内置旧描述文件。
     public func fetchProvisioningProfiles(bundleIdentifiers: [String]) async throws -> [FetchedProvisioningProfile] {
         guard let portalSession = await currentPortalSession() else {
-            throw AppError.signing(reason: "未登录 Apple 开发者账号，无法获取新的描述文件。请先在签名设置中登录。")
+            throw AppError.signing(reason: LocalizedText.string("signing.error.portalSignInRequired"))
         }
         var fetched: [FetchedProvisioningProfile] = []
         for bundleIdentifier in bundleIdentifiers {
@@ -209,7 +209,7 @@ public final class SideSignAdapterImpl: SideSignServiceProvider, Sendable {
             throw error
         } catch {
             logger.debug("加载证书密钥失败：\(error.localizedDescription)", category: .signing)
-            throw AppError.signing(reason: "无法加载证书（\(identifier)），请重新导入。")
+            throw AppError.signing(reason: LocalizedText.string("signing.error.certificateLoadFailed", identifier))
         }
     }
 
@@ -231,7 +231,7 @@ public final class SideSignAdapterImpl: SideSignServiceProvider, Sendable {
         }
 
         guard let portalSession else {
-            throw AppError.signing(reason: "应用缺少内置描述文件，且未登录 Apple 开发者账号，无法从门户下载描述文件。")
+            throw AppError.signing(reason: LocalizedText.string("signing.error.missingProfileAndNotSignedIn"))
         }
         return try await downloadTeamProfiles(for: appBundle, portalSession: portalSession)
     }
@@ -318,10 +318,10 @@ public final class SideSignAdapterImpl: SideSignServiceProvider, Sendable {
         let reason: String?
         if let notAfter, now >= notAfter {
             isValid = false
-            reason = "证书已过期"
+            reason = LocalizedText.string("cert.status.expired")
         } else if let notBefore, now < notBefore {
             isValid = false
-            reason = "证书尚未生效"
+            reason = LocalizedText.string("cert.status.notYetValid")
         } else {
             isValid = true
             reason = nil
@@ -347,11 +347,11 @@ public final class SideSignAdapterImpl: SideSignServiceProvider, Sendable {
         if let serverError = error as? ServerError {
             switch serverError {
             case .badServerResponse(let reason, _):
-                return AppError.network(reason: "Apple 开发者门户响应异常：\(reason)")
+                return AppError.network(reason: LocalizedText.string("cert.error.portalResponseInvalid", reason))
             case .invalidResponseFormat:
-                return AppError.network(reason: "Apple 开发者门户返回了无法解析的响应，请稍后重试。")
+                return AppError.network(reason: LocalizedText.string("cert.error.portalResponseUnparseable"))
             case .missingKey(let key, _):
-                return AppError.network(reason: "Apple 开发者门户响应缺少字段：\(key)。")
+                return AppError.network(reason: LocalizedText.string("cert.error.portalResponseMissingField", key))
             case .underlyingError(_, let message):
                 return AppError.network(reason: message)
             }
@@ -360,6 +360,6 @@ public final class SideSignAdapterImpl: SideSignServiceProvider, Sendable {
             return AppError.signing(reason: description)
         }
         logger.debug("未分类的底层错误：\(error)", category: .signing)
-        return AppError.signing(reason: "签名失败，请重试。")
+        return AppError.signing(reason: LocalizedText.string("signing.error.failedRetry"))
     }
 }

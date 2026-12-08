@@ -45,7 +45,7 @@ public final class KeychainCertificateStore: CertificateStore, Sendable {
         try saveItem(data: p12Data, service: certificateService, account: identifier)
         do {
             guard let passwordData = password.data(using: .utf8) else {
-                throw AppError.storage(reason: "证书密码无法编码。")
+                throw AppError.storage(reason: LocalizedText.string("cert.error.passwordEncodeFailed"))
             }
             try saveItem(data: passwordData, service: passwordService, account: identifier)
         } catch {
@@ -66,7 +66,7 @@ public final class KeychainCertificateStore: CertificateStore, Sendable {
         try validateIdentifier(identifier)
         let data = try loadItem(service: passwordService, account: identifier)
         guard let password = String(data: data, encoding: .utf8) else {
-            throw AppError.storage(reason: "证书密码损坏，请重新导入证书。")
+            throw AppError.storage(reason: LocalizedText.string("cert.error.passwordCorrupted"))
         }
         return password
     }
@@ -92,7 +92,7 @@ public final class KeychainCertificateStore: CertificateStore, Sendable {
         }
         guard status == errSecSuccess else {
             logger.debug("列出证书标识失败：OSStatus \(status)", category: .signing)
-            throw AppError.storage(reason: "读取证书列表失败，请重试。")
+            throw AppError.storage(reason: LocalizedText.string("cert.error.listReadFailed"))
         }
         guard let items = result as? [[String: Any]] else {
             return []
@@ -105,7 +105,7 @@ public final class KeychainCertificateStore: CertificateStore, Sendable {
     /// 标识只允许非空字符串；序列号为十六进制，不含路径分隔符。
     private func validateIdentifier(_ identifier: String) throws {
         guard !identifier.isEmpty, !identifier.contains("/") else {
-            throw AppError.validation(reason: "证书标识无效。")
+            throw AppError.validation(reason: LocalizedText.string("cert.error.invalidIdentifier"))
         }
     }
 
@@ -141,7 +141,7 @@ public final class KeychainCertificateStore: CertificateStore, Sendable {
         }
         guard status == errSecSuccess else {
             logger.debug("Keychain 写入失败：OSStatus \(status)", category: .signing)
-            throw AppError.storage(reason: "证书保存失败，请重试。")
+            throw AppError.storage(reason: LocalizedText.string("cert.error.saveFailed"))
         }
     }
 
@@ -154,11 +154,11 @@ public final class KeychainCertificateStore: CertificateStore, Sendable {
         var result: CFTypeRef?
         let status = SecItemCopyMatching(query as CFDictionary, &result)
         if status == errSecItemNotFound {
-            throw AppError.storage(reason: "找不到证书（\(account)），可能已被删除。")
+            throw AppError.storage(reason: LocalizedText.string("cert.error.notFound", account))
         }
         guard status == errSecSuccess, let data = result as? Data else {
             logger.debug("Keychain 读取失败：OSStatus \(status)", category: .signing)
-            throw AppError.storage(reason: "读取证书失败，请重试。")
+            throw AppError.storage(reason: LocalizedText.string("cert.error.readFailed"))
         }
         return data
     }
@@ -169,7 +169,7 @@ public final class KeychainCertificateStore: CertificateStore, Sendable {
         let status = SecItemDelete(query as CFDictionary)
         guard status == errSecSuccess || status == errSecItemNotFound else {
             logger.debug("Keychain 删除失败：OSStatus \(status)", category: .signing)
-            throw AppError.storage(reason: "删除证书失败，请重试。")
+            throw AppError.storage(reason: LocalizedText.string("cert.error.deleteFailed"))
         }
     }
 }

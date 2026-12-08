@@ -40,7 +40,7 @@ public final class MinimuxerLoopbackProviderManager: LoopbackProviderManager, @u
         self._descriptors = [
             LoopbackProviderDescriptor(
                 identifier: provider.identifier,
-                displayName: "回环",
+                displayName: LocalizedText.string("loopback.provider.displayName"),
                 configurationSchema: [
                     "remoteServerIp": LoopbackEndpoint.default.host,
                     "tunnelOverridePeerIp": "",
@@ -68,11 +68,11 @@ public final class MinimuxerLoopbackProviderManager: LoopbackProviderManager, @u
     public func registerProvider(_ descriptor: LoopbackProviderDescriptor) async throws {
         guard descriptor.identifier == provider.identifier else {
             throw AppError.validation(
-                reason: "只支持回环 Provider（loopback），无法注册 \(descriptor.identifier)")
+                reason: LocalizedText.string("loopback.error.onlyLoopbackSupported", descriptor.identifier))
         }
         let becameCurrent = try lock.withLock {
             guard !_descriptors.contains(where: { $0.identifier == descriptor.identifier }) else {
-                throw AppError.validation(reason: "回环 Provider \(descriptor.identifier) 已注册")
+                throw AppError.validation(reason: LocalizedText.string("loopback.error.providerAlreadyRegistered", descriptor.identifier))
             }
             _descriptors.append(descriptor)
             if _currentIdentifier == nil {
@@ -92,7 +92,7 @@ public final class MinimuxerLoopbackProviderManager: LoopbackProviderManager, @u
     /// 切到其它标识抛错，现行 Provider 保持不变。
     public func switchProvider(to identifier: String) async throws {
         guard identifier == provider.identifier else {
-            throw AppError.validation(reason: "未知的回环 Provider：\(identifier)")
+            throw AppError.validation(reason: LocalizedText.string("loopback.error.unknownProvider", identifier))
         }
         lock.withLock {
             if _currentIdentifier != identifier {

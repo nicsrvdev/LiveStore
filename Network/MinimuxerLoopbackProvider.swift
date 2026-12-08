@@ -483,7 +483,7 @@ public final class MinimuxerLoopbackProvider: LoopbackProvider, LoopbackEnvironm
             case "installProvisioningProfile":
                 return try await executeInstallProvisioningProfile(request)
             default:
-                throw AppError.validation(reason: "未知的设备命令：\(request.command)")
+                throw AppError.validation(reason: LocalizedText.string("loopback.error.unknownDeviceCommand", request.command))
             }
         } catch let error as MinimuxerError {
             throw Self.mapMinimuxerError(error)
@@ -603,7 +603,7 @@ public final class MinimuxerLoopbackProvider: LoopbackProvider, LoopbackEnvironm
     public func updateEndpoint(_ endpoint: LoopbackEndpoint) async throws {
         guard Self.isValidEndpoint(endpoint) else {
             throw AppError.validation(
-                reason: "回环地址无效：\(endpoint.host):\(endpoint.port)")
+                reason: LocalizedText.string("loopback.error.invalidEndpoint", endpoint.host, endpoint.port))
         }
         lock.withLock { _endpoint = endpoint }
         configuration.remoteServerIp = endpoint.host
@@ -615,16 +615,16 @@ public final class MinimuxerLoopbackProvider: LoopbackProvider, LoopbackEnvironm
     /// `installIpa`：把已签名 IPA 经 AFC 发到设备并安装。
     private func executeInstallIpa(_ request: DeviceRequest) async throws -> DeviceResponse {
         guard let bundleID = request.parameters["bundleID"], !bundleID.isEmpty else {
-            throw AppError.validation(reason: "installIpa 缺少 bundleID")
+            throw AppError.validation(reason: LocalizedText.string("loopback.error.installMissingBundleID"))
         }
         guard let ipaPath = request.parameters["ipaPath"], !ipaPath.isEmpty else {
-            throw AppError.validation(reason: "installIpa 缺少 ipaPath")
+            throw AppError.validation(reason: LocalizedText.string("loopback.error.installMissingIPAPath"))
         }
         let ipaBytes: Data
         do {
             ipaBytes = try Data(contentsOf: URL(fileURLWithPath: ipaPath))
         } catch {
-            throw AppError.storage(reason: "无法读取已签名 IPA：\(error.localizedDescription)")
+            throw AppError.storage(reason: LocalizedText.string("loopback.error.readSignedIPAFailed", error.localizedDescription))
         }
         try await Minimuxer.shared.core.sendIpaAfc(bundleId: bundleID, ipaBytes: ipaBytes)
         try await Minimuxer.shared.core.installIpa(bundleId: bundleID)
@@ -635,7 +635,7 @@ public final class MinimuxerLoopbackProvider: LoopbackProvider, LoopbackEnvironm
     /// 说成“应用未安装”），再用 AFC 列应用容器目录判断是否已安装。
     private func executeIsAppInstalled(_ request: DeviceRequest) async throws -> DeviceResponse {
         guard let bundleID = request.parameters["bundleID"], !bundleID.isEmpty else {
-            throw AppError.validation(reason: "isAppInstalled 缺少 bundleID")
+            throw AppError.validation(reason: LocalizedText.string("loopback.error.isAppInstalledMissingBundleID"))
         }
         guard await isLoopbackReady(timeout: 2.0) else {
             throw NetworkError.notConnected
@@ -657,15 +657,15 @@ public final class MinimuxerLoopbackProvider: LoopbackProvider, LoopbackEnvironm
             do {
                 profileData = try Data(contentsOf: URL(fileURLWithPath: path))
             } catch {
-                throw AppError.storage(reason: "无法读取描述文件：\(error.localizedDescription)")
+                throw AppError.storage(reason: LocalizedText.string("loopback.error.readProfileFailed", error.localizedDescription))
             }
         } else if let base64 = request.parameters["profileBase64"], !base64.isEmpty {
             guard let decoded = Data(base64Encoded: base64) else {
-                throw AppError.validation(reason: "描述文件 base64 解码失败")
+                throw AppError.validation(reason: LocalizedText.string("loopback.error.profileBase64DecodeFailed"))
             }
             profileData = decoded
         } else {
-            throw AppError.validation(reason: "installProvisioningProfile 缺少 profilePath 或 profileBase64")
+            throw AppError.validation(reason: LocalizedText.string("loopback.error.installProfileMissingInput"))
         }
         try await installProvisioningProfileWithRecovery(profileData: profileData)
         return DeviceResponse(isSuccess: true, payload: [:])

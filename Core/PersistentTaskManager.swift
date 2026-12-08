@@ -49,7 +49,7 @@ public actor PersistentTaskManager: TaskManager {
         guard let groupURL = FileManager.default.containerURL(
             forSecurityApplicationGroupIdentifier: Configuration.appGroupIdentifier
         ) else {
-            throw AppError.storage(reason: "App Group 容器不可用：\(Configuration.appGroupIdentifier)")
+            throw AppError.storage(reason: LocalizedText.string("core.error.appGroupUnavailable", Configuration.appGroupIdentifier))
         }
         self.init(directory: groupURL.appendingPathComponent("Tasks", isDirectory: true))
     }

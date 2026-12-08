@@ -126,7 +126,7 @@ public final class RefreshCenterStoreImpl: RefreshCenterStore {
 
     private func requireService() throws -> any RefreshService {
         guard let refreshService else {
-            throw AppError.runtime(reason: "刷新服务尚未接线。")
+            throw AppError.runtime(reason: LocalizedText.string("refresh.error.serviceNotWired"))
         }
         return refreshService
     }

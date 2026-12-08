@@ -106,7 +106,7 @@ public final class LoopbackConfigViewModel: ObservableObject {
     public func saveEndpoint() async {
         let host = endpointHost.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let port = Int(endpointPort.trimmingCharacters(in: .whitespacesAndNewlines)) else {
-            errorMessage = "端口无效：请输入 1–65535 的数字"
+            errorMessage = LocalizedText.string("loopback.error.invalidPort")
             return
         }
         do {
@@ -136,13 +136,13 @@ public final class LoopbackConfigViewModel: ObservableObject {
     private func probeDetailText(snapshot: NetworkCenterSnapshot) -> String {
         switch snapshot.networkStatus {
         case .connected:
-            return "回环就绪（\(snapshot.loopbackEndpoint.host):\(snapshot.loopbackEndpoint.port)）"
+            return LocalizedText.string("loopback.status.ready", snapshot.loopbackEndpoint.host, snapshot.loopbackEndpoint.port)
         case .connecting:
-            return "回环连接中（\(snapshot.loopbackEndpoint.host):\(snapshot.loopbackEndpoint.port)）"
+            return LocalizedText.string("loopback.status.connecting", snapshot.loopbackEndpoint.host, snapshot.loopbackEndpoint.port)
         case .unreachable:
-            return "回环不可达（\(snapshot.loopbackEndpoint.host):\(snapshot.loopbackEndpoint.port)）"
+            return LocalizedText.string("loopback.status.unreachable", snapshot.loopbackEndpoint.host, snapshot.loopbackEndpoint.port)
         case .disconnected:
-            return "回环未连接"
+            return LocalizedText.string("loopback.status.notConnected")
         }
     }
 
@@ -151,6 +151,6 @@ public final class LoopbackConfigViewModel: ObservableObject {
         if let appError = error as? AppError {
             return appError.message
         }
-        return "回环操作失败：\(error.localizedDescription)"
+        return LocalizedText.string("loopback.error.operationFailed", error.localizedDescription)
     }
 }

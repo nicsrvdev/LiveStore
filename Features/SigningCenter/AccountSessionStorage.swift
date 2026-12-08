@@ -73,7 +73,7 @@ final class KeychainAccountSessionStorage: AccountSessionStorage, Sendable {
             return try JSONDecoder().decode(StoredAccountRecord.self, from: data)
         } catch {
             logger.debug("账号会话记录解码失败：\(error.localizedDescription)", category: .signing)
-            throw AppError.storage(reason: "已存登录会话损坏，请重新登录。")
+            throw AppError.storage(reason: LocalizedText.string("account.session.error.corrupted"))
         }
     }
 
@@ -82,7 +82,7 @@ final class KeychainAccountSessionStorage: AccountSessionStorage, Sendable {
         do {
             data = try JSONEncoder().encode(record)
         } catch {
-            throw AppError.storage(reason: "登录会话无法编码，未保存。")
+            throw AppError.storage(reason: LocalizedText.string("account.session.error.encodeFailed"))
         }
         try saveItem(data: data, account: .record)
     }
@@ -110,7 +110,7 @@ final class KeychainAccountSessionStorage: AccountSessionStorage, Sendable {
 
     func saveAnisetteIdentifier(_ identifier: String) throws {
         guard let data = identifier.data(using: .utf8) else {
-            throw AppError.storage(reason: "Anisette 标识无法编码，未保存。")
+            throw AppError.storage(reason: LocalizedText.string("account.session.error.anisetteIdentifierEncodeFailed"))
         }
         try saveItem(data: data, account: .anisetteIdentifier)
     }
@@ -135,7 +135,7 @@ final class KeychainAccountSessionStorage: AccountSessionStorage, Sendable {
         do {
             data = try JSONEncoder().encode(headers)
         } catch {
-            throw AppError.storage(reason: "Anisette 头无法编码，未保存。")
+            throw AppError.storage(reason: LocalizedText.string("account.session.error.anisetteHeaderEncodeFailed"))
         }
         try saveItem(data: data, account: .anisetteHeaders)
     }
@@ -173,7 +173,7 @@ final class KeychainAccountSessionStorage: AccountSessionStorage, Sendable {
         }
         guard status == errSecSuccess else {
             logger.debug("账号会话 Keychain 写入失败：OSStatus \(status)", category: .signing)
-            throw AppError.storage(reason: "登录会话保存失败，请重试。")
+            throw AppError.storage(reason: LocalizedText.string("account.session.error.saveFailed"))
         }
     }
 
@@ -190,7 +190,7 @@ final class KeychainAccountSessionStorage: AccountSessionStorage, Sendable {
         }
         guard status == errSecSuccess, let data = result as? Data else {
             logger.debug("账号会话 Keychain 读取失败：OSStatus \(status)", category: .signing)
-            throw AppError.storage(reason: "读取登录会话失败，请重试。")
+            throw AppError.storage(reason: LocalizedText.string("account.session.error.readFailed"))
         }
         return data
     }
@@ -199,7 +199,7 @@ final class KeychainAccountSessionStorage: AccountSessionStorage, Sendable {
         let status = SecItemDelete(baseQuery(account: account) as CFDictionary)
         guard status == errSecSuccess || status == errSecItemNotFound else {
             logger.debug("账号会话 Keychain 删除失败：OSStatus \(status)", category: .signing)
-            throw AppError.storage(reason: "清除登录会话失败，请重试。")
+            throw AppError.storage(reason: LocalizedText.string("account.session.error.clearFailed"))
         }
     }
 }

@@ -138,7 +138,7 @@ public final class MigrationRunner: Sendable {
                 }
             } catch {
                 throw AppError.migration(
-                    reason: "步骤 \(step.fromVersion) → \(step.toVersion) 失败：\(error.localizedDescription)"
+                    reason: LocalizedText.string("migration.error.stepFailed", step.fromVersion, step.toVersion, error.localizedDescription)
                 )
             }
             newlyApplied.append(step.toVersion)

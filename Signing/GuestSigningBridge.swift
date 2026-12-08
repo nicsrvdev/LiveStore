@@ -87,7 +87,7 @@ import Foundation
     private func activeCertificateIdentifier() async throws -> String {
         let records = try await certificateService.listCertificates()
         guard let active = records.first(where: \.isActive) else {
-            throw AppError.signing(reason: "没有活动证书，请先导入证书。")
+            throw AppError.signing(reason: LocalizedText.string("cert.error.noActive"))
         }
         return active.id
     }

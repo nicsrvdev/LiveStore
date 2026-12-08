@@ -431,7 +431,7 @@ public final class SettingsDetailViewModel: ObservableObject {
             decoder.dateDecodingStrategy = .iso8601
             let backup = try decoder.decode(SettingsBackup.self, from: data)
             guard backup.version == 1 else {
-                throw AppError.validation(reason: "不支持的备份版本：\(backup.version)")
+                throw AppError.validation(reason: LocalizedText.string("settings.backup.error.unsupportedVersion", backup.version))
             }
             for entry in Self.backupKeys {
                 if let value = backup.values[entry.key] {
@@ -457,7 +457,7 @@ public final class SettingsDetailViewModel: ObservableObject {
         await run {
             let certificates = try await certificateService.listCertificates()
             guard let active = certificates.first(where: \.isActive) else {
-                throw AppError.signing(reason: "没有活动证书可导出。")
+                throw AppError.signing(reason: LocalizedText.string("settings.dev.no.active.cert"))
             }
             result = try await certificateService.exportCertificate(
                 certificateID: active.id

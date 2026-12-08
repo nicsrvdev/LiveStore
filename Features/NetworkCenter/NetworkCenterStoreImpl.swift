@@ -96,7 +96,7 @@ public final class NetworkCenterStoreImpl: NetworkCenterStore {
     private func fetchDeviceInfo() async throws -> DeviceInfo {
         let response = try await provider.execute(request: DeviceRequest(command: "fetchUDID"))
         guard let udid = response.payload["udid"], !udid.isEmpty else {
-            throw AppError.network(reason: "未取到设备 UDID")
+            throw AppError.network(reason: LocalizedText.string("network.error.deviceUDIDUnavailable"))
         }
         return DeviceInfo(udid: udid, pairingStatus: .paired)
     }
