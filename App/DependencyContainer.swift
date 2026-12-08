@@ -29,6 +29,10 @@ public final class DependencyContainer: ObservableObject {
     /// 迁移执行器；`databaseStack` 为 nil 时同样为 nil。
     public let migrationRunner: MigrationRunner?
 
+    /// 启动数据初始化（D-16，P1-3 + P1-4）：显性启动序列——跑版本步骤 +
+    /// 建运行时目录；由 `LiveStoreApp` 在启动入口分支之前调用。
+    public let startupInitializer: StartupInitializer
+
     /// 证书服务（Keychain-only 存储 + SideSign 解析 + 门户操作）。
     public let certificateService: any CertificateService
 
@@ -140,6 +144,11 @@ public final class DependencyContainer: ObservableObject {
         // `LiveStoreRunGuestIfSelected` 在下次启动时跑访客（见
         // `Runtime/RuntimeServiceImpl.swift`）；多任务舞台路径仍等 L2。
         let paths = RuntimePaths.standard
+        let startupInitializer = StartupInitializer(
+            migrationRunner: migrationRunner,
+            runtimePaths: paths,
+            logger: logger
+        )
         let containerService: any ContainerService = ContainerServiceImpl(paths: paths)
         let multitaskService: any MultitaskService = MultitaskServiceImpl(configuration: configuration)
         let jitService: any JITService = JITServiceImpl(configuration: configuration)
@@ -189,6 +198,7 @@ public final class DependencyContainer: ObservableObject {
             automationService: automation,
             databaseStack: databaseStack,
             migrationRunner: migrationRunner,
+            startupInitializer: startupInitializer,
             certificateService: certificateService,
             signingEngine: signingEngine,
             installationService: installationService,
@@ -214,6 +224,7 @@ public final class DependencyContainer: ObservableObject {
         automationService: any AutomationService,
         databaseStack: DatabaseStack?,
         migrationRunner: MigrationRunner?,
+        startupInitializer: StartupInitializer,
         certificateService: any CertificateService,
         signingEngine: any SigningEngine,
         installationService: (any InstallationService)?,
@@ -236,6 +247,7 @@ public final class DependencyContainer: ObservableObject {
         self.automationService = automationService
         self.databaseStack = databaseStack
         self.migrationRunner = migrationRunner
+        self.startupInitializer = startupInitializer
         self.certificateService = certificateService
         self.signingEngine = signingEngine
         self.installationService = installationService

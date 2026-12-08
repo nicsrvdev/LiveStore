@@ -32,6 +32,10 @@ public struct LiveStoreApp: App {
                 .environmentObject(container.appState)
                 .environmentObject(container.router)
                 .task {
+                    // 启动数据初始化（D-16，P1-3 + P1-4）：显性启动序列——先跑
+                    // 数据库版本步骤（记录版本账本），再建运行时目录；失败只记
+                    // 日志不阻塞启动，下次启动重试。必须在启动入口分支之前跑。
+                    await container.startupInitializer.run()
                     // 启动入口分支：上一次退出前记录的 `selected` Guest
                     // （经典单任务重启动路径）。无记录时静默跳过；失败时
                     // 错误可见地记进 `AppState.lastLaunchError`。
