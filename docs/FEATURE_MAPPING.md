@@ -221,7 +221,7 @@
 | Network/NetworkProvider.swift | NetworkProvider（identifier / connect / disconnect / healthCheck / execute）、DeviceRequest、DeviceResponse、NetworkStatus、NetworkError |
 | Network/LoopbackProvider.swift | LoopbackProvider（继承 NetworkProvider + loopbackEndpoint / overridePeerIP / excludedPeerIPs / isLoopbackReady / updateEndpoint）、LoopbackEndpoint（默认 10.7.0.1，可配置）、LoopbackProviderDescriptor |
 | Network/LoopbackProviderManager.swift | LoopbackProviderManager（registerProvider / switchProvider / hasRunningTasks，切换保留任务状态、不在任务执行中切断连接） |
-| Network/HealthCheck.swift | HealthCheckService（runHealthCheck / checkItem / evaluateOverallHealth）、HealthCheckItem（net / vpn / ipsec / ping / pairing + ddi / jit 展示项）、HealthCheckItemResult、HealthVerdict（green / red / orange / grey）、HealthCheckResult |
+| Network/HealthCheck.swift | HealthCheckService（runHealthCheck / checkItem / evaluateOverallHealth）、HealthCheckItem（net / vpn / ipsec / ping / pairing + ddi / jit 展示项）、HealthCheckItemResult、HealthBannerVerdict（green / red / orange / grey）、HealthCheckResult |
 
 ### Runtime/（4 个文件）
 
@@ -279,19 +279,19 @@
 - **文件数**：29 个 Swift 文件（Services 6 / Network 4 / Runtime 4 / Signing 2 / Automation 2 / Features 11）。
 - **大括号 / 圆括号平衡**：29 个文件全部平衡，无失衡。
 - **协议方法文档注释**：全部 152 个 `func` 声明均有文档注释（`///` 或块注释），无遗漏。
-- **“Loon”专属逻辑**：全文仅 1 处提及，在 `Network/LoopbackProvider.swift:59` 的注释中——“Loon 为当前实现，Phase 4 接入”，为任务允许的注释提及；无任何 Loon 专属逻辑进入接口或实现约定。
+- **回环工具专属逻辑**：无。接口与实现均不绑定任何特定回环工具（D-01）；Phase 4 已落地通用回环 Provider，端点从配置读取。
 - **“Native”网络 Provider**：无。全文 “Native” 出现 3 处，均为允许项：`Network/NetworkProvider.swift` 注释“不建 Native Provider”（禁令本身）；`Runtime/MultitaskService.swift` 注释说明 virtual / native 是 LCMultitaskMode 窗口模式、与网络无关，以及枚举 case `native`（窗口模式，与已取消的网络 Native 无关，已在注释中写明区分）。
 - **重复类型定义**：无。`RefreshResult` 只在 `Services/RefreshService.swift` 定义一次，`SigningService.refreshApplication` 只引用不重定义；`CertificateStatus` 只在 `Services/SigningService.swift` 定义一次，`CertificateService` 只引用。
-- **Core 类型重定义**：无。`AppError`、`UnifiedTask`、`TaskState`、`TaskStage`、`TaskManager`、`UnifiedLogger`、`Configuration`、`EventBus`、`DatabaseStack`、`MigrationRunner` 均只在文档注释 / 签名中引用，未重定义（Core 由另一 agent 负责编写，尚未落盘，故本次未做编译验证）。
+- **Core 类型重定义**：无。`AppError`、`UnifiedTask`、`TaskState`、`TaskStage`、`TaskManager`、`UnifiedLogger`、`Configuration`、`EventBus`、`DatabaseStack`、`MigrationRunner` 均只在文档注释 / 签名中引用，未重定义（Core 已落地并多次 CI 全绿）。
 - **completion 回调**：无。全部协议方法均为 async / async throws。
 - **模拟数据 / 静默成功**：无。无模拟数据；占位以全文件顶部“状态：Pending”标记，未使用 `fatalError("Not implemented — Phase N")`（协议无方法体，无需占位实现；Phase 2 实现方不得静默成功）。
 - **UI / App 类型引用**：无。Features 文件中 “View” 出现处均为“不含 SwiftUI View”的排除性注释与 FEATURE_INVENTORY 原功能名引用；无 `import SwiftUI`，无对 UI/ 或 App/ 类型的引用。
 - **Features 之间互相引用**：无。Store 协议只引用 Services / Network / Runtime / Signing / Automation 层的共享类型与 Core 约定类型名。
-- **未做**：未 commit、未设 remote、未 push；未修改 `~/workspace/LiveStore-rename`；未碰 App/、Core/、UI/、Tests/、Resources/ 目录。
+- **后续**：本表为 Phase 1 接口层记录；仓库已建（`nicsrvdev/LiveStore`）并多次推送，Core/App/UI/Tests 均已落地，各阶段状态见 `refactor/PROGRESS.md`。
 
 ## 阻塞问题
 
-1. **Core 尚未落盘，无法编译验证**：App/ 与 Core/（AppState、EventBus、TaskManager、AppError、UnifiedLogger、Configuration、DatabaseStack、MigrationRunner）由另一 agent 并行编写，截至本接口层完成时仍为空目录。本层只引用了约定类型名、未重定义；待 Core 落盘后需做一次全仓编译检查，核对 `RefreshResult` / `UnifiedTask` 等跨层类型的签名是否一致。
+1. ~~**Core 尚未落盘，无法编译验证**~~（已解决：Core/App 已落地，Phase 1 起 CI 多次全绿，跨层签名一致性已由编译验证）。
 2. **账号 / 团队 / 门户类服务协议待 Phase 2 补齐**：FEATURE_INVENTORY §1 中 Apple ID 登录、会话、团队、App ID、设备、Profile、App Group、Anisette 共 15 行暂由 `SigningCenterStore` 承载展示侧入口，尚未有对应的服务层协议（如 AccountService / DeveloperPortalService 候选）；Phase 2 接线时需补定义，不得把门户调用写进 Store。
 3. **§1 证书验证容差（存疑 D-1）**：FEATURE_INVENTORY 标注该功能存在性未证实；本层将其挂在 `SigningEngine.validateCertificate` 下，Phase 2 实现前需 srv 或原实现者指认具体位置，不得当作已确认功能实现。
 4. **§3 tvOS 配对网页上传与 §6 新闻流（D-4 / D-7）**：两行已在表中注明“不迁移”，Phase 2 不得按本表为其新建实现。
