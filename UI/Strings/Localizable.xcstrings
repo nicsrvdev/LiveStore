@@ -5233,54 +5233,6 @@
         }
       }
     },
-    "fan.empty.detail": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Guest apps will appear here once Container is connected."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "容器接线后，guest 应用将显示在这里。"
-          }
-        }
-      }
-    },
-    "fan.empty.title": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "No apps to switch to"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "暂无可切换的应用"
-          }
-        }
-      }
-    },
-    "fan.toggle.label": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Toggle quick switch"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "切换快速切换"
-          }
-        }
-      }
-    },
     "health.banner.action.body": {
       "localizations": {
         "en": {
