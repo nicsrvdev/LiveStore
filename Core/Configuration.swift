@@ -98,7 +98,6 @@ public final class Configuration: @unchecked Sendable {
         public static let lcCertificateUpdateDate = "LCCertificateUpdateDate"
 
         // MARK: - App Group suite：其他
-        public static let lcAppGroupID = "LCAppGroupID"
         public static let lcInstallURLHistory = "LCInstallURLHistory"
     }
 
@@ -447,10 +446,6 @@ public final class Configuration: @unchecked Sendable {
     // MARK: - 其他（App Group suite）
 
     /// 缓存的 App Group ID；换 App Group 时必须清除重探，不可照搬。
-    public var lcAppGroupID: String? {
-        get { appGroup.string(forKey: Keys.lcAppGroupID) }
-        set { appGroup.set(newValue, forKey: Keys.lcAppGroupID) }
-    }
 
     // MARK: - 私有读写辅助（带默认值的读取必须区分“未设置”与“显式设置”）
 
