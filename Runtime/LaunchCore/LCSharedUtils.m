@@ -150,11 +150,20 @@ NSString* FBSOpenApplicationOptionKeyPayloadURL = @"__PayloadURL";
 + (BOOL)launchToGuestAppWithClassicMode:(NSUInteger)classicMode {
     void (^completionHandler)(BOOL) = ^(BOOL success) {
         // syscall(SYS_ptrace, PT_DENY_ATTACH, 0, 0, 0);
+        // LiveStore: raw arm64 syscall (deny debugger attach before the
+        // process kills itself below). Base never compiles this file for
+        // the x86_64 simulator slice; the refactor CI does, where the
+        // arm64 asm does not assemble. On non-arm64 the deny-attach is
+        // skipped — the raise(SIGKILL) right after still kills the
+        // process, and this path never runs on the simulator anyway
+        // (it needs a TrollStore install with no certificate).
+#if defined(__arm64__) || defined(__aarch64__)
         __asm__ __volatile__ (
                               "mov x0, #31\n"
                               "mov x16, #26\n"
                               "svc #0x80"
                               );
+#endif
         raise(SIGKILL);
     };
     

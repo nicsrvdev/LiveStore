@@ -21,6 +21,12 @@
 static int (*orig_fcntl)(int fildes, int cmd, void *param) = 0;
 
 // Originated from _kernelrpc_mach_vm_protect_trap
+// LiveStore: arm64-only, and dead code — nothing in the repo calls
+// _builtin_vm_protect (the bypass uses libc mprotect). Base never
+// compiles this file for the x86_64 simulator slice, but the refactor
+// CI builds `generic/platform=iOS Simulator` (arm64 + x86_64), where
+// the raw `svc` asm does not assemble. Guard the definition by arch.
+#if defined(__arm64__) || defined(__aarch64__)
 ASM(
 .global _builtin_vm_protect \n
 _builtin_vm_protect:     \n
@@ -28,6 +34,7 @@ _builtin_vm_protect:     \n
     svc #0x80            \n
     ret
 );
+#endif
 
 static bool redirectFunction(char *name, void *patchAddr, void *target) {
     kern_return_t kr = litehook_hook_function(patchAddr, target);
