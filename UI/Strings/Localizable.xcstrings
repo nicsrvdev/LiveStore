@@ -33,22 +33,6 @@
         }
       }
     },
-    "about.credits.developer": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Developer"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "开发者"
-          }
-        }
-      }
-    },
     "about.credits.license": {
       "localizations": {
         "en": {
@@ -61,6 +45,86 @@
           "stringUnit": {
             "state": "translated",
             "value": "许可证"
+          }
+        }
+      }
+    },
+    "about.credits.livecontainer": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "LiveContainer and its author"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "LiveContainer 及其作者"
+          }
+        }
+      }
+    },
+    "about.credits.livecontainer.detail": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Container runtime and guest launching"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "容器运行与访客启动"
+          }
+        }
+      }
+    },
+    "about.credits.sidestore": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The SideStore team"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "SideStore 团队"
+          }
+        }
+      }
+    },
+    "about.credits.sidestore.detail": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Signing, installation, and refreshing"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "签名、安装与刷新"
+          }
+        }
+      }
+    },
+    "about.disclaimer": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A personal-use project, unaffiliated with the original LiveContainer and SideStore projects or their authors. Please do not file issues with the original authors about this project."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "个人自用项目，与 LiveContainer、SideStore 原项目及其作者无关。请不要因为本项目去原作者处提 Issue。"
           }
         }
       }

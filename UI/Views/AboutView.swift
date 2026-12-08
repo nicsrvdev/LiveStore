@@ -5,9 +5,11 @@ import SwiftUI
 // 原型：SCREEN_INVENTORY Screen 5（about）。
 // 结构：圆形返回按钮（回设置）+ 标题「关于」；居中头（92pt 真实
 // App 图标 + 应用名「LiveStore」+ Bundle 派生版本）；
-// 「致谢」分组（开发者 / 资源设计器 / 许可证三行键值，许可证行
-// 点按打开许可证全文）；「项目」分组（Bundle ID 行 + GitHub
-// 蓝色链接行，外链）。
+// 「致谢」分组（LiveContainer 及其作者 / SideStore 团队 /
+// 资源设计器 Chris (LitRitt) / 许可证，许可证行点按打开全文）；
+// 致谢下方个人自用声明脚注（与原项目及原作者无关，勿去原作者处
+// 提 Issue，与 README 口径一致）；「项目」分组（Bundle ID 行 +
+// GitHub 蓝色链接行，外链）。
 // 导航（NAVIGATION_MAP #24/#28）：设置 → 关于；返回 → 设置
 //（真实导航栈回退，不写死目标）。
 // 许可证全文为仓内 LICENSE（AGPL-3.0，源自 base LiveStore-rename），
@@ -35,25 +37,36 @@ struct AboutView: View {
                 AppSectionTitle(LS("about.section.credits"))
                 AppGroupCard {
                     AppListRow(
-                        title: LS("about.credits.developer"),
-                        style: .keyValue,
-                        trailing: .value("SideStore Team"),
+                        title: LS("about.credits.livecontainer"),
+                        subtitle: LS("about.credits.livecontainer.detail"),
+                        style: .textOnly,
+                        trailing: .none,
                         showsDivider: true
                     )
                     AppListRow(
-                        title: LS("about.credits.designer"),
-                        style: .keyValue,
-                        trailing: .value("Chris (LitRitt)"),
+                        title: LS("about.credits.sidestore"),
+                        subtitle: LS("about.credits.sidestore.detail"),
+                        style: .textOnly,
+                        trailing: .none,
+                        showsDivider: true
+                    )
+                    AppListRow(
+                        title: "Chris (LitRitt)",
+                        subtitle: LS("about.credits.designer"),
+                        style: .textOnly,
+                        trailing: .none,
                         showsDivider: true
                     )
                     AppListRow(
                         title: LS("about.credits.license"),
-                        style: .keyValue,
-                        trailing: .value("AGPL-3.0")
+                        subtitle: "AGPL-3.0",
+                        style: .plain,
+                        trailing: .chevron
                     ) {
                         showLicense = true
                     }
                 }
+                AppFootnote(LS("about.disclaimer"))
                 AppSectionTitle(LS("about.section.project"))
                 AppGroupCard {
                     AppListRow(
