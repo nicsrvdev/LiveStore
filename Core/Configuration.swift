@@ -138,6 +138,11 @@ public final class Configuration: @unchecked Sendable {
         set { standard.set(newValue, forKey: Keys.remoteServerIp) }
     }
 
+    /// WireGuard 后端描述（P2-4，Phase 4）：这四个键只是“可选后端”的
+    /// 描述，不参与回环端点推导——回环端点只由 `remoteServerIp` /
+    /// `tunnelOverridePeerIp` 决定（见 Network 层的回环 Provider）；
+    /// `enableEMPforWireguard` 默认 false，不默认开启。回环只走
+    /// minimuxer，不走 WireGuard 隧道本身。
     public var wireGuardServerHost: String {
         get { string(Keys.wireGuardServerHost, in: standard, default: "127.0.0.1") }
         set { standard.set(newValue, forKey: Keys.wireGuardServerHost) }
