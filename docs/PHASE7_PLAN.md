@@ -207,3 +207,40 @@ fork 不受影响）。探活修补（被拒绝≠就绪 + 端口重新发现 + 
 登录/2FA 真机流程、配对注入、锁屏四步、蜂窝转跳刷新（Silent/override 直刷已按 srv 2026-12-08 决定取消）、原生窗口多场景、
 扇形手感、Widget 数据刷新、Legacy intent 快捷指令触发——全部 Implemented 后仍
 0 Verified，真机验收 Phase 8。
+
+## 执行记录：批次 1/2/3 与 D-20 并行方式（2026-12-09 补记）
+
+Wave 1–6 主线落地后，后续工作改按**批次并行**推进（D-20）：协调者派多个工人
+子代理并行，各自在独立 worktree/分支、只改分配文件、本地提交（nicsrvdev、
+英文信息），工人不派子代理、不推送；协调者串行合并（按序 rebase/cherry-pick、
+全量 validate.py、解冲突、每批一次推送、CI 绿才进下一批，不在红 main 上叠推）。
+共享文件（pbxproj、Localizable.xcstrings、DI 接线、validate.py）单人负责或在
+串行合并步编辑；无法无重叠拆分的工作显式排队。
+
+- **批次 1**：源服务（SourceManager 官方种子/更新/安装交接）、原生窗口宿主
+  （MultitaskAppWindow + appView WindowGroup）、Legacy intent（2 个
+  intentdefinition + handler）、i18n 首切片、设置真绑定收尾；合并提交含
+  DI/window group/legacy/strings 接线。
+- **批次 2**：Widget 扩展 target（LiveStoreWidget + 数据发布侧
+  WidgetDataPublisher，启动/刷新/安装发布 widget_data.json）、i18n 全切片
+  （Services/Runtime/Automation/Network/Signing/Features/Core/App 逐层
+  LocalizedText 化 + 硬编码中文防回潮）、IPA 验收扩 widget appex 与
+  entitlements 校验。
+- **批次 3**：文档收尾（FEATURE_MAPPING 190 行逐行对代码核对、本文补记、
+  UI_SKELETON 历史提及修正）及各工人分配的收尾项；状态口径不变——
+  Implemented 不等于 Verified，0 Verified 直到 Phase 8 真机。
+
+### Linux CI
+
+脚本/文档类改动走 Linux-only validation workflow（批次 2 落地）：在 Linux
+runner 上跑 validate.py 等静态校验，不占 macOS 构建队列；Swift 编译与 IPA
+归档仍走 macOS workflow。改 scripts/ 或纯文档时先过 Linux 校验，合并推送后
+仍以 macOS CI 全绿为准进下一批。
+
+### 失败重试规则（srv 2026-12-09）
+
+失败后继续重试，但**禁止原样重提同一任务/同一修复**：每次重试必须带新信息
+（认证日志的精确错误行、根因定位、同类问题批量扫描）。同一方向连败两次先停
+下来诊断根因；第三次失败停工，向 srv 报告阻塞与选项，不无限循环。队列超时
+类 CI 取消仍自动重跑（基础设施问题，非任务失败）。工人派发同理：失败任务
+不得原样重派。

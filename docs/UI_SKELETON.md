@@ -8,6 +8,16 @@
 > 本 agent 只负责 `UI/` 与本文档；未引用 `App/` 或 `Features/` 的类型；
 > 未 commit、未设 remote、未 push。
 
+> **2026-12-09 现状修正（批次 3 P11）**：本文是 Phase 1 骨架的历史记录，
+> 以下提及已过时——`AppRootView.swift` 已删除（Wave 2 删死代码），当前根视图
+> 是 `App/ContentRootView.swift`（单页壳 + NavigationStack，DI 注入各
+> ViewModel）；`AppFanSwitch` 占位已删除（真实扇形在多任务 Dock 内，
+> `Runtime/MultitaskSupport/LCFanQuickSwitch.swift`）；Views 已扩至
+> AccountSignInView / SourceDetailView / SettingsSubpages /
+> InstallTargetChoiceView / LoopbackConfigView 等，设置 15 分类、子页与
+> 真绑定见 `docs/PHASE7_PLAN.md` 与 `docs/FEATURE_MAPPING.md`。下文
+> AppRootView/AppFanSwitch 提及均为 Phase 1 当时状态，保留作历史对照。
+
 ## 1. UI 结构
 
 ```
@@ -26,7 +36,7 @@ UI/
 │   ├── AppStepCard.swift         # 4 种流程静态步骤表，无 chip
 │   ├── AppDownloadLine.swift
 │   ├── AppDownloadCircle.swift
-│   ├── AppFanSwitch.swift        # 点按开关外观；三段式手势留 Phase 3
+│   ├── AppFanSwitch.swift        # [已删除 Wave 3] 点按占位；真实扇形在多任务 Dock 内
 │   ├── AppSearchBar.swift
 │   ├── AppToggle.swift           # 开态原型绿 #34c759，待确认
 │   ├── AppSegmentedControl.swift
@@ -49,7 +59,7 @@ UI/
 │   ├── AppErrorView.swift        # 统一错误态（非原型设计）
 │   └── AppSheet.swift            # AppAlert / confirmationDialog / sheet 统一包装（非原型设计）
 ├── Views/                 # 10 个文件：AppRootView + 9 屏 + 动态详情屏
-│   ├── AppRootView.swift         # NavigationStack 根，初始 HomeView
+│   ├── AppRootView.swift         # [已删除 Wave 2] 当时 NavigationStack 根；现为 App/ContentRootView.swift
 │   ├── HomeView.swift            # Screen 1 首页（本地 HomeViewModel）
 │   ├── MyAppsView.swift          # Screen 2 我的应用（本地 MyAppsViewModel）
 │   ├── SettingsView.swift        # Screen 3 设置
@@ -111,7 +121,7 @@ UI/
 
 ## 3. 导航结构 — 与 NAVIGATION_MAP 33 条跳转的对应
 
-根：`AppRootView`（`NavigationStack`，初始 `HomeView`）。
+根（Phase 1 当时）：`AppRootView`（`NavigationStack`，初始 `HomeView`）；现为 `App/ContentRootView.swift`。
 返回一律按真实导航栈（各内页返回按钮只做 `dismiss()`），
 不照搬原型写死的返回目标（原型简化，见 NAVIGATION_MAP §5）。
 因此健康屏从技术页进入时返回技术页（原型写死回首页，已纠正），
@@ -207,7 +217,7 @@ Install / History + 账户子页（`CategoryDetailKind.account`，第 10 逻辑�
 - 无实际作用的按钮：原型死端行已全部处理（见 §5 与各 View 注释）；
   禁用按钮均配门控说明。
 - 每个占位可见地标注 Pending，无静默空白。
-  例外：`AppRootView` 是纯导航壳，无业务数据区，故无 `AppEmptyState` 占位，
+  例外（Phase 1 当时）：`AppRootView` 是纯导航壳，无业务数据区，故无 `AppEmptyState` 占位，
   其文件头注释已说明并含 Pending 字样。
 
 ## 7. 自查结果（2026-12-07 22:57 后，Phase 1 交付前运行）
