@@ -1,4 +1,11 @@
 #import <UIKit/UIKit.h>
+// -_viewDelegate has a single declaration source in
+// MultitaskSupport/UIView+ViewDelegate.h. Import it only where the
+// target header search paths expose it (the app target); targets
+// without that search path do not use the private selector.
+#if __has_include("UIView+ViewDelegate.h")
+#import "UIView+ViewDelegate.h"
+#endif
 
 @interface UIImage(private)
 - (UIImage *)_imageWithSize:(CGSize)size;
@@ -120,7 +127,6 @@ extern NSString* FBSOpenApplicationOptionKeyPayloadURL;
 @end
 
 @interface UIView(private)
-- (UIViewController *)_viewDelegate;
 - (void)setSafeAreaInsets:(UIEdgeInsets)safeAreaInsets;
 @end
 

@@ -1000,6 +1000,38 @@ except Exception as _e:  # noqa: BLE001
 check("workspace Package.resolved 锁定当前解析版本",
       _resolved_ok, _resolved_detail)
 
+# 编译上下文审计：LaunchCore 与 TweakLoader 各有一份同名私有头。
+# 双份本身是 target 隔离需要，但内容漂移会让同一声明在不同 target
+# 变成不同接口；四对头必须逐字节一致。-_viewDelegate 只允许一个
+# 声明来源（MultitaskSupport/UIView+ViewDelegate.h），UIKitPrivate
+# 两份副本不得再重复声明。
+_duplicate_header_pairs = (
+    "FoundationPrivate.h",
+    "UIKitPrivate.h",
+    "utils.h",
+    "LCSharedUtils.h",
+)
+_header_hash_bad = []
+for _name in _duplicate_header_pairs:
+    _launch = ROOT / "Runtime/LaunchCore" / _name
+    _tweak = ROOT / "Runtime/TweakLoader" / _name
+    if not _launch.is_file() or not _tweak.is_file() or \
+            hashlib.sha256(_launch.read_bytes()).digest() != \
+            hashlib.sha256(_tweak.read_bytes()).digest():
+        _header_hash_bad.append(_name)
+check("四对同名私有头哈希一致", not _header_hash_bad,
+      f"不一致：{_header_hash_bad}")
+
+_view_delegate_decls = []
+for _p in sorted(q for q in ROOT.rglob("*.h") if _own_source(q)):
+    for _i, _line in enumerate(_p.read_text().splitlines(), 1):
+        if re.match(r"\s*-\s*\(UIViewController \*\)_viewDelegate;", _line):
+            _view_delegate_decls.append(f"{_p.relative_to(ROOT)}:{_i}")
+check("-_viewDelegate 只有一个声明来源",
+      _view_delegate_decls ==
+      ["Runtime/MultitaskSupport/UIView+ViewDelegate.h:13"],
+      f"声明={_view_delegate_decls}")
+
 # ---------------------------------------------------------------- 总结
 print(f"\n{len(PASS)} 通过，{len(FAIL)} 失败"
       + (f"，{len(SKIP)} 跳过" if SKIP else ""))
