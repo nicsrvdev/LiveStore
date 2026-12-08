@@ -45,10 +45,19 @@ final class HealthCheckTests: XCTestCase {
 
     private func startLocalListener() async throws -> (port: Int, cancel: () -> Void) {
         let listener = try NWListener(using: .tcp, on: 0)
+        // NWListener 必须在 start 前设置 newConnectionHandler，否则进不了 ready
+        //（run 48022422229 三个监听测试因此等满 2 秒抛错）。
+        listener.newConnectionHandler = { connection in
+            connection.cancel()
+        }
         listener.start(queue: .global())
         for _ in 0..<100 {
             if listener.state == .ready, let port = listener.port {
                 return (Int(port.rawValue), { listener.cancel() })
+            }
+            if case .failed(let error) = listener.state {
+                listener.cancel()
+                throw AppError.network(reason: "测试监听失败：\(error)")
             }
             try await Task.sleep(nanoseconds: 20_000_000)
         }
