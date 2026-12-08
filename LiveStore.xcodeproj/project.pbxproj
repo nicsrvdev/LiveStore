@@ -90,21 +90,21 @@
 		7E17DA24DD31FF1818F3CE52 /* Exceptions for PBXNativeTarget "LiveProcess" */ = {
 			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
 			membershipExceptions = (
-				LaunchCore/LCBootstrap.m
-				LaunchCore/LCMachOUtils.m
-				LaunchCore/LCSharedUtils.m
-				LaunchCore/dyld_bypass_validation.m
-				LaunchCore/utils.m
-				LaunchCore/Tweaks/Dyld.m
-				"LaunchCore/Tweaks/NSFileManager+GuestHooks.m"
-				LaunchCore/Tweaks/NSUserDefaults.m
-				LaunchCore/Tweaks/SecItem.m
-				LaunchCore/Tweaks/Dead10ccFix.m
-				LaunchCore/Tweaks/IDFV.m
-				"LaunchCore/Tweaks/NSBundle+FixCydiaSubstrate.m"
-				"LaunchCore/Tweaks/NSURLSessionConfiguration+GuestHooks.m"
-				LaunchCore/Tweaks/mach_excServer.c
-				"LaunchCore/LivePlugInSupport/NSExtension+GuestHooks.m"
+				LaunchCore/LCBootstrap.m,
+				LaunchCore/LCMachOUtils.m,
+				LaunchCore/LCSharedUtils.m,
+				LaunchCore/dyld_bypass_validation.m,
+				LaunchCore/utils.m,
+				LaunchCore/Tweaks/Dyld.m,
+				"LaunchCore/Tweaks/NSFileManager+GuestHooks.m",
+				LaunchCore/Tweaks/NSUserDefaults.m,
+				LaunchCore/Tweaks/SecItem.m,
+				LaunchCore/Tweaks/Dead10ccFix.m,
+				LaunchCore/Tweaks/IDFV.m,
+				"LaunchCore/Tweaks/NSBundle+FixCydiaSubstrate.m",
+				"LaunchCore/Tweaks/NSURLSessionConfiguration+GuestHooks.m",
+				LaunchCore/Tweaks/mach_excServer.c,
+				"LaunchCore/LivePlugInSupport/NSExtension+GuestHooks.m",
 				LaunchCore/LivePlugInSupport/LivePlugInServer.m,
 			);
 			target = 450A31A211271B079D98CDDF /* LiveProcess */;

@@ -463,6 +463,23 @@ for d in ("App", "Automation", "Core", "Features", "Network", "Resources",
                     pbx, re.DOTALL) is not None)
 check("pbxproj 同步组均挂到 LiveStore target",
       pbx.count("fileSystemSynchronizedGroups") >= 2)
+# 回归（L2 run 48001171811）：membershipExceptions 列表里漏逗号时
+# pbxproj 整体无法解析（xcodebuild "Unable to read project"），而
+# ID 唯一/悬空引用检查查不出来。逐块检查每个条目行都以逗号结尾。
+_bad_exc = []
+_in_exc = False
+for _ln in lines:
+    _s = _ln.strip()
+    if _s.startswith("membershipExceptions = ("):
+        _in_exc = True
+        continue
+    if _in_exc:
+        if _s.startswith(");"):
+            _in_exc = False
+        elif _s and not _s.endswith(","):
+            _bad_exc.append(_s)
+check("pbxproj membershipExceptions 条目均以逗号结尾", not _bad_exc,
+      f"漏逗号：{_bad_exc[:3]}")
 
 # ---------------------------------------------------------------- 预编译二进制校验（S16）
 # CydiaSubstrate.framework 是 base Resources/Frameworks 里唯一的预编译
