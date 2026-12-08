@@ -189,16 +189,16 @@ public final class LiveStoreAutomationService: AutomationService, @unchecked Sen
             _ = try await refreshAllApps()
         case .refreshSelected:
             guard let bundleID, !bundleID.isEmpty else {
-                throw AppError.validation(reason: "刷新指定应用需要提供 Bundle ID，当前动作未携带。")
+                throw AppError.validation(reason: LocalizedText.string("automation.error.refreshAppMissingBundleID"))
             }
             _ = try await refreshSingleApp(bundleID: bundleID)
         case .refreshMain:
             let mainBundleID = Bundle.main.bundleIdentifier ?? "com.livestore.app"
             _ = try await refreshSingleApp(bundleID: mainBundleID)
         case .installIPA:
-            throw AppError.validation(reason: "安装 IPA 需要提供 IPA 文件：快捷指令动作未携带安装来源，请改用深链（install?url=）或在应用内选择文件安装。")
+            throw AppError.validation(reason: LocalizedText.string("automation.error.installIPAMissingFile"))
         case .downloadIPA:
-            throw AppError.validation(reason: "下载 IPA 需要提供下载链接：快捷指令动作未携带安装来源，请改用深链（install?url=）或在应用内输入链接安装。")
+            throw AppError.validation(reason: LocalizedText.string("automation.error.downloadIPAMissingURL"))
         case .getRefreshStatus:
             try await queryRefreshStatus(bundleID: bundleID)
         case .getNetworkStatus:
@@ -207,7 +207,7 @@ public final class LiveStoreAutomationService: AutomationService, @unchecked Sen
             try await queryCertificateStatus()
         case .cancelTask:
             guard let bundleID, !bundleID.isEmpty else {
-                throw AppError.validation(reason: "取消任务需要提供 Bundle ID，当前动作未携带。")
+                throw AppError.validation(reason: LocalizedText.string("automation.error.cancelTaskMissingBundleID"))
             }
             try await cancelRefresh(bundleID: bundleID)
         }
@@ -227,7 +227,7 @@ public final class LiveStoreAutomationService: AutomationService, @unchecked Sen
     /// 已有未结束会话时返回现有纸条，不重复点火。协调员未接线时抛错。
     public func beginCellularRenewal() async throws -> CellularRenewalStep {
         guard let workflowCoordinator else {
-            throw AppError.runtime(reason: "蜂窝续签工作流尚未接线。")
+            throw AppError.runtime(reason: LocalizedText.string("automation.error.cellularWorkflowNotWired"))
         }
         await setRefreshState(.running)
         return workflowCoordinator.begin()
@@ -237,7 +237,7 @@ public final class LiveStoreAutomationService: AutomationService, @unchecked Sen
     /// 开关点或管线结束，返回新纸条。未知会话返回 finished 拒绝纸条。
     public func continueCellularRenewal(continuation: String) async throws -> CellularRenewalStep {
         guard let workflowCoordinator else {
-            throw AppError.runtime(reason: "蜂窝续签工作流尚未接线。")
+            throw AppError.runtime(reason: LocalizedText.string("automation.error.cellularWorkflowNotWired"))
         }
         let step = await workflowCoordinator.continueSession(continuation: continuation)
         if step.finished {
@@ -429,7 +429,7 @@ public final class LiveStoreAutomationService: AutomationService, @unchecked Sen
     /// 刷新全部应用，并把结果写回全局状态。
     private func refreshAllApps() async throws -> RefreshAllResult {
         guard let refreshService else {
-            throw AppError.runtime(reason: "刷新服务尚未接线，无法刷新应用。")
+            throw AppError.runtime(reason: LocalizedText.string("automation.error.refreshServiceNotWiredForRefresh"))
         }
         await setRefreshState(.running)
         do {
@@ -445,7 +445,7 @@ public final class LiveStoreAutomationService: AutomationService, @unchecked Sen
     /// 刷新单个应用，并把结果写回全局状态。
     private func refreshSingleApp(bundleID: String) async throws -> RefreshResult {
         guard let refreshService else {
-            throw AppError.runtime(reason: "刷新服务尚未接线，无法刷新应用。")
+            throw AppError.runtime(reason: LocalizedText.string("automation.error.refreshServiceNotWiredForRefresh"))
         }
         await setRefreshState(.running)
         do {
@@ -453,7 +453,7 @@ public final class LiveStoreAutomationService: AutomationService, @unchecked Sen
             if result.isSuccess {
                 await noteRefreshCompletion(.success(RefreshAllResult(results: [result], finishedAt: result.finishedAt)))
             } else {
-                await noteRefreshCompletion(.failure(AppError.runtime(reason: result.errorDescription ?? "刷新失败。")))
+                await noteRefreshCompletion(.failure(AppError.runtime(reason: result.errorDescription ?? LocalizedText.string("refresh.error.failed"))))
             }
             return result
         } catch {
@@ -465,14 +465,14 @@ public final class LiveStoreAutomationService: AutomationService, @unchecked Sen
     /// 取消一个应用的刷新任务。
     private func cancelRefresh(bundleID: String) async throws {
         guard let refreshService else {
-            throw AppError.runtime(reason: "刷新服务尚未接线，无法取消任务。")
+            throw AppError.runtime(reason: LocalizedText.string("automation.error.refreshServiceNotWiredForCancel"))
         }
         do {
             try await refreshService.cancelRefresh(bundleID: bundleID)
         } catch let error as AppError {
             throw error
         } catch {
-            throw AppError.runtime(reason: "取消任务失败：\(error.localizedDescription)")
+            throw AppError.runtime(reason: LocalizedText.string("automation.error.cancelTaskFailed", error.localizedDescription))
         }
     }
 
@@ -480,10 +480,10 @@ public final class LiveStoreAutomationService: AutomationService, @unchecked Sen
     /// 其他状态视为正常，不抛错（本协议的动作无返回值）。
     private func queryRefreshStatus(bundleID: String?) async throws {
         guard let bundleID, !bundleID.isEmpty else {
-            throw AppError.validation(reason: "查询刷新状态需要提供 Bundle ID，当前动作未携带。")
+            throw AppError.validation(reason: LocalizedText.string("automation.error.refreshStatusMissingBundleID"))
         }
         guard let refreshService else {
-            throw AppError.runtime(reason: "刷新服务尚未接线，无法查询刷新状态。")
+            throw AppError.runtime(reason: LocalizedText.string("automation.error.refreshServiceNotWiredForStatus"))
         }
         let task: UnifiedTask?
         do {
@@ -491,7 +491,7 @@ public final class LiveStoreAutomationService: AutomationService, @unchecked Sen
         } catch let error as AppError {
             throw error
         } catch {
-            throw AppError.runtime(reason: "查询刷新状态失败：\(error.localizedDescription)")
+            throw AppError.runtime(reason: LocalizedText.string("automation.error.refreshStatusQueryFailed", error.localizedDescription))
         }
         guard let task else { return }
         if task.status == .failed {
@@ -499,7 +499,7 @@ public final class LiveStoreAutomationService: AutomationService, @unchecked Sen
             if case .failure(let failureMessage) = task.result {
                 message = failureMessage
             } else {
-                message = "刷新失败（\(task.errorCode ?? "未知错误")）。"
+                message = LocalizedText.string("automation.error.refreshFailedWithCode", task.errorCode ?? LocalizedText.string("automation.error.unknownError"))
             }
             throw AppError.runtime(reason: message)
         }
@@ -508,11 +508,11 @@ public final class LiveStoreAutomationService: AutomationService, @unchecked Sen
     /// 查询网络状态：已连接时直接返回；其他状态抛错（本协议的动作无返回值）。
     private func queryNetworkStatus() async throws {
         guard let networkProvider else {
-            throw AppError.network(reason: "网络服务尚未接线，无法查询网络状态。")
+            throw AppError.network(reason: LocalizedText.string("automation.error.networkServiceNotWired"))
         }
         let status = await networkProvider.healthCheck()
         guard status == .connected else {
-            throw AppError.network(reason: "设备网络未连接（当前状态：\(status.rawValue)）。")
+            throw AppError.network(reason: LocalizedText.string("automation.error.networkNotConnected", status.rawValue))
         }
     }
 
@@ -520,7 +520,7 @@ public final class LiveStoreAutomationService: AutomationService, @unchecked Sen
     ///（本协议的动作无返回值）。
     private func queryCertificateStatus() async throws {
         guard let certificateService else {
-            throw AppError.signing(reason: "证书服务尚未接线，无法查询证书状态。")
+            throw AppError.signing(reason: LocalizedText.string("automation.error.certificateServiceNotWired"))
         }
         let certificates: [CertificateRecord]
         do {
@@ -528,10 +528,10 @@ public final class LiveStoreAutomationService: AutomationService, @unchecked Sen
         } catch let error as AppError {
             throw error
         } catch {
-            throw AppError.signing(reason: "无法列出证书：\(error.localizedDescription)")
+            throw AppError.signing(reason: LocalizedText.string("automation.error.listCertificatesFailed", error.localizedDescription))
         }
         guard let active = certificates.first(where: { $0.isActive }) else {
-            throw AppError.signing(reason: "没有活动证书，请先导入证书。")
+            throw AppError.signing(reason: LocalizedText.string("cert.error.noActive"))
         }
         let status: CertificateStatus
         do {
@@ -539,10 +539,10 @@ public final class LiveStoreAutomationService: AutomationService, @unchecked Sen
         } catch let error as AppError {
             throw error
         } catch {
-            throw AppError.signing(reason: "无法查询活动证书状态：\(error.localizedDescription)")
+            throw AppError.signing(reason: LocalizedText.string("automation.error.certificateStatusQueryFailed", error.localizedDescription))
         }
         guard status.isValid else {
-            throw AppError.signing(reason: status.reason ?? "活动证书不可用。")
+            throw AppError.signing(reason: status.reason ?? LocalizedText.string("automation.error.activeCertificateUnavailable"))
         }
     }
 

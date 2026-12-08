@@ -131,7 +131,7 @@ public final class AutoRenewService: @unchecked Sendable {
             }
             configuration.lcAutoRefreshLastAttempt = now()
             let reason = summary.results.first(where: { !$0.isSuccess })?.errorDescription
-                ?? "刷新失败"
+                ?? LocalizedText.string("refresh.error.failed")
             logger.warning("自动续签失败：\(reason)", category: .automation)
             return .failed(reason)
         } catch {

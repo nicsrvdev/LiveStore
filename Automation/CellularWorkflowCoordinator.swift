@@ -160,7 +160,7 @@ public final class CellularWorkflowCoordinator: @unchecked Sendable {
                 orphaned.awaitingConfirmation = false
                 orphaned.desiredCellularEnabled = true
                 orphaned.stage = "interrupted"
-                orphaned.resultSummary = "会话已中断（应用进程退出）"
+                orphaned.resultSummary = LocalizedText.string("automation.summary.sessionInterrupted")
                 orphaned.updatedAt = Date()
                 session = orphaned
                 persistLocked()
@@ -237,7 +237,7 @@ public final class CellularWorkflowCoordinator: @unchecked Sendable {
             current.awaitingConfirmation = false
             current.desiredCellularEnabled = true
             current.stage = "interrupted"
-            current.resultSummary = "会话已中断（应用进程退出）"
+            current.resultSummary = LocalizedText.string("automation.summary.sessionInterrupted")
             current.updatedAt = Date()
             session = current
             persistLocked()
@@ -388,7 +388,7 @@ public final class CellularWorkflowCoordinator: @unchecked Sendable {
             guard let handler else {
                 self.markFinished(
                     continuation: continuation,
-                    summary: "续签启动失败：刷新服务尚未接线",
+                    summary: LocalizedText.string("automation.summary.renewalStartFailedRefreshNotWired"),
                     succeeded: false
                 )
                 return
@@ -398,20 +398,20 @@ public final class CellularWorkflowCoordinator: @unchecked Sendable {
                 if summary.results.isEmpty {
                     self.markFinished(
                         continuation: continuation,
-                        summary: "没有可刷新的应用",
+                        summary: LocalizedText.string("automation.summary.noAppsToRefresh"),
                         succeeded: true
                     )
                 } else {
                     self.markFinished(
                         continuation: continuation,
-                        summary: "成功 \(summary.successCount) 个，失败 \(summary.failureCount) 个",
+                        summary: LocalizedText.string("automation.summary.successFailureCounts", summary.successCount, summary.failureCount),
                         succeeded: summary.failureCount == 0
                     )
                 }
             } catch {
                 self.markFinished(
                     continuation: continuation,
-                    summary: "续签启动失败：\(error.localizedDescription)",
+                    summary: LocalizedText.string("automation.summary.renewalStartFailed", error.localizedDescription),
                     succeeded: false
                 )
             }

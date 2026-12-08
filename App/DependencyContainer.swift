@@ -438,7 +438,7 @@ public final class DependencyContainer: ObservableObject {
             refreshAll: LegacyRefreshAllIntentHandler(
                 refreshAll: {
                     guard let refreshService else {
-                        throw AppError.runtime(reason: "刷新服务尚未接线。")
+                        throw AppError.runtime(reason: LocalizedText.string("automation.error.refreshServiceNotWired"))
                     }
                     let environment = await cellularToggleManager
                         .environment()
@@ -454,7 +454,7 @@ public final class DependencyContainer: ObservableObject {
             viewApp: LegacyViewAppIntentHandler(
                 installedApps: {
                     guard let databaseStack else {
-                        throw AppError.runtime(reason: "数据库尚未接线。")
+                        throw AppError.runtime(reason: LocalizedText.string("automation.error.databaseNotWired"))
                     }
                     return try await databaseStack.allInstalledApps()
                         .map {

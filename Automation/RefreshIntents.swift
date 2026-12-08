@@ -50,14 +50,14 @@ public enum AutomationIntentServices {
 
     static func requireRefreshService() throws -> any RefreshService {
         guard let refreshService else {
-            throw AppError.runtime(reason: "刷新服务尚未接线。")
+            throw AppError.runtime(reason: LocalizedText.string("automation.error.refreshServiceNotWired"))
         }
         return refreshService
     }
 
     static func requireCoordinator() throws -> CellularWorkflowCoordinator {
         guard let coordinator else {
-            throw AppError.runtime(reason: "蜂窝续签工作流尚未接线。")
+            throw AppError.runtime(reason: LocalizedText.string("automation.error.cellularWorkflowNotWired"))
         }
         return coordinator
     }
@@ -128,9 +128,9 @@ public struct RefreshAllAppsIntent: AppIntent {
         let summary = try await service.refreshAll(method: method)
         if summary.failureCount > 0 {
             let reason = summary.results.first(where: { !$0.isSuccess })?.errorDescription
-                ?? "刷新失败"
+                ?? LocalizedText.string("refresh.error.failed")
             throw AppError.runtime(
-                reason: "续签未全部完成（成功 \(summary.successCount)，失败 \(summary.failureCount)）：\(reason)"
+                reason: LocalizedText.string("intent.error.renewalIncomplete", summary.successCount, summary.failureCount, reason)
             )
         }
         return .result(value: summary.successCount)
@@ -154,7 +154,7 @@ public struct RefreshAppIntent: AppIntent {
             ? .intentWiFi : .intentCellular
         let result = try await service.refresh(bundleID: bundleID, method: method)
         if !result.isSuccess {
-            throw AppError.runtime(reason: result.errorDescription ?? "刷新失败")
+            throw AppError.runtime(reason: result.errorDescription ?? LocalizedText.string("refresh.error.failed"))
         }
         return .result(value: true)
     }
@@ -172,9 +172,9 @@ public struct BeginWiFiRenewalIntent: AppIntent {
         let summary = try await service.refreshAll(method: .intentWiFi)
         if summary.failureCount > 0 {
             let reason = summary.results.first(where: { !$0.isSuccess })?.errorDescription
-                ?? "刷新失败"
+                ?? LocalizedText.string("refresh.error.failed")
             throw AppError.runtime(
-                reason: "WiFi续签未全部完成（成功 \(summary.successCount)，失败 \(summary.failureCount)）：\(reason)"
+                reason: LocalizedText.string("intent.error.wifiRenewalIncomplete", summary.successCount, summary.failureCount, reason)
             )
         }
         return .result(value: summary.successCount)
@@ -243,7 +243,7 @@ public struct InstallIPAIntent: AppIntent {
 
     public func perform() async throws -> some IntentResult & ReturnsValue<String> {
         guard let installationService = AutomationIntentServices.installationService else {
-            throw AppError.runtime(reason: "安装服务尚未接线。")
+            throw AppError.runtime(reason: LocalizedText.string("automation.error.installationServiceNotWired"))
         }
         let temporaryURL = FileManager.default.temporaryDirectory
             .appendingPathComponent("intent-install-\(UUID().uuidString).ipa")

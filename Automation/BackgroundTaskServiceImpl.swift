@@ -108,7 +108,7 @@ public final class BackgroundTaskServiceImpl: BackgroundTaskService, @unchecked 
             }
         }
         guard identifier != .invalid else {
-            throw AppError.runtime(reason: "无法开始扩展后台任务：\(taskIdentifier)")
+            throw AppError.runtime(reason: LocalizedText.string("automation.error.extendedBackgroundTaskStartFailed", taskIdentifier))
         }
         lock.withLock { extendedTasks[taskIdentifier] = identifier }
     }
