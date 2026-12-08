@@ -44,11 +44,19 @@ jobs:
       - name: Show Xcode version
         run: xcodebuild -version
       - name: Build
+        # Same destination as Test (arm64 simulator only). NOT
+        # generic/platform=iOS Simulator: that builds the x86_64 slice
+        # too, and the vendored launch core is arm64-device code —
+        # upstream litehook's non-arm64 fallback is 32-bit ARM asm
+        # (marked "// broken...." upstream) which does not assemble
+        # for x86_64 (CI run 47990659519). The x86_64 simulator slice
+        # has no consumer: runners are Apple Silicon, devices are
+        # arm64, and the Test step below runs on an arm64 simulator.
         run: >
           xcodebuild build
           -project LiveStore.xcodeproj
           -scheme LiveStore
-          -destination 'generic/platform=iOS Simulator'
+          -destination 'platform=iOS Simulator,name=iPhone 16'
           -configuration Debug
           CODE_SIGNING_ALLOWED=NO
       - name: Test
