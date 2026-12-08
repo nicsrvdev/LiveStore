@@ -91,6 +91,17 @@ private final class FakePortal: AccountPortalOperations, @unchecked Sendable {
         registeredDeviceIDs.append(identifier)
         return SideSign.Device(name: name, identifier: identifier, type: type)
     }
+
+    var appIDs: [SideSign.AppID] = []
+    var devices: [SideSign.Device] = []
+
+    func fetchAppIDs(for team: SideSign.Team, session: SideSign.Session) async throws -> [SideSign.AppID] {
+        appIDs
+    }
+
+    func fetchDevices(for team: SideSign.Team, types: SideSign.DeviceType, session: SideSign.Session) async throws -> [SideSign.Device] {
+        devices
+    }
 }
 
 private func makeAnisetteData() -> SideSign.AnisetteData {
@@ -421,5 +432,40 @@ final class AccountSessionTests: XCTestCase {
         XCTAssertEqual(try keychain.loadAdiBlob(), Data([0x03]))
         try keychain.deleteRecord()
         XCTAssertNil(try keychain.loadRecord())
+    }
+
+    // MARK: - 开发者门户总览（Wave 4a，只读）
+
+    @MainActor
+    func testFetchPortalOverviewSorted() async throws {
+        portal.teams = [SideSign.Team(identifier: "FREE1", name: "Free", type: .free)]
+        portal.appIDs = [
+            SideSign.AppID(identifier: "ID2", name: "B", bundleIdentifier: "com.example.b"),
+            SideSign.AppID(identifier: "ID1", name: "A", bundleIdentifier: "com.example.a"),
+        ]
+        portal.devices = [
+            SideSign.Device(name: "iPad", identifier: "UDID2", type: .iPad),
+            SideSign.Device(name: "iPhone", identifier: "UDID1", type: .iPhone),
+        ]
+        let service = makeService()
+        try await signIn(service)
+
+        let overview = try await service.fetchPortalOverview()
+        XCTAssertEqual(
+            overview.appIDs.map(\.bundleIdentifier),
+            ["com.example.a", "com.example.b"]
+        )
+        XCTAssertEqual(overview.devices.map(\.name), ["iPad", "iPhone"])
+    }
+
+    @MainActor
+    func testFetchPortalOverviewWithoutSignInThrows() async {
+        let service = makeService()
+        do {
+            _ = try await service.fetchPortalOverview()
+            XCTFail("未登录应抛错，不返回空总览假装")
+        } catch {
+            // 预期：明确报错。
+        }
     }
 }

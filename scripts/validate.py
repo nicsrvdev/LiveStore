@@ -1225,6 +1225,25 @@ for _p in swift_files():
 check("蜂窝直刷不回潮（srv 2026-12-08 决定）",
       not _cellular_direct_bad, "; ".join(_cellular_direct_bad[:5]))
 
+# ---------------------------------------------------------------- 设置死端行清零（Wave 4a）
+# 设置分类 / 子页不许再出现 pending 死端行或本地假开关字典：
+# 开关必须直绑 Configuration，行必须接真页或去 chevron 如实标注。
+_pending_bad = []
+for _p in swift_files():
+    _rel = _p.relative_to(ROOT).as_posix()
+    if not _rel.startswith("UI/Views/"):
+        continue
+    for _i, _line in enumerate(_p.read_text(errors="ignore").splitlines(), 1):
+        if _line.strip().startswith(("//", "/*", "*")):
+            continue
+        if "pending: true" in _line:
+            _pending_bad.append(f"{_rel}:{_i}: pending 死端行")
+_detail = (ROOT / "UI/Views/CategoryDetailView.swift").read_text(errors="ignore")
+if re.search(r"\btoggles\s*:\s*\[String\s*:\s*Bool\]", _detail):
+    _pending_bad.append("UI/Views/CategoryDetailView.swift: 假 toggles 字典")
+check("设置死端行清零（无 pending / 假开关，Wave 4a）",
+      not _pending_bad, "; ".join(_pending_bad[:5]))
+
 # ---------------------------------------------------------------- 总结
 print(f"\n{len(PASS)} 通过，{len(FAIL)} 失败"
       + (f"，{len(SKIP)} 跳过" if SKIP else ""))
