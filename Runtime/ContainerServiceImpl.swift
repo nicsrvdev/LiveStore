@@ -14,8 +14,7 @@
 //   HINTS ONLY (S5). This service never treats them as authoritative;
 //   the `KeychainGroupRegistry` owns group bindings. `moveApp` updates
 //   the hint for compatibility with the base format only.
-// - Migration hooks are accepted and retained (protocol), but D-12
-//   cancels data migration, so they are never invoked in Phase 3.
+// - D-12 cancels data migration; there is no migration-hook surface.
 
 import Foundation
 
@@ -23,8 +22,6 @@ import Foundation
 public final class ContainerServiceImpl: ContainerService, @unchecked Sendable {
 
     private let paths: RuntimePaths
-    private let lock = NSLock()
-    private var hooks: [any ContainerMigrationHook] = []
 
     public init(paths: RuntimePaths = .standard) {
         self.paths = paths
@@ -162,11 +159,6 @@ public final class ContainerServiceImpl: ContainerService, @unchecked Sendable {
         return total
     }
 
-    public func registerMigrationHook(_ hook: any ContainerMigrationHook) {
-        lock.lock()
-        defer { lock.unlock() }
-        hooks.append(hook)
-    }
 
     // MARK: - Helpers
 

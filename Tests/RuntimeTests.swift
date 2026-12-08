@@ -316,14 +316,6 @@ final class RuntimeTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(size, 2048)
     }
 
-    func testRegisterMigrationHookDoesNotThrow() {
-        let service = ContainerServiceImpl(paths: paths)
-        final class Hook: ContainerMigrationHook, @unchecked Sendable {
-            func prepareMigration(containerID: String) async throws {}
-            func finishMigration(containerID: String) async throws {}
-        }
-        service.registerMigrationHook(Hook())
-    }
 
     // MARK: - Wave 2: test doubles (test-only, never shipped)
 

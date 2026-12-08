@@ -32,24 +32,6 @@ public struct ContainerInfo: Sendable, Equatable, Identifiable {
     }
 }
 
-/// 容器迁移钩子。
-///
-/// 模型版本迁移前后调用的钩子；钩子只做容器侧的准备与收尾，不直接搬运
-/// 数据。D-12：不做旧数据迁移，本钩子保留给未来的模型版本迁移。
-public protocol ContainerMigrationHook: AnyObject, Sendable {
-    /// 迁移前准备（如停止运行中的 Guest、关闭打开的文件句柄）。
-    ///
-    /// - Parameter containerID: 待迁移容器的标识。
-    /// - Throws: 准备失败时抛出 Core 的 `AppError`。
-    func prepareMigration(containerID: String) async throws
-
-    /// 迁移后收尾（如重建容器映射、校验数据完整性）。
-    ///
-    /// - Parameter containerID: 已迁移容器的标识。
-    /// - Throws: 收尾失败时抛出 Core 的 `AppError`。
-    func finishMigration(containerID: String) async throws
-}
-
 /// 容器服务协议。
 public protocol ContainerService: AnyObject, Sendable {
     /// 创建一个新容器。
@@ -88,8 +70,4 @@ public protocol ContainerService: AnyObject, Sendable {
     /// - Throws: 查询失败时抛出 Core 的 `AppError`。
     func containerStorageSize(containerID: String) async throws -> Int64
 
-    /// 注册一个容器迁移钩子。
-    ///
-    /// - Parameter hook: 待注册的钩子。
-    func registerMigrationHook(_ hook: any ContainerMigrationHook)
 }
