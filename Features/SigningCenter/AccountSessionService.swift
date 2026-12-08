@@ -25,7 +25,7 @@
 
 import Combine
 import Foundation
-import SideSign
+@_exported import SideSign
 #if canImport(UIKit)
 import UIKit
 #endif

@@ -1148,6 +1148,15 @@ for _p in swift_files():
 check("UIApplication.open 不用同步旧签名", not _open_bad,
       "; ".join(_open_bad[:5]))
 
+# ---------------------------------------------------------------- 测试 target 不直链 SideSign（Phase 7 Wave 1b CI 失败类）
+# SideSign 是静态库，LiveStore 与 LiveStoreTests 同时链接会重复代码、
+# xcodebuild 直接失败（run 48066068975）。测试经 @_exported import
+# 从 LiveStore 模块拿到 SideSign 类型，不直链包产品。
+_pbx = (ROOT / "LiveStore.xcodeproj/project.pbxproj").read_text(errors="ignore")
+_tests_block = _pbx.split("name = LiveStoreTests;")[0].rsplit("packageProductDependencies", 1)[-1] \
+    if "name = LiveStoreTests;" in _pbx else ""
+check("LiveStoreTests 不直链 SideSign 静态库", "SideSign" not in _tests_block)
+
 # ---------------------------------------------------------------- 总结
 print(f"\n{len(PASS)} 通过，{len(FAIL)} 失败"
       + (f"，{len(SKIP)} 跳过" if SKIP else ""))

@@ -6,7 +6,6 @@
 // 探针测试，签名宿主才跑）。
 
 import Foundation
-import SideSign
 import XCTest
 
 @testable import LiveStore
