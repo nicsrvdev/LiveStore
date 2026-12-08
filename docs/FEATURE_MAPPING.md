@@ -34,29 +34,29 @@
 | SigningCenterStore（服务协议待 Phase 2：账号/团队/门户类服务） | FEATURE_INVENTORY §1 Signing · Anisette 服务器列表管理 / 远程同步 / 每日同步 / 失败重试同步 | Signing | Pending |
 | SigningCenterStore（服务协议待 Phase 2：账号/团队/门户类服务） | FEATURE_INVENTORY §1 Signing · Anisette 配置导入 / 导出 / 重置（文件） | Signing | Pending |
 | SideSignServiceProvider（SPI）+ SigningEngine | FEATURE_INVENTORY §1 Signing · SideSign 自定义配置（签名参数） | Signing | Pending |
-| RefreshService.refresh + RefreshCenterStore | FEATURE_INVENTORY §2 Refresh · 单应用刷新（重签 + 重装） | Refresh | Pending |
-| RefreshService.refreshAll + RefreshCenterStore | FEATURE_INVENTORY §2 Refresh · 全部应用刷新 | Refresh | Pending |
-| BackgroundTaskService + RefreshService.refreshAll | FEATURE_INVENTORY §2 Refresh · 后台刷新（Background Fetch / 后台任务内刷新全部应用） | Refresh | Pending |
-| RefreshCenterStore（开关由 Configuration 承载） | FEATURE_INVENTORY §2 Refresh · 后台刷新开关 / 禁用空闲超时 | Refresh | Pending |
-| RefreshCenterStore（历史读写由 Core DatabaseStack 承载） | FEATURE_INVENTORY §2 Refresh · [FORK] 刷新记录（每次刷新记方法/结果/时间，Core Data） | Refresh | Pending |
-| AppLibraryStore（lastRefreshAt / lastRefreshMethod）+ RefreshCenterStore | FEATURE_INVENTORY §2 Refresh · [FORK] My Apps 顶部刷新历史头（上次刷新 · 方式 · 时间，可点开历史） | Refresh | Pending |
-| RefreshCenterStore（步骤由 Core TaskManager 上报） | FEATURE_INVENTORY §2 Refresh · [FORK] 单步进卡片（每任务一张嵌入式进度卡，下载 4 步 / 刷新 4 步 / 跳转 6 步） | Refresh | Pending |
-| RefreshService（状态机语义由 Core TaskManager 承载） | FEATURE_INVENTORY §2 Refresh · 刷新状态机（prepare → network → download → sign → install → verify → done，含超时） | Refresh | Pending |
-| HealthCheckService.evaluateOverallHealth | FEATURE_INVENTORY §2 Refresh · [FORK] 四核健康 verdict（net / vpn / ping / pairing 为核心，ipsec 仅在适用时计入，DDI/JIT 不计入） | Refresh | Pending |
-| HealthCheckService + RefreshCenterStore.runHealthCheck | FEATURE_INVENTORY §2 Refresh · 健康检查页（网络/VPN/IPSec/Ping/配对/DDI 六项状态 + isReady 带重试的 UDID 握手） | Refresh | Pending |
-| RefreshService（RefreshMethod.silentCellular）+ LoopbackProvider | FEATURE_INVENTORY §2 Refresh · [FORK] 静默蜂窝刷新（不经 Shortcuts 跳转，直接在应用内完成蜂窝刷新） | Refresh | Pending |
-| LoopbackProvider.overridePeerIP + isLoopbackReady | FEATURE_INVENTORY §2 Refresh · [FORK] override 直连刷新（Connection Config 中设置对端 IP，仅探该 IP 可达即直连，跳过数据开关） | Refresh | Pending |
-| LoopbackProviderManager + LoopbackProvider | FEATURE_INVENTORY §2 Refresh · [FORK] 缓存优先对端选择（有缓存先探缓存 IP，冷启动/模式变化才全量推导） | Refresh | Pending |
-| LoopbackProvider.excludedPeerIPs | FEATURE_INVENTORY §2 Refresh · [FORK] 排除对端 IP 列表（单个 IP + CIDR，仅 IPv4，自动发现时跳过，override 不受影响） | Refresh | Pending |
-| RefreshService（RefreshMethod.intentCellular）+ AutomationService | FEATURE_INVENTORY §2 Refresh · [FORK] 内置 Cellular Refresh（经 TurnOffData / TurnOnData 快捷指令开关蜂窝数据） | Refresh | Pending |
-| AutomationService.performShortcutAction + RefreshService（四步 Begin/Continue/Finish 的 Intent 实体留 Phase 5） | FEATURE_INVENTORY §2 Refresh · [FORK] 四步蜂窝续签工作流（Begin / Continue / Finish + Step，锁屏可用） | Refresh | Pending |
-| AutomationService + BackgroundTaskService（06:00 触发器在 Shortcuts 侧，不在 App 内） | FEATURE_INVENTORY §2 Refresh · [FORK] 06:00 自动化（锁屏定时自动续签） | Refresh | Pending |
-| RefreshCenterStore（开关由 Configuration 承载） | FEATURE_INVENTORY §2 Refresh · 续签通知设置（开关 + 通知方式选择） | Refresh | Pending |
-| AutomationService.handleDeepLink | FEATURE_INVENTORY §2 Refresh · [FORK] 通知点按（点续签通知打开应用内 SideStore 界面） | Refresh | Pending |
-| RefreshService.refreshStatus / cancelRefresh | FEATURE_INVENTORY §2 Refresh · 刷新进度查询 / 取消 / 任务分组 | Refresh | Pending |
-| RefreshService（有界重试归入实现） | FEATURE_INVENTORY §2 Refresh · 安装描述文件有界重试（仅 device socket io failed，最多 3 次） | Refresh | Pending |
-| RefreshService + Core UnifiedLogger | FEATURE_INVENTORY §2 Refresh · 刷新失败处理 / 错误映射与日志 | Refresh | Pending |
-| RefreshService（RefreshMethod.autoRefresh）+ AutomationService | FEATURE_INVENTORY §2 Refresh · [FORK] LC 自动续签（打开 LC 时按间隔自动刷新，蜂窝需数据开关时跳过并提示） | Refresh | Pending |
+| RefreshService.refresh + RefreshCenterStore | FEATURE_INVENTORY §2 Refresh · 单应用刷新（重签 + 重装） | Refresh | Implemented |
+| RefreshService.refreshAll + RefreshCenterStore | FEATURE_INVENTORY §2 Refresh · 全部应用刷新 | Refresh | Implemented |
+| BackgroundTaskService + RefreshService.refreshAll | FEATURE_INVENTORY §2 Refresh · 后台刷新（Background Fetch / 后台任务内刷新全部应用） | Refresh | Implemented |
+| RefreshCenterStore（开关由 Configuration 承载） | FEATURE_INVENTORY §2 Refresh · 后台刷新开关 / 禁用空闲超时 | Refresh | Implemented |
+| RefreshCenterStore（历史读写由 Core DatabaseStack 承载） | FEATURE_INVENTORY §2 Refresh · [FORK] 刷新记录（每次刷新记方法/结果/时间，Core Data） | Refresh | Implemented |
+| AppLibraryStore（lastRefreshAt / lastRefreshMethod）+ RefreshCenterStore | FEATURE_INVENTORY §2 Refresh · [FORK] My Apps 顶部刷新历史头（上次刷新 · 方式 · 时间，可点开历史） | Refresh | Implemented |
+| RefreshCenterStore（步骤由 Core TaskManager 上报） | FEATURE_INVENTORY §2 Refresh · [FORK] 单步进卡片（每任务一张嵌入式进度卡，下载 4 步 / 刷新 4 步 / 跳转 6 步） | Refresh | Implemented |
+| RefreshService（状态机语义由 Core TaskManager 承载） | FEATURE_INVENTORY §2 Refresh · 刷新状态机（prepare → network → download → sign → install → verify → done，含超时） | Refresh | Implemented |
+| HealthCheckService.evaluateOverallHealth | FEATURE_INVENTORY §2 Refresh · [FORK] 四核健康 verdict（net / vpn / ping / pairing 为核心，ipsec 仅在适用时计入，DDI/JIT 不计入） | Refresh | Implemented |
+| HealthCheckService + RefreshCenterStore.runHealthCheck | FEATURE_INVENTORY §2 Refresh · 健康检查页（网络/VPN/IPSec/Ping/配对/DDI 六项状态 + isReady 带重试的 UDID 握手） | Refresh | Implemented |
+| RefreshService（RefreshMethod.silentCellular）+ LoopbackProvider | FEATURE_INVENTORY §2 Refresh · [FORK] 静默蜂窝刷新（不经 Shortcuts 跳转，直接在应用内完成蜂窝刷新） | Refresh | Implemented |
+| LoopbackProvider.overridePeerIP + isLoopbackReady | FEATURE_INVENTORY §2 Refresh · [FORK] override 直连刷新（Connection Config 中设置对端 IP，仅探该 IP 可达即直连，跳过数据开关） | Refresh | Implemented |
+| LoopbackProviderManager + LoopbackProvider | FEATURE_INVENTORY §2 Refresh · [FORK] 缓存优先对端选择（有缓存先探缓存 IP，冷启动/模式变化才全量推导） | Refresh | Implemented |
+| LoopbackProvider.excludedPeerIPs | FEATURE_INVENTORY §2 Refresh · [FORK] 排除对端 IP 列表（单个 IP + CIDR，仅 IPv4，自动发现时跳过，override 不受影响） | Refresh | Implemented |
+| RefreshService（RefreshMethod.intentCellular）+ AutomationService | FEATURE_INVENTORY §2 Refresh · [FORK] 内置 Cellular Refresh（经 TurnOffData / TurnOnData 快捷指令开关蜂窝数据） | Refresh | Implemented |
+| AutomationService.performShortcutAction + RefreshService（四步 Begin/Continue/Finish 的 Intent 实体留 Phase 5） | FEATURE_INVENTORY §2 Refresh · [FORK] 四步蜂窝续签工作流（Begin / Continue / Finish + Step，锁屏可用） | Refresh | Implemented |
+| AutomationService + BackgroundTaskService（06:00 触发器在 Shortcuts 侧，不在 App 内） | FEATURE_INVENTORY §2 Refresh · [FORK] 06:00 自动化（锁屏定时自动续签） | Refresh | Implemented |
+| RefreshCenterStore（开关由 Configuration 承载） | FEATURE_INVENTORY §2 Refresh · 续签通知设置（开关 + 通知方式选择） | Refresh | Implemented |
+| AutomationService.handleDeepLink | FEATURE_INVENTORY §2 Refresh · [FORK] 通知点按（点续签通知打开应用内 SideStore 界面） | Refresh | Implemented |
+| RefreshService.refreshStatus / cancelRefresh | FEATURE_INVENTORY §2 Refresh · 刷新进度查询 / 取消 / 任务分组 | Refresh | Implemented |
+| RefreshService（有界重试归入实现） | FEATURE_INVENTORY §2 Refresh · 安装描述文件有界重试（仅 device socket io failed，最多 3 次） | Refresh | Implemented |
+| RefreshService + Core UnifiedLogger | FEATURE_INVENTORY §2 Refresh · 刷新失败处理 / 错误映射与日志 | Refresh | Implemented |
+| RefreshService（RefreshMethod.autoRefresh）+ AutomationService | FEATURE_INVENTORY §2 Refresh · [FORK] LC 自动续签（打开 LC 时按间隔自动刷新，蜂窝需数据开关时跳过并提示） | Refresh | Implemented |
 | NetworkProvider.connect / disconnect + NetworkCenterStore | FEATURE_INVENTORY §3 Network · Minimuxer 启动 / 停止 / 重启 / 配对数据重初始化 | Network | Pending |
 | DeviceService.checkDeviceReady / fetchUDID | FEATURE_INVENTORY §3 Network · 设备就绪检测（Lockdown 会话：UDID 握手、网络检查、DDI 挂载检查） | Network | Pending |
 | LoopbackProviderManager + NetworkCenterStore | FEATURE_INVENTORY §3 Network · 连接模式判定 / 连接配置绑定（LocalVPN / USB / 无线） | Network | Pending |
@@ -159,21 +159,21 @@
 | CertificateCenterStore + SettingsStore | FEATURE_INVENTORY §7 Settings · LC 证书设置（证书导入/导出到 Documents、Team ID 检查） | Settings | Pending |
 | AutomationService + SettingsStore | FEATURE_INVENTORY §7 Settings · 允许 Siri 刷新应用（Siri 快捷指令入口按钮） | Settings | Pending |
 | SettingsStore | FEATURE_INVENTORY §7 Settings · 使用说明页（How it works） | Settings | Pending |
-| AutomationService.performShortcutAction（ShortcutAction.refreshAll） | FEATURE_INVENTORY §8 Automation · 快捷指令：刷新全部应用（Refresh All Apps，含进度上报、前台可继续） | Automation | Pending |
-| AutomationService.performShortcutAction（ShortcutAction.installIPA） | FEATURE_INVENTORY §8 Automation · 快捷指令：安装 IPA | Automation | Pending |
-| AutomationService（四步 Begin；Intent 实体留 Phase 5） | FEATURE_INVENTORY §8 Automation · 快捷指令：开始蜂窝续签（四步工作流 Begin） | Automation | Pending |
-| AutomationService（四步 Continue；Intent 实体留 Phase 5） | FEATURE_INVENTORY §8 Automation · 快捷指令：继续蜂窝续签（Continue，取 Step 的接续标识） | Automation | Pending |
-| AutomationService（四步 Finish；Intent 实体留 Phase 5） | FEATURE_INVENTORY §8 Automation · 快捷指令：结束蜂窝续签（Finish） | Automation | Pending |
-| AutomationService.performShortcutAction（ShortcutAction.refreshAll） | FEATURE_INVENTORY §8 Automation · 快捷指令：刷新全部应用（工作流版，供自动化调用） | Automation | Pending |
+| AutomationService.performShortcutAction（ShortcutAction.refreshAll） | FEATURE_INVENTORY §8 Automation · 快捷指令：刷新全部应用（Refresh All Apps，含进度上报、前台可继续） | Automation | Implemented |
+| AutomationService.performShortcutAction（ShortcutAction.installIPA） | FEATURE_INVENTORY §8 Automation · 快捷指令：安装 IPA | Automation | Implemented |
+| AutomationService（四步 Begin；Intent 实体留 Phase 5） | FEATURE_INVENTORY §8 Automation · 快捷指令：开始蜂窝续签（四步工作流 Begin） | Automation | Implemented |
+| AutomationService（四步 Continue；Intent 实体留 Phase 5） | FEATURE_INVENTORY §8 Automation · 快捷指令：继续蜂窝续签（Continue，取 Step 的接续标识） | Automation | Implemented |
+| AutomationService（四步 Finish；Intent 实体留 Phase 5） | FEATURE_INVENTORY §8 Automation · 快捷指令：结束蜂窝续签（Finish） | Automation | Implemented |
+| AutomationService.performShortcutAction（ShortcutAction.refreshAll） | FEATURE_INVENTORY §8 Automation · 快捷指令：刷新全部应用（工作流版，供自动化调用） | Automation | Implemented |
 | AutomationService（Widget intent；实体留 Phase 5） | FEATURE_INVENTORY §8 Automation · Widget 刷新 intent（小组件内刷新） | Automation | Pending |
 | AutomationService（Legacy Intent；实体留 Phase 5） | FEATURE_INVENTORY §8 Automation · Legacy Intent：RefreshAll（旧版 intentdefinition）+ ViewApp intent | Automation | Pending |
-| ShortcutAction + AutomationService | FEATURE_INVENTORY §8 Automation · App Shortcuts 暴露（系统 Shortcuts 应用内可见的快捷方式） | Automation | Pending |
-| BackgroundTaskService | FEATURE_INVENTORY §8 Automation · 后台音频保活服务（静默音频延长后台） | Automation | Pending |
-| BackgroundTaskService | FEATURE_INVENTORY §8 Automation · 后台定位服务（定位延长后台） | Automation | Pending |
-| BackgroundTaskService.beginExtendedBackgroundTask | FEATURE_INVENTORY §8 Automation · 扩展后台任务（beginBackgroundTask 延长刷新窗口） | Automation | Pending |
-| BackgroundTaskService + CertificateService.nextCertificateExpiry | FEATURE_INVENTORY §8 Automation · 到期警告通知调度 | Automation | Pending |
-| AutomationService.handleDeepLink | FEATURE_INVENTORY §8 Automation · 续签完成通知（蜂窝分支由程序在 pipeline 完成时发送） | Automation | Pending |
-| AutomationService（前台展示策略归入 App 侧通知代理） | FEATURE_INVENTORY §8 Automation · 通知前台展示策略（willPresent） | Automation | Pending |
+| ShortcutAction + AutomationService | FEATURE_INVENTORY §8 Automation · App Shortcuts 暴露（系统 Shortcuts 应用内可见的快捷方式） | Automation | Implemented |
+| BackgroundTaskService | FEATURE_INVENTORY §8 Automation · 后台音频保活服务（静默音频延长后台） | Automation | Implemented |
+| BackgroundTaskService | FEATURE_INVENTORY §8 Automation · 后台定位服务（定位延长后台） | Automation | Implemented |
+| BackgroundTaskService.beginExtendedBackgroundTask | FEATURE_INVENTORY §8 Automation · 扩展后台任务（beginBackgroundTask 延长刷新窗口） | Automation | Implemented |
+| BackgroundTaskService + CertificateService.nextCertificateExpiry | FEATURE_INVENTORY §8 Automation · 到期警告通知调度 | Automation | Implemented |
+| AutomationService.handleDeepLink | FEATURE_INVENTORY §8 Automation · 续签完成通知（蜂窝分支由程序在 pipeline 完成时发送） | Automation | Implemented |
+| AutomationService（前台展示策略归入 App 侧通知代理） | FEATURE_INVENTORY §8 Automation · 通知前台展示策略（willPresent） | Automation | Implemented |
 | Core DatabaseStack（归属 Core/App，在此注明） | FEATURE_INVENTORY §9 Data · Core Data 数据层（InstalledApp / Source / StoreApp / Team / AppID / NewsItem / RefreshAttempt 等 17+ 模型版本） | Data → Core | Cancelled |
 | Core MigrationRunner（归属 Core/App，在此注明） | FEATURE_INVENTORY §9 Data · 数据库迁移 / 维护（旧缓存包、旧证书、配对文件迁移） | Data → Core | Cancelled |
 | Core MigrationRunner + DatabaseStack（归属 Core/App，在此注明） | FEATURE_INVENTORY §9 Data · 应用数据备份 / 恢复（SideBackup 独立应用 + 引擎） | Data → Core | Cancelled |
