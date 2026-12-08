@@ -145,7 +145,8 @@ jobs:
               --expected-version "$MARKETING_VERSION" \
               --expected-build "$BUILD_NUMBER" \
               --app-entitlements Resources/LiveStore.entitlements \
-              --extension-entitlements LiveProcess/LiveProcess.entitlements
+              --extension-entitlements LiveProcess/LiveProcess.entitlements \
+              --widget-entitlements Widget/LiveStoreWidget.entitlements
 
       - name: Record result
         if: always()
