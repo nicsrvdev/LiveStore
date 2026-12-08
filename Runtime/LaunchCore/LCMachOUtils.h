@@ -19,3 +19,8 @@ struct mach_header_64 *LCGetLoadedImageHeader(int i0, const char* name);
 NSString* getEntitlementXML(struct mach_header_64* header, void** entitlementXMLPtrOut);
 NSString* getExecutableEntitlementXML(NSString* path);
 bool checkCodeSignature(const char* path);
+
+// Private dyld SPI: the SDK version a Mach-O image was built against.
+// Base declared it in `LCUtils.h:14`, which is NOT vendored (D-10);
+// the public `<mach-o/dyld.h>` does not declare it.
+uint32_t dyld_get_sdk_version(const struct mach_header* mh);

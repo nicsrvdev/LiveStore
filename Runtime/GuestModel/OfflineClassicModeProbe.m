@@ -9,8 +9,10 @@
 #import <dlfcn.h>
 // Wave L (L3): `LCUtils.h` is NOT vendored (see `LCIconServices.h`).
 // This file only needed `LCParseMachO` (now `LCMachOUtils.h`),
-// `PrivClass` (now `utils.h`) and its own `LCGetDefaultClassicMode`
-// declaration (now `OfflineClassicModeProbe.h`).
+// `PrivClass` (now `utils.h`), its own `LCGetDefaultClassicMode`
+// declaration (now `OfflineClassicModeProbe.h`) and the private
+// `dyld_get_sdk_version` SPI (declared in `LCMachOUtils.h`, not in
+// the public `<mach-o/dyld.h>` as the L3 survey had assumed).
 #import "LCMachOUtils.h"
 #import "utils.h"
 #import "OfflineClassicModeProbe.h"
