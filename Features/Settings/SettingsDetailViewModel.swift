@@ -516,7 +516,7 @@ public final class SettingsDetailViewModel: ObservableObject {
     // MARK: - 存储 / 数据管理
 
     /// 目录递归字节数（不存在为 0）。
-    public static func directoryBytes(at url: URL) -> Int64 {
+    public nonisolated static func directoryBytes(at url: URL) -> Int64 {
         let fm = FileManager.default
         guard let enumerator = fm.enumerator(
             at: url,
@@ -629,7 +629,7 @@ public final class SettingsDetailViewModel: ObservableObject {
     }
 
     /// 列目录（只读，目录在前、名称排序）。
-    public static func listDirectory(at url: URL) -> [StorageBrowserEntry] {
+    public nonisolated static func listDirectory(at url: URL) -> [StorageBrowserEntry] {
         let fm = FileManager.default
         let children = (try? fm.contentsOfDirectory(
             at: url, includingPropertiesForKeys: [.isDirectoryKey, .fileSizeKey]
