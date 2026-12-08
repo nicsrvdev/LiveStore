@@ -112,7 +112,7 @@ final class RuntimeTests: XCTestCase {
         XCTAssertEqual(paths.bundlePath.lastPathComponent, "Applications")
         XCTAssertEqual(paths.dataPath.path, paths.docRoot.appendingPathComponent("Data/Application").path)
         XCTAssertEqual(paths.tweakPath.lastPathComponent, "Tweaks")
-        XCTAssertEqual(paths.lcGroupDocPath.lastPathComponent, "LiveContainer")
+        XCTAssertEqual(paths.lcGroupDocPath.lastPathComponent, "LiveStore")
         XCTAssertEqual(paths.lcGroupBundlePath.lastPathComponent, "Applications")
         XCTAssertEqual(paths.lcGroupDataPath.lastPathComponent, "Application")
         XCTAssertEqual(paths.lcGroupTweakPath.lastPathComponent, "Tweaks")
@@ -127,7 +127,7 @@ final class RuntimeTests: XCTestCase {
         // (groupRoot may still resolve on this host; the fallback is only
         // guaranteed when containerURL returns nil — assert the invariant
         // that lcGroupDocPath is either the group or the doc root.)
-        let isGroup = noGroup.lcGroupDocPath.lastPathComponent == "LiveContainer"
+        let isGroup = noGroup.lcGroupDocPath.lastPathComponent == "LiveStore"
         let isFallback = noGroup.lcGroupDocPath == noGroup.docRoot
         XCTAssertTrue(isGroup || isFallback)
     }
@@ -1665,7 +1665,7 @@ final class RuntimeTests: XCTestCase {
 
     private func makeKeeper() -> (CZFHostKeepAlive, Configuration, URL) {
         let configuration = Configuration(standard: testDefaults, appGroup: testDefaults)
-        let logDir = tempRoot.appendingPathComponent("Group/LiveContainer/CZFKeepAlive", isDirectory: true)
+        let logDir = tempRoot.appendingPathComponent("Group/LiveStore/CZFKeepAlive", isDirectory: true)
         let keeper = CZFHostKeepAlive(configuration: configuration, paths: paths)
         return (keeper, configuration, logDir)
     }

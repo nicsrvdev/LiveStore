@@ -33,7 +33,7 @@ NSDictionary* prepareGuestPlugInConfig(NSBundle* guestBundle, NSError** errorOut
     if ([NSUserDefaults.guestContainerInfo[@"isolateAppGroup"] boolValue]) {
         appGroupPath = [guestExtensionsContainerURL.path stringByAppendingPathComponent:@"LCAppGroup"];
     } else if (NSUserDefaults.lcAppGroupPath.length) {
-        appGroupPath = [NSUserDefaults.lcAppGroupPath stringByAppendingPathComponent:@"LiveContainer/Data/AppGroup"];
+        appGroupPath = [NSUserDefaults.lcAppGroupPath stringByAppendingPathComponent:@"LiveStore/Data/AppGroup"];
     } else {
         appGroupPath = [@(getenv("LC_HOME_PATH")) stringByAppendingPathComponent:@"Documents/Data/AppGroup"];
     }
@@ -101,7 +101,7 @@ void hook_discoverPlugInsForAttributes(id self, SEL _cmd, NSDictionary* attribut
         liveProcessBundle = [NSBundle bundleWithURL:[NSUserDefaults.lcMainBundle.builtInPlugInsURL URLByAppendingPathComponent:@"LiveProcess.appex"]];
     }
     if (!liveProcessBundle.bundleIdentifier) {
-        NSLog(@"LivePlugIn is missing. Reinstall LiveContainer and keep its extensions.");
+        NSLog(@"LivePlugIn is missing. Reinstall LiveStore and keep its extensions.");
         orig_discoverPlugInsForAttributes(self, _cmd, attributes, flags, found);
         return;
     }

@@ -124,7 +124,7 @@ const char* hook_dyld_get_image_name(uint32_t image_index) {
     __attribute__((musttail)) return orig_dyld_get_image_name(translateImageIndex(image_index));
 }
 
-void hideLiveContainerImageCallback(const struct mach_header* header, intptr_t vmaddr_slide) {
+void hideLiveStoreImageCallback(const struct mach_header* header, intptr_t vmaddr_slide) {
     Dl_info info;
     dladdr(header, &info);
     if(!strncmp(info.dli_fname, lcMainBundlePath, strlen(lcMainBundlePath)) || strstr(info.dli_fname, "/procursus/") != 0) {
@@ -350,7 +350,7 @@ void DyldHookLoadableIntoProcess(void) {
 }
 #endif
 
-void DyldHooksInit(bool hideLiveContainer, bool hookDlopen, uint32_t spoofSDKVersion) {
+void DyldHooksInit(bool hideLiveStore, bool hookDlopen, uint32_t spoofSDKVersion) {
     // iterate through loaded images and find LiveContainer it self
     int imageCount = _dyld_image_count();
     for(int i = 0; i < imageCount; ++i) {
@@ -370,15 +370,15 @@ void DyldHooksInit(bool hideLiveContainer, bool hookDlopen, uint32_t spoofSDKVer
     
     // hook dlsym to solve RTLD_MAIN_ONLY, hook other functions to hide LiveContainer itself
     litehook_rebind_symbol(LITEHOOK_REBIND_GLOBAL, dlsym, hook_dlsym, nil);
-    if(hideLiveContainer) {
+    if(hideLiveStore) {
         litehook_rebind_symbol(LITEHOOK_REBIND_GLOBAL, _dyld_image_count, hook_dyld_image_count, nil);
         litehook_rebind_symbol(LITEHOOK_REBIND_GLOBAL, _dyld_get_image_header, hook_dyld_get_image_header, nil);
         litehook_rebind_symbol(LITEHOOK_REBIND_GLOBAL, _dyld_get_image_vmaddr_slide, hook_dyld_get_image_vmaddr_slide, nil);
         litehook_rebind_symbol(LITEHOOK_REBIND_GLOBAL, _dyld_get_image_name, hook_dyld_get_image_name, nil);
-        _dyld_register_func_for_add_image((void (*)(const struct mach_header *, intptr_t))hideLiveContainerImageCallback);
+        _dyld_register_func_for_add_image((void (*)(const struct mach_header *, intptr_t))hideLiveStoreImageCallback);
     }
     
-    appExecutableFileTypeOverwritten = !hideLiveContainer;
+    appExecutableFileTypeOverwritten = !hideLiveStore;
     
     if(spoofSDKVersion) {
         guestAppSdkVersion = spoofSDKVersion;
@@ -709,7 +709,7 @@ kern_return_t catch_mach_exception_raise_state( mach_port_t exception_port, exce
     } else if (pc == (uint64_t)machOChainedFixupsValidLinkedit || pc == (uint64_t)machOHeaderValidLinkeditStructure) {
         *new = *old;
         *new_stateCnt = old_stateCnt;
-        static char emptyValidLinkeditBuffer[100] = "Create an issue on LiveContainer GitHub if you see this.";
+        static char emptyValidLinkeditBuffer[100] = "Create an issue on LiveStore GitHub if you see this.";
         void (*ctor)(void* self, char* msg) = (void (*)(void*, char*))findDyldSymbolWithCache(@"__ZN6mach_o5ErrorC1EPKcz", &machoErrorCtor);
         ctor((void *)old->__x[8], emptyValidLinkeditBuffer);
         // not sure if this offset will change again

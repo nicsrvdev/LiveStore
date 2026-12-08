@@ -33,7 +33,7 @@ typedef NS_ENUM(NSInteger, MultitaskSpecified){
 @property bool isLocked;
 @property bool isHidden;
 @property bool doSymlinkInbox;
-@property bool hideLiveContainer;
+@property bool hideLiveStore;
 @property bool dontLoadTweakLoader;
 @property bool dontInjectTweakLoader;
 @property LCOrientationLock orientationLock;
@@ -71,7 +71,7 @@ typedef NS_ENUM(NSInteger, MultitaskSpecified){
 - (NSString*)version;
 - (NSMutableArray<NSString *>*)urlSchemes;
 - (instancetype)initWithBundlePath:(NSString*)bundlePath;
-- (UIImage *)generateLiveContainerWrappedIconWithStyle:(GeneratedIconStyle)style;
+- (UIImage *)generateLiveStoreWrappedIconWithStyle:(GeneratedIconStyle)style;
 - (NSDictionary *)generateWebClipConfigWithContainerId:(NSString*)containerId iconStyle:(GeneratedIconStyle)style;
 - (void)save;
 - (void)patchExecAndSignIfNeedWithCompletionHandler:(void(^)(bool success, NSString* errorInfo))completetionHandler progressHandler:(void(^)(NSProgress* progress))progressHandler  forceSign:(BOOL)forceSign;

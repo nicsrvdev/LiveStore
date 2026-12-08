@@ -52,11 +52,11 @@ public struct RuntimePaths: Sendable, Equatable {
     /// Tweak folder in the host sandbox.
     public var tweakPath: URL { docRoot.appendingPathComponent("Tweaks", isDirectory: true) }
 
-    /// App Group LiveContainer root; falls back to Documents when the group
+    /// App Group LiveStore root; falls back to Documents when the group
     /// is unreachable (base behavior).
     public var lcGroupDocPath: URL {
         if let groupRoot {
-            return groupRoot.appendingPathComponent("LiveContainer", isDirectory: true)
+            return groupRoot.appendingPathComponent("LiveStore", isDirectory: true)
         }
         return docRoot
     }

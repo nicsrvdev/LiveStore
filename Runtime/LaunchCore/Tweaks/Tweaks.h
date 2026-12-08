@@ -10,7 +10,7 @@ bool performHookDyldApi(const char* functionName, uint32_t adrpOffset, void** or
 
 void NUDGuestHooksInit(void);
 void SecItemGuestHooksInit(void);
-void DyldHooksInit(bool hideLiveContainer, bool hookDlopen, uint32_t spoofSDKVersion);
+void DyldHooksInit(bool hideLiveStore, bool hookDlopen, uint32_t spoofSDKVersion);
 void NSFMGuestHooksInit(void);
 void NSFMGuestExtensionHooksInit(NSString *parentContainerPath);
 void NSURLSCGuestHooksInit(void);

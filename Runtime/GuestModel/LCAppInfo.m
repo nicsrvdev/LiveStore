@@ -55,7 +55,7 @@
                 @"LCOrientationLock",
                 @"cachedColor",
                 @"LCContainers",
-                @"hideLiveContainer",
+                @"hideLiveStore",
                 @"jitLaunchScriptJs"
             ];
             for(NSString* key in lcAppInfoKeys) {
@@ -236,7 +236,7 @@
     _cachedIconDark = nil;
 }
 
-- (UIImage *)generateLiveContainerWrappedIconWithStyle:(GeneratedIconStyle)style {
+- (UIImage *)generateLiveStoreWrappedIconWithStyle:(GeneratedIconStyle)style {
     UIImage* icon = [UIImage generateIconForBundleURL:[NSURL fileURLWithPath:_bundlePath] style:style hasBorder:NO];
     if (![NSUserDefaults.standardUserDefaults boolForKey:@"LCFrameShortcutIcons"]) {
         return icon;
@@ -262,7 +262,7 @@
         appClipUrl = [NSString stringWithFormat:@"livestore://livestore-launch?bundle-name=%@", self.bundlePath.lastPathComponent];
     }
     
-    UIImage* icon = [self generateLiveContainerWrappedIconWithStyle:style];
+    UIImage* icon = [self generateLiveStoreWrappedIconWithStyle:style];
     
     NSDictionary *payload = @{
         @"FullScreen": @YES,
@@ -270,25 +270,25 @@
         @"IgnoreManifestScope": @YES,
         @"IsRemovable": @YES,
         @"Label": self.displayName,
-        @"PayloadDescription": [NSString stringWithFormat:@"Web Clip for launching %@ (%@) in LiveContainer", self.displayName, self.bundlePath.lastPathComponent],
+        @"PayloadDescription": [NSString stringWithFormat:@"Web Clip for launching %@ (%@) in LiveStore", self.displayName, self.bundlePath.lastPathComponent],
         @"PayloadDisplayName": self.displayName,
         @"PayloadIdentifier": self.bundleIdentifier,
         @"PayloadType": @"com.apple.webClip.managed",
         @"PayloadUUID": NSUUID.UUID.UUIDString,
         @"PayloadVersion": @(1),
         @"Precomposed": @NO,
-        @"toPayloadOrganization": @"LiveContainer",
+        @"toPayloadOrganization": @"LiveStore",
         @"URL": appClipUrl
     };
     return @{
         @"ConsentText": @{
-            @"default": [NSString stringWithFormat:@"This profile installs a web clip which opens %@ (%@) in LiveContainer", self.displayName, self.bundlePath.lastPathComponent]
+            @"default": [NSString stringWithFormat:@"This profile installs a web clip which opens %@ (%@) in LiveStore", self.displayName, self.bundlePath.lastPathComponent]
         },
         @"PayloadContent": @[payload],
         @"PayloadDescription": payload[@"PayloadDescription"],
         @"PayloadDisplayName": self.displayName,
         @"PayloadIdentifier": self.bundleIdentifier,
-        @"PayloadOrganization": @"LiveContainer",
+        @"PayloadOrganization": @"LiveStore",
         @"PayloadRemovalDisallowed": @(NO),
         @"PayloadType": @"Configuration",
         @"PayloadUUID": @"345097fb-d4f7-4a34-ab90-2e3f1ad62eed",
@@ -322,7 +322,7 @@
     bool needPatch = [info[@"LCPatchRevision"] intValue] < currentPatchRev;
     if (needPatch || forceSign) {
         // copy-delete-move to avoid EXC_BAD_ACCESS (SIGKILL - CODESIGNING)
-        NSString *backupPath = [NSString stringWithFormat:@"%@/%@_LiveContainerPatchBackUp", appPath, _infoPlist[@"CFBundleExecutable"]];
+        NSString *backupPath = [NSString stringWithFormat:@"%@/%@_LiveStorePatchBackUp", appPath, _infoPlist[@"CFBundleExecutable"]];
         NSError *err;
         [fm copyItemAtPath:execPath toPath:backupPath error:&err];
         [fm removeItemAtPath:execPath error:&err];
@@ -586,15 +586,15 @@
     
 }
 
-- (bool)hideLiveContainer {
-    if(_info[@"hideLiveContainer"] != nil) {
-        return [_info[@"hideLiveContainer"] boolValue];
+- (bool)hideLiveStore {
+    if(_info[@"hideLiveStore"] != nil) {
+        return [_info[@"hideLiveStore"] boolValue];
     } else {
         return NO;
     }
 }
-- (void)setHideLiveContainer:(bool)hideLiveContainer {
-    _info[@"hideLiveContainer"] = [NSNumber numberWithBool:hideLiveContainer];
+- (void)setHideLiveStore:(bool)hideLiveStore {
+    _info[@"hideLiveStore"] = [NSNumber numberWithBool:hideLiveStore];
     [self save];
 }
 

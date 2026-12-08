@@ -640,7 +640,7 @@ public actor InstallationServiceImpl: InstallationService {
 
     // MARK: - 目录
 
-    /// Guest 应用落盘目录：App Group 容器内 `LiveContainer/Applications`
+    /// Guest 应用落盘目录：App Group 容器内 `LiveStore/Applications`
     ///（与 base `LCPath.lcGroupBundlePath` 同位置）。
     /// App Group 不可用时抛错，不回落到沙盒私目录（与 `DatabaseStack` 同款策略）。
     private func appsDirectory() throws -> URL {
@@ -651,7 +651,7 @@ public actor InstallationServiceImpl: InstallationService {
             throw AppError.storage(reason: "App Group 容器不可用：\(Configuration.appGroupIdentifier)，无法确定应用安装目录。")
         }
         return groupURL
-            .appendingPathComponent("LiveContainer", isDirectory: true)
+            .appendingPathComponent("LiveStore", isDirectory: true)
             .appendingPathComponent("Applications", isDirectory: true)
     }
 
