@@ -480,9 +480,7 @@ struct MultitaskAppWindow: View {
             return
         }
         UIApplication.shared.requestSceneSessionDestruction(session, options: nil) { error in
-            if let error {
-                print(error)
-            }
+            print(error)
         }
     }
 }
