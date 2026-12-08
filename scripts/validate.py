@@ -34,8 +34,20 @@ def skip(name):
     print(f"SKIP  {name}")
 
 
+# Vendored 第三方代码（D-14 litehook 子模块、D-17 minimuxer 内嵌包、Phase 2
+# SideSign 内嵌包）：原样引入、不改不审；本脚本的内容检查（Loon 专属逻辑、
+# 网络 Native、演示数据、DispatchQueue、fatalError 等）只针对本仓库自有代码，
+# 与最终决策复核排除 vendored litehook 的口径一致。vendored 代码自身的
+# 正确性由其上游保证，改了它里面的文案也不会被误报。
+VENDORED_DIRS = {"Dependencies", "Packages", "litehook"}
+
+
 def swift_files():
-    return sorted(p for p in ROOT.rglob("*.swift") if ".git" not in p.parts)
+    return sorted(
+        p for p in ROOT.rglob("*.swift")
+        if ".git" not in p.parts
+        and p.relative_to(ROOT).parts[0] not in VENDORED_DIRS
+    )
 
 
 # ---------------------------------------------------------------- 结构
