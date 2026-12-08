@@ -67,3 +67,17 @@ jobs:
           -destination 'platform=iOS Simulator,name=iPhone 16'
           -configuration Debug
           CODE_SIGNING_ALLOWED=NO
+      # Wave L: the test host is the app itself, so a launch crash
+      # (e.g. an uncaught exception in the C entry point) only shows
+      # as "Early unexpected exit" in the log. Keep the xcresult and
+      # the simulator crash reports so the next failure can be read
+      # instead of guessed.
+      - name: Upload test diagnostics on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-diagnostics-${{ github.run_number }}
+          path: |
+            /Users/runner/Library/Developer/Xcode/DerivedData/LiveStore-*/Logs/Test/
+            /Users/runner/Library/Logs/DiagnosticReports/LiveStore-*.ips
+          if-no-files-found: warn
