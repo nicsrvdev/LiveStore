@@ -7,6 +7,7 @@
 #import "LCMultitaskLauncher.h"
 #import "FoundationPrivate.h"  // Base declares NSExtension itself here (incl. +extensionWithIdentifier:error:); the SDK has no importable Foundation/NSExtension.h.
 #import "DecoratedAppSceneViewController.h"
+#import "LiveStore-Swift.h"  // MultitaskWindowManager (native window host, Phase 7 Wave 5a)
 #import "utils.h"  // NSUserDefaults.lcSharedDefaults (App Group suite)
 @import UIKit;
 
@@ -49,15 +50,20 @@
 
     dispatch_async(dispatch_get_main_queue(), ^{
         if (@available(iOS 16.1, *)) {
-            if (UIApplication.sharedApplication.supportsMultipleScenes &&
-                [NSUserDefaults.lcSharedDefaults integerForKey:@"LCMultitaskMode"] == 1) {
-                // Native window host (base `MultitaskWindowManager`,
-                // SwiftUI appView window) needs the Phase 7 SwiftUI
-                // app structure and is not vendored yet. Known L3
-                // limitation (docs/PHASE3_PLAN.md §4): fall back to
-                // the virtual window below instead of pretending the
-                // native window opened.
-                NSLog(@"[LiveStore] native multitask window host lands in Phase 7; opening %@ in the virtual window", displayName);
+            // Native window host (base `MultitaskWindowManager`,
+            // SwiftUI appView window; Phase 7 Wave 5a). The mode
+            // decision is the manager's pure helper, shared with
+            // the service layer. A missing handoff (no bundleId /
+            // dataUUID) cannot key a native window, so it falls
+            // through to the virtual host exactly as base did.
+            if (bundleId && dataUUID &&
+                [MultitaskWindowManager shouldUseNativeWindowWithSupportsMultipleScenes:UIApplication.sharedApplication.supportsMultipleScenes
+                                                                            modeRawValue:[NSUserDefaults.lcSharedDefaults integerForKey:@"LCMultitaskMode"]]) {
+                [MultitaskWindowManager openAppWindowWithDisplayName:displayName
+                                                            dataUUID:dataUUID
+                                                            bundleId:bundleId
+                                                         pidCallback:completionHandler];
+                return;
             }
         }
 

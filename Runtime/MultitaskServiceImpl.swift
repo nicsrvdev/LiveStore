@@ -12,9 +12,15 @@
 // launch decision function (`LCMultitaskLauncher`, base
 // `LCUtils.launchMultitaskGuestApp`), which opens the virtual window
 // host (`DecoratedAppSceneViewController`) with the dock (blocks
-// (c)+(d)). Native mode falls back to the virtual window with a log
-// until the Phase 7 SwiftUI window host lands (known L3 limitation).
-// `closeAppOnStage` only unregisters containers the registry holds.
+// (c)+(d)) or, in native mode, the SwiftUI appView window
+// (`MultitaskWindowManager`, Phase 7 Wave 5a).
+//
+// Wave 5a: opening an already-running guest in native mode brings
+// its existing native window to the front instead of relaunching
+// (base `openExistingAppWindow`), and `closeAppOnStage` posts
+// `MultitaskCloseWindowRequested` so the native window really
+// closes (terminates the guest and destroys its scene), not just
+// unregisters the container.
 
 import Foundation
 
@@ -106,6 +112,17 @@ public final class MultitaskServiceImpl: MultitaskService, @unchecked Sendable {
               let container = record.containers.first else {
             throw AppError.validation(reason: "应用未找到或没有容器：\(bundleID)")
         }
+        // Already running in a native window: bring that window to
+        // the front instead of relaunching the guest (base
+        // `openExistingAppWindow`). Only in native mode — the
+        // virtual stage switches through the dock, and a stale
+        // native registry entry must not swallow a virtual launch.
+        if launchURLScheme == nil,
+           configuration.lcMultitaskMode == 1,
+           MultitaskManager.isUsing(container: container.folderName),
+           MultitaskWindowManager.openExistingAppWindow(dataUUID: container.folderName) {
+            return
+        }
         // Record the selection first (base `LCAppModel.runApp` order):
         // the decision function reads and clears these keys.
         launchEntry.write(
@@ -122,8 +139,15 @@ public final class MultitaskServiceImpl: MultitaskService, @unchecked Sendable {
               let container = record.containers.first else {
             throw AppError.validation(reason: "应用未找到或没有容器：\(bundleID)")
         }
-        guard MultitaskManager.terminateApp(container: container.folderName) else {
+        guard MultitaskManager.isUsing(container: container.folderName) else {
             throw AppError.runtime(reason: "应用不在多任务舞台上：\(bundleID)")
         }
+        // Really close the window: the native window hosting this
+        // container listens for the request, terminates the guest
+        // and destroys its scene (base red-X path). The virtual
+        // host has no listener; unregistering below is its close
+        // signal, as before.
+        await MultitaskWindowManager.requestClose(dataUUID: container.folderName)
+        _ = MultitaskManager.terminateApp(container: container.folderName)
     }
 }

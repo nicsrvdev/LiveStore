@@ -12,12 +12,12 @@
 // Decision (base `launchMultitaskGuestApp`): read `selected` /
 // `selectedContainer` from standard defaults and clear them; on the
 // main queue, native mode (LCMultitaskMode == 1) with multi-scene
-// support would open the native SwiftUI appView window — that host
-// needs the Phase 7 SwiftUI app structure and is NOT vendored yet, so
-// until Phase 7 the native branch falls back to the virtual window
-// with a log (known L3 limitation, recorded in docs/PHASE3_PLAN.md,
-// not a silent mock). Otherwise the virtual window host
-// (`DecoratedAppSceneViewController`) opens with the pid callback.
+// support opens the native SwiftUI appView window through
+// `MultitaskWindowManager` (Phase 7 Wave 5a,
+// `MultitaskAppWindow.swift`; the `WindowGroup(id: "appView")`
+// scene itself is wired in `LiveStoreApp`). Otherwise the virtual
+// window host (`DecoratedAppSceneViewController`) opens. Either way
+// the pid callback fires once the LiveProcess scene is up.
 //
 @import Foundation;
 
