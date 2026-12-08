@@ -1,11 +1,11 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
-// MARK: - CategoryDetailView（设置详情，动态单屏，14 分类）
+// MARK: - CategoryDetailView（设置详情，动态单屏，15 分类）
 //
 // 原型：SCREEN_INVENTORY Screen 4（cat-detail）。
 // 原型用同一个 <section> 动态换标题 + 换内容（JS CATS 表驱动），
-// 不是 14 个独立屏；Phase 1 保持单屏动态渲染，14 分类的内容边界
+// 不是 15 个独立屏；Phase 1 保持单屏动态渲染，15 分类的内容边界
 // 以 SCREEN_INVENTORY §4 为准。
 // 通用结构：圆形毛玻璃返回按钮（‹）+ 分类标题 20/700；
 // 返回目标为设置页——按真实导航栈回退（dismiss），不写死目标。
@@ -34,12 +34,13 @@ enum CategoryDetailKind: String, CaseIterable {
     case beta
     case advanced
     case diag
+    case connection
 
     static let containerKinds: [CategoryDetailKind] = [
         .cert, .renew, .multi, .jit, .appearance, .silent, .storage, .dev,
     ]
     static let signingKinds: [CategoryDetailKind] = [
-        .account, .autorefresh, .tech, .beta, .advanced, .diag,
+        .account, .autorefresh, .tech, .beta, .advanced, .diag, .connection,
     ]
 
     var title: String {
@@ -58,6 +59,7 @@ enum CategoryDetailKind: String, CaseIterable {
         case .beta: return LS("cat.beta.title")
         case .advanced: return LS("cat.advanced.title")
         case .diag: return LS("cat.diag.title")
+        case .connection: return LS("cat.connection.title")
         }
     }
 
@@ -77,6 +79,7 @@ enum CategoryDetailKind: String, CaseIterable {
         case .beta: return "flask.fill"
         case .advanced: return "gearshape.2.fill"
         case .diag: return "stethoscope"
+        case .connection: return "cable.connector"
         }
     }
 
@@ -94,6 +97,7 @@ enum CategoryDetailKind: String, CaseIterable {
         case .beta: return AppColors.warning
         case .advanced: return Color(red: 0.369, green: 0.361, blue: 0.902)
         case .diag: return AppColors.danger
+        case .connection: return AppColors.success
         }
     }
 }
@@ -226,6 +230,7 @@ struct CategoryDetailView: View {
         case .beta: betaContent
         case .advanced: advancedContent
         case .diag: diagContent
+        case .connection: connectionContent
         }
     }
 
@@ -518,6 +523,15 @@ struct CategoryDetailView: View {
             }
             AppFootnote(LS("cat.diag.footnote"))
         }
+    }
+
+    // MARK: 4.15 回环连接（最小可用配置入口，Phase 4，P1-2）
+    //
+    // 回环 IP 编辑 + 就绪探针结果显示 + 错误文案；完整设置页仍留 Phase 7。
+    // 内容在 `LoopbackConfigView`，ViewModel 经 environmentObject 注入。
+
+    private var connectionContent: some View {
+        LoopbackConfigView()
     }
 }
 

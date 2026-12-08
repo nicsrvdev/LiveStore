@@ -28,6 +28,8 @@ public struct ContentRootView: View {
                     destinationView(for: route)
                 }
             }
+            // 回环配置 ViewModel：供设置 · 回环连接页读取（Phase 4）。
+            .environmentObject(container.loopbackConfigViewModel)
         }
     }
 
