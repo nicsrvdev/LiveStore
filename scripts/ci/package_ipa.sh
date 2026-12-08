@@ -38,9 +38,22 @@ ditto "$APP_SOURCE" "$STAGE_DIR/Payload/LiveStore.app"
 # Version scheme carried over from the combined app: marketing version stays
 # 1.0 and the build number is the workflow run number, so every published
 # IPA is distinguishable and traceable to one Actions run.
-PLIST="$STAGE_DIR/Payload/LiveStore.app/Info.plist"
-/usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $MARKETING_VERSION" "$PLIST"
-/usr/libexec/PlistBuddy -c "Set :CFBundleVersion $BUILD_NUMBER" "$PLIST"
+stamp_version() {
+  local plist="$1"
+  /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $MARKETING_VERSION" "$plist" 2>/dev/null \
+    || /usr/libexec/PlistBuddy -c "Add :CFBundleShortVersionString string $MARKETING_VERSION" "$plist"
+  /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $BUILD_NUMBER" "$plist" 2>/dev/null \
+    || /usr/libexec/PlistBuddy -c "Add :CFBundleVersion string $BUILD_NUMBER" "$plist"
+}
+
+stamp_version "$STAGE_DIR/Payload/LiveStore.app/Info.plist"
+# Embedded extensions must carry the same version/build as the app, or
+# verify_ipa.py (and iOS) sees a mismatched bundle. Stamp every appex,
+# not just the widget, so a future extension cannot reintroduce this.
+for appex in "$STAGE_DIR/Payload/LiveStore.app/PlugIns"/*.appex; do
+  [[ -d "$appex" ]] || continue
+  stamp_version "$appex/Info.plist"
+done
 
 rm -f "$IPA_PATH"
 # ditto preserves symlinks and bundle structure; --keepParent keeps the

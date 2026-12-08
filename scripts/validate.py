@@ -1384,6 +1384,13 @@ for _p in files:
 check("非测试 Swift 无硬编码中文用户文案", not _zh_bad,
       "; ".join(_zh_bad[:5]))
 
+# package_ipa.sh 必须给所有内嵌 appex 打与主 App 相同的版本/构建号，
+# 否则 verify_ipa.py 的 widget build 一致性检查会在 Release 时失败
+# （2026-12-09 Release run 48168424622：widget build '1' != app build '3'）。
+_pkg = (ROOT / "scripts/ci/package_ipa.sh").read_text(encoding="utf-8")
+check("package_ipa 给所有 appex 打版本/构建号",
+      "PlugIns" in _pkg and "*.appex" in _pkg and "stamp_version" in _pkg)
+
 # ---------------------------------------------------------------- 总结
 print(f"\n{len(PASS)} 通过，{len(FAIL)} 失败"
       + (f"，{len(SKIP)} 跳过" if SKIP else ""))
