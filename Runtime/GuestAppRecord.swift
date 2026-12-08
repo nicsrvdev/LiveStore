@@ -127,6 +127,21 @@ public struct GuestContainerRecord: Sendable, Equatable {
     }
 }
 
+/// 经典启动模式缓存（base `LCAppInfo.LCClassicModeCache`：`defaultClassicMode`
+/// 与写缓存时的 iOS 主版本号）。只读；写缓存与 SpringBoard 探测
+///（`LCGetDefaultClassicMode`）不在 Wave L 范围。
+public struct ClassicModeCache: Sendable, Equatable {
+    /// 缓存的经典模式值。
+    public var mode: Int
+    /// 写缓存时的 iOS 主版本号。
+    public var systemMajorVersion: Int
+
+    public init(mode: Int, systemMajorVersion: Int) {
+        self.mode = mode
+        self.systemMajorVersion = systemMajorVersion
+    }
+}
+
 /// A guest app record (one installed `.app` bundle + its containers).
 public struct GuestAppRecord: Sendable, Equatable, Identifiable {
     /// Bundle ID.
@@ -149,6 +164,9 @@ public struct GuestAppRecord: Sendable, Equatable, Identifiable {
     public var isLocked: Bool
     /// Classic single-task launch mode.
     public var classicMode: Bool
+    /// Cached classic mode (`LCClassicModeCache` in `LCAppInfo.plist`),
+    /// if the guest was ever launched in classic mode.
+    public var classicModeCache: ClassicModeCache?
     /// Per-app multitask preference (`MultitaskSpecified`).
     public var multitaskSpecified: AppMultitaskPreference
     /// Use the LiveContainer Bundle ID instead of the original.
@@ -181,6 +199,7 @@ public struct GuestAppRecord: Sendable, Equatable, Identifiable {
         isHidden: Bool = false,
         isLocked: Bool = false,
         classicMode: Bool = false,
+        classicModeCache: ClassicModeCache? = nil,
         multitaskSpecified: AppMultitaskPreference = .default,
         doUseLCBundleId: Bool = false,
         dontSign: Bool = false,
@@ -202,6 +221,7 @@ public struct GuestAppRecord: Sendable, Equatable, Identifiable {
         self.isHidden = isHidden
         self.isLocked = isLocked
         self.classicMode = classicMode
+        self.classicModeCache = classicModeCache
         self.multitaskSpecified = multitaskSpecified
         self.doUseLCBundleId = doUseLCBundleId
         self.dontSign = dontSign
@@ -219,6 +239,21 @@ public struct GuestAppRecord: Sendable, Equatable, Identifiable {
     /// UserDefaults key on launch (`LCAppModel.runApp`).
     public var relativeBundlePath: String {
         bundlePath.lastPathComponent
+    }
+
+    /// Classic launch mode for `LCSharedUtils.launchToGuestAppWithClassicMode`
+    /// (base `LCAppInfo.defaultClassicMode`): 0 unless the app is
+    /// classic-only, then the cached `LCClassicModeCache.defaultClassicMode`
+    /// from `LCAppInfo.plist` (valid only when written for the current iOS
+    /// major version). No valid cache → 0, the same fallback base's
+    /// URL-launch path uses; the SpringBoard probe
+    /// (`LCGetDefaultClassicMode`) is not vendored in Wave L.
+    public var defaultClassicMode: UInt {
+        guard classicMode,
+              let cache = classicModeCache,
+              cache.systemMajorVersion == ProcessInfo.processInfo.operatingSystemVersion.majorVersion
+        else { return 0 }
+        return UInt(max(0, cache.mode))
     }
 
     /// Load a guest record from a bundle folder. Returns nil when the folder
@@ -268,6 +303,13 @@ public struct GuestAppRecord: Sendable, Equatable, Identifiable {
             isHidden: appInfo["isHidden"] as? Bool ?? false,
             isLocked: appInfo["isLocked"] as? Bool ?? false,
             classicMode: appInfo["classicMode"] as? Bool ?? false,
+            classicModeCache: {
+                guard let cache = appInfo["LCClassicModeCache"] as? [String: Any],
+                      let mode = cache["defaultClassicMode"] as? Int,
+                      let version = cache["systemMajorVersion"] as? Int
+                else { return nil }
+                return ClassicModeCache(mode: mode, systemMajorVersion: version)
+            }(),
             multitaskSpecified: AppMultitaskPreference(
                 rawValue: appInfo["MultitaskSpecified"] as? Int ?? 0
             ) ?? .default,

@@ -128,9 +128,10 @@ public final class DependencyContainer: ObservableObject {
         }
 
         // 运行时服务图（Phase 3）：容器 / 多任务 / JIT / 运行时 / 下载 /
-        // 保活 / 运行时管理 Store。`RuntimeServiceImpl` 的启动在 Wave L
-        // 之前总是在经典/多任务路由处抛 core-not-linked（见
-        // `Runtime/RuntimeServiceImpl.swift`），不假装启动成功。
+        // 保活 / 运行时管理 Store。Wave L（L1）后经典启动是真实的：
+        // `RuntimeServiceImpl` 经 `LCSharedUtils` 重启动进程，C 入口
+        // `LiveStoreRunGuestIfSelected` 在下次启动时跑访客（见
+        // `Runtime/RuntimeServiceImpl.swift`）；多任务舞台路径仍等 L2。
         let paths = RuntimePaths.standard
         let containerService: any ContainerService = ContainerServiceImpl(paths: paths)
         let multitaskService: any MultitaskService = MultitaskServiceImpl(configuration: configuration)

@@ -12,9 +12,11 @@
 //   避免下次启动再次尝试同一条记录而陷入启动循环。
 // - 启动成功时保留 `selected` 记录（base 行为：跨重启动的 Guest 由
 //   该记录驱动；`LiveContainer/LCBootstrap.m:750-755`）。
-// - Track A 说明：`RuntimeService.launchGuest` 在 Wave L 之前总是在
-//   经典/多任务路由处抛 core-not-linked，所以当前入口分支在有记录时
-//   总是走失败路径——错误可见、记录被清除，不假装启动成功。
+// - Wave L（L1）后经典启动是真实的：`launchGuest` 经
+//   `LCSharedUtils.launchToGuestAppWithClassicMode` 重启动进程，C 入口
+//   在下次启动时跑访客；访客启动失败时 C 入口把错误写进 `error` 键，
+//   本入口分支在处理 `selected` 记录前先把它读出来写进
+//   `AppState.lastLaunchError` 并清除。
 
 import Combine
 import Foundation
@@ -86,6 +88,13 @@ public final class RuntimeManagerStoreImpl: RuntimeManagerStore {
     }
 
     public func handleLaunchEntry() async {
+        // A launch failure recorded by the C entry point before the UI
+        // started (Wave L, L1): surface it and clear it, then continue
+        // with the selection as usual.
+        if let launchError = launchEntry.readLaunchError() {
+            appState.lastLaunchError = launchError
+            launchEntry.clearLaunchError()
+        }
         guard let selectedPath = launchEntry.selectedRelativePath else {
             return
         }

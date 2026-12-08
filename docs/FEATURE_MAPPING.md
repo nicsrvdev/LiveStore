@@ -92,7 +92,7 @@
 | AppLibraryStore（备份/恢复服务协议待 Phase 2） | FEATURE_INVENTORY §4 Container · 应用备份 / 恢复（备份数据随重装恢复） | Container | Pending |
 | AppLibraryStore.reinstallApp / resignApp | FEATURE_INVENTORY §4 Container · 应用重装 / 重新签名（reinstall / resign 入口） | Container | Pending |
 | AppLibraryStore + SettingsStore.clearCache | FEATURE_INVENTORY §4 Container · 应用缓存清理 | Container | Pending |
-| RuntimeServiceImpl.launchGuest（编排已实现，dlopen 跳入 main 在 Wave L） | FEATURE_INVENTORY §5 Runtime · Guest 启动：dlopen 可执行文件并跳入 main（经典单任务） | Runtime | In Progress |
+| RuntimeServiceImpl.launchGuest（Wave L L1：经典重启动真实落地——`selected` 交接 + `LCSharedUtils.launchToGuestAppWithClassicMode` + C 入口 `LiveStoreRunGuestIfSelected`；多任务舞台路径等 L2） | FEATURE_INVENTORY §5 Runtime · Guest 启动：dlopen 可执行文件并跳入 main（经典单任务） | Runtime | Implemented |
 | RuntimeService（实现层） | FEATURE_INVENTORY §5 Runtime · dyld 绕过验证（linkedit 检查绕过） | Runtime | Pending |
 | MultitaskServiceImpl + MultitaskManager（舞台注册已实现，进程宿主在 Wave L） | FEATURE_INVENTORY §5 Runtime · LiveProcess 宿主：插件进程启动 / 退出 / 状态（多任务后端） | Runtime | In Progress |
 | MultitaskServiceImpl | FEATURE_INVENTORY §5 Runtime · 多任务模式（虚拟窗口 / 原生窗口、启动即多任务、最大化、单应用舞台） | Runtime | Implemented |
@@ -104,7 +104,7 @@
 | JITServiceImpl.jitStatus（entitlement 检查在 Wave L） | FEATURE_INVENTORY §5 Runtime · JIT-less 诊断页（Bundle ID / Team ID / App Group 可达性） | Runtime | In Progress |
 | TweakLoader 目标已建并嵌入（启动时加载在 Wave L） | FEATURE_INVENTORY §5 Runtime · TweakLoader：启动时加载 Tweaks 文件夹内 dylib | Runtime | In Progress |
 | RuntimeService（实现层） | FEATURE_INVENTORY §5 Runtime · 注入 Tweaks 到 LC 自身（开发者模式） | Runtime | Pending |
-| TweakLoader dylib（随 Guest 启动生效，启动本身在 Wave L） | FEATURE_INVENTORY §5 Runtime · Guest hooks：NSBundle / NSFileManager / NSURLSession / NSUserDefaults / SecItem / IDFV / CydiaSubstrate 兼容 | Runtime | In Progress |
+| TweakLoader dylib（Wave L L1：Guest hooks 随启动核心 vendor 并编入 app target，C 入口已接线；`LCLoadTweaksToSelf` 键在新 App 不存在，设置入口等 Phase 7） | FEATURE_INVENTORY §5 Runtime · Guest hooks：NSBundle / NSFileManager / NSURLSession / NSUserDefaults / SecItem / IDFV / CydiaSubstrate 兼容 | Runtime | Implemented |
 | CZFHostKeepAlive（宿主侧；Guest 模块签名在 Wave L） | FEATURE_INVENTORY §5 Runtime · [FORK] 保活（静默音频 + 后台任务 + 看门狗，防宿主被杀） | Runtime | Implemented |
 | JITService（32 位模拟器选择归入 JIT 配置） | FEATURE_INVENTORY §5 Runtime · 32 位模拟器选择 | Runtime | Pending |
 | RuntimeManagerStore | FEATURE_INVENTORY §5 Runtime · 实验性功能 / 开发者选项 | Runtime | Pending |

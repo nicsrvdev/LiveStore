@@ -225,4 +225,15 @@ final class RuntimeManagerStoreTests: XCTestCase {
         XCTAssertEqual(appState.lastLaunchError, "运行时错误：test launch failure")
         XCTAssertNil(GuestLaunchEntry(defaults: testDefaults, paths: paths).selectedRelativePath)
     }
+
+    /// Wave L (L1): a launch failure recorded by the C entry point before
+    /// the UI started is surfaced and cleared, without launching anything.
+    func testHandleLaunchEntrySurfacesRecordedLaunchError() async {
+        let (store, runtime, _, _) = makeStore()
+        testDefaults.set("guest launch failed", forKey: GuestLaunchEntry.Keys.launchError)
+        await store.handleLaunchEntry()
+        XCTAssertEqual(appState.lastLaunchError, "guest launch failed")
+        XCTAssertNil(GuestLaunchEntry(defaults: testDefaults, paths: paths).readLaunchError())
+        XCTAssertTrue(runtime.launched.isEmpty)
+    }
 }

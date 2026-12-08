@@ -60,7 +60,9 @@ final class RuntimeTests: XCTestCase {
         legacyDataUUID: String? = nil,
         jitNeeded: Bool = true,
         dontSign: Bool = false,
-        multitaskSpecified: Int = 0
+        multitaskSpecified: Int = 0,
+        classicMode: Bool = false,
+        classicModeCache: [String: Any]? = nil
     ) throws -> (bundlePath: URL, containerDir: URL) {
         let root = shared ? paths.lcGroupBundlePath : paths.bundlePath
         let bundlePath = root.appendingPathComponent("Guest.app", isDirectory: true)
@@ -74,10 +76,13 @@ final class RuntimeTests: XCTestCase {
             "isJITNeeded": jitNeeded,
             "isHidden": false,
             "isLocked": true,
-            "classicMode": false,
+            "classicMode": classicMode,
             "dontSign": dontSign,
             "MultitaskSpecified": multitaskSpecified,
         ]
+        if let classicModeCache {
+            appInfo["LCClassicModeCache"] = classicModeCache
+        }
         if let legacyDataUUID {
             appInfo["LCDataUUID"] = legacyDataUUID
         } else {
@@ -349,10 +354,24 @@ final class RuntimeTests: XCTestCase {
         func disableJIT(bundleID: String) async throws { enabled = false }
     }
 
+    /// Test-only classic relaunch recorder (Wave L): records the mode the
+    /// classic path relaunched with, instead of relaunching the process.
+    private final class RelaunchRecorder: @unchecked Sendable {
+        private let lock = NSLock()
+        private var modes: [UInt] = []
+        func relaunch(mode: UInt) {
+            lock.withLock { modes.append(mode) }
+        }
+        func snapshot() -> [UInt] {
+            lock.withLock { modes }
+        }
+    }
+
     private func makeRuntimeService(
         signingEngine: StubSigningEngine = StubSigningEngine(),
         multitask: StubMultitaskService? = nil,
-        jit: StubJITService? = nil
+        jit: StubJITService? = nil,
+        classicRelauncher: RuntimeServiceImpl.ClassicRelauncher? = nil
     ) -> (RuntimeServiceImpl, StubSigningEngine) {
         let entry = GuestLaunchEntry(defaults: testDefaults, paths: paths)
         let service = RuntimeServiceImpl(
@@ -360,7 +379,8 @@ final class RuntimeTests: XCTestCase {
             signingEngine: signingEngine,
             multitaskService: multitask,
             jitService: jit,
-            launchEntry: entry
+            launchEntry: entry,
+            classicRelauncher: classicRelauncher
         )
         return (service, signingEngine)
     }
@@ -395,37 +415,40 @@ final class RuntimeTests: XCTestCase {
         XCTAssertTrue(pending.isShared)
     }
 
+    /// Wave L (L1): the `error` key the C entry writes on launch failure.
+    func testGuestLaunchEntryLaunchErrorRoundTrip() {
+        let entry = GuestLaunchEntry(defaults: testDefaults, paths: paths)
+        XCTAssertNil(entry.readLaunchError())
+        testDefaults.set("guest launch failed", forKey: GuestLaunchEntry.Keys.launchError)
+        XCTAssertEqual(entry.readLaunchError(), "guest launch failed")
+        entry.clearLaunchError()
+        XCTAssertNil(entry.readLaunchError())
+    }
+
     // MARK: - Wave 2: RuntimeServiceImpl
 
-    func testLaunchGuestWritesSelectionThenThrowsCoreNotLinked() async throws {
+    func testLaunchGuestClassicPathCallsRelauncher() async throws {
         try makeGuest(jitNeeded: false, dontSign: true)
-        let (service, signing) = makeRuntimeService()
-        do {
-            try await service.launchGuest(bundleID: "com.example.guest")
-            XCTFail("launch without the Wave L core should throw")
-        } catch let error as AppError {
-            XCTAssertEqual(error.code, "runtime")
-            XCTAssertTrue(error.message.contains("Wave L"))
-        }
+        let recorder = RelaunchRecorder()
+        let (service, signing) = makeRuntimeService(classicRelauncher: recorder.relaunch)
+        try await service.launchGuest(bundleID: "com.example.guest")
         XCTAssertEqual(signing.validateCalls, 0, "dontSign skips the certificate gate")
+        XCTAssertEqual(recorder.snapshot(), [0], "non-classic guest relaunches with mode 0")
         let entry = GuestLaunchEntry(defaults: testDefaults, paths: paths)
         let pending = try XCTUnwrap(entry.read())
         XCTAssertEqual(pending.relativeBundlePath, "Guest.app")
         XCTAssertEqual(pending.containerFolderName, "11111111-1111-1111-1111-111111111111")
         let state = try await service.guestState(bundleID: "com.example.guest")
-        XCTAssertEqual(state, .notRunning)
+        XCTAssertEqual(state, .running)
     }
 
-    func testLaunchGuestChecksCertificateWhenSigningNeeded() async throws {
+    func testLaunchGuestClassicPathChecksCertificateWhenSigningNeeded() async throws {
         try makeGuest(jitNeeded: false, dontSign: false)
-        let (service, signing) = makeRuntimeService()
-        do {
-            try await service.launchGuest(bundleID: "com.example.guest")
-            XCTFail("launch without the Wave L core should throw")
-        } catch let error as AppError {
-            XCTAssertEqual(error.code, "runtime")
-        }
+        let recorder = RelaunchRecorder()
+        let (service, signing) = makeRuntimeService(classicRelauncher: recorder.relaunch)
+        try await service.launchGuest(bundleID: "com.example.guest")
         XCTAssertEqual(signing.validateCalls, 1)
+        XCTAssertEqual(recorder.snapshot(), [0])
     }
 
     func testLaunchGuestUnknownBundleThrowsValidation() async throws {
@@ -457,15 +480,40 @@ final class RuntimeTests: XCTestCase {
         try makeGuest(jitNeeded: true, dontSign: true)
         let jit = StubJITService()
         jit.enabled = false
-        let (service, _) = makeRuntimeService(jit: jit)
-        do {
-            try await service.launchGuest(bundleID: "com.example.guest")
-            XCTFail("launch without the Wave L core should throw")
-        } catch let error as AppError {
-            XCTAssertEqual(error.code, "runtime")
-        }
+        let recorder = RelaunchRecorder()
+        let (service, _) = makeRuntimeService(jit: jit, classicRelauncher: recorder.relaunch)
+        try await service.launchGuest(bundleID: "com.example.guest")
         XCTAssertEqual(jit.enableCalls.count, 1)
         XCTAssertEqual(jit.enableCalls[0].bundleID, "com.example.guest")
+        XCTAssertEqual(recorder.snapshot(), [0], "JIT-enabled launch proceeds to the classic relaunch")
+    }
+
+    // MARK: - Wave L (L1): classic mode cache
+
+    func testGuestClassicModeCacheFromPlist() async throws {
+        let major = ProcessInfo.processInfo.operatingSystemVersion.majorVersion
+        try makeGuest(
+            jitNeeded: false, dontSign: true, classicMode: true,
+            classicModeCache: ["defaultClassicMode": 2, "systemMajorVersion": major]
+        )
+        let recorder = RelaunchRecorder()
+        let (service, _) = makeRuntimeService(classicRelauncher: recorder.relaunch)
+        let guests = try await service.listGuests()
+        let record = try XCTUnwrap(guests.first)
+        XCTAssertEqual(record.defaultClassicMode, 2)
+        try await service.launchGuest(bundleID: "com.example.guest")
+        XCTAssertEqual(recorder.snapshot(), [2])
+    }
+
+    func testGuestClassicModeCacheStaleVersionFallsBackToZero() async throws {
+        let major = ProcessInfo.processInfo.operatingSystemVersion.majorVersion
+        try makeGuest(
+            jitNeeded: false, dontSign: true, classicMode: true,
+            classicModeCache: ["defaultClassicMode": 2, "systemMajorVersion": major + 1]
+        )
+        let (service, _) = makeRuntimeService()
+        let guests = try await service.listGuests()
+        XCTAssertEqual(guests.first?.defaultClassicMode, 0)
     }
 
     func testLaunchGuestMultitaskStagePath() async throws {

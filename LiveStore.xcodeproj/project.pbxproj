@@ -64,6 +64,13 @@
 			);
 			target = 409D96BF50C8140FCE7C3D42 /* LiveStore */;
 		};
+		8A2332D6606420EC4986E47E /* Exceptions for PBXNativeTarget "LiveStore" */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				src/litehook.c,
+			);
+			target = 409D96BF50C8140FCE7C3D42 /* LiveStore */;
+		};
 /* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
 
 /* Begin PBXFileSystemSynchronizedGroupBuildPhaseMembershipExceptionSet section */
@@ -89,6 +96,7 @@
 		C3B29E6F201F5F434DCE7F48 /* Tests */ = {isa = PBXFileSystemSynchronizedRootGroup; explicitFileTypes = {}; explicitFolders = (); path = Tests; sourceTree = "<group>"; };
 		1B3178B1504F585E15971B85 /* Automation */ = {isa = PBXFileSystemSynchronizedRootGroup; explicitFileTypes = {}; explicitFolders = (); path = Automation; sourceTree = "<group>"; };
 		DA04D0E791DF52D3AC8CA3C4 /* Features */ = {isa = PBXFileSystemSynchronizedRootGroup; explicitFileTypes = {}; explicitFolders = (); path = Features; sourceTree = "<group>"; };
+		734B85CDB09E4718288DEBC9 /* litehook */ = {isa = PBXFileSystemSynchronizedRootGroup; exceptions = (8A2332D6606420EC4986E47E /* Exceptions for PBXNativeTarget "LiveStore" */, ); explicitFileTypes = {}; explicitFolders = (); path = litehook; sourceTree = "<group>"; };
 		102CFD74793F0E187A1F1150 /* Network */ = {isa = PBXFileSystemSynchronizedRootGroup; explicitFileTypes = {}; explicitFolders = (); path = Network; sourceTree = "<group>"; };
 		DE1C8E37A62C8BD364910519 /* Runtime */ = {isa = PBXFileSystemSynchronizedRootGroup; exceptions = (072B96257AAF67F0733189C9 /* Exceptions for PBXNativeTarget "LiveStore" */, ); explicitFileTypes = {}; explicitFolders = (); path = Runtime; sourceTree = "<group>"; };
 		5C0986C92A3950A4D4283B7E /* TweakLoader */ = {isa = PBXFileSystemSynchronizedRootGroup; explicitFileTypes = {}; explicitFolders = (); path = Runtime/TweakLoader; sourceTree = "<group>"; };
@@ -145,6 +153,7 @@
 				1B3178B1504F585E15971B85 /* Automation */,
 				B0A6C6E3A9CE46D5923C9FA5 /* Core */,
 				DA04D0E791DF52D3AC8CA3C4 /* Features */,
+				734B85CDB09E4718288DEBC9 /* litehook */,
 				102CFD74793F0E187A1F1150 /* Network */,
 				DA8EBBB1BFB4F6E542210329 /* Resources */,
 				DE1C8E37A62C8BD364910519 /* Runtime */,
@@ -379,6 +388,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS = YES;
+				CLANG_ENABLE_MODULES = YES;
 				CODE_SIGN_ENTITLEMENTS = Resources/LiveStore.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
@@ -386,6 +396,13 @@
 				"EXCLUDED_SOURCE_FILE_NAMES[sdk=iphonesimulator*]" = CydiaSubstrate.framework;
 				ENABLE_DEBUG_DYLIB = YES;
 				GENERATE_INFOPLIST_FILE = NO;
+				HEADER_SEARCH_PATHS = (
+					"$(inherited)",
+					"$(SRCROOT)/Runtime/LaunchCore",
+					"$(SRCROOT)/Runtime/LaunchCore/Tweaks",
+					"$(SRCROOT)/litehook/external/include",
+					"$(SRCROOT)/litehook/src",
+				);
 				INFOPLIST_FILE = Resources/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = LiveStore;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
@@ -413,12 +430,20 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS = YES;
+				CLANG_ENABLE_MODULES = YES;
 				CODE_SIGN_ENTITLEMENTS = Resources/LiveStore.entitlements;
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				DEVELOPMENT_TEAM = "$(DEVELOPMENT_TEAM)";
 				"EXCLUDED_SOURCE_FILE_NAMES[sdk=iphonesimulator*]" = CydiaSubstrate.framework;
 				GENERATE_INFOPLIST_FILE = NO;
+				HEADER_SEARCH_PATHS = (
+					"$(inherited)",
+					"$(SRCROOT)/Runtime/LaunchCore",
+					"$(SRCROOT)/Runtime/LaunchCore/Tweaks",
+					"$(SRCROOT)/litehook/external/include",
+					"$(SRCROOT)/litehook/src",
+				);
 				INFOPLIST_FILE = Resources/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = LiveStore;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";

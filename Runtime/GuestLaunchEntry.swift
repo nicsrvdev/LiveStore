@@ -1,15 +1,18 @@
 // GuestLaunchEntry.swift — LiveStore Phase 3 Wave 2
 //
 // The cold-start guest-launch handoff. Mirrors the base's launch keys
-// (`LCAppModel.runApp` writes them, `LCBootstrap.LiveContainerMain` reads
-// them — `LiveContainer/LCBootstrap.m:750-755, 808-809, 879`):
+// (`LCAppModel.runApp` writes them, `LiveStoreRunGuestIfSelected` reads
+// them — `Runtime/LaunchCore/LCBootstrap.m`):
 //
 // - `selected` — relative bundle path under `Applications/`
 //   (e.g. `Guest.app`), standard UserDefaults suite.
 // - `selectedContainer` — container folder name.
 // - `launchAppUrlScheme` — URL the guest should open, when launched via URL.
+// - `error` — launch failure recorded by the C entry point (Wave L, L1);
+//   read and cleared by `RuntimeManagerStoreImpl.handleLaunchEntry`.
 //
-// The actual guest entry (`invokeAppMain`) is Wave L (litehook). This type
+// The actual guest entry (`invokeAppMain`) is the vendored Wave L core
+// (`Runtime/LaunchCore/LCBootstrap.m`). This type
 // only reads/writes the handoff keys and resolves the pending bundle, so
 // the app entry (Wave 8) can surface a clear error instead of silently
 // showing the UI when a launch was requested.
@@ -48,6 +51,9 @@ public struct GuestLaunchEntry: Sendable {
         public static let selected = "selected"
         public static let selectedContainer = "selectedContainer"
         public static let launchAppUrlScheme = "launchAppUrlScheme"
+        /// Launch failure recorded by the C entry point
+        /// (`LiveStoreRunGuestIfSelected`, base `LCBootstrap` behavior).
+        public static let launchError = "error"
     }
 
     private let defaults: UserDefaults
@@ -120,5 +126,16 @@ public struct GuestLaunchEntry: Sendable {
         defaults.removeObject(forKey: Keys.selected)
         defaults.removeObject(forKey: Keys.selectedContainer)
         defaults.removeObject(forKey: Keys.launchAppUrlScheme)
+    }
+
+    /// Read a launch failure recorded by the C entry point before the UI
+    /// started (nil when the last cold start did not fail a launch).
+    public func readLaunchError() -> String? {
+        defaults.string(forKey: Keys.launchError)
+    }
+
+    /// Clear a recorded launch failure after surfacing it.
+    public func clearLaunchError() {
+        defaults.removeObject(forKey: Keys.launchError)
     }
 }

@@ -1,4 +1,4 @@
-// RuntimeServiceImpl.swift — LiveStore Phase 3 Wave 2
+// RuntimeServiceImpl.swift — LiveStore Phase 3 Wave 2, Wave L (L1)
 //
 // Guest launch / terminate / state, orchestrating the Phase 2 signing
 // engine and the Wave 3/4 services. Order mirrors base `LCAppModel.runApp`
@@ -6,18 +6,16 @@
 // resolve guest → certificate gate (unless `dontSign`) → record the
 // `selected` handoff → JIT → multitask/classic launch.
 //
-// Track A limitation (see `docs/PHASE3_PLAN.md` §1): the actual launch
-// core — exec-slice patch + in-place sign (`patchExecAndSignIfNeed`) and
-// the classic relaunch / dlopen guest entry (`LCBootstrap`) — is Wave L
-// (litehook). Until then, `launchGuest` throws a clear
-// `AppError.runtime` ("runtime core not linked") instead of pretending
-// the guest launched. The `selected` keys are still written first (base
-// behavior), so the next cold start sees the pending launch and the app
-// entry (Wave 8) can surface the error instead of silently showing UI.
+// Wave L (L1): the classic path is real now — after the selection is
+// written, `LCSharedUtils.launchToGuestAppWithClassicMode` re-opens this
+// app's bundle ID, and the next process start runs the guest via the
+// vendored C entry (`LiveStoreRunGuestIfSelected`, called from
+// `App/main.swift` before SwiftUI starts). The multitask path still
+// throws until L2 (LiveProcess appex).
 //
-// In-memory state only: without the core there is no process registry to
-// query, so `guestState` returns `.notRunning` for anything this service
-// did not just start, and `terminateGuest` fails for guests it cannot see.
+// In-memory state only: without a process registry to query,
+// `guestState` returns `.notRunning` for anything this service did not
+// just start, and `terminateGuest` fails for guests it cannot see.
 // `isSigned` in `listGuests` reports the presence of a `_CodeSignature`
 // folder — a proxy until Wave L can check validity (`LCMachOUtils`).
 
@@ -26,15 +24,18 @@ import Foundation
 /// Guest launch orchestration.
 public final class RuntimeServiceImpl: RuntimeService, @unchecked Sendable {
 
-    /// The launch core is not linked until Wave L (litehook).
-    public static let coreNotLinkedReason =
-        "运行时核心尚未链接：Guest 启动需要 litehook（Wave L），等待用户确认后接入。"
+    /// Classic guest relaunch: re-open this app's bundle ID so the next
+    /// process start runs the guest (base
+    /// `LCSharedUtils.launchToGuestAppWithClassicMode`). Injectable for
+    /// tests (records the call instead of relaunching the process).
+    public typealias ClassicRelauncher = @Sendable (UInt) -> Void
 
     private let paths: RuntimePaths
     private let signingEngine: any SigningEngine
     private let multitaskService: (any MultitaskService)?
     private let jitService: (any JITService)?
     private let launchEntry: GuestLaunchEntry
+    private let classicRelauncher: ClassicRelauncher
     private let lock = NSLock()
     private var states: [String: ContainerState] = [:]
 
@@ -45,18 +46,24 @@ public final class RuntimeServiceImpl: RuntimeService, @unchecked Sendable {
     ///   - multitaskService: Wave 3 service; nil until wired.
     ///   - jitService: Wave 4 service; nil until wired.
     ///   - launchEntry: `selected` handoff keys (injectable for tests).
+    ///   - classicRelauncher: classic relaunch hook (default: the
+    ///     vendored `LCSharedUtils` core).
     public init(
         paths: RuntimePaths = .standard,
         signingEngine: any SigningEngine,
         multitaskService: (any MultitaskService)? = nil,
         jitService: (any JITService)? = nil,
-        launchEntry: GuestLaunchEntry? = nil
+        launchEntry: GuestLaunchEntry? = nil,
+        classicRelauncher: ClassicRelauncher? = nil
     ) {
         self.paths = paths
         self.signingEngine = signingEngine
         self.multitaskService = multitaskService
         self.jitService = jitService
         self.launchEntry = launchEntry ?? GuestLaunchEntry(paths: paths)
+        self.classicRelauncher = classicRelauncher ?? { classicMode in
+            _ = LCSharedUtils.launchToGuestApp(withClassicMode: classicMode)
+        }
     }
 
     // MARK: - RuntimeService
@@ -121,8 +128,13 @@ public final class RuntimeServiceImpl: RuntimeService, @unchecked Sendable {
             return
         }
 
-        // Classic launch needs the Wave L core (LCBootstrap + LCSharedUtils).
-        throw AppError.runtime(reason: Self.coreNotLinkedReason)
+        // Classic launch (Wave L, L1): relaunch this process; the C entry
+        // point (`LiveStoreRunGuestIfSelected`) runs the guest on the next
+        // start. The old process is killed by the relaunch once the new
+        // one opens (base `launchToGuestAppWithClassicMode`).
+        classicRelauncher(record.defaultClassicMode)
+        setState(.running, for: bundleID)
+        didLaunch = true
     }
 
     public func terminateGuest(bundleID: String) async throws {

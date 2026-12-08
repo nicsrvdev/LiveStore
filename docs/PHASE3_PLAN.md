@@ -1,11 +1,11 @@
 # Phase 3 Plan — LiveContainer Runtime
 
-Status: Track A done (Waves 1–8); Wave L blocked on a user decision (litehook, see §1).
+Status: Track A done (Waves 1–8); Wave L L1 done (litehook submodule approved D-14, 2026-12-08); L2–L3 next.
 Base: Phase 2 close-out, commit `6ed2fa9` (CI green). Repo: `nicsrvdev/LiveStore`, local `~/workspace/LiveStore-unified`, branch `main`.
 Guide: `~/workspace/goals/sideone-merged-lc-ss-app/refactor/phase0/` (audit, feature inventory, dependency map, risk register).
-Decisions: `refactor/DECISIONS.md` D-01–D-13 (+ D-13 amendment, see §5).
+Decisions: `refactor/DECISIONS.md` D-01–D-14 (+ D-13 amendment, see §5).
 
-## 1. Blocker — litehook (Wave L, needs user approval)
+## 1. Blocker — litehook (Wave L, approved D-14, 2026-12-08)
 
 The mature launch core (`LCBootstrap.m`, `LCMachOUtils.m`, `dyld_bypass_validation.m`,
 `Tweaks/Dyld.m`, `Tweaks/NSFileManager+GuestHooks.m`, `Tweaks/NSUserDefaults.m`,
@@ -20,7 +20,10 @@ content can run code during ordinary processing. Do NOT clone, vendor, build, or
 from a fresh fetch without the user's explicit go-ahead. The compliant path (same as the
 base project's own setup) is to declare it as a git submodule in `nicsrvdev/LiveStore`
 (`.gitmodules` + CI workflow `submodules: recursive`) — that is a user decision, not a
-coordinator decision. It is flagged in the Phase 3 completion report.
+coordinator decision.
+
+**Approved 2026-12-08 12:24 (D-14): the user agreed to the submodule + Wave L.**
+L1 is done (see §4); L2–L3 remain.
 
 Consequences (honest, no workaround):
 - Guest launch on device (dlopen + jump to main), the dyld validation bypass, the exec-path
@@ -30,6 +33,7 @@ Consequences (honest, no workaround):
   signing + selection, then throws a clear `AppError.runtime` ("runtime core not linked")
   instead of pretending success. The `selected` app-entry branch (Wave 2) records the
   pending launch as a visible error state; it never silently shows the UI and swallows it.
+  (L1 fixed the classic path for real; the multitask path still throws until L2.)
 - Nothing in Track A stubs, mocks, or fakes the launch core (D-09 rule 3).
 
 ## 2. Decisions (locked before implementation)
@@ -101,14 +105,24 @@ Track A — no litehook dependency; every wave must leave CI green.
 | 7 | ✅ `TweakLoader` dylib target (new `PBXNativeTarget` + `Runtime/TweakLoader` synced group + vendored 5 `.m` files with imports rewritten to local vendored headers `utils.h` / `LCSharedUtils.h` / `UIKitPrivate.h` / `FoundationPrivate.h` / `Localization.h` — the `.m` files only call ObjC category methods via dynamic dispatch and `LCSharedUtils` via `NSClassFromString`, so the dylib links with declarations alone; `OTHER_LDFLAGS` keeps base's 3 `-Wl,-U` private classes; `CydiaSubstrate.framework` vendored with SHA-256 check in validate.py (S16) and embedded via membership exception set with CodeSignOnCopy + RemoveHeadersOnCopy; `TweakLoader` folder excluded from the LiveStore target's Runtime synced group (the exception must list the 5 `.m` files by relative path — a bare folder entry does NOT exclude them, found by CI 2026-12-08: the app target compiled the `.m` files with modules disabled; also set `CLANG_ENABLE_MODULES = YES` on the TweakLoader target configs, matching the base's project-level modules setting). `CydiaSubstrate.framework` is device-only: the app target excludes it on simulator SDKs via `EXCLUDED_SOURCE_FILE_NAMES[sdk=iphonesimulator*]` (otherwise the arm64 simulator link fails with "built for 'iOS'"; a `Weak` embed attribute was tried first and had no effect on the link line, reverted), and the bundle-presence test only asserts the framework on device; dylib embedded via Embed Frameworks with CodeSignOnCopy) + bundle-presence test (dylib + substrate exist and non-empty in the built app bundle; never dlopened in tests) | `Runtime/TweakLoader/` (new dir), `Resources/Frameworks/CydiaSubstrate.framework/`, `LiveStore.xcodeproj/project.pbxproj`, `scripts/validate.py`, `Tests/RuntimeTests.swift` |
 | 8 | ✅ `RuntimeManagerStoreImpl` (snapshot from `RuntimeService.listGuests` + `MultitaskService.windowMode`/`isMultitasking`; launch/terminate/setWindowMode/enableJIT delegate to the services and refresh the snapshot; `handleLaunchEntry` consumes the `selected` handoff — no record is a no-op, stale record or failed launch writes a visible error to `AppState.lastLaunchError` and clears the record, successful launch keeps it) + DI wiring in `DependencyContainer` (ContainerServiceImpl, MultitaskServiceImpl, JITServiceImpl, RuntimeServiceImpl, LCDownloadStore.shared, DownloadHelper, CZFHostKeepAlive.shared, RuntimeManagerStoreImpl) + `LiveStoreApp` entry branch (`.task` calls `handleLaunchEntry`; `keepAlive.install()` in `init`) + `AppState.lastLaunchError` + `GuestLaunchEntry.selectedRelativePath` (raw `selected`, distinguishes stale from unset) + 1 i18n key (`runtime.launchEntry.stale`, en + zh-Hans) + 8 tests + `FEATURE_MAPPING.md` status updates (10 Implemented, 10 In Progress) | `Features/RuntimeManager/RuntimeManagerStoreImpl.swift`, `Features/RuntimeManager/RuntimeManagerStore.swift`, `App/DependencyContainer.swift`, `App/LiveStoreApp.swift`, `Core/AppState.swift`, `Runtime/GuestLaunchEntry.swift`, `UI/Strings/Localizable.xcstrings`, `Tests/RuntimeManagerStoreTests.swift`, `docs/FEATURE_MAPPING.md` |
 
-Wave L — blocked on litehook (see §1). One wave per bullet when unblocked; do not start
-before the user approves the submodule:
-- L1: vendor `LCBootstrap.m` (entry replaced by `LiveStoreRunGuestIfSelected`; the
-  `LiveContainerSwiftUI.framework` dlopen tail is dropped — the new app IS the UI),
+Wave L — L1 done (litehook submodule approved D-14, 2026-12-08). One wave per bullet;
+L2–L3 follow the same rule (one commit per step):
+- ✅ L1: vendored `LCBootstrap.m` (entry replaced by `LiveStoreRunGuestIfSelected`;
+  the `LiveContainerSwiftUI.framework` dlopen tail is dropped — the new app IS the UI;
+  guest failure records the `error` key and returns instead of exiting),
   `LCMachOUtils.m/.h`, `dyld_bypass_validation.m/.h`, `LCSharedUtils.m/.h`
   (certificatePassword via Keychain, §2.2), `utils.m/.h`, `FoundationPrivate.h`,
-  `UIKitPrivate.h`, `Localization.m/.h`, `Tweaks/` litehook files; bridging header;
-  `litehook` submodule + workflow `submodules: recursive`.
+  `UIKitPrivate.h`, `Tweaks/` litehook files (`Dyld.m`, `NSFileManager+GuestHooks.m`,
+  `NSUserDefaults.m`, `SecItem.m`, `Dead10ccFix.m`, `IDFV.m`,
+  `NSBundle+FixCydiaSubstrate.m`, `NSURLSessionConfiguration+GuestHooks.m`,
+  `LivePlugInSupport/`); `Localization.m/.h` NOT vendored — nothing in the L1 closure
+  uses `.loc` (it comes with `LCAppInfo` in L3); bridging header gains
+  `LCBootstrap.h` + `LCSharedUtils.h`; `App/main.swift` calls the C entry before
+  `LiveStoreApp.main()` (`@main` removed); `litehook` submodule + workflow
+  `submodules: recursive`; `RuntimeServiceImpl.launchGuest` classic path relaunches
+  via `LCSharedUtils` (injectable `classicRelauncher` seam for tests);
+  `GuestAppRecord.defaultClassicMode` from the `LCClassicModeCache` plist entry;
+  `GuestLaunchEntry` `error`-key read/clear surfaced by `handleLaunchEntry`.
 - L2: `LiveProcess` appex target (new `PBXNativeTarget` + `LiveProcess/Info.plist` +
   entitlements + embed) + `LivePlugInServer.m` + multitask window hosting
   (`DecoratedAppSceneViewController.m`, `MultitaskWindowManager`, `PiPManager.m`,
@@ -136,7 +150,7 @@ Chinese lines, mostly error-reason strings in `Services/` / `Signing/` / `Core/`
   guest list scans `Applications/` (+ shared) for `LCAppInfo.plist`.
 - `RuntimeServiceImpl: RuntimeService` — `launchGuest` = resolve container → sign if
   needed (`SigningEngine`) → set `selected`/`selectedContainer` → JIT check → multitask
-  (LiveProcess) or classic relaunch (`LCSharedUtils`, Wave L). `guestState` via the
+  (LiveProcess, L2) or classic relaunch (`LCSharedUtils`, done in L1). `guestState` via the
   container-lock registry (`LCSharedUtils` after Wave L; interim: process-registry file).
 - `MultitaskServiceImpl: MultitaskService` — window mode persisted in `Configuration`
   (`LCMultitaskMode` key); stage registry is `MultitaskManager`.
