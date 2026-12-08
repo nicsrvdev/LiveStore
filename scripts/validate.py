@@ -464,7 +464,9 @@ _LIBSYSTEM_FRAMEWORKS = {
     "Foundation", "UIKit", "CoreGraphics", "Security",
 }
 _pbx_text = (ROOT / "LiveStore.xcodeproj/project.pbxproj").read_text()
-_linked_fw = set(re.findall(r"-framework\s+([A-Za-z0-9_]+)", _pbx_text))
+# OTHER_LDFLAGS 里 "-framework" 与框架名是两个独立的列表项（各占一行），
+# 不能用 `-framework\s+Name` 的单行正则；取 "-framework" 后紧跟的下一项。
+_linked_fw = set(re.findall(r'"-framework",\s*"([A-Za-z0-9_]+)"', _pbx_text))
 _atimported_fw = set()
 _swiftimported_fw = set()
 for _p in files:
