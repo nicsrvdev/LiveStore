@@ -98,7 +98,11 @@ public enum TweakSigner {
                 guard let frameworkBundle = Bundle(url: fileURL), let executableURL = frameworkBundle.executableURL else {
                     continue
                 }
-                fileURL = executableURL
+                // Bundle.executableURL may be relative to the bundle
+                // URL ("Foo -- file:///.../Foo.framework/"); normalize
+                // so downstream path handling and comparisons see the
+                // absolute file URL (CI 48033487854).
+                fileURL = executableURL.absoluteURL.standardizedFileURL
             } else if fileType == FileAttributeType.typeRegular && !baseName.hasSuffix(".dylib") {
                 continue
             }

@@ -37,7 +37,7 @@ API_AVAILABLE(ios(16.0))
 /// the guest pid once the LiveProcess scene is up, or an error.
 /// `displayName` is the window title (and the error domain when the
 /// extension is missing, as in base).
-+ (void)launchMultitaskGuestApp:(NSString *)displayName
-              completionHandler:(void (^)(NSNumber * _Nullable pid, NSError * _Nullable error))completionHandler;
++ (void)launchMultitaskGuestApp:(NSString * _Nonnull)displayName
+              completionHandler:(void (^ _Nonnull)(NSNumber * _Nullable pid, NSError * _Nullable error))completionHandler;
 
 @end
