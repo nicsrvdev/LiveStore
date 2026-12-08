@@ -47,12 +47,10 @@ public struct LiveStoreApp: App {
                 }
         }
         // 原生多任务窗口组（Wave 5a）：每个原生窗一个 scene，
-        // id 为应用 dataUUID；不支持多 scene 时不声明。
-        if UIApplication.shared.supportsMultipleScenes {
-            WindowGroup(id: "appView", for: String.self) { $id in
-                if let id {
-                    MultitaskAppWindow(id: id)
-                }
+        // id 为应用 dataUUID（Info.plist 已声明支持多 scene）。
+        WindowGroup(id: "appView", for: String.self) { $id in
+            if let id {
+                MultitaskAppWindow(id: id)
             }
         }
     }
