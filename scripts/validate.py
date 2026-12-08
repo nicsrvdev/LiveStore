@@ -1102,6 +1102,39 @@ check("-_viewDelegate 只有一个声明来源",
       ["Runtime/MultitaskSupport/UIView+ViewDelegate.h:13"],
       f"声明={_view_delegate_decls}")
 
+# ---------------------------------------------------------------- 旧协议标识防回潮（D-19）
+# srv 2026-12-08 决定协议标识全改：livecontainer:// scheme 与
+# livecontainer-launch/-relaunch host、App Group 数据目录 LiveContainer/、
+# hideLiveContainer 键、LivePlugIn Mach 服务名、com.livecontainer 队列标签、
+# SideSign com.altstore 错误域、访客 sidestore:// 拦截均已清零。
+# 这类标识产生方与解析方必须同步，旧串回潮一处访客启动就断，故静态拦截。
+# 扫描自有源码 + Packages/SideSign（错误域在包内）；注释行除外；
+# ani.sidestore.io 是外部 Anisette 服务地址，非本应用标识，白名单放行。
+_LEGACY_PROTOCOL = [
+    "livecontainer://", "livecontainer-launch", "livecontainer-relaunch",
+    '"livecontainer"', "hideLiveContainer", ".LiveContainer.LivePlugIn",
+    "com.livecontainer", "com.altstore", "sidestore://",
+    '"LiveContainer"', "@\"LiveContainer\"", "LiveContainer/",
+]
+_legacy_bad = []
+_legacy_roots = [q for q in ROOT.rglob("*")
+                 if q.is_file() and q.suffix in (".swift", ".m", ".h", ".c",
+                                                 ".plist", ".xcstrings")
+                 and _own_source(q)]
+_legacy_roots += [q for q in (ROOT / "Packages/SideSign").rglob("*.swift")]
+for _p in sorted(_legacy_roots):
+    for _i, _line in enumerate(_p.read_text(errors="ignore").splitlines(), 1):
+        _s = _line.strip()
+        if _s.startswith(("//", "/*", "*")):
+            continue
+        _scan = _line.replace("ani.sidestore.io", "")
+        for _needle in _LEGACY_PROTOCOL:
+            if _needle in _scan:
+                _legacy_bad.append(
+                    f"{_p.relative_to(ROOT)}:{_i}: {_needle}")
+check("旧协议标识无回潮（D-19）", not _legacy_bad,
+      "; ".join(_legacy_bad[:5]))
+
 # ---------------------------------------------------------------- 总结
 print(f"\n{len(PASS)} 通过，{len(FAIL)} 失败"
       + (f"，{len(SKIP)} 跳过" if SKIP else ""))
