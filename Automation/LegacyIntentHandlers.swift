@@ -210,7 +210,7 @@ public final class LegacyRefreshAllIntentHandler:
         schedule(Self.handleDeadline) { [weak self] in
             guard let self else { return }
             let stillRefreshing = queue.sync {
-                states[intent]?.isRefreshing ?? false
+                self.states[intent]?.isRefreshing ?? false
             }
             if stillRefreshing {
                 finishWithLoopbackVerdict(intent)
