@@ -320,7 +320,7 @@ final class Phase7Wave2Tests: XCTestCase {
             XCTAssertFalse(kind.isSingleRowInline, "\(kind) 当前不应内联")
         }
         XCTAssertEqual(CategoryDetailKind.silent.settingRowCount, 2)
-        XCTAssertEqual(CategoryDetailKind.multi.settingRowCount, 16)
+        XCTAssertEqual(CategoryDetailKind.multi.settingRowCount, 19)
     }
 
     // MARK: 版本派生 / 证书横幅
