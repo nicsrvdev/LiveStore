@@ -44,7 +44,7 @@ final class HealthCheckTests: XCTestCase {
     }
 
     private func startLocalListener() async throws -> (port: Int, cancel: () -> Void) {
-        let listener = try NWListener(using: .tcp, on: NWEndpoint.hostPort(host: "127.0.0.1", port: 0))
+        let listener = try NWListener(using: .tcp, on: 0)
         listener.start(queue: .global())
         for _ in 0..<100 {
             if listener.state == .ready, let port = listener.port {

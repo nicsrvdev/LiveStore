@@ -37,7 +37,7 @@ final class NetworkTests: XCTestCase {
 
     /// 启动一个本机 TCP 监听，返回监听到的端口；用完后调用返回的取消闭包。
     private func startLocalListener() async throws -> (port: Int, cancel: () -> Void) {
-        let listener = try NWListener(using: .tcp, on: NWEndpoint.hostPort(host: "127.0.0.1", port: 0))
+        let listener = try NWListener(using: .tcp, on: 0)
         listener.start(queue: .global())
         for _ in 0..<100 {
             if listener.state == .ready, let port = listener.port {
