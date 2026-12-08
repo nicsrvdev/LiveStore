@@ -278,13 +278,13 @@
     "en": {
      "stringUnit": {
       "state": "translated",
-      "value": "Connection Config, Anisette and pairing files are key entries for cellular renewal. The prototype has only row titles here — sub-pages are pending (FEATURE_INVENTORY §3 · Network · Pending)."
+      "value": "Connection, pairing, Anisette and profile entries are live pages."
      }
     },
     "zh-Hans": {
      "stringUnit": {
       "state": "translated",
-      "value": "连接配置、Anisette、配对文件等是蜂窝续签关键入口，原型里只有行标题，无下一级页面（FEATURE_INVENTORY §3 · Network · Pending）。"
+      "value": "连接、配对、Anisette 与描述文件均为真实页面。"
      }
     }
    }
@@ -502,13 +502,13 @@
     "en": {
      "stringUnit": {
       "state": "translated",
-      "value": "Background refresh runs over Wi-Fi; idle timeout is prevented during install/refresh."
+      "value": "Background refresh runs on a system schedule; cellular jump refresh uses the TurnOffData / TurnOnData shortcuts."
      }
     },
     "zh-Hans": {
      "stringUnit": {
       "state": "translated",
-      "value": "Wi-Fi 时后台自动刷新；安装/刷新期间阻止自动休眠。"
+      "value": "后台刷新由系统调度；蜂窝转跳刷新经 TurnOffData / TurnOnData 快捷指令开关数据。"
      }
     }
    }
@@ -598,13 +598,13 @@
     "en": {
      "stringUnit": {
       "state": "translated",
-      "value": "Beta builds are experimental and may be unstable."
+      "value": "Beta builds are experimental and may be unstable. The channel is used by update checks."
      }
     },
     "zh-Hans": {
      "stringUnit": {
       "state": "translated",
-      "value": "Beta 构建实验性、不稳定。"
+      "value": "Beta 构建实验性、不稳定。通道供更新检查使用。"
      }
     }
    }
@@ -646,13 +646,13 @@
     "en": {
      "stringUnit": {
       "state": "translated",
-      "value": "When enabled, new apps are not signed; apps installed during this period stay unsigned."
+      "value": "When on, container apps are not signed on launch or refresh; apps already signed keep their signature."
      }
     },
     "zh-Hans": {
      "stringUnit": {
       "state": "translated",
-      "value": "启用时不签名新 App，期间安装的 App 保持未签名。"
+      "value": "开启时容器应用启动与刷新时不签名；已签名的应用保持原签名。"
      }
     }
    }
@@ -662,13 +662,13 @@
     "en": {
      "stringUnit": {
       "state": "translated",
-      "value": "Certificate actions are pending — wire up in Phase 2+ (FEATURE_INVENTORY §1 · 证书详情 / 删除 / 设为活动 / 可签名证书列表 · Pending)."
+      "value": "Certificate service is not wired in this build."
      }
     },
     "zh-Hans": {
      "stringUnit": {
       "state": "translated",
-      "value": "证书操作待 Phase 2+ 接线（FEATURE_INVENTORY §1 · 证书详情 / 删除 / 设为活动 / 可签名证书列表 · Pending）。"
+      "value": "当前构建未接线证书服务。"
      }
     }
    }
@@ -790,13 +790,13 @@
     "en": {
      "stringUnit": {
       "state": "translated",
-      "value": "Developer actions are pending — wire up in Phase 2+ (FEATURE_INVENTORY §7 · LC 开发者开关 · Pending)."
+      "value": "Module loading and self-tweaks take effect on next launch. FLEX appears only when its library is loaded."
      }
     },
     "zh-Hans": {
      "stringUnit": {
       "state": "translated",
-      "value": "开发者操作待 Phase 2+ 接线（FEATURE_INVENTORY §7 · LC 开发者开关 · Pending）。"
+      "value": "加载模块与自注入在下次启动生效。FLEX 仅在其库被加载后可用。"
      }
     }
    }
@@ -966,13 +966,13 @@
     "en": {
      "stringUnit": {
       "state": "translated",
-      "value": "Developer options and experimental features need a debug entry in the real app; the prototype has only dead-end rows."
+      "value": "Diagnostics is unlocked from Settings with a three-finger swipe up, three times."
      }
     },
     "zh-Hans": {
      "stringUnit": {
       "state": "translated",
-      "value": "真实 App 里开发者选项 / 实验性功能需 debug 入口；原型里只是两个死端行。"
+      "value": "在设置页三指上滑三次可切换诊断分类的显示。"
      }
     }
    }
@@ -1046,13 +1046,13 @@
     "en": {
      "stringUnit": {
       "state": "translated",
-      "value": "Server address and UDID will appear here once JIT is connected."
+      "value": "Set the SideJITServer address in Advanced, or pick an on-device tool above."
      }
     },
     "zh-Hans": {
      "stringUnit": {
       "state": "translated",
-      "value": "JIT 接线后，服务器地址与 UDID 将显示在这里。"
+      "value": "在「高级」中配置 SideJITServer 地址，或在上方选择本机工具。"
      }
     }
    }
@@ -1174,13 +1174,13 @@
     "en": {
      "stringUnit": {
       "state": "translated",
-      "value": "Multitasking options are local UI state in Phase 1. The three-stage fan gesture is not in the prototype; it will be implemented in Phase 3 per the real gesture spec."
+      "value": "Multitasking options take effect on the next launch or stage change."
      }
     },
     "zh-Hans": {
      "stringUnit": {
       "state": "translated",
-      "value": "多任务选项在 Phase 1 为本地 UI 态。三段式扇形手势不在原型内，将在 Phase 3 按真实手势规范实现。"
+      "value": "多任务选项在下次启动或舞台变化时生效。"
      }
     }
    }
@@ -1462,13 +1462,13 @@
     "en": {
      "stringUnit": {
       "state": "translated",
-      "value": "When the interval is reached, opening the app auto-renews once in the background. No Shortcuts needed."
+      "value": "When the interval is reached, opening the app auto-renews once in the background (Wi-Fi only; cellular rounds are skipped)."
      }
     },
     "zh-Hans": {
      "stringUnit": {
       "state": "translated",
-      "value": "满 N 天打开 App 时后台自动续签一次，无需打开快捷指令。"
+      "value": "满间隔天数打开 App 时后台自动续签一次（仅 Wi-Fi；蜂窝时整轮跳过）。"
      }
     }
    }
@@ -1478,13 +1478,13 @@
     "en": {
      "stringUnit": {
       "state": "translated",
-      "value": "Clearing notifications is pending — wire up in Phase 2+ (FEATURE_INVENTORY §8 · 续签通知设置 · Pending)."
+      "value": "Clearing removes all delivered and pending notifications."
      }
     },
     "zh-Hans": {
      "stringUnit": {
       "state": "translated",
-      "value": "清除通知待 Phase 2+ 接线（FEATURE_INVENTORY §8 · 续签通知设置 · Pending）。"
+      "value": "清除将移除全部已送达与待送达通知。"
      }
     }
    }
@@ -1622,13 +1622,13 @@
     "en": {
      "stringUnit": {
       "state": "translated",
-      "value": "Storage and data management pages are pending — wire up in Phase 2+ (FEATURE_INVENTORY §4 · 数据管理 / 存储管理 · Pending)."
+      "value": "Storage usage is measured on this device; clearing cache only removes Caches and Temporary files."
      }
     },
     "zh-Hans": {
      "stringUnit": {
       "state": "translated",
-      "value": "存储与数据管理页待 Phase 2+ 接线（FEATURE_INVENTORY §4 · 数据管理 / 存储管理 · Pending）。"
+      "value": "占用为本机实测；清理缓存只删除 Caches 与 Temporary 文件。"
      }
     }
    }
@@ -6477,6 +6477,2278 @@
      "stringUnit": {
       "state": "translated",
       "value": "只删除 %@ 在 LiveStore 中的记录。应用本体仍在设备上，且不再续签。"
+     }
+    }
+   }
+  },
+  "cat.renew.notification.enabled": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Renewal Notifications"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "续签通知"
+     }
+    }
+   }
+  },
+  "cat.renew.notification.mode": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Notification Mode"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "通知方式"
+     }
+    }
+   }
+  },
+  "cat.renew.notification.mode.all": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "All"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "全部"
+     }
+    }
+   }
+  },
+  "cat.renew.notification.mode.failures": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Failures Only"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "仅失败"
+     }
+    }
+   }
+  },
+  "cat.multi.keepalive.enabled": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Keep-Alive Enabled"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "保活开关"
+     }
+    }
+   }
+  },
+  "cat.multi.keepalive.limit": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Keep-Alive Limit"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "保活上限"
+     }
+    }
+   }
+  },
+  "cat.multi.keepalive.watchdog": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Keep-Alive Watchdog"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "保活看门狗"
+     }
+    }
+   }
+  },
+  "cat.multi.keepalive.log": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Keep-Alive Log"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "保活日志"
+     }
+    }
+   }
+  },
+  "common.unit.minute": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "min"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "分钟"
+     }
+    }
+   }
+  },
+  "common.unlimited": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Unlimited"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "无上限"
+     }
+    }
+   }
+  },
+  "cat.autorefresh.cellular.jump": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Cellular Jump Refresh"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "蜂窝转跳刷新"
+     }
+    }
+   }
+  },
+  "cat.autorefresh.cellular.jump.footnote": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "When off, in-app refresh on cellular stops with a message instead of jumping to Shortcuts. Wi-Fi refresh and the four-step workflow are unaffected."
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "关闭时蜂窝下应用内刷新会明确提示并停止，不转跳快捷指令。Wi-Fi 刷新与四步工作流不受影响。"
+     }
+    }
+   }
+  },
+  "cat.autorefresh.siri.detail": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Refresh actions are available in Shortcuts; add them from the Shortcuts app."
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "刷新动作已在快捷指令中提供，可在快捷指令 App 中添加。"
+     }
+    }
+   }
+  },
+  "cat.beta.channel.stable": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "stable"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "stable"
+     }
+    }
+   }
+  },
+  "cat.dev.load.tweaks.self": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Load Tweaks into LiveStore"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "向 LiveStore 加载插件"
+     }
+    }
+   }
+  },
+  "settings.common.done": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Done"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "完成"
+     }
+    }
+   }
+  },
+  "settings.common.share": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Share"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "分享"
+     }
+    }
+   }
+  },
+  "settings.common.delete": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Delete"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "删除"
+     }
+    }
+   }
+  },
+  "settings.common.import": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Import"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "导入"
+     }
+    }
+   }
+  },
+  "settings.common.export": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Export"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "导出"
+     }
+    }
+   }
+  },
+  "settings.common.refresh": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Refresh"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "刷新"
+     }
+    }
+   }
+  },
+  "settings.common.loading": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Loading…"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "加载中…"
+     }
+    }
+   }
+  },
+  "settings.common.not.configured": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Not Configured"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "未配置"
+     }
+    }
+   }
+  },
+  "settings.common.configured": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Configured"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "已配置"
+     }
+    }
+   }
+  },
+  "settings.common.expired": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Expired"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "已过期"
+     }
+    }
+   }
+  },
+  "settings.common.unknown": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Unknown"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "未知"
+     }
+    }
+   }
+  },
+  "settings.error.title": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Something Went Wrong"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "操作失败"
+     }
+    }
+   }
+  },
+  "settings.pairing.status": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Pairing File"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "配对文件"
+     }
+    }
+   }
+  },
+  "settings.pairing.imported": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Imported"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "已导入"
+     }
+    }
+   }
+  },
+  "settings.pairing.not.imported": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Not Imported"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "未导入"
+     }
+    }
+   }
+  },
+  "settings.pairing.import": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Import Pairing File"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "导入配对文件"
+     }
+    }
+   }
+  },
+  "settings.pairing.export": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Export Pairing File"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "导出配对文件"
+     }
+    }
+   }
+  },
+  "settings.pairing.delete": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Delete Pairing File"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "删除配对文件"
+     }
+    }
+   }
+  },
+  "settings.pairing.delete.confirm.title": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Delete Pairing File?"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "删除配对文件？"
+     }
+    }
+   }
+  },
+  "settings.pairing.delete.confirm.message": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Loopback connection will stop until a pairing file is imported again."
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "删除后回环连接将停止，直到重新导入配对文件。"
+     }
+    }
+   }
+  },
+  "settings.pairing.footnote": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "The pairing file contains a private key and is stored in the host sandbox with complete file protection. Exporting shares that key — only share it with yourself."
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "配对文件含私钥，存于宿主沙盒并启用完全文件保护。导出即分享该私钥，只应分享给自己。"
+     }
+    }
+   }
+  },
+  "settings.anisette.mode": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Current Mode"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "当前模式"
+     }
+    }
+   }
+  },
+  "settings.anisette.mode.offline": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Offline (on-device libraries)"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "离线（本机库）"
+     }
+    }
+   }
+  },
+  "settings.anisette.mode.custom": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Custom Server"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "自定义服务器"
+     }
+    }
+   }
+  },
+  "settings.anisette.mode.ondevice": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "On-Device (downloaded libraries)"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "本机生成（下载库）"
+     }
+    }
+   }
+  },
+  "settings.anisette.mode.default": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Default Remote Server"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "默认远程服务器"
+     }
+    }
+   }
+  },
+  "settings.anisette.offline": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Offline Mode"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "离线模式"
+     }
+    }
+   }
+  },
+  "settings.anisette.ondevice": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Use On-Device Anisette"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "使用本机 Anisette"
+     }
+    }
+   }
+  },
+  "settings.anisette.custom.url": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Custom Server URL"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "自定义服务器地址"
+     }
+    }
+   }
+  },
+  "settings.anisette.save.custom": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Save Custom URL"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "保存自定义地址"
+     }
+    }
+   }
+  },
+  "settings.anisette.restore.default": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Restore Default"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "恢复默认"
+     }
+    }
+   }
+  },
+  "settings.anisette.servers": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Server List"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "服务器列表"
+     }
+    }
+   }
+  },
+  "settings.anisette.load.servers": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Load Server List"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "加载服务器列表"
+     }
+    }
+   }
+  },
+  "settings.anisette.servers.empty": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "No servers loaded yet. Tap Load Server List."
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "尚未加载服务器，点按「加载服务器列表」。"
+     }
+    }
+   }
+  },
+  "settings.anisette.invalid.url": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "That Anisette server URL is not valid."
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "该 Anisette 服务器地址无效。"
+     }
+    }
+   }
+  },
+  "settings.anisette.footnote": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Priority: offline mode, then custom server, then on-device, then the default remote server. Changes apply to the next sign-in."
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "优先级：离线模式 > 自定义服务器 > 本机生成 > 默认远程服务器。改动在下次登录时生效。"
+     }
+    }
+   }
+  },
+  "settings.profiles.installed": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Installed on Device"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "设备上已装"
+     }
+    }
+   }
+  },
+  "settings.profiles.empty.title": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "No Profiles Found"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "未找到描述文件"
+     }
+    }
+   }
+  },
+  "settings.profiles.empty.detail": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "No provisioning profiles were returned from the device, or the loopback connection is not ready."
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "设备未返回描述文件，或回环连接尚未就绪。"
+     }
+    }
+   }
+  },
+  "settings.profiles.delete.confirm.title": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Delete This Profile?"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "删除该描述文件？"
+     }
+    }
+   }
+  },
+  "settings.profiles.delete.confirm.message": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "The app using it may stop launching until it is refreshed."
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "使用它的应用在刷新前可能无法启动。"
+     }
+    }
+   }
+  },
+  "settings.profiles.apps": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Installed Apps (Records)"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "已安装应用（记录）"
+     }
+    }
+   }
+  },
+  "settings.profiles.apps.empty": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "No installed app records."
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "暂无已安装应用记录。"
+     }
+    }
+   }
+  },
+  "settings.profiles.expiry": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Expires %@"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "过期 %@"
+     }
+    }
+   }
+  },
+  "settings.profiles.footnote": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Profiles are read from the device over the loopback connection. Deleting removes the profile from the device."
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "描述文件经回环连接从设备读取；删除会从设备移除该描述文件。"
+     }
+    }
+   }
+  },
+  "settings.portal.account": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Account"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "账户"
+     }
+    }
+   }
+  },
+  "settings.portal.team": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Team"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "团队"
+     }
+    }
+   }
+  },
+  "settings.portal.appids": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "App IDs"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "App ID"
+     }
+    }
+   }
+  },
+  "settings.portal.devices": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Devices"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "设备"
+     }
+    }
+   }
+  },
+  "settings.portal.empty": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Nothing returned by the portal."
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "门户未返回任何条目。"
+     }
+    }
+   }
+  },
+  "settings.portal.not.wired": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Account session service is not wired in this build."
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "当前构建未接线账号会话服务。"
+     }
+    }
+   }
+  },
+  "settings.portal.footnote": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Read-only view of the current team. Signing and renewal manage App IDs and devices automatically."
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "当前团队的只读视图。App ID 与设备由签名与续签自动管理。"
+     }
+    }
+   }
+  },
+  "settings.portal.load": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Load Portal Data"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "加载门户数据"
+     }
+    }
+   }
+  },
+  "settings.backup.export": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Export Backup"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "导出备份"
+     }
+    }
+   }
+  },
+  "settings.backup.import": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Import Backup"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "导入备份"
+     }
+    }
+   }
+  },
+  "settings.backup.export.cert": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Export Active Certificate (.p12)"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "导出活动证书 (.p12)"
+     }
+    }
+   }
+  },
+  "settings.backup.cert.not.wired": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Certificate service is not wired in this build."
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "当前构建未接线证书服务。"
+     }
+    }
+   }
+  },
+  "settings.backup.footnote": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "A backup contains settings and the pairing file. Certificates and your Apple ID session are never included; export the .p12 separately and keep its password safe."
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "备份包含设置与配对文件，永不包含证书与 Apple ID 会话；.p12 请单独导出并妥善保管其密码。"
+     }
+    }
+   }
+  },
+  "settings.mdns.search": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Search Services"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "搜索服务"
+     }
+    }
+   }
+  },
+  "settings.mdns.empty.title": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "No Services Found"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "未发现服务"
+     }
+    }
+   }
+  },
+  "settings.mdns.empty.detail": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Nothing answered on this network. Make sure the loopback tool and Wi-Fi are on, then search again."
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "当前网络无服务响应。请确认回环工具与 Wi-Fi 已开启后重试。"
+     }
+    }
+   }
+  },
+  "settings.mdns.not.searched": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Tap Search Services to browse the local network."
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "点按「搜索服务」浏览本地网络。"
+     }
+    }
+   }
+  },
+  "settings.mdns.footnote": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Browses Bonjour services related to device pairing on the local network."
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "浏览本地网络中与设备配对相关的 Bonjour 服务。"
+     }
+    }
+   }
+  },
+  "settings.sidejit.address": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Server Address"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "服务器地址"
+     }
+    }
+   }
+  },
+  "settings.sidejit.udid": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Device UDID"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "设备 UDID"
+     }
+    }
+   }
+  },
+  "settings.sidejit.save": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Save Address"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "保存地址"
+     }
+    }
+   }
+  },
+  "settings.sidejit.status": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Status"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "状态"
+     }
+    }
+   }
+  },
+  "settings.sidejit.footnote": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Used when the JIT enabler tool is SideJITServer / JITStreamer. The UDID is filled in after pairing."
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "JIT 启用工具为 SideJITServer / JITStreamer 时使用。UDID 在配对后自动填入。"
+     }
+    }
+   }
+  },
+  "settings.custom.background.service": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Background Service"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "后台服务"
+     }
+    }
+   }
+  },
+  "settings.custom.background.mode": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Background Mode"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "后台模式"
+     }
+    }
+   }
+  },
+  "settings.custom.background.mode.audio": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Audio"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "音频"
+     }
+    }
+   }
+  },
+  "settings.custom.local.vpn": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Use Local VPN"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "使用本地 VPN"
+     }
+    }
+   }
+  },
+  "settings.custom.pairing.protocol": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Pairing Protocol"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "配对协议"
+     }
+    }
+   }
+  },
+  "settings.custom.pairing.auto": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Auto"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "自动"
+     }
+    }
+   }
+  },
+  "settings.custom.backend": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Device Gateway Backend"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "设备网关后端"
+     }
+    }
+   }
+  },
+  "settings.custom.turnoff.name": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Turn Off Data Shortcut"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "关闭数据快捷指令名"
+     }
+    }
+   }
+  },
+  "settings.custom.turnon.name": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Turn On Data Shortcut"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "开启数据快捷指令名"
+     }
+    }
+   }
+  },
+  "settings.custom.keep.anisette.data": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Keep Anisette Data After Logout"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "登出后保留 Anisette 数据"
+     }
+    }
+   }
+  },
+  "settings.custom.keep.anisette.headers": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Keep Anisette Headers After Logout"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "登出后保留 Anisette 头"
+     }
+    }
+   }
+  },
+  "settings.custom.footnote": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Background mode is audio keep-alive in this build. Shortcut names must match the shortcuts on this device."
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "当前构建后台模式为音频保活。快捷指令名须与本机快捷指令一致。"
+     }
+    }
+   }
+  },
+  "settings.storage.usage": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Usage"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "占用"
+     }
+    }
+   }
+  },
+  "settings.storage.clear.cache": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Clear Cache"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "清理缓存"
+     }
+    }
+   }
+  },
+  "settings.storage.cleared": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Freed %@"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "已释放 %@"
+     }
+    }
+   }
+  },
+  "settings.storage.guest.apps": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Container Apps"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "容器应用"
+     }
+    }
+   }
+  },
+  "settings.storage.guest.empty": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "No container apps."
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "暂无容器应用。"
+     }
+    }
+   }
+  },
+  "settings.storage.bundle": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Bundle %@"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "包体 %@"
+     }
+    }
+   }
+  },
+  "settings.storage.container": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Data %@"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "数据 %@"
+     }
+    }
+   }
+  },
+  "settings.storage.delete.container": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Delete Container Data"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "删除容器数据"
+     }
+    }
+   }
+  },
+  "settings.storage.delete.container.confirm.title": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Delete Container Data?"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "删除容器数据？"
+     }
+    }
+   }
+  },
+  "settings.storage.delete.container.confirm.message": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "The app bundle stays, but its saved data is removed."
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "应用包体保留，其保存的数据将被删除。"
+     }
+    }
+   }
+  },
+  "settings.storage.emulator.none": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Automatic"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "自动"
+     }
+    }
+   }
+  },
+  "settings.storage.emulator.footnote": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Pick the default 32-bit emulator bundle. Automatic uses each app's own setting."
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "选择默认 32 位模拟器包；「自动」使用各应用自身设置。"
+     }
+    }
+   }
+  },
+  "settings.storage.browser.empty": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "This folder is empty."
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "此文件夹为空。"
+     }
+    }
+   }
+  },
+  "settings.tech.log.empty": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "No log entries in the last 24 hours."
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "最近 24 小时无日志。"
+     }
+    }
+   }
+  },
+  "settings.tech.log.share": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Share Log"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "分享日志"
+     }
+    }
+   }
+  },
+  "settings.tech.log.footnote": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Logs are read from the system log for this process (last 24 hours, newest first)."
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "日志从本进程系统日志读取（最近 24 小时，最新在前）。"
+     }
+    }
+   }
+  },
+  "settings.tech.cache.cleared": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Cache cleared, freed %@."
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "缓存已清理，释放 %@。"
+     }
+    }
+   }
+  },
+  "settings.multi.multiple.status": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "This Instance"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "本实例"
+     }
+    }
+   }
+  },
+  "settings.multi.multiple.detected": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Detected"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "已检测到"
+     }
+    }
+   }
+  },
+  "settings.multi.multiple.not.detected": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Not Detected"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "未检测到"
+     }
+    }
+   }
+  },
+  "settings.multi.multiple.priority": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Launch Priority"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "启动优先级"
+     }
+    }
+   }
+  },
+  "settings.multi.multiple.move.up": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Move Up"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "上移"
+     }
+    }
+   }
+  },
+  "settings.multi.multiple.footnote": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Other instances are detected by URL scheme. Launch priority decides which instance opens guest apps first. Installing another instance is not available in this build."
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "其他实例经 URL scheme 检测；启动优先级决定哪个实例优先打开客人应用。当前构建不支持安装另一个实例。"
+     }
+    }
+   }
+  },
+  "settings.multi.tutorial.body": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Enter multitasking from a guest app's menu, or enable “Enter multitasking on launch”. The dock on the edge switches between running apps; swipe toward the center to summon the fan, slide to pick an app, and release to open it. Swipe past the fan to the arc edge and release to return here."
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "从客人应用菜单进入多任务，或开启「启动时进入多任务模式」。边缘 Dock 可切换运行中的应用；向中心滑动召唤扇形，滑动选择应用，松开打开；滑过扇形到弧线边缘松开则返回此处。"
+     }
+    }
+   }
+  },
+  "settings.multi.breathing.title": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Breathing Light Color"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "呼吸灯颜色"
+     }
+    }
+   }
+  },
+  "settings.jitless.bundle": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Bundle ID"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Bundle ID"
+     }
+    }
+   }
+  },
+  "settings.jitless.team": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Team ID"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "团队 ID"
+     }
+    }
+   }
+  },
+  "settings.jitless.certs": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Imported Certificates"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "已导入证书"
+     }
+    }
+   }
+  },
+  "settings.jitless.active.cert": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Active Certificate"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "活动证书"
+     }
+    }
+   }
+  },
+  "settings.jitless.appgroup": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "App Group"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "App Group"
+     }
+    }
+   }
+  },
+  "settings.jitless.available": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Available"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "可用"
+     }
+    }
+   }
+  },
+  "settings.jitless.unavailable": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Unavailable"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "不可用"
+     }
+    }
+   }
+  },
+  "settings.jitless.footnote": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "JIT-less mode signs container apps with the active certificate. A certificate, a team ID and a reachable App Group are required."
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "免 JIT 模式用活动证书为容器应用签名，需要证书、团队 ID 与可用的 App Group。"
+     }
+    }
+   }
+  },
+  "settings.dev.export.cert.done": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Certificate exported for sharing."
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "证书已导出，可分享。"
+     }
+    }
+   }
+  },
+  "settings.dev.no.active.cert": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "No active certificate to export."
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "没有活动证书可导出。"
+     }
+    }
+   }
+  },
+  "settings.dev.module.imported": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Module copied to the Tweaks folder. It loads on next launch when “Load Tweaks into LiveStore” is on."
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "模块已复制到 Tweaks 文件夹；开启「向 LiveStore 加载插件」后下次启动加载。"
+     }
+    }
+   }
+  },
+  "settings.dev.symbols.reset": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Symbol offset cache cleared."
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "符号偏移缓存已清除。"
+     }
+    }
+   }
+  },
+  "settings.dev.flex.unavailable": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "FLEX is not loaded. Load its library as a module first."
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "FLEX 未加载，请先以模块方式加载其库。"
+     }
+    }
+   }
+  },
+  "settings.dev.export.bundle.note": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "The main bundle is shared as-is for inspection."
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "主 Bundle 将原样分享以供检查。"
+     }
+    }
+   }
+  },
+  "settings.diag.dev.options.body": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Developer options for this build."
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "当前构建的开发者选项。"
+     }
+    }
+   }
+  },
+  "settings.diag.debug.mode": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Debug Mode"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "调试模式"
+     }
+    }
+   }
+  },
+  "settings.diag.debug.footnote": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Debug mode enables verbose minimuxer logging on the next loopback connection."
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "调试模式在下次回环连接时开启 minimuxer 详细日志。"
+     }
+    }
+   }
+  },
+  "settings.diag.experimental.body": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Experimental features for this build."
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "当前构建的实验性功能。"
+     }
+    }
+   }
+  },
+  "settings.diag.experimental.cache": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Cache Management"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "缓存管理"
+     }
+    }
+   }
+  },
+  "settings.diag.experimental.mdns": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Network Discovery (mDNS)"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "网络发现 (mDNS)"
+     }
+    }
+   }
+  },
+  "settings.diag.experimental.footnote": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Wireless pairing is not available in this build; import a pairing file instead."
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "当前构建不支持无线配对，请改用导入配对文件。"
+     }
+    }
+   }
+  },
+  "settings.diag.hide": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Hide Diagnostics"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "隐藏诊断"
      }
     }
    }

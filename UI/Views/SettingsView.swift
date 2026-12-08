@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 // MARK: - SettingsView（设置）
 //
@@ -16,6 +17,9 @@ import SwiftUI
 //（与详情共用 CategoryDetailContentView，不进详情页）——
 // 当前 15 分类经核实均非单行（见 settingRowCount），
 // 判定机制就绪，行数变化时自动生效。
+// Phase 7 Wave 4a：诊断分类默认隐藏，设置页三指上滑三次
+// 切换显示（解锁态持久化 Configuration.diagnosticsUnlocked）；
+// 子页 ViewModel 透传详情页。
 
 /// 设置大类展开状态持久化（UI 状态，存标准 UserDefaults）。
 enum SettingsExpansionStore {
@@ -44,6 +48,9 @@ struct SettingsView: View {
     private let certificateService: (any CertificateService)?
     private let accountViewModel: AccountViewModel?
     private let configuration: Configuration
+    private let settingsViewModel: SettingsDetailViewModel?
+    @State private var diagnosticsUnlocked: Bool
+    @State private var unlockMachine = DiagnosticsUnlockMachine()
 
     /// 创建设置视图。证书服务为可选注入，供设置详情的证书/账户页
     /// 使用；未注入时相关页显示真实空态。账户 ViewModel 透传给
@@ -52,11 +59,16 @@ struct SettingsView: View {
     init(
         certificateService: (any CertificateService)? = nil,
         accountViewModel: AccountViewModel? = nil,
-        configuration: Configuration = Configuration()
+        configuration: Configuration = Configuration(),
+        settingsViewModel: SettingsDetailViewModel? = nil
     ) {
         self.certificateService = certificateService
         self.accountViewModel = accountViewModel
         self.configuration = configuration
+        self.settingsViewModel = settingsViewModel
+        _diagnosticsUnlocked = State(
+            initialValue: configuration.diagnosticsUnlocked
+        )
     }
 
     var body: some View {
@@ -103,7 +115,7 @@ struct SettingsView: View {
                     )
                 }
                 if signingExpanded {
-                    categoryGroup(kinds: CategoryDetailKind.signingKinds)
+                    categoryGroup(kinds: visibleSigningKinds)
                 }
                 AppGroupCard {
                     NavigationLink(destination: AboutView()) {
@@ -124,6 +136,24 @@ struct SettingsView: View {
         }
         .background(AppColors.pageBackground)
         .toolbar(.hidden, for: .navigationBar)
+        .background(
+            ThreeFingerSwipeUpView {
+                if unlockMachine.registerSwipe() {
+                    diagnosticsUnlocked.toggle()
+                    configuration.diagnosticsUnlocked = diagnosticsUnlocked
+                }
+            }
+        )
+        .onAppear {
+            diagnosticsUnlocked = configuration.diagnosticsUnlocked
+        }
+    }
+
+    /// 签名大类可见子分类：诊断未解锁时隐藏（Wave 4a）。
+    private var visibleSigningKinds: [CategoryDetailKind] {
+        CategoryDetailKind.signingKinds.filter {
+            $0 != .diag || diagnosticsUnlocked
+        }
     }
 
     /// 一个大类的子分类分组：单行子分类内联渲染其详情内容，
@@ -134,7 +164,7 @@ struct SettingsView: View {
                 if kind.isSingleRowInline {
                     inlineCategory(kind: kind, showsDivider: index < kinds.count - 1)
                 } else {
-                    NavigationLink(destination: CategoryDetailView(kind: kind, certificateService: certificateService, accountViewModel: accountViewModel, configuration: configuration)) {
+                    NavigationLink(destination: CategoryDetailView(kind: kind, certificateService: certificateService, accountViewModel: accountViewModel, configuration: configuration, settingsViewModel: settingsViewModel)) {
                         categoryRow(kind: kind, showsDivider: index < kinds.count - 1)
                     }
                     .buttonStyle(.plain)
@@ -153,7 +183,8 @@ struct SettingsView: View {
                 kind: kind,
                 certificateService: certificateService,
                 accountViewModel: accountViewModel,
-                configuration: configuration
+                configuration: configuration,
+                settingsViewModel: settingsViewModel
             )
             .padding(.init(top: 0, leading: 14, bottom: 12, trailing: 14))
             if showsDivider {
@@ -197,5 +228,65 @@ struct SettingsView: View {
             }
         }
         .background(AppColors.groupBackground)
+    }
+}
+
+// MARK: - ThreeFingerSwipeUpView（诊断解锁手势）
+//
+// 三指上滑识别器挂在 window 上（不拦截点按：
+// cancelsTouchesInView = false），设置页消失时移除。
+// 计数 / 超时 / 切换判定在 DiagnosticsUnlockMachine（可测）。
+
+private struct ThreeFingerSwipeUpView: UIViewRepresentable {
+    var onSwipe: () -> Void
+
+    final class Coordinator: NSObject {
+        var onSwipe: () -> Void
+        weak var recognizer: UISwipeGestureRecognizer?
+
+        init(onSwipe: @escaping () -> Void) {
+            self.onSwipe = onSwipe
+        }
+
+        @objc func handleSwipe() {
+            onSwipe()
+        }
+    }
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(onSwipe: onSwipe)
+    }
+
+    func makeUIView(context: Context) -> UIView {
+        let view = UIView()
+        view.backgroundColor = .clear
+        view.isUserInteractionEnabled = false
+        return view
+    }
+
+    func updateUIView(_ view: UIView, context: Context) {
+        context.coordinator.onSwipe = onSwipe
+        guard context.coordinator.recognizer == nil else { return }
+        Task { @MainActor in
+            guard let window = view.window,
+                  context.coordinator.recognizer == nil else { return }
+            let recognizer = UISwipeGestureRecognizer(
+                target: context.coordinator,
+                action: #selector(Coordinator.handleSwipe)
+            )
+            recognizer.direction = .up
+            recognizer.numberOfTouchesRequired = 3
+            recognizer.cancelsTouchesInView = false
+            recognizer.delaysTouchesBegan = false
+            window.addGestureRecognizer(recognizer)
+            context.coordinator.recognizer = recognizer
+        }
+    }
+
+    static func dismantleUIView(_ view: UIView, coordinator: Coordinator) {
+        if let recognizer = coordinator.recognizer {
+            recognizer.view?.removeGestureRecognizer(recognizer)
+        }
+        coordinator.recognizer = nil
     }
 }

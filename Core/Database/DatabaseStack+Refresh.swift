@@ -127,6 +127,19 @@ extension DatabaseStack {
         }
     }
 
+    /// 全部已安装应用记录（侧载 + 容器，含非活动），按名称排序。
+    /// 设置 · 描述文件 / 数据管理只读列表用（Wave 4a）。
+    public func allInstalledApps() async throws -> [InstalledAppRecord] {
+        let context = newBackgroundContext()
+        return try await context.perform {
+            let request = NSFetchRequest<NSManagedObject>(entityName: "InstalledApp")
+            let records = try context.fetch(request).map(Self.makeRecord)
+            return records.sorted {
+                $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending
+            }
+        }
+    }
+
     /// 落盘一次刷新尝试：写历史行；成功时同步推进应用的刷新/过期日。
     ///
     /// - Parameters:

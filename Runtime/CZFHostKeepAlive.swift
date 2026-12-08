@@ -277,7 +277,10 @@ public final class CZFHostKeepAlive: @unchecked Sendable {
     /// 游客判定只读 MultitaskManager 的容器注册表与系统场景数——
     /// 绝不能在这里碰 UI 耦合的多任务管理器（见文件头说明）。
     public func refresh() {
+        // Wave 4a：用户自定义「后台服务」总开关与保活开关叠加，
+        // 任一关即不播静音音频保活。
         let enabled = configuration.lcKeepAliveEnabled
+            && configuration.isBackgroundServiceEnabled
         // 虚拟模式：注册表里有容器即有游客。原生模式：游客是独立
         // 场景，主场景之外多一个即有游客。
         let multitasking = MultitaskManager.isMultitasking()

@@ -84,6 +84,44 @@ public struct SigningCenterSnapshot: Sendable, Equatable {
     }
 }
 
+/// 门户 App ID 只读行（开发者门户页，Wave 4a）。
+public struct PortalAppIDInfo: Sendable, Equatable, Identifiable {
+    public var id: String { identifier }
+    public var identifier: String
+    public var name: String
+    public var bundleIdentifier: String
+    public var expirationDate: Date?
+    public init(identifier: String, name: String, bundleIdentifier: String, expirationDate: Date? = nil) {
+        self.identifier = identifier
+        self.name = name
+        self.bundleIdentifier = bundleIdentifier
+        self.expirationDate = expirationDate
+    }
+}
+
+/// 门户设备只读行（开发者门户页，Wave 4a）。
+public struct PortalDeviceInfo: Sendable, Equatable, Identifiable {
+    public var id: String { identifier }
+    public var identifier: String
+    public var name: String
+    public var status: String?
+    public init(identifier: String, name: String, status: String? = nil) {
+        self.identifier = identifier
+        self.name = name
+        self.status = status
+    }
+}
+
+/// 门户总览（当前团队的 App ID + 设备，只读）。
+public struct PortalOverview: Sendable, Equatable {
+    public var appIDs: [PortalAppIDInfo]
+    public var devices: [PortalDeviceInfo]
+    public init(appIDs: [PortalAppIDInfo] = [], devices: [PortalDeviceInfo] = []) {
+        self.appIDs = appIDs
+        self.devices = devices
+    }
+}
+
 /// 双重验证投递方式（Features 层镜像类型，不引用 SideSign；
 /// 实现层负责与 SideSign 的 `TwoFactorDeliveryMode` 互译）。
 public enum AccountVerificationDeliveryMode: String, Sendable, CaseIterable {
@@ -180,4 +218,8 @@ public protocol SigningCenterStore: AnyObject, ObservableObject {
     /// - Parameter teamIdentifier: 目标团队 ID。
     /// - Throws: 切换失败时抛出 Core 的 `AppError`。
     func switchTeam(teamIdentifier: String) async throws
+
+    /// 拉取当前团队门户总览（App ID + 设备，只读；Wave 4a
+    /// 开发者门户页）。未登录 / 会话过期明确抛错，不填假数据。
+    func fetchPortalOverview() async throws -> PortalOverview
 }

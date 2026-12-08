@@ -128,6 +128,10 @@ public final class DependencyContainer: ObservableObject {
     /// 需要选择时暂存，根视图前台呈现目标选择 sheet。
     public let pendingInstallCenter: PendingInstallCenter
 
+    /// 设置子页 ViewModel（Wave 4a：配对 / Anisette / 描述文件 /
+    /// 门户 / 备份 / 存储等子页共用同一实例）。
+    public let settingsDetailViewModel: SettingsDetailViewModel
+
     /// 默认组装：真实实现。
     ///
     /// 尚未接线的部分（诚实说明，不填占位）：
@@ -400,6 +404,15 @@ public final class DependencyContainer: ObservableObject {
             }
         }
 
+        let settingsDetailViewModel = SettingsDetailViewModel(
+            configuration: configuration,
+            pairingFileStore: pairingFileStore,
+            loopbackProvider: loopbackProvider,
+            database: databaseStack,
+            accountSessionService: accountSessionService,
+            certificateService: certificateService
+        )
+
         return DependencyContainer(
             appState: appState,
             eventBus: eventBus,
@@ -439,7 +452,8 @@ public final class DependencyContainer: ObservableObject {
             backgroundTaskService: backgroundTaskService,
             refreshCenterStore: refreshCenterStore,
             refreshCenterViewModel: refreshCenterViewModel,
-            pendingInstallCenter: pendingInstallCenter
+            pendingInstallCenter: pendingInstallCenter,
+            settingsDetailViewModel: settingsDetailViewModel
         )
     }
 
@@ -482,7 +496,8 @@ public final class DependencyContainer: ObservableObject {
         backgroundTaskService: BackgroundTaskServiceImpl,
         refreshCenterStore: RefreshCenterStoreImpl,
         refreshCenterViewModel: RefreshCenterViewModel,
-        pendingInstallCenter: PendingInstallCenter
+        pendingInstallCenter: PendingInstallCenter,
+        settingsDetailViewModel: SettingsDetailViewModel
     ) {
         self.appState = appState
         self.eventBus = eventBus
@@ -523,6 +538,7 @@ public final class DependencyContainer: ObservableObject {
         self.refreshCenterStore = refreshCenterStore
         self.refreshCenterViewModel = refreshCenterViewModel
         self.pendingInstallCenter = pendingInstallCenter
+        self.settingsDetailViewModel = settingsDetailViewModel
     }
 }
 

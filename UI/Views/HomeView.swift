@@ -249,6 +249,8 @@ struct HomeView: View {
     private let runtimeService: (any RuntimeService)?
     private let database: DatabaseStack?
     private let configuration: Configuration
+    private let accountViewModel: AccountViewModel?
+    private let settingsViewModel: SettingsDetailViewModel?
 
     /// 创建首页视图。服务均为可选注入；未注入时各业务区显示
     /// 真实空态，对应菜单动作不出现，不填演示数据。
@@ -257,13 +259,17 @@ struct HomeView: View {
         installationService: (any InstallationService)? = nil,
         runtimeService: (any RuntimeService)? = nil,
         database: DatabaseStack? = nil,
-        configuration: Configuration = Configuration()
+        configuration: Configuration = Configuration(),
+        accountViewModel: AccountViewModel? = nil,
+        settingsViewModel: SettingsDetailViewModel? = nil
     ) {
         self.certificateService = certificateService
         self.installationService = installationService
         self.runtimeService = runtimeService
         self.database = database
         self.configuration = configuration
+        self.accountViewModel = accountViewModel
+        self.settingsViewModel = settingsViewModel
         _viewModel = StateObject(wrappedValue: HomeViewModel(configuration: configuration))
     }
 
@@ -428,7 +434,9 @@ struct HomeView: View {
                 }
                 NavigationLink(destination: SettingsView(
                     certificateService: certificateService,
-                    configuration: configuration
+                    accountViewModel: accountViewModel,
+                    configuration: configuration,
+                    settingsViewModel: settingsViewModel
                 )) {
                     glassIcon("gearshape.fill", label: LS("home.topbar.settings"))
                 }

@@ -116,7 +116,9 @@ public struct ContentRootView: View {
             installationService: container.installationService,
             runtimeService: container.runtimeService,
             database: container.databaseStack,
-            configuration: container.configuration
+            configuration: container.configuration,
+            accountViewModel: container.accountViewModel,
+            settingsViewModel: container.settingsDetailViewModel
         )
     }
 
@@ -149,7 +151,8 @@ public struct ContentRootView: View {
             SettingsView(
                 certificateService: container.certificateService,
                 accountViewModel: container.accountViewModel,
-                configuration: container.configuration
+                configuration: container.configuration,
+                settingsViewModel: container.settingsDetailViewModel
             )
         case .categoryDetail(let id):
             if let kind = CategoryDetailKind(rawValue: id) {
@@ -157,7 +160,8 @@ public struct ContentRootView: View {
                     kind: kind,
                     certificateService: container.certificateService,
                     accountViewModel: container.accountViewModel,
-                    configuration: container.configuration
+                    configuration: container.configuration,
+                    settingsViewModel: container.settingsDetailViewModel
                 )
             } else {
                 AppEmptyState(title: LS("app.unknown.route"), detail: id)
@@ -182,7 +186,8 @@ public struct ContentRootView: View {
                 kind: .account,
                 certificateService: container.certificateService,
                 accountViewModel: container.accountViewModel,
-                configuration: container.configuration
+                configuration: container.configuration,
+                settingsViewModel: container.settingsDetailViewModel
             )
         }
     }

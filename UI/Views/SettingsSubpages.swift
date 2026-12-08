@@ -1,0 +1,1394 @@
+import SwiftUI
+import UniformTypeIdentifiers
+
+// MARK: - SettingsSubpages（设置子页，Phase 7 Wave 4a）
+//
+// 高级 / 技术 / 存储 / 多任务 / 证书的死端行逐行接真页：
+// 配对文件管理、Anisette 服务器、描述文件管理、开发者门户、
+// 备份与恢复、网络发现、SideJITServer、用户自定义、存储与
+// 数据管理、错误日志、存储浏览器、多实例、教程、呼吸灯颜色、
+// 免 JIT 诊断、诊断（开发者选项 / 实验性功能）。
+// 数据与动作经 SettingsDetailViewModel；开关直绑 Configuration。
+
+/// 子页脚手架：圆形返回 + 标题 + 滚动内容（与分类详情同款）。
+struct SettingsSubpageScaffold<Content: View>: View {
+    let title: String
+    @Environment(\.dismiss) private var dismiss
+    @ViewBuilder var content: () -> Content
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(spacing: 10) {
+                    AppGlassRoundButton(
+                        systemImage: "chevron.left",
+                        accessibilityLabel: LS("common.back")
+                    ) {
+                        dismiss()
+                    }
+                    Text(title)
+                        .font(AppFont.title2())
+                        .foregroundStyle(AppColors.label)
+                    Spacer()
+                }
+                .padding(.bottom, 4)
+                content()
+            }
+            .padding(.init(top: 4, leading: 16, bottom: 28, trailing: 16))
+        }
+        .background(AppColors.pageBackground)
+        .toolbar(.hidden, for: .navigationBar)
+    }
+}
+
+/// 字节数格式化（存储页共用）。
+func settingsByteText(_ bytes: Int64) -> String {
+    ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
+}
+
+/// 错误行（VM errorMessage 非空时显示）。
+struct SettingsErrorRow: View {
+    let message: String?
+    var body: some View {
+        if let message {
+            Text(message)
+                .font(AppFont.secondary())
+                .foregroundStyle(AppColors.danger)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.top, 8)
+        }
+    }
+}
+
+/// 可编辑字段行（标签 + 右对齐输入框）。
+struct SettingsFieldRow: View {
+    let label: String
+    @Binding var text: String
+    var keyboard: UIKeyboardType = .default
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Text(label)
+                .font(AppFont.body())
+                .foregroundStyle(AppColors.label)
+            Spacer()
+            TextField(label, text: $text)
+                .font(AppFont.body())
+                .foregroundStyle(AppColors.label)
+                .multilineTextAlignment(.trailing)
+                .keyboardType(keyboard)
+                .autocapitalization(.none)
+                .disableAutocorrection(true)
+        }
+        .padding(.init(top: 12, leading: 14, bottom: 12, trailing: 14))
+    }
+}
+
+// MARK: - 配对文件管理
+
+struct PairingFileManagementView: View {
+    @ObservedObject var viewModel: SettingsDetailViewModel
+    @State private var showImporter = false
+    @State private var showDeleteConfirm = false
+
+    var body: some View {
+        SettingsSubpageScaffold(title: LS("cat.advanced.pairing")) {
+            AppGroupCard {
+                AppListRow(
+                    title: LS("settings.pairing.status"),
+                    style: .keyValue,
+                    trailing: .value(
+                        viewModel.hasPairingFile
+                            ? LS("settings.pairing.imported")
+                            : LS("settings.pairing.not.imported")
+                    ),
+                    showsDivider: true
+                )
+                AppListRow(
+                    title: LS("settings.pairing.import"),
+                    style: .link,
+                    trailing: .none,
+                    isDisabled: viewModel.isBusy,
+                    showsDivider: viewModel.hasPairingFile
+                ) {
+                    showImporter = true
+                }
+                if viewModel.hasPairingFile {
+                    if let url = viewModel.pairingFileURL {
+                        ShareLink(item: url) {
+                            AppListRow(
+                                title: LS("settings.pairing.export"),
+                                style: .link,
+                                trailing: .none,
+                                showsDivider: true
+                            )
+                        }
+                        .buttonStyle(.plain)
+                    }
+                    AppListRow(
+                        title: LS("settings.pairing.delete"),
+                        style: .danger,
+                        trailing: .none,
+                        isDisabled: viewModel.isBusy
+                    ) {
+                        showDeleteConfirm = true
+                    }
+                }
+            }
+            SettingsErrorRow(message: viewModel.errorMessage)
+            AppFootnote(LS("settings.pairing.footnote"))
+        }
+        .task { viewModel.refreshPairingState() }
+        .fileImporter(
+            isPresented: $showImporter,
+            allowedContentTypes: [.propertyList, .data],
+            allowsMultipleSelection: false
+        ) { result in
+            if case .success(let urls) = result, let url = urls.first {
+                Task { await viewModel.importPairingFile(from: url) }
+            }
+        }
+        .appConfirmationDialog(
+            title: LS("settings.pairing.delete.confirm.title"),
+            isPresented: $showDeleteConfirm,
+            message: LS("settings.pairing.delete.confirm.message"),
+            actions: [
+                AppAlertAction(title: LS("settings.common.delete"), role: .destructive) {
+                    Task { await viewModel.deletePairingFile() }
+                },
+                AppAlertAction(title: LS("common.cancel"), role: .cancel) {},
+            ]
+        )
+    }
+}
+
+// MARK: - Anisette 服务器
+
+struct AnisetteServerView: View {
+    @ObservedObject var viewModel: SettingsDetailViewModel
+    private let configuration: Configuration
+    @State private var offline: Bool
+    @State private var onDevice: Bool
+
+    init(viewModel: SettingsDetailViewModel, configuration: Configuration) {
+        self.viewModel = viewModel
+        self.configuration = configuration
+        _offline = State(initialValue: configuration.isAnisetteOfflineMode)
+        _onDevice = State(initialValue: configuration.useOnDeviceAnisette)
+    }
+
+    private var modeText: String {
+        switch viewModel.anisetteEffectiveMode {
+        case .offline: return LS("settings.anisette.mode.offline")
+        case .custom(let url): return url.absoluteString
+        case .onDevice: return LS("settings.anisette.mode.ondevice")
+        case .defaultRemote: return LS("settings.anisette.mode.default")
+        }
+    }
+
+    var body: some View {
+        SettingsSubpageScaffold(title: LS("cat.advanced.anisette")) {
+            AppGroupCard {
+                AppListRow(
+                    title: LS("settings.anisette.mode"),
+                    style: .keyValue,
+                    trailing: .value(modeText),
+                    showsDivider: true
+                )
+                AppListRow(
+                    title: LS("settings.anisette.offline"),
+                    trailing: .toggle(Binding(
+                        get: { offline },
+                        set: {
+                            offline = $0
+                            configuration.isAnisetteOfflineMode = $0
+                        }
+                    )),
+                    showsDivider: true
+                )
+                AppListRow(
+                    title: LS("settings.anisette.ondevice"),
+                    trailing: .toggle(Binding(
+                        get: { onDevice },
+                        set: {
+                            onDevice = $0
+                            configuration.useOnDeviceAnisette = $0
+                        }
+                    ))
+                )
+            }
+            AppGroupCard {
+                SettingsFieldRow(
+                    label: LS("settings.anisette.custom.url"),
+                    text: $viewModel.customAnisetteURLText,
+                    keyboard: .URL
+                )
+                Divider().padding(.leading, 14)
+                AppListRow(
+                    title: LS("settings.anisette.save.custom"),
+                    style: .link,
+                    trailing: .none,
+                    showsDivider: true
+                ) {
+                    viewModel.saveCustomAnisetteURL()
+                    offline = configuration.isAnisetteOfflineMode
+                }
+                AppListRow(
+                    title: LS("settings.anisette.restore.default"),
+                    style: .link,
+                    trailing: .none
+                ) {
+                    viewModel.restoreDefaultAnisette()
+                    offline = configuration.isAnisetteOfflineMode
+                    onDevice = configuration.useOnDeviceAnisette
+                }
+            }
+            .padding(.top, 12)
+            AppSectionTitle(LS("settings.anisette.servers"))
+            AppGroupCard {
+                AppListRow(
+                    title: LS("settings.anisette.load.servers"),
+                    style: .link,
+                    trailing: .none,
+                    isDisabled: viewModel.isBusy,
+                    showsDivider: !viewModel.anisetteServers.isEmpty
+                ) {
+                    Task { await viewModel.loadAnisetteServers() }
+                }
+                ForEach(
+                    Array(viewModel.anisetteServers.enumerated()), id: \.element.id
+                ) { index, server in
+                    AppListRow(
+                        title: server.name.isEmpty ? server.address : server.name,
+                        subtitle: server.name.isEmpty ? nil : server.address,
+                        trailing: .check(
+                            configuration.customAnisetteURL == server.address
+                        ),
+                        showsDivider: index < viewModel.anisetteServers.count - 1
+                    ) {
+                        viewModel.selectAnisetteServer(server)
+                        offline = configuration.isAnisetteOfflineMode
+                    }
+                }
+            }
+            if viewModel.anisetteServers.isEmpty {
+                AppFootnote(LS("settings.anisette.servers.empty"))
+            }
+            SettingsErrorRow(message: viewModel.errorMessage)
+            AppFootnote(LS("settings.anisette.footnote"))
+        }
+    }
+}
+
+// MARK: - 描述文件管理
+
+struct ProfilesManagementView: View {
+    @ObservedObject var viewModel: SettingsDetailViewModel
+    @State private var profileToDelete: ProvisioningProfileInfo?
+
+    var body: some View {
+        SettingsSubpageScaffold(title: LS("cat.advanced.profiles")) {
+            AppSectionTitle(LS("settings.profiles.installed"))
+            if viewModel.isBusy && !viewModel.profilesLoaded {
+                ProgressView()
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 20)
+            } else if viewModel.profiles.isEmpty {
+                AppEmptyState(
+                    title: LS("settings.profiles.empty.title"),
+                    detail: LS("settings.profiles.empty.detail")
+                )
+            } else {
+                AppGroupCard {
+                    ForEach(
+                        Array(viewModel.profiles.enumerated()), id: \.element.id
+                    ) { index, profile in
+                        AppListRow(
+                            title: profile.name,
+                            subtitle: profileSubtitle(profile),
+                            trailing: .none,
+                            showsDivider: index < viewModel.profiles.count - 1
+                        ) {
+                            profileToDelete = profile
+                        }
+                    }
+                }
+            }
+            AppGroupCard {
+                AppListRow(
+                    title: LS("settings.common.refresh"),
+                    style: .link,
+                    trailing: .none,
+                    isDisabled: viewModel.isBusy
+                ) {
+                    Task { await viewModel.loadProfiles() }
+                }
+            }
+            .padding(.top, 12)
+            AppSectionTitle(LS("settings.profiles.apps"))
+            if viewModel.installedApps.isEmpty {
+                AppFootnote(LS("settings.profiles.apps.empty"))
+            } else {
+                AppGroupCard {
+                    ForEach(
+                        Array(viewModel.installedApps.enumerated()),
+                        id: \.element.id
+                    ) { index, app in
+                        AppListRow(
+                            title: app.name,
+                            subtitle: appSubtitle(app),
+                            trailing: .none,
+                            showsDivider: index < viewModel.installedApps.count - 1
+                        )
+                    }
+                }
+            }
+            SettingsErrorRow(message: viewModel.errorMessage)
+            AppFootnote(LS("settings.profiles.footnote"))
+        }
+        .task { await viewModel.loadProfiles() }
+        .appConfirmationDialog(
+            title: LS("settings.profiles.delete.confirm.title"),
+            isPresented: Binding(
+                get: { profileToDelete != nil },
+                set: { if !$0 { profileToDelete = nil } }
+            ),
+            message: LS("settings.profiles.delete.confirm.message"),
+            actions: [
+                AppAlertAction(title: LS("settings.common.delete"), role: .destructive) {
+                    if let profileToDelete {
+                        Task { await viewModel.removeProfile(id: profileToDelete.uuid) }
+                    }
+                    profileToDelete = nil
+                },
+                AppAlertAction(title: LS("common.cancel"), role: .cancel) {
+                    profileToDelete = nil
+                },
+            ]
+        )
+    }
+
+    private func profileSubtitle(_ profile: ProvisioningProfileInfo) -> String {
+        var parts: [String] = []
+        if let appID = profile.applicationIdentifier { parts.append(appID) }
+        if profile.isExpired {
+            parts.append(LS("settings.common.expired"))
+        } else if let expiry = profile.expirationDate {
+            parts.append(
+                LS("settings.profiles.expiry").replacingOccurrences(
+                    of: "%@",
+                    with: expiry.formatted(date: .abbreviated, time: .omitted)
+                )
+            )
+        }
+        return parts.joined(separator: " · ")
+    }
+
+    private func appSubtitle(_ app: InstalledAppRecord) -> String {
+        var parts = [app.bundleIdentifier]
+        if let expiry = app.expirationDate {
+            parts.append(
+                LS("settings.profiles.expiry").replacingOccurrences(
+                    of: "%@",
+                    with: expiry.formatted(date: .abbreviated, time: .omitted)
+                )
+            )
+        }
+        return parts.joined(separator: " · ")
+    }
+}
+
+// MARK: - 开发者门户（只读）
+
+struct DeveloperPortalView: View {
+    @ObservedObject var viewModel: SettingsDetailViewModel
+    let accountViewModel: AccountViewModel?
+
+    var body: some View {
+        SettingsSubpageScaffold(title: LS("cat.advanced.devportal")) {
+            if let snapshot = accountViewModel?.snapshot, snapshot.isSignedIn {
+                AppGroupCard {
+                    AppListRow(
+                        title: LS("settings.portal.account"),
+                        style: .keyValue,
+                        trailing: .value(
+                            snapshot.accountEmail ?? snapshot.accountName ?? "—"
+                        ),
+                        showsDivider: true
+                    )
+                    AppListRow(
+                        title: LS("settings.portal.team"),
+                        style: .keyValue,
+                        trailing: .value(
+                            [snapshot.teamName, snapshot.teamIdentifier]
+                                .compactMap { $0 }
+                                .joined(separator: " · ")
+                        )
+                    )
+                }
+            } else {
+                AppEmptyState(
+                    title: LS("cat.account.empty.title"),
+                    detail: LS("cat.account.empty.detail")
+                )
+            }
+            AppGroupCard {
+                AppListRow(
+                    title: LS("settings.portal.load"),
+                    style: .link,
+                    trailing: .none,
+                    isDisabled: viewModel.isBusy
+                ) {
+                    Task { await viewModel.loadPortalOverview() }
+                }
+            }
+            .padding(.top, 12)
+            if let overview = viewModel.portalOverview {
+                AppSectionTitle(LS("settings.portal.appids"))
+                if overview.appIDs.isEmpty {
+                    AppFootnote(LS("settings.portal.empty"))
+                } else {
+                    AppGroupCard {
+                        ForEach(
+                            Array(overview.appIDs.enumerated()), id: \.element.id
+                        ) { index, appID in
+                            AppListRow(
+                                title: appID.bundleIdentifier,
+                                subtitle: appIDSubtitle(appID),
+                                trailing: .none,
+                                showsDivider: index < overview.appIDs.count - 1
+                            )
+                        }
+                    }
+                }
+                AppSectionTitle(LS("settings.portal.devices"))
+                if overview.devices.isEmpty {
+                    AppFootnote(LS("settings.portal.empty"))
+                } else {
+                    AppGroupCard {
+                        ForEach(
+                            Array(overview.devices.enumerated()), id: \.element.id
+                        ) { index, device in
+                            AppListRow(
+                                title: device.name,
+                                subtitle: [device.identifier, device.status]
+                                    .compactMap { $0 }
+                                    .joined(separator: " · "),
+                                trailing: .none,
+                                showsDivider: index < overview.devices.count - 1
+                            )
+                        }
+                    }
+                }
+            }
+            SettingsErrorRow(message: viewModel.errorMessage)
+            AppFootnote(LS("settings.portal.footnote"))
+        }
+        .task {
+            await accountViewModel?.refresh()
+            await viewModel.loadPortalOverview()
+        }
+    }
+
+    private func appIDSubtitle(_ appID: PortalAppIDInfo) -> String {
+        var parts = [appID.name, appID.identifier]
+        if let expiry = appID.expirationDate {
+            parts.append(
+                LS("settings.profiles.expiry").replacingOccurrences(
+                    of: "%@",
+                    with: expiry.formatted(date: .abbreviated, time: .omitted)
+                )
+            )
+        }
+        return parts.filter { !$0.isEmpty }.joined(separator: " · ")
+    }
+}
+
+// MARK: - 备份与恢复
+
+struct BackupRestoreView: View {
+    @ObservedObject var viewModel: SettingsDetailViewModel
+    @State private var backupURL: URL?
+    @State private var certURL: URL?
+    @State private var showImporter = false
+
+    var body: some View {
+        SettingsSubpageScaffold(title: LS("cat.advanced.backup")) {
+            AppGroupCard {
+                AppListRow(
+                    title: LS("settings.backup.export"),
+                    style: .link,
+                    trailing: .none,
+                    isDisabled: viewModel.isBusy,
+                    showsDivider: true
+                ) {
+                    Task { backupURL = await viewModel.exportBackupFile() }
+                }
+                if let backupURL {
+                    ShareLink(item: backupURL) {
+                        AppListRow(
+                            title: LS("settings.common.share"),
+                            style: .link,
+                            trailing: .none,
+                            showsDivider: true
+                        )
+                    }
+                    .buttonStyle(.plain)
+                }
+                AppListRow(
+                    title: LS("settings.backup.import"),
+                    style: .link,
+                    trailing: .none,
+                    isDisabled: viewModel.isBusy,
+                    showsDivider: true
+                ) {
+                    showImporter = true
+                }
+                AppListRow(
+                    title: LS("settings.backup.export.cert"),
+                    style: .link,
+                    trailing: .none,
+                    isDisabled: viewModel.isBusy,
+                    showsDivider: certURL != nil
+                ) {
+                    Task { certURL = await viewModel.exportActiveCertificateFile() }
+                }
+                if let certURL {
+                    ShareLink(item: certURL) {
+                        AppListRow(
+                            title: LS("settings.common.share"),
+                            style: .link,
+                            trailing: .none
+                        )
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            SettingsErrorRow(message: viewModel.errorMessage)
+            AppFootnote(LS("settings.backup.footnote"))
+        }
+        .fileImporter(
+            isPresented: $showImporter,
+            allowedContentTypes: [.json, .data],
+            allowsMultipleSelection: false
+        ) { result in
+            if case .success(let urls) = result, let url = urls.first {
+                Task { await viewModel.importBackup(from: url) }
+            }
+        }
+    }
+}
+
+// MARK: - 网络发现（mDNS）
+
+struct MDNSDiscoveryView: View {
+    @ObservedObject var viewModel: SettingsDetailViewModel
+
+    var body: some View {
+        SettingsSubpageScaffold(title: LS("cat.advanced.mdns")) {
+            AppGroupCard {
+                AppListRow(
+                    title: LS("settings.mdns.search"),
+                    style: .link,
+                    trailing: .none,
+                    isDisabled: viewModel.isBusy
+                ) {
+                    Task { await viewModel.searchMDNS() }
+                }
+            }
+            if viewModel.isBusy {
+                ProgressView()
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 20)
+            } else if !viewModel.mdnsServices.isEmpty {
+                AppGroupCard {
+                    ForEach(
+                        Array(viewModel.mdnsServices.enumerated()),
+                        id: \.element.id
+                    ) { index, service in
+                        AppListRow(
+                            title: service.name,
+                            subtitle: "\(service.type) · \(service.domain)",
+                            trailing: .none,
+                            showsDivider: index < viewModel.mdnsServices.count - 1
+                        )
+                    }
+                }
+                .padding(.top, 12)
+            } else if viewModel.mdnsSearched {
+                AppEmptyState(
+                    title: LS("settings.mdns.empty.title"),
+                    detail: LS("settings.mdns.empty.detail")
+                )
+            } else {
+                AppFootnote(LS("settings.mdns.not.searched"))
+            }
+            SettingsErrorRow(message: viewModel.errorMessage)
+            AppFootnote(LS("settings.mdns.footnote"))
+        }
+    }
+}
+
+// MARK: - SideJITServer
+
+struct SideJITServerView: View {
+    private let configuration: Configuration
+    @State private var address: String
+    @State private var udid: String
+
+    init(configuration: Configuration) {
+        self.configuration = configuration
+        _address = State(initialValue: configuration.lcSideJITServerAddress)
+        _udid = State(initialValue: configuration.lcDeviceUDID)
+    }
+
+    var body: some View {
+        SettingsSubpageScaffold(title: LS("cat.advanced.sidejitserver")) {
+            AppGroupCard {
+                AppListRow(
+                    title: LS("settings.sidejit.status"),
+                    style: .keyValue,
+                    trailing: .value(
+                        configuration.lcSideJITServerAddress.isEmpty
+                            ? LS("settings.common.not.configured")
+                            : LS("settings.common.configured")
+                    ),
+                    showsDivider: true
+                )
+                SettingsFieldRow(
+                    label: LS("settings.sidejit.address"),
+                    text: $address,
+                    keyboard: .URL
+                )
+                Divider().padding(.leading, 14)
+                SettingsFieldRow(
+                    label: LS("settings.sidejit.udid"),
+                    text: $udid
+                )
+            }
+            AppGroupCard {
+                AppListRow(
+                    title: LS("settings.sidejit.save"),
+                    style: .link,
+                    trailing: .none
+                ) {
+                    configuration.lcSideJITServerAddress = address
+                        .trimmingCharacters(in: .whitespacesAndNewlines)
+                    configuration.lcDeviceUDID = udid
+                        .trimmingCharacters(in: .whitespacesAndNewlines)
+                }
+            }
+            .padding(.top, 12)
+            AppFootnote(LS("settings.sidejit.footnote"))
+        }
+    }
+}
+
+// MARK: - 用户自定义
+
+struct UserCustomizationsView: View {
+    private let configuration: Configuration
+    @State private var backgroundService: Bool
+    @State private var localVPN: Bool
+    @State private var keepAnisetteData: Bool
+    @State private var keepAnisetteHeaders: Bool
+    @State private var notificationEnabled: Bool
+    @State private var notificationMode: Int
+    @State private var pairingProtocol: Int
+    @State private var backend: Int
+    @State private var turnOffName: String
+    @State private var turnOnName: String
+
+    init(configuration: Configuration) {
+        self.configuration = configuration
+        _backgroundService = State(initialValue: configuration.isBackgroundServiceEnabled)
+        _localVPN = State(initialValue: configuration.useLocalVPN)
+        _keepAnisetteData = State(initialValue: configuration.keepAnisetteDataAfterLogout)
+        _keepAnisetteHeaders = State(
+            initialValue: configuration.keepAnisetteHeadersAfterLogout
+        )
+        _notificationEnabled = State(
+            initialValue: configuration.isRenewalNotificationEnabled
+        )
+        _notificationMode = State(
+            initialValue: configuration.renewalNotificationMode == "failuresOnly" ? 1 : 0
+        )
+        switch configuration.preferredPairingProtocol {
+        case "rppairing": _pairingProtocol = State(initialValue: 1)
+        case "lockdown": _pairingProtocol = State(initialValue: 2)
+        default: _pairingProtocol = State(initialValue: 0)
+        }
+        _backend = State(
+            initialValue: configuration.minimuxerGatewayBackend == "libimobiledevice" ? 1 : 0
+        )
+        _turnOffName = State(initialValue: configuration.turnOffDataShortcutName)
+        _turnOnName = State(initialValue: configuration.turnOnDataShortcutName)
+    }
+
+    var body: some View {
+        SettingsSubpageScaffold(title: LS("cat.advanced.custom")) {
+            AppGroupCard {
+                AppListRow(
+                    title: LS("settings.custom.background.service"),
+                    trailing: .toggle(Binding(
+                        get: { backgroundService },
+                        set: {
+                            backgroundService = $0
+                            configuration.isBackgroundServiceEnabled = $0
+                        }
+                    )),
+                    showsDivider: true
+                )
+                AppListRow(
+                    title: LS("settings.custom.background.mode"),
+                    style: .keyValue,
+                    trailing: .value(LS("settings.custom.background.mode.audio")),
+                    showsDivider: true
+                )
+                AppListRow(
+                    title: LS("settings.custom.local.vpn"),
+                    trailing: .toggle(Binding(
+                        get: { localVPN },
+                        set: {
+                            localVPN = $0
+                            configuration.useLocalVPN = $0
+                        }
+                    )),
+                    showsDivider: true
+                )
+                AppListRow(
+                    title: LS("settings.custom.pairing.protocol"),
+                    trailing: .segmented(
+                        [LS("settings.custom.pairing.auto"), "rppairing", "lockdown"],
+                        Binding(
+                            get: { pairingProtocol },
+                            set: {
+                                pairingProtocol = $0
+                                switch $0 {
+                                case 1:
+                                    configuration.preferredPairingProtocol = "rppairing"
+                                case 2:
+                                    configuration.preferredPairingProtocol = "lockdown"
+                                default:
+                                    configuration.preferredPairingProtocol = nil
+                                }
+                            }
+                        )
+                    ),
+                    showsDivider: true
+                )
+                AppListRow(
+                    title: LS("settings.custom.backend"),
+                    trailing: .segmented(
+                        ["idevice", "libimobiledevice"],
+                        Binding(
+                            get: { backend },
+                            set: {
+                                backend = $0
+                                configuration.minimuxerGatewayBackend =
+                                    $0 == 1 ? "libimobiledevice" : "idevice"
+                            }
+                        )
+                    )
+                )
+            }
+            AppGroupCard {
+                AppListRow(
+                    title: LS("cat.renew.notification.enabled"),
+                    trailing: .toggle(Binding(
+                        get: { notificationEnabled },
+                        set: {
+                            notificationEnabled = $0
+                            configuration.isRenewalNotificationEnabled = $0
+                        }
+                    )),
+                    showsDivider: true
+                )
+                AppListRow(
+                    title: LS("cat.renew.notification.mode"),
+                    trailing: .segmented(
+                        [
+                            LS("cat.renew.notification.mode.all"),
+                            LS("cat.renew.notification.mode.failures"),
+                        ],
+                        Binding(
+                            get: { notificationMode },
+                            set: {
+                                notificationMode = $0
+                                configuration.renewalNotificationMode =
+                                    $0 == 1 ? "failuresOnly" : "all"
+                            }
+                        )
+                    ),
+                    showsDivider: true
+                )
+                AppListRow(
+                    title: LS("settings.custom.keep.anisette.data"),
+                    trailing: .toggle(Binding(
+                        get: { keepAnisetteData },
+                        set: {
+                            keepAnisetteData = $0
+                            configuration.keepAnisetteDataAfterLogout = $0
+                        }
+                    )),
+                    showsDivider: true
+                )
+                AppListRow(
+                    title: LS("settings.custom.keep.anisette.headers"),
+                    trailing: .toggle(Binding(
+                        get: { keepAnisetteHeaders },
+                        set: {
+                            keepAnisetteHeaders = $0
+                            configuration.keepAnisetteHeadersAfterLogout = $0
+                        }
+                    ))
+                )
+            }
+            .padding(.top, 12)
+            AppGroupCard {
+                SettingsFieldRow(
+                    label: LS("settings.custom.turnoff.name"),
+                    text: Binding(
+                        get: { turnOffName },
+                        set: {
+                            turnOffName = $0
+                            configuration.turnOffDataShortcutName = $0
+                        }
+                    )
+                )
+                Divider().padding(.leading, 14)
+                SettingsFieldRow(
+                    label: LS("settings.custom.turnon.name"),
+                    text: Binding(
+                        get: { turnOnName },
+                        set: {
+                            turnOnName = $0
+                            configuration.turnOnDataShortcutName = $0
+                        }
+                    )
+                )
+            }
+            .padding(.top, 12)
+            AppFootnote(LS("settings.custom.footnote"))
+        }
+    }
+}
+
+// MARK: - 存储管理 / 数据管理
+
+struct StorageManagementView: View {
+    @ObservedObject var viewModel: SettingsDetailViewModel
+
+    var body: some View {
+        SettingsSubpageScaffold(title: LS("cat.storage.manage")) {
+            AppSectionTitle(LS("settings.storage.usage"))
+            AppGroupCard {
+                ForEach(
+                    Array(viewModel.storageUsage.enumerated()), id: \.element.id
+                ) { index, entry in
+                    AppListRow(
+                        title: entry.name,
+                        style: .keyValue,
+                        trailing: .value(settingsByteText(entry.bytes)),
+                        showsDivider: index < viewModel.storageUsage.count - 1
+                    )
+                }
+            }
+            AppGroupCard {
+                AppListRow(
+                    title: LS("settings.storage.clear.cache"),
+                    style: .link,
+                    trailing: .none,
+                    isDisabled: viewModel.isBusy
+                ) {
+                    Task { await viewModel.clearCache() }
+                }
+            }
+            .padding(.top, 12)
+            if let freed = viewModel.lastCacheClearedBytes {
+                AppFootnote(
+                    LS("settings.storage.cleared").replacingOccurrences(
+                        of: "%@", with: settingsByteText(freed)
+                    )
+                )
+            }
+            SettingsErrorRow(message: viewModel.errorMessage)
+            AppFootnote(LS("cat.storage.footnote"))
+        }
+        .task { await viewModel.loadStorageUsage() }
+    }
+}
+
+struct DataManagementView: View {
+    @ObservedObject var viewModel: SettingsDetailViewModel
+    @State private var entryToDelete: GuestStorageEntry?
+
+    var body: some View {
+        SettingsSubpageScaffold(title: LS("cat.storage.data.manage")) {
+            AppSectionTitle(LS("settings.storage.guest.apps"))
+            if viewModel.guestStorage.isEmpty {
+                AppFootnote(LS("settings.storage.guest.empty"))
+            } else {
+                AppGroupCard {
+                    ForEach(
+                        Array(viewModel.guestStorage.enumerated()),
+                        id: \.element.id
+                    ) { index, entry in
+                        AppListRow(
+                            title: entry.name,
+                            subtitle: subtitle(entry),
+                            trailing: .none,
+                            showsDivider: index < viewModel.guestStorage.count - 1
+                        ) {
+                            entryToDelete = entry
+                        }
+                    }
+                }
+            }
+            SettingsErrorRow(message: viewModel.errorMessage)
+            AppFootnote(LS("cat.storage.footnote"))
+        }
+        .task { await viewModel.loadStorageUsage() }
+        .appConfirmationDialog(
+            title: LS("settings.storage.delete.container.confirm.title"),
+            isPresented: Binding(
+                get: { entryToDelete != nil },
+                set: { if !$0 { entryToDelete = nil } }
+            ),
+            message: LS("settings.storage.delete.container.confirm.message"),
+            actions: [
+                AppAlertAction(
+                    title: LS("settings.storage.delete.container"),
+                    role: .destructive
+                ) {
+                    if let entryToDelete {
+                        Task { await viewModel.deleteGuestContainerData(entryToDelete) }
+                    }
+                    entryToDelete = nil
+                },
+                AppAlertAction(title: LS("common.cancel"), role: .cancel) {
+                    entryToDelete = nil
+                },
+            ]
+        )
+    }
+
+    private func subtitle(_ entry: GuestStorageEntry) -> String {
+        let bundle = LS("settings.storage.bundle").replacingOccurrences(
+            of: "%@", with: settingsByteText(entry.bundleBytes)
+        )
+        let container = LS("settings.storage.container").replacingOccurrences(
+            of: "%@", with: settingsByteText(entry.containerBytes)
+        )
+        return "\(entry.bundleID) · \(bundle) · \(container)"
+    }
+}
+
+/// 默认 32 位模拟器选择（客人 bundle 中带 LC32BitTranslationLayer
+/// 的应用；无候选时如实空态，只保留自动）。
+struct EmulatorSelectionView: View {
+    private let configuration: Configuration
+    @State private var selected: String
+    private let candidates: [String]
+
+    init(configuration: Configuration, paths: RuntimePaths = .standard) {
+        self.configuration = configuration
+        _selected = State(initialValue: configuration.lcSelected32BitEmulator)
+        candidates = GuestAppRecord.scanAll(paths: paths)
+            .filter { record in
+                let plist = record.bundlePath
+                    .appendingPathComponent("Info.plist")
+                let info = NSDictionary(contentsOf: plist) as? [String: Any]
+                return info?["LC32BitTranslationLayer"] as? Bool == true
+            }
+            .map(\.relativeBundlePath)
+            .sorted()
+    }
+
+    var body: some View {
+        SettingsSubpageScaffold(title: LS("cat.storage.emulator")) {
+            AppGroupCard {
+                AppListRow(
+                    title: LS("settings.storage.emulator.none"),
+                    trailing: .check(selected.isEmpty),
+                    showsDivider: !candidates.isEmpty
+                ) {
+                    selected = ""
+                    configuration.lcSelected32BitEmulator = ""
+                }
+                ForEach(
+                    Array(candidates.enumerated()), id: \.offset
+                ) { index, candidate in
+                    AppListRow(
+                        title: candidate,
+                        trailing: .check(selected == candidate),
+                        showsDivider: index < candidates.count - 1
+                    ) {
+                        selected = candidate
+                        configuration.lcSelected32BitEmulator = candidate
+                    }
+                }
+            }
+            AppFootnote(LS("settings.storage.emulator.footnote"))
+        }
+    }
+}
+
+// MARK: - 错误日志 / 存储浏览器
+
+struct ErrorLogView: View {
+    @ObservedObject var viewModel: SettingsDetailViewModel
+    @State private var logURL: URL?
+
+    var body: some View {
+        SettingsSubpageScaffold(title: LS("cat.tech.error.log")) {
+            AppGroupCard {
+                AppListRow(
+                    title: LS("settings.common.refresh"),
+                    style: .link,
+                    trailing: .none,
+                    isDisabled: viewModel.isBusy,
+                    showsDivider: true
+                ) {
+                    Task { await viewModel.loadErrorLog() }
+                }
+                AppListRow(
+                    title: LS("settings.tech.log.share"),
+                    style: .link,
+                    trailing: .none,
+                    showsDivider: logURL != nil
+                ) {
+                    logURL = viewModel.exportErrorLogFile()
+                }
+                if let logURL {
+                    ShareLink(item: logURL) {
+                        AppListRow(
+                            title: LS("settings.common.share"),
+                            style: .link,
+                            trailing: .none
+                        )
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            if viewModel.errorLogLoaded && viewModel.errorLogText.isEmpty {
+                AppFootnote(LS("settings.tech.log.empty"))
+            } else if !viewModel.errorLogText.isEmpty {
+                Text(viewModel.errorLogText)
+                    .font(.system(size: 11, design: .monospaced))
+                    .foregroundStyle(AppColors.secondaryLabel)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.top, 12)
+                    .textSelection(.enabled)
+            }
+            SettingsErrorRow(message: viewModel.errorMessage)
+            AppFootnote(LS("settings.tech.log.footnote"))
+        }
+        .task { await viewModel.loadErrorLog() }
+    }
+}
+
+struct StorageBrowserView: View {
+    let root: URL
+    var title: String? = nil
+    @State private var entries: [StorageBrowserEntry] = []
+
+    var body: some View {
+        SettingsSubpageScaffold(title: title ?? LS("cat.tech.storage.browser")) {
+            if entries.isEmpty {
+                AppFootnote(LS("settings.storage.browser.empty"))
+            } else {
+                AppGroupCard {
+                    ForEach(
+                        Array(entries.enumerated()), id: \.element.id
+                    ) { index, entry in
+                        if entry.isDirectory {
+                            NavigationLink(
+                                destination: StorageBrowserView(
+                                    root: entry.url, title: entry.name
+                                )
+                            ) {
+                                AppListRow(
+                                    title: entry.name,
+                                    trailing: .value(settingsByteText(entry.bytes)),
+                                    showsDivider: index < entries.count - 1
+                                )
+                            }
+                            .buttonStyle(.plain)
+                        } else {
+                            AppListRow(
+                                title: entry.name,
+                                trailing: .value(settingsByteText(entry.bytes)),
+                                showsDivider: index < entries.count - 1
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        .task {
+            let root = self.root
+            entries = await Task.detached(priority: .utility) {
+                SettingsDetailViewModel.listDirectory(at: root)
+            }.value
+        }
+    }
+}
+
+// MARK: - 多实例 / 教程 / 呼吸灯
+
+struct MultipleInstancesView: View {
+    private let configuration: Configuration
+    @State private var priority: [String]
+    @State private var detected: [String: Bool] = [:]
+
+    init(configuration: Configuration) {
+        self.configuration = configuration
+        _priority = State(initialValue: configuration.lcMultiLaunchPriority)
+    }
+
+    var body: some View {
+        SettingsSubpageScaffold(title: LS("cat.multi.multiple")) {
+            AppGroupCard {
+                ForEach(
+                    Array(priority.enumerated()), id: \.offset
+                ) { index, scheme in
+                    AppListRow(
+                        title: scheme,
+                        subtitle: index == 0
+                            ? LS("settings.multi.multiple.status") : nil,
+                        trailing: .value(
+                            detected[scheme] == true
+                                ? LS("settings.multi.multiple.detected")
+                                : LS("settings.multi.multiple.not.detected")
+                        ),
+                        showsDivider: index < priority.count - 1
+                    ) {
+                        moveUp(index)
+                    }
+                }
+            }
+            AppFootnote(LS("settings.multi.multiple.priority"))
+            AppFootnote(LS("settings.multi.multiple.footnote"))
+        }
+        .task {
+            for scheme in priority {
+                if let url = URL(string: "\(scheme)://") {
+                    detected[scheme] = UIApplication.shared.canOpenURL(url)
+                }
+            }
+        }
+    }
+
+    private func moveUp(_ index: Int) {
+        guard index > 0 else { return }
+        priority.swapAt(index, index - 1)
+        configuration.lcMultiLaunchPriority = priority
+    }
+}
+
+struct MultitaskTutorialView: View {
+    var body: some View {
+        SettingsSubpageScaffold(title: LS("cat.multi.tutorial")) {
+            Text(LS("settings.multi.tutorial.body"))
+                .font(AppFont.body())
+                .foregroundStyle(AppColors.label)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.top, 8)
+        }
+    }
+}
+
+/// 呼吸灯颜色预设（rawValue 与 MultitaskDockView
+/// LCBreathingLightColor 一致；色点为近似展示色）。
+struct BreathingLightColorView: View {
+    private let configuration: Configuration
+    @State private var selected: String
+
+    static let presets: [(raw: String, color: Color)] = [
+        ("standard", Color(.systemGray)),
+        ("red", .red),
+        ("orange", .orange),
+        ("matcha", Color(red: 0.663, green: 0.741, blue: 0.478)),
+        ("lime", Color(red: 0.659, green: 0.851, blue: 0.118)),
+        ("green", .green),
+        ("cyan", Color(red: 0.196, green: 0.678, blue: 0.902)),
+        ("blue", .blue),
+        ("indigo", .indigo),
+        ("purple", .purple),
+        ("lavender", Color(red: 0.718, green: 0.651, blue: 0.949)),
+        ("pink", Color(red: 1.0, green: 0.412, blue: 0.706)),
+        ("lightPink", Color(red: 1.0, green: 0.561, blue: 0.671)),
+        ("brown", Color(red: 0.651, green: 0.557, blue: 0.353)),
+        ("gold", Color(red: 0.890, green: 0.702, blue: 0.255)),
+    ]
+
+    init(configuration: Configuration) {
+        self.configuration = configuration
+        _selected = State(initialValue: configuration.lcBreathingLightColor)
+    }
+
+    var body: some View {
+        SettingsSubpageScaffold(title: LS("settings.multi.breathing.title")) {
+            AppGroupCard {
+                ForEach(
+                    Array(Self.presets.enumerated()), id: \.offset
+                ) { index, preset in
+                    AppListRow(
+                        title: preset.raw,
+                        trailing: .check(selected == preset.raw),
+                        icon: ("circle.fill", preset.color),
+                        showsDivider: index < Self.presets.count - 1
+                    ) {
+                        selected = preset.raw
+                        configuration.lcBreathingLightColor = preset.raw
+                    }
+                }
+            }
+        }
+    }
+}
+
+// MARK: - 免 JIT 诊断
+
+struct JITLessDiagnoseView: View {
+    let certificateService: (any CertificateService)?
+    private let configuration: Configuration
+    @State private var certCount: Int?
+    @State private var activeExpiry: Date?
+
+    init(
+        certificateService: (any CertificateService)?,
+        configuration: Configuration
+    ) {
+        self.certificateService = certificateService
+        self.configuration = configuration
+    }
+
+    var body: some View {
+        SettingsSubpageScaffold(title: LS("cat.cert.jitless.diagnose")) {
+            AppGroupCard {
+                AppListRow(
+                    title: LS("settings.jitless.bundle"),
+                    style: .keyValue,
+                    trailing: .value(Bundle.main.bundleIdentifier ?? "—"),
+                    showsDivider: true
+                )
+                AppListRow(
+                    title: LS("settings.jitless.team"),
+                    style: .keyValue,
+                    trailing: .value(configuration.lcCertificateTeamId ?? "—"),
+                    showsDivider: true
+                )
+                AppListRow(
+                    title: LS("settings.jitless.certs"),
+                    style: .keyValue,
+                    trailing: .value(certCount.map(String.init) ?? "—"),
+                    showsDivider: true
+                )
+                AppListRow(
+                    title: LS("settings.jitless.active.cert"),
+                    style: .keyValue,
+                    trailing: .value(activeCertText),
+                    showsDivider: true
+                )
+                AppListRow(
+                    title: LS("settings.jitless.appgroup"),
+                    style: .keyValue,
+                    trailing: .value(
+                        configuration.isAppGroupSuiteAvailable
+                            ? LS("settings.jitless.available")
+                            : LS("settings.jitless.unavailable")
+                    )
+                )
+            }
+            AppFootnote(LS("settings.jitless.footnote"))
+        }
+        .task {
+            guard let certificateService else { return }
+            let certificates = (try? await certificateService.listCertificates()) ?? []
+            certCount = certificates.count
+            activeExpiry = certificates.first(where: \.isActive)?.expiryDate
+        }
+    }
+
+    private var activeCertText: String {
+        guard let activeExpiry else {
+            return certCount == nil ? "—" : LS("settings.common.not.configured")
+        }
+        if activeExpiry <= Date() { return LS("settings.common.expired") }
+        return LS("settings.profiles.expiry").replacingOccurrences(
+            of: "%@",
+            with: activeExpiry.formatted(date: .abbreviated, time: .omitted)
+        )
+    }
+}
+
+// MARK: - 诊断（开发者选项 / 实验性功能）
+
+struct DeveloperOptionsView: View {
+    @ObservedObject var viewModel: SettingsDetailViewModel
+    private let configuration: Configuration
+    @State private var debugMode: Bool
+    @State private var logURL: URL?
+
+    init(viewModel: SettingsDetailViewModel, configuration: Configuration) {
+        self.viewModel = viewModel
+        self.configuration = configuration
+        _debugMode = State(initialValue: configuration.isDebugModeEnabled)
+    }
+
+    var body: some View {
+        SettingsSubpageScaffold(title: LS("cat.diag.dev.options")) {
+            AppFootnote(LS("settings.diag.dev.options.body"))
+            AppGroupCard {
+                AppListRow(
+                    title: LS("settings.diag.debug.mode"),
+                    trailing: .toggle(Binding(
+                        get: { debugMode },
+                        set: {
+                            debugMode = $0
+                            configuration.isDebugModeEnabled = $0
+                        }
+                    )),
+                    showsDivider: true
+                )
+                NavigationLink(destination: ErrorLogView(viewModel: viewModel)) {
+                    AppListRow(title: LS("cat.tech.error.log"), showsDivider: true)
+                }
+                .buttonStyle(.plain)
+                NavigationLink(
+                    destination: StorageBrowserView(root: viewModel.storageBrowserRoot)
+                ) {
+                    AppListRow(title: LS("cat.tech.storage.browser"))
+                }
+                .buttonStyle(.plain)
+            }
+            AppFootnote(LS("settings.diag.debug.footnote"))
+        }
+    }
+}
+
+struct ExperimentalFeaturesView: View {
+    @ObservedObject var viewModel: SettingsDetailViewModel
+
+    var body: some View {
+        SettingsSubpageScaffold(title: LS("cat.diag.experimental")) {
+            AppFootnote(LS("settings.diag.experimental.body"))
+            AppGroupCard {
+                NavigationLink(destination: StorageManagementView(viewModel: viewModel)) {
+                    AppListRow(
+                        title: LS("settings.diag.experimental.cache"),
+                        showsDivider: true
+                    )
+                }
+                .buttonStyle(.plain)
+                NavigationLink(destination: MDNSDiscoveryView(viewModel: viewModel)) {
+                    AppListRow(title: LS("settings.diag.experimental.mdns"))
+                }
+                .buttonStyle(.plain)
+            }
+            AppFootnote(LS("settings.diag.experimental.footnote"))
+        }
+    }
+}

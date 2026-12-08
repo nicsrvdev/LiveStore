@@ -3,21 +3,13 @@ import UniformTypeIdentifiers
 
 // MARK: - CategoryDetailView（设置详情，动态单屏，15 分类）
 //
-// 原型：SCREEN_INVENTORY Screen 4（cat-detail）。
-// 原型用同一个 <section> 动态换标题 + 换内容（JS CATS 表驱动），
-// 不是 15 个独立屏；Phase 1 保持单屏动态渲染，15 分类的内容边界
-// 以 SCREEN_INVENTORY §4 为准。
-// 通用结构：圆形毛玻璃返回按钮（‹）+ 分类标题 20/700；
-// 返回目标为设置页——按真实导航栈回退（dismiss），不写死目标。
-// 导航（NAVIGATION_MAP #25–#27）：技术 → 健康检查；
-// 高级 → 查看刷新记录；返回圆按钮 → 设置。
-//
-// 本地 ViewModel（仅占位 UI 态）：各开关本地状态、步进器值、
-// 滑杆值、分段选择、JIT 选择。开关的持久化与联动待 Phase 2+ 接线，
-// 默认值取自原型（见各分类注释）。
-// 死端行（SCREEN_INVENTORY 附表）：去掉 chevron 并标注 Pending，
-// 不保留“有箭头、无反应”的行；危险/链接动作行（删除证书、退出登录等）
-// 在 Phase 1 为禁用态 + 门控说明（确认流程待 Phase 2+ 用 AppSheet 包装实现）。
+// 原型：SCREEN_INVENTORY Screen 4（cat-detail）。单屏动态渲染，
+// 15 分类的内容边界以 SCREEN_INVENTORY §4 为准。
+// Phase 7 Wave 4a：全部开关 / 步进 / 滑杆 / 分段 / JIT 选择
+// 直绑 Configuration 对应键（改了即持久化，消费点见
+// Configuration 各访问器注释）；死端行逐行接真页
+// （SettingsSubpages），无服务支撑的行去 chevron 如实标注
+//（Siri 行、FLEX 行、后台模式行在子页内），pending 清零。
 
 enum CategoryDetailKind: String, CaseIterable {
     case cert
@@ -43,30 +35,27 @@ enum CategoryDetailKind: String, CaseIterable {
         .account, .autorefresh, .tech, .beta, .advanced, .diag, .connection,
     ]
 
-    /// 详情页设置行数（Phase 7 Wave 2 核实 15 分类；不含脚注 /
-    /// 分区标题 / 空态，动态内容取最少行数）：
-    /// 证书 ≥5（证书列表动态 + 导入/刷新/删除 + 诊断 + 开关）、
-    /// 续签 3、多任务 16、JIT 8（选择器 + 7 勾选）、外观 3、
-    /// 静默 2、存储 3、开发者 11、账户 ≥7（登录态动态 + D-11 开关）、
-    /// 自动刷新 3、技术 4、Beta 2、高级 11、诊断 2、回环 ≥7。
-    /// 当前无单行子分类；行数变化时同步更新本表，内联判定
-    /// 自动生效。
+    /// 详情页设置行数（Wave 4a 更新；不含脚注 / 分区标题 / 空态，
+    /// 动态内容取最少行数）：证书 ≥5、续签 5、多任务 19、JIT 8、
+    /// 外观 3、静默 2、存储 3、开发者 12、账户 ≥7、自动刷新 4、
+    /// 技术 4、Beta 3、高级 11、诊断 3、回环 ≥7。
+    /// 当前无单行子分类；行数变化时同步更新本表。
     var settingRowCount: Int {
         switch self {
         case .cert: return 5
-        case .renew: return 3
-        case .multi: return 16
+        case .renew: return 5
+        case .multi: return 19
         case .jit: return 8
         case .appearance: return 3
         case .silent: return 2
         case .storage: return 3
-        case .dev: return 11
+        case .dev: return 12
         case .account: return 7
-        case .autorefresh: return 3
+        case .autorefresh: return 4
         case .tech: return 4
-        case .beta: return 2
+        case .beta: return 3
         case .advanced: return 11
-        case .diag: return 2
+        case .diag: return 3
         case .connection: return 7
         }
     }
@@ -133,56 +122,98 @@ enum CategoryDetailKind: String, CaseIterable {
     }
 }
 
+/// 设置详情 ViewModel：Configuration 真绑定 + 账户页数据 +
+/// 开发者动作状态。绑定写入即持久化并触发重渲染。
 final class CategoryDetailViewModel: ObservableObject {
-    @Published var toggles: [String: Bool] = [
-        // 默认值取自原型 SCREEN_INVENTORY §4。
-        "renew.auto": true,
-        "cert.noSignNew": false,
-        "multi.launchMultitask": false,
-        "multi.launchMaximized": false,
-        "multi.singleAppStage": false,
-        "multi.hideWindowBar": false,
-        "multi.autoEndPiP": false,
-        "multi.skipTerminated": false,
-        "multi.restartTerminated": false,
-        "multi.bottomWindowBar": false,
-        "multi.redirectURL": false,
-        "appearance.dynamicColors": true,
-        "appearance.darkModeIcon": false,
-        "appearance.iconBorder": false,
-        "silent.switchApp": false,
-        "silent.openLinksInCurrent": false,
-        "dev.ignoreJIT": false,
-        "dev.keepSelectedOnQuit": false,
-        "dev.waitDebugger": false,
-        "dev.sharePrivateData": false,
-        "dev.disableWatchdog": false,
-        "dev.showFlex": false,
-        "autorefresh.background": true,
-        "autorefresh.disableIdleTimeout": true,
-        "beta.enabled": true,
-    ]
-    @Published var renewIntervalDays: Int = 6
-    @Published var dockWidth: Double = 0.4
-    @Published var multitaskMode: Int = 0
-    @Published var jitSelection: Int = 0
-    @Published var showHealth: Bool = false
-    @Published var showHistory: Bool = false
-    /// 账户页真实数据：团队 ID（无团队信息时为 nil）与已导入证书数
-    ///（nil = 证书服务未接线或尚未查询）。
-    @Published var accountTeamID: String? = nil
-    @Published var accountCertCount: Int? = nil
+    let configuration: Configuration
+    @Published var showHealth = false
+    @Published var showHistory = false
+    @Published var accountTeamID: String?
+    @Published var accountCertCount: Int?
+    /// 开发者动作结果说明（导出 / 导入 / 重置后展示）。
+    @Published var devMessage: String?
+    @Published var devShareURL: URL?
+    @Published var showModuleImporter = false
+    /// 配置写入计数（驱动行重渲染读新值）。
+    @Published private(set) var revision = 0
 
-    func binding(_ key: String, defaultValue: Bool = false) -> Binding<Bool> {
+    init(configuration: Configuration) {
+        self.configuration = configuration
+    }
+
+    func boolBinding(
+        _ keyPath: ReferenceWritableKeyPath<Configuration, Bool>
+    ) -> Binding<Bool> {
         Binding(
-            get: { self.toggles[key] ?? defaultValue },
-            set: { self.toggles[key] = $0 }
+            get: { self.configuration[keyPath: keyPath] },
+            set: {
+                self.configuration[keyPath: keyPath] = $0
+                self.revision += 1
+            }
         )
     }
 
-    /// 加载账户页数据：已导入证书数与团队 ID（真实值，无数据时不填）。
-    ///
-    /// 证书服务未接线时直接返回，账户页保持空态。
+    func intBinding(
+        _ keyPath: ReferenceWritableKeyPath<Configuration, Int>
+    ) -> Binding<Int> {
+        Binding(
+            get: { self.configuration[keyPath: keyPath] },
+            set: {
+                self.configuration[keyPath: keyPath] = $0
+                self.revision += 1
+            }
+        )
+    }
+
+    func doubleBinding(
+        _ keyPath: ReferenceWritableKeyPath<Configuration, Double>
+    ) -> Binding<Double> {
+        Binding(
+            get: { self.configuration[keyPath: keyPath] },
+            set: {
+                self.configuration[keyPath: keyPath] = $0
+                self.revision += 1
+            }
+        )
+    }
+
+    /// 多任务模式分段（0 虚拟 / 1 原生，LCMultitaskMode）。
+    var multitaskModeBinding: Binding<Int> {
+        Binding(
+            get: { self.configuration.lcMultitaskMode ?? 0 },
+            set: {
+                self.configuration.lcMultitaskMode = $0
+                self.revision += 1
+            }
+        )
+    }
+
+    /// 续签通知方式分段（0 全部 / 1 仅失败）。
+    var notificationModeBinding: Binding<Int> {
+        Binding(
+            get: {
+                self.configuration.renewalNotificationMode == "failuresOnly" ? 1 : 0
+            },
+            set: {
+                self.configuration.renewalNotificationMode =
+                    $0 == 1 ? "failuresOnly" : "all"
+                self.revision += 1
+            }
+        )
+    }
+
+    /// Beta 通道勾选（nightly / stable）。
+    func selectBetaChannel(_ channel: String) {
+        configuration.betaUdpatesTrack = channel
+        revision += 1
+    }
+
+    /// JIT 工具勾选（LCJITEnablerType rawValue 与勾选表同序）。
+    func selectJITTool(_ index: Int) {
+        configuration.lcJITEnablerType = index
+        revision += 1
+    }
+
     @MainActor
     func loadAccount(certificateService: (any CertificateService)?) async {
         guard let certificateService else { return }
@@ -194,6 +225,102 @@ final class CategoryDetailViewModel: ObservableObject {
             // 查询失败不填假数据：账户页保持空态。
         }
     }
+
+    // MARK: 开发者动作
+
+    /// 导出活动证书 .p12 到临时文件供分享。
+    @MainActor
+    func exportActiveCertificate(
+        certificateService: (any CertificateService)?
+    ) async {
+        guard let certificateService else {
+            devMessage = LS("settings.backup.cert.not.wired")
+            return
+        }
+        do {
+            let certificates = try await certificateService.listCertificates()
+            guard let active = certificates.first(where: \.isActive) else {
+                devMessage = LS("settings.dev.no.active.cert")
+                return
+            }
+            devShareURL = try await certificateService.exportCertificate(
+                certificateID: active.id
+            )
+            devMessage = LS("settings.dev.export.cert.done")
+        } catch {
+            devMessage = error.localizedDescription
+        }
+    }
+
+    /// 导出主 Bundle（分享 bundle 目录）。
+    func exportMainBundle() {
+        devShareURL = Bundle.main.bundleURL
+        devMessage = LS("settings.dev.export.bundle.note")
+    }
+
+    /// 导出 dyld 共享缓存路径文件（存在才分享，不存在如实说明）。
+    func exportDyld() {
+        let candidates = [
+            "/System/Library/Caches/com.apple.dyld/dyld_shared_cache_arm64e",
+            "/System/Library/Caches/com.apple.dyld/dyld_shared_cache_arm64",
+        ]
+        if let path = candidates.first(where: {
+            FileManager.default.fileExists(atPath: $0)
+        }) {
+            devShareURL = URL(fileURLWithPath: path)
+            devMessage = path
+        } else {
+            devShareURL = nil
+            devMessage = LS("settings.common.not.configured")
+        }
+    }
+
+    /// 重置符号偏移缓存（App Group symbolOffsetCache，
+    /// Dyld.m 读同键；清后下次启动重算）。
+    func resetSymbolOffsets() {
+        UserDefaults(suiteName: Configuration.appGroupIdentifier)?
+            .removeObject(forKey: "symbolOffsetCache")
+        devMessage = LS("settings.dev.symbols.reset")
+    }
+
+    /// 导入模块（.dylib）到 Tweaks 文件夹（下次启动加载）。
+    func importModule(from url: URL) {
+        let didStart = url.startAccessingSecurityScopedResource()
+        defer { if didStart { url.stopAccessingSecurityScopedResource() } }
+        let paths = RuntimePaths.standard
+        let destination = paths.tweakPath
+            .appendingPathComponent(url.lastPathComponent)
+        do {
+            try FileManager.default.createDirectory(
+                at: paths.tweakPath, withIntermediateDirectories: true
+            )
+            if FileManager.default.fileExists(atPath: destination.path) {
+                try FileManager.default.removeItem(at: destination)
+            }
+            try FileManager.default.copyItem(at: url, to: destination)
+            devMessage = LS("settings.dev.module.imported")
+        } catch {
+            devMessage = error.localizedDescription
+        }
+    }
+
+    /// 显示 FLEX 浮层（运行时查找 FLEXManager，与 base 同做法；
+    /// 库未加载时如实说明，不假装）。
+    func showFLEX() {
+        guard let managerClass = NSClassFromString("FLEXManager") as? NSObject.Type,
+              let manager = managerClass.perform(
+                  NSSelectorFromString("sharedManager")
+              )?.takeUnretainedValue() as? NSObject
+        else {
+            devMessage = LS("settings.dev.flex.unavailable")
+            return
+        }
+        _ = manager.perform(NSSelectorFromString("showExplorer"))
+    }
+
+    var isFLEXAvailable: Bool {
+        NSClassFromString("FLEXManager") != nil
+    }
 }
 
 struct CategoryDetailView: View {
@@ -203,28 +330,30 @@ struct CategoryDetailView: View {
     private let certificateService: (any CertificateService)?
     private let accountViewModel: AccountViewModel?
     private let configuration: Configuration
+    private let settingsViewModel: SettingsDetailViewModel?
 
-    /// 创建设置详情视图。证书服务为可选注入，供证书页与账户页
-    /// 使用；未注入时相关页显示真实空态。账户 ViewModel 供账户页
-    /// 登录 / 登出 / 切团队（Wave 1b）；`configuration` 供
-    /// D-11 开关真绑定（Wave 3）。
     init(
         kind: CategoryDetailKind,
         certificateService: (any CertificateService)? = nil,
         accountViewModel: AccountViewModel? = nil,
-        configuration: Configuration = Configuration()
+        configuration: Configuration = Configuration(),
+        settingsViewModel: SettingsDetailViewModel? = nil
     ) {
         self.kind = kind
         self.certificateService = certificateService
         self.accountViewModel = accountViewModel
         self.configuration = configuration
+        self.settingsViewModel = settingsViewModel
     }
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 HStack(spacing: 10) {
-                    AppGlassRoundButton(systemImage: "chevron.left", accessibilityLabel: LS("common.back")) {
+                    AppGlassRoundButton(
+                        systemImage: "chevron.left",
+                        accessibilityLabel: LS("common.back")
+                    ) {
                         dismiss()
                     }
                     Text(kind.title)
@@ -237,7 +366,8 @@ struct CategoryDetailView: View {
                     kind: kind,
                     certificateService: certificateService,
                     accountViewModel: accountViewModel,
-                    configuration: configuration
+                    configuration: configuration,
+                    settingsViewModel: settingsViewModel
                 )
             }
             .padding(.init(top: 4, leading: 16, bottom: 28, trailing: 16))
@@ -247,32 +377,40 @@ struct CategoryDetailView: View {
     }
 }
 
-/// 设置详情内容（不含导航头）：详情页与设置总览单行内联共用
-/// 同一渲染（Phase 7 Wave 2 单行子分类内联判定）。开关状态由
-/// 本视图的 ViewModel 持有，两处呈现互不共享本地态（与每次
-/// 进详情页新建一致；真开关绑定 Configuration 在 Wave 4）。
+/// 设置详情内容（不含导航头）：详情页与设置总览单行内联共用。
 struct CategoryDetailContentView: View {
     let kind: CategoryDetailKind
-    @StateObject private var viewModel = CategoryDetailViewModel()
-    /// D-11「安装时询问目标」开关（真绑定 Configuration，
-    /// Wave 3；本页其余开关仍为本地态，Wave 4 全绑）。
-    @State private var promptInstallTarget: Bool
+    @StateObject private var viewModel: CategoryDetailViewModel
 
     private let certificateService: (any CertificateService)?
     private let accountViewModel: AccountViewModel?
     private let configuration: Configuration
+    private let settingsViewModel: SettingsDetailViewModel
 
     init(
         kind: CategoryDetailKind,
         certificateService: (any CertificateService)? = nil,
         accountViewModel: AccountViewModel? = nil,
-        configuration: Configuration = Configuration()
+        configuration: Configuration = Configuration(),
+        settingsViewModel: SettingsDetailViewModel? = nil
     ) {
         self.kind = kind
         self.certificateService = certificateService
         self.accountViewModel = accountViewModel
         self.configuration = configuration
-        _promptInstallTarget = State(initialValue: configuration.promptInstallTarget)
+        // DI 未注入时的回落（预览 / 测试）：同配置组装子页 VM，
+        // 动作仍走真实服务，不填假数据。
+        self.settingsViewModel = settingsViewModel ?? SettingsDetailViewModel(
+            configuration: configuration,
+            pairingFileStore: PairingFileStore(configuration: configuration),
+            loopbackProvider: MinimuxerLoopbackProvider(
+                configuration: configuration
+            ),
+            certificateService: certificateService
+        )
+        _viewModel = StateObject(
+            wrappedValue: CategoryDetailViewModel(configuration: configuration)
+        )
     }
 
     var body: some View {
@@ -285,13 +423,13 @@ struct CategoryDetailContentView: View {
             }
             .task {
                 if kind == .account {
-                    await viewModel.loadAccount(certificateService: certificateService)
+                    await viewModel.loadAccount(
+                        certificateService: certificateService
+                    )
                     await accountViewModel?.refresh()
                 }
             }
     }
-
-    // MARK: - 各分类内容（边界以 SCREEN_INVENTORY §4 为准）
 
     @ViewBuilder
     private var content: some View {
@@ -314,32 +452,40 @@ struct CategoryDetailContentView: View {
         }
     }
 
+    /// 导航行（chevron + 真页）。
+    private func navRow<Destination: View>(
+        _ title: String,
+        showsDivider: Bool = true,
+        @ViewBuilder destination: () -> Destination
+    ) -> some View {
+        NavigationLink(destination: destination()) {
+            AppListRow(title: title, showsDivider: showsDivider)
+        }
+        .buttonStyle(.plain)
+    }
+
     // MARK: 4.1 证书
-    //
-    // 真实接线（Wave 6）：证书列表 / 导入 / 设为活动 / 删除 / 刷新均接
-    // 证书服务（`CertManagementSection`）；证书服务未接线时保留原 disabled
-    // 行 + 门控说明，不填演示数据。“不签名新App”开关与免 JIT 诊断行
-    // 保持原样（前者为本地 UI 态，后者无服务）。
 
     private var certContent: some View {
         Group {
             if certificateService != nil {
                 CertManagementSection(certificateService: certificateService)
             } else {
-                AppGroupCard {
-                    AppListRow(title: LS("cat.cert.delete"), style: .danger, trailing: .none, isDisabled: true, showsDivider: true)
-                    AppListRow(title: LS("cat.cert.jitless.diagnose"), trailing: .none, pending: true, showsDivider: true)
-                    AppListRow(title: LS("cat.cert.no.sign.new"), trailing: .toggle(viewModel.binding("cert.noSignNew")))
-                }
                 AppFootnote(LS("cat.cert.gate.note"))
             }
-            if certificateService != nil {
-                AppGroupCard {
-                    AppListRow(title: LS("cat.cert.jitless.diagnose"), trailing: .none, pending: true, showsDivider: true)
-                    AppListRow(title: LS("cat.cert.no.sign.new"), trailing: .toggle(viewModel.binding("cert.noSignNew")))
+            AppGroupCard {
+                navRow(LS("cat.cert.jitless.diagnose")) {
+                    JITLessDiagnoseView(
+                        certificateService: certificateService,
+                        configuration: configuration
+                    )
                 }
-                .padding(.top, 12)
+                AppListRow(
+                    title: LS("cat.cert.no.sign.new"),
+                    trailing: .toggle(viewModel.boolBinding(\.lcDontSignApp))
+                )
             }
+            .padding(.top, 12)
             AppFootnote(LS("cat.cert.footnote"))
         }
     }
@@ -349,36 +495,174 @@ struct CategoryDetailContentView: View {
     private var renewContent: some View {
         Group {
             AppGroupCard {
-                AppListRow(title: LS("cat.renew.auto"), trailing: .toggle(viewModel.binding("renew.auto")), showsDivider: true)
-                AppListRow(title: LS("cat.renew.interval"), trailing: .stepper($viewModel.renewIntervalDays, 1 ... 30, LS("common.unit.day")), showsDivider: true)
-                AppListRow(title: LS("cat.renew.clear.notifications"), style: .link, trailing: .none, isDisabled: true)
+                AppListRow(
+                    title: LS("cat.renew.auto"),
+                    trailing: .toggle(viewModel.boolBinding(\.lcAutoRefreshEnabled)),
+                    showsDivider: true
+                )
+                AppListRow(
+                    title: LS("cat.renew.interval"),
+                    trailing: .stepper(
+                        viewModel.intBinding(\.lcAutoRefreshIntervalDays),
+                        1 ... 6,
+                        LS("common.unit.day")
+                    ),
+                    showsDivider: true
+                )
+                AppListRow(
+                    title: LS("cat.renew.notification.enabled"),
+                    trailing: .toggle(
+                        viewModel.boolBinding(\.isRenewalNotificationEnabled)
+                    ),
+                    showsDivider: true
+                )
+                AppListRow(
+                    title: LS("cat.renew.notification.mode"),
+                    trailing: .segmented(
+                        [
+                            LS("cat.renew.notification.mode.all"),
+                            LS("cat.renew.notification.mode.failures"),
+                        ],
+                        viewModel.notificationModeBinding
+                    ),
+                    showsDivider: true
+                )
+                AppListRow(
+                    title: LS("cat.renew.clear.notifications"),
+                    style: .link,
+                    trailing: .none
+                ) {
+                    Task { await settingsViewModel.clearAllNotifications() }
+                }
             }
             AppFootnote(LS("cat.renew.gate.note"))
             AppFootnote(LS("cat.renew.footnote"))
         }
     }
 
-    // MARK: 4.3 多任务（行数最多、控件种类最全）
+    // MARK: 4.3 多任务
 
     private var multiContent: some View {
         Group {
             AppGroupCard {
-                AppListRow(title: LS("cat.multi.multiple"), trailing: .none, pending: true, showsDivider: true)
-                AppListRow(title: LS("cat.multi.mode"), trailing: .segmented([LS("cat.multi.mode.virtual"), LS("cat.multi.mode.native")], $viewModel.multitaskMode), showsDivider: true)
-                AppListRow(title: LS("cat.multi.launch.multitask"), trailing: .toggle(viewModel.binding("multi.launchMultitask")), showsDivider: true)
-                AppListRow(title: LS("cat.multi.launch.maximized"), trailing: .toggle(viewModel.binding("multi.launchMaximized")), showsDivider: true)
-                AppListRow(title: LS("cat.multi.single.app.stage"), trailing: .toggle(viewModel.binding("multi.singleAppStage")), showsDivider: true)
-                AppListRow(title: LS("cat.multi.hide.window.bar"), trailing: .toggle(viewModel.binding("multi.hideWindowBar")), showsDivider: true)
-                AppListRow(title: LS("cat.multi.auto.end.pip"), trailing: .toggle(viewModel.binding("multi.autoEndPiP")), showsDivider: true)
-                AppListRow(title: LS("cat.multi.skip.terminated"), trailing: .toggle(viewModel.binding("multi.skipTerminated")), showsDivider: true)
-                AppListRow(title: LS("cat.multi.restart.terminated"), trailing: .toggle(viewModel.binding("multi.restartTerminated")), showsDivider: true)
-                AppListRow(title: LS("cat.multi.bottom.window.bar"), trailing: .toggle(viewModel.binding("multi.bottomWindowBar")), showsDivider: true)
-                AppListRow(title: LS("cat.multi.redirect.url"), trailing: .toggle(viewModel.binding("multi.redirectURL")), showsDivider: true)
-                AppListRow(title: LS("cat.multi.dock.width"), trailing: .slider($viewModel.dockWidth, 0.2 ... 1.0, "\(Int(viewModel.dockWidth * 100))%"), showsDivider: true)
-                AppListRow(title: LS("cat.multi.breathing.color"), trailing: .colorDot(Color(red: 0.039, green: 0.518, blue: 1.0)), pending: true, showsDivider: true)
-                AppListRow(title: LS("cat.multi.tutorial"), trailing: .none, pending: true, showsDivider: true)
-                AppListRow(title: LS("cat.multi.gesture.tutorial"), trailing: .none, pending: true, showsDivider: true)
-                AppListRow(title: LS("cat.multi.keepalive"), trailing: .none, pending: true)
+                navRow(LS("cat.multi.multiple")) {
+                    MultipleInstancesView(configuration: configuration)
+                }
+                AppListRow(
+                    title: LS("cat.multi.mode"),
+                    trailing: .segmented(
+                        [
+                            LS("cat.multi.mode.virtual"),
+                            LS("cat.multi.mode.native"),
+                        ],
+                        viewModel.multitaskModeBinding
+                    ),
+                    showsDivider: true
+                )
+                AppListRow(
+                    title: LS("cat.multi.launch.multitask"),
+                    trailing: .toggle(
+                        viewModel.boolBinding(\.lcLaunchInMultitaskMode)
+                    ),
+                    showsDivider: true
+                )
+                AppListRow(
+                    title: LS("cat.multi.launch.maximized"),
+                    trailing: .toggle(
+                        viewModel.boolBinding(\.lcLaunchMultitaskMaximized)
+                    ),
+                    showsDivider: true
+                )
+                AppListRow(
+                    title: LS("cat.multi.single.app.stage"),
+                    trailing: .toggle(viewModel.boolBinding(\.lcMaxOneAppOnStage)),
+                    showsDivider: true
+                )
+                AppListRow(
+                    title: LS("cat.multi.hide.window.bar"),
+                    trailing: .toggle(viewModel.boolBinding(\.lcHideWindowBar)),
+                    showsDivider: true
+                )
+                AppListRow(
+                    title: LS("cat.multi.auto.end.pip"),
+                    trailing: .toggle(viewModel.boolBinding(\.lcAutoEndPiP)),
+                    showsDivider: true
+                )
+                AppListRow(
+                    title: LS("cat.multi.skip.terminated"),
+                    trailing: .toggle(
+                        viewModel.boolBinding(\.lcSkipTerminatedScreen)
+                    ),
+                    showsDivider: true
+                )
+                AppListRow(
+                    title: LS("cat.multi.restart.terminated"),
+                    trailing: .toggle(
+                        viewModel.boolBinding(\.lcRestartTerminatedApp)
+                    ),
+                    showsDivider: true
+                )
+                AppListRow(
+                    title: LS("cat.multi.bottom.window.bar"),
+                    trailing: .toggle(
+                        viewModel.boolBinding(\.lcMultitaskBottomWindowBar)
+                    ),
+                    showsDivider: true
+                )
+                AppListRow(
+                    title: LS("cat.multi.redirect.url"),
+                    trailing: .toggle(viewModel.boolBinding(\.lcRedirectURLToHost)),
+                    showsDivider: true
+                )
+                AppListRow(
+                    title: LS("cat.multi.dock.width"),
+                    trailing: .slider(
+                        viewModel.doubleBinding(\.lcDockWidth),
+                        40 ... 160,
+                        "\(Int(configuration.lcDockWidth))px"
+                    ),
+                    showsDivider: true
+                )
+                navRow(LS("cat.multi.breathing.color")) {
+                    BreathingLightColorView(configuration: configuration)
+                }
+                navRow(LS("cat.multi.tutorial")) {
+                    MultitaskTutorialView()
+                }
+                navRow(LS("cat.multi.gesture.tutorial"), showsDivider: false) {
+                    MultitaskTutorialView()
+                }
+            }
+            AppSectionTitle(LS("cat.multi.keepalive"))
+            AppGroupCard {
+                AppListRow(
+                    title: LS("cat.multi.keepalive.enabled"),
+                    trailing: .toggle(viewModel.boolBinding(\.lcKeepAliveEnabled)),
+                    showsDivider: true
+                )
+                AppListRow(
+                    title: LS("cat.multi.keepalive.limit"),
+                    trailing: .stepper(
+                        viewModel.intBinding(\.lcKeepAliveLimitMinutes),
+                        0 ... 240,
+                        LS("common.unit.minute")
+                    ),
+                    showsDivider: true
+                )
+                AppListRow(
+                    title: LS("cat.multi.keepalive.watchdog"),
+                    trailing: .toggle(
+                        viewModel.boolBinding(\.lcKeepAliveWatchdogEnabled)
+                    ),
+                    showsDivider: true
+                )
+                AppListRow(
+                    title: LS("cat.multi.keepalive.log"),
+                    trailing: .toggle(viewModel.boolBinding(\.lcKeepAliveLogEnabled))
+                )
+            }
+            if configuration.lcKeepAliveLimitMinutes == 0 {
+                AppFootnote(LS("common.unlimited"))
             }
             AppFootnote(LS("cat.multi.footnote"))
         }
@@ -389,27 +673,48 @@ struct CategoryDetailContentView: View {
     private var jitContent: some View {
         Group {
             AppGroupCard {
-                AppListRow(title: LS("cat.jit.tool"), trailing: .valuePicker(jitToolNames[viewModel.jitSelection]), pending: true)
+                AppListRow(
+                    title: LS("cat.jit.tool"),
+                    trailing: .value(
+                        jitToolNames[
+                            min(
+                                max(configuration.lcJITEnablerType, 0),
+                                jitToolNames.count - 1
+                            )
+                        ]
+                    )
+                )
             }
             AppFootnote(LS("cat.jit.footnote"))
             AppSectionTitle(LS("cat.jit.available.tools"))
             AppGroupCard {
                 ForEach(Array(jitToolNames.enumerated()), id: \.offset) { index, name in
-                    AppListRow(title: name, trailing: .check(viewModel.jitSelection == index), showsDivider: index < jitToolNames.count - 1) {
-                        viewModel.jitSelection = index
+                    AppListRow(
+                        title: name,
+                        trailing: .check(configuration.lcJITEnablerType == index),
+                        showsDivider: index < jitToolNames.count - 1
+                    ) {
+                        viewModel.selectJITTool(index)
                     }
                 }
             }
             AppSectionTitle(LS("cat.jit.servers"))
-            AppEmptyState(
-                title: LS("cat.jit.servers.empty.title"),
-                detail: LS("cat.jit.servers.empty.detail"),
-                featureRef: "FEATURE_INVENTORY §5 · JIT 启用方式选择"
-            )
+            if configuration.lcSideJITServerAddress.isEmpty {
+                AppEmptyState(
+                    title: LS("cat.jit.servers.empty.title"),
+                    detail: LS("cat.jit.servers.empty.detail")
+                )
+            } else {
+                AppGroupCard {
+                    navRow(configuration.lcSideJITServerAddress, showsDivider: false) {
+                        SideJITServerView(configuration: configuration)
+                    }
+                }
+            }
         }
     }
 
-    /// JIT 工具名（原型 §4.4 勾选表，专有名称，不本地化）。
+    /// JIT 工具名（rawValue 顺序与 JITEnabler 一致，专有名称不本地化）。
     private var jitToolNames: [String] {
         [
             "SideJITServer/JITStreamer 2.0",
@@ -427,9 +732,20 @@ struct CategoryDetailContentView: View {
     private var appearanceContent: some View {
         Group {
             AppGroupCard {
-                AppListRow(title: LS("cat.appearance.dynamic.colors"), trailing: .toggle(viewModel.binding("appearance.dynamicColors")), showsDivider: true)
-                AppListRow(title: LS("cat.appearance.dark.mode.icon"), trailing: .toggle(viewModel.binding("appearance.darkModeIcon")), showsDivider: true)
-                AppListRow(title: LS("cat.appearance.icon.border"), trailing: .toggle(viewModel.binding("appearance.iconBorder")))
+                AppListRow(
+                    title: LS("cat.appearance.dynamic.colors"),
+                    trailing: .toggle(viewModel.boolBinding(\.dynamicColors)),
+                    showsDivider: true
+                )
+                AppListRow(
+                    title: LS("cat.appearance.dark.mode.icon"),
+                    trailing: .toggle(viewModel.boolBinding(\.darkModeIcon)),
+                    showsDivider: true
+                )
+                AppListRow(
+                    title: LS("cat.appearance.icon.border"),
+                    trailing: .toggle(viewModel.boolBinding(\.lcFrameShortcutIcons))
+                )
             }
             AppFootnote(LS("cat.appearance.footnote"))
         }
@@ -440,8 +756,19 @@ struct CategoryDetailContentView: View {
     private var silentContent: some View {
         Group {
             AppGroupCard {
-                AppListRow(title: LS("cat.silent.switch.app"), trailing: .toggle(viewModel.binding("silent.switchApp")), showsDivider: true)
-                AppListRow(title: LS("cat.silent.open.links"), trailing: .toggle(viewModel.binding("silent.openLinksInCurrent")))
+                AppListRow(
+                    title: LS("cat.silent.switch.app"),
+                    trailing: .toggle(
+                        viewModel.boolBinding(\.lcSwitchAppWithoutAsking)
+                    ),
+                    showsDivider: true
+                )
+                AppListRow(
+                    title: LS("cat.silent.open.links"),
+                    trailing: .toggle(
+                        viewModel.boolBinding(\.lcOpenWebPageWithoutAsking)
+                    )
+                )
             }
             AppFootnote(LS("cat.silent.footnote"))
         }
@@ -452,9 +779,25 @@ struct CategoryDetailContentView: View {
     private var storageContent: some View {
         Group {
             AppGroupCard {
-                AppListRow(title: LS("cat.storage.manage"), trailing: .none, pending: true, showsDivider: true)
-                AppListRow(title: LS("cat.storage.data.manage"), trailing: .none, pending: true, showsDivider: true)
-                AppListRow(title: LS("cat.storage.emulator"), trailing: .valuePicker(LS("common.automatic")), pending: true)
+                navRow(LS("cat.storage.manage")) {
+                    StorageManagementView(viewModel: settingsViewModel)
+                }
+                navRow(LS("cat.storage.data.manage")) {
+                    DataManagementView(viewModel: settingsViewModel)
+                }
+                NavigationLink(
+                    destination: EmulatorSelectionView(configuration: configuration)
+                ) {
+                    AppListRow(
+                        title: LS("cat.storage.emulator"),
+                        trailing: .valuePicker(
+                            configuration.lcSelected32BitEmulator.isEmpty
+                                ? LS("common.automatic")
+                                : configuration.lcSelected32BitEmulator
+                        )
+                    )
+                }
+                .buttonStyle(.plain)
             }
             AppFootnote(LS("cat.storage.footnote"))
         }
@@ -465,27 +808,123 @@ struct CategoryDetailContentView: View {
     private var devContent: some View {
         Group {
             AppGroupCard {
-                AppListRow(title: LS("cat.dev.load.module"), style: .link, trailing: .none, isDisabled: true, showsDivider: true)
-                AppListRow(title: LS("cat.dev.ignore.jit"), trailing: .toggle(viewModel.binding("dev.ignoreJIT")), showsDivider: true)
-                AppListRow(title: LS("cat.dev.keep.selected"), trailing: .toggle(viewModel.binding("dev.keepSelectedOnQuit")), showsDivider: true)
-                AppListRow(title: LS("cat.dev.wait.debugger"), trailing: .toggle(viewModel.binding("dev.waitDebugger")), showsDivider: true)
-                AppListRow(title: LS("cat.dev.share.private"), trailing: .toggle(viewModel.binding("dev.sharePrivateData")), showsDivider: true)
-                AppListRow(title: LS("cat.dev.disable.watchdog"), trailing: .toggle(viewModel.binding("dev.disableWatchdog")), showsDivider: true)
-                AppListRow(title: LS("cat.dev.export.cert"), style: .link, trailing: .none, isDisabled: true, showsDivider: true)
-                AppListRow(title: LS("cat.dev.export.dyld"), style: .link, trailing: .none, isDisabled: true, showsDivider: true)
-                AppListRow(title: LS("cat.dev.export.bundle"), style: .link, trailing: .none, isDisabled: true, showsDivider: true)
-                AppListRow(title: LS("cat.dev.reset.symbols"), style: .link, trailing: .none, isDisabled: true, showsDivider: true)
-                AppListRow(title: LS("cat.dev.show.flex"), trailing: .toggle(viewModel.binding("dev.showFlex")))
+                AppListRow(
+                    title: LS("cat.dev.load.module"),
+                    style: .link,
+                    trailing: .none,
+                    showsDivider: true
+                ) {
+                    viewModel.showModuleImporter = true
+                }
+                AppListRow(
+                    title: LS("cat.dev.load.tweaks.self"),
+                    trailing: .toggle(viewModel.boolBinding(\.lcLoadTweaksToSelf)),
+                    showsDivider: true
+                )
+                AppListRow(
+                    title: LS("cat.dev.ignore.jit"),
+                    trailing: .toggle(viewModel.boolBinding(\.lcIgnoreJITOnLaunch)),
+                    showsDivider: true
+                )
+                AppListRow(
+                    title: LS("cat.dev.keep.selected"),
+                    trailing: .toggle(
+                        viewModel.boolBinding(\.lcKeepSelectedWhenQuit)
+                    ),
+                    showsDivider: true
+                )
+                AppListRow(
+                    title: LS("cat.dev.wait.debugger"),
+                    trailing: .toggle(viewModel.boolBinding(\.lcWaitForDebugger)),
+                    showsDivider: true
+                )
+                AppListRow(
+                    title: LS("cat.dev.share.private"),
+                    trailing: .toggle(
+                        viewModel.boolBinding(\.lcSharePrivateDataWithLiveProcess)
+                    ),
+                    showsDivider: true
+                )
+                AppListRow(
+                    title: LS("cat.dev.disable.watchdog"),
+                    trailing: .toggle(viewModel.boolBinding(\.bkNoWatchdogs)),
+                    showsDivider: true
+                )
+                AppListRow(
+                    title: LS("cat.dev.export.cert"),
+                    style: .link,
+                    trailing: .none,
+                    showsDivider: true
+                ) {
+                    Task {
+                        await viewModel.exportActiveCertificate(
+                            certificateService: certificateService
+                        )
+                    }
+                }
+                AppListRow(
+                    title: LS("cat.dev.export.dyld"),
+                    style: .link,
+                    trailing: .none,
+                    showsDivider: true
+                ) {
+                    viewModel.exportDyld()
+                }
+                AppListRow(
+                    title: LS("cat.dev.export.bundle"),
+                    style: .link,
+                    trailing: .none,
+                    showsDivider: true
+                ) {
+                    viewModel.exportMainBundle()
+                }
+                AppListRow(
+                    title: LS("cat.dev.reset.symbols"),
+                    style: .link,
+                    trailing: .none,
+                    showsDivider: true
+                ) {
+                    viewModel.resetSymbolOffsets()
+                }
+                AppListRow(
+                    title: LS("cat.dev.show.flex"),
+                    style: .link,
+                    trailing: .none,
+                    isDisabled: !viewModel.isFLEXAvailable
+                ) {
+                    viewModel.showFLEX()
+                }
+            }
+            if let shareURL = viewModel.devShareURL {
+                AppGroupCard {
+                    ShareLink(item: shareURL) {
+                        AppListRow(
+                            title: LS("settings.common.share"),
+                            style: .link,
+                            trailing: .none
+                        )
+                    }
+                    .buttonStyle(.plain)
+                }
+                .padding(.top, 12)
+            }
+            if let devMessage = viewModel.devMessage {
+                AppFootnote(devMessage)
             }
             AppFootnote(LS("cat.dev.gate.note"))
         }
+        .fileImporter(
+            isPresented: $viewModel.showModuleImporter,
+            allowedContentTypes: [.data],
+            allowsMultipleSelection: false
+        ) { result in
+            if case .success(let urls) = result, let url = urls.first {
+                viewModel.importModule(from: url)
+            }
+        }
     }
 
-    // MARK: 4.9 账户（第 10 逻辑屏；账户信息为业务数据，不填演示值）
-    //
-    // 真实接线（Wave 1b）：AccountViewModel 快照驱动（AccountSectionView）——
-    // 未登录显示登录行，已登录显示名称 + 邮箱 + 团队，多团队可切换，
-    // 退出登录走确认框；ViewModel 未注入时保持空态 + 禁用行。
+    // MARK: 4.9 账户
 
     private var accountContent: some View {
         Group {
@@ -494,7 +933,11 @@ struct CategoryDetailContentView: View {
                     viewModel: accountViewModel,
                     certCount: viewModel.accountCertCount,
                     onSignedIn: {
-                        Task { await viewModel.loadAccount(certificateService: certificateService) }
+                        Task {
+                            await viewModel.loadAccount(
+                                certificateService: certificateService
+                            )
+                        }
                     }
                 )
             } else if let certCount = viewModel.accountCertCount {
@@ -508,34 +951,24 @@ struct CategoryDetailContentView: View {
                     AppListRow(
                         title: LS("cat.account.certificates"),
                         style: .keyValue,
-                        trailing: .value(LS("cert.list.count").replacingOccurrences(of: "%lld", with: "\(certCount)"))
+                        trailing: .value(
+                            LS("cert.list.count").replacingOccurrences(
+                                of: "%lld", with: "\(certCount)"
+                            )
+                        )
                     )
                 }
-                AppGroupCard {
-                    AppListRow(title: LS("cat.account.signout"), style: .danger, trailing: .none, isDisabled: true)
-                }
-                .padding(.top, 12)
                 AppFootnote(LS("cat.account.gate.note"))
             } else {
                 AppEmptyState(
                     title: LS("cat.account.empty.title"),
-                    detail: LS("cat.account.empty.detail"),
-                    featureRef: "FEATURE_INVENTORY §1 · 账号状态行（名称/团队/邮箱/类型）与账号验证提示"
+                    detail: LS("cat.account.empty.detail")
                 )
             }
-            // D-11 安装目标询问开关（签名设置，Wave 3 真绑定）：
-            // 关时文件 / 链接 / 深链安装直达容器；开且活动侧载
-            // <3 时弹选择，≥3 直达容器。
             AppGroupCard {
                 AppListRow(
                     title: LS("cat.account.prompt.install.target"),
-                    trailing: .toggle(Binding(
-                        get: { promptInstallTarget },
-                        set: {
-                            promptInstallTarget = $0
-                            configuration.promptInstallTarget = $0
-                        }
-                    ))
+                    trailing: .toggle(viewModel.boolBinding(\.promptInstallTarget))
                 )
             }
             .padding(.top, 12)
@@ -548,10 +981,35 @@ struct CategoryDetailContentView: View {
     private var autorefreshContent: some View {
         Group {
             AppGroupCard {
-                AppListRow(title: LS("cat.autorefresh.background"), trailing: .toggle(viewModel.binding("autorefresh.background")), showsDivider: true)
-                AppListRow(title: LS("cat.autorefresh.disable.idle"), trailing: .toggle(viewModel.binding("autorefresh.disableIdleTimeout")), showsDivider: true)
-                AppListRow(title: LS("cat.autorefresh.siri"), style: .textOnly, trailing: .none, pending: true)
+                AppListRow(
+                    title: LS("cat.autorefresh.background"),
+                    trailing: .toggle(
+                        viewModel.boolBinding(\.isBackgroundRefreshEnabled)
+                    ),
+                    showsDivider: true
+                )
+                AppListRow(
+                    title: LS("cat.autorefresh.disable.idle"),
+                    trailing: .toggle(
+                        viewModel.boolBinding(\.disableIdleTimeoutDuringRefresh)
+                    ),
+                    showsDivider: true
+                )
+                AppListRow(
+                    title: LS("cat.autorefresh.cellular.jump"),
+                    trailing: .toggle(
+                        viewModel.boolBinding(\.isCellularRefreshEnabled)
+                    ),
+                    showsDivider: true
+                )
+                AppListRow(
+                    title: LS("cat.autorefresh.siri"),
+                    style: .textOnly,
+                    trailing: .none
+                )
             }
+            AppFootnote(LS("cat.autorefresh.cellular.jump.footnote"))
+            AppFootnote(LS("cat.autorefresh.siri.detail"))
             AppFootnote(LS("cat.autorefresh.footnote"))
         }
     }
@@ -561,12 +1019,36 @@ struct CategoryDetailContentView: View {
     private var techContent: some View {
         Group {
             AppGroupCard {
-                AppListRow(title: LS("cat.tech.health"), trailing: .chevron, showsDivider: true) {
+                AppListRow(
+                    title: LS("cat.tech.health"),
+                    trailing: .chevron,
+                    showsDivider: true
+                ) {
                     viewModel.showHealth = true
                 }
-                AppListRow(title: LS("cat.tech.error.log"), trailing: .none, pending: true, showsDivider: true)
-                AppListRow(title: LS("cat.tech.storage.browser"), trailing: .none, pending: true, showsDivider: true)
-                AppListRow(title: LS("cat.tech.clear.cache"), style: .textOnly, trailing: .none, pending: true)
+                navRow(LS("cat.tech.error.log")) {
+                    ErrorLogView(viewModel: settingsViewModel)
+                }
+                navRow(LS("cat.tech.storage.browser")) {
+                    StorageBrowserView(root: settingsViewModel.storageBrowserRoot)
+                }
+                AppListRow(
+                    title: LS("cat.tech.clear.cache"),
+                    style: .link,
+                    trailing: .none,
+                    isDisabled: settingsViewModel.isBusy
+                ) {
+                    Task {
+                        let freed = await settingsViewModel.clearCache()
+                        viewModel.devMessage = LS("settings.tech.cache.cleared")
+                            .replacingOccurrences(
+                                of: "%@", with: settingsByteText(freed)
+                            )
+                    }
+                }
+            }
+            if let devMessage = viewModel.devMessage {
+                AppFootnote(devMessage)
             }
             AppFootnote(LS("cat.tech.footnote"))
         }
@@ -577,8 +1059,30 @@ struct CategoryDetailContentView: View {
     private var betaContent: some View {
         Group {
             AppGroupCard {
-                AppListRow(title: LS("cat.beta.enabled"), trailing: .toggle(viewModel.binding("beta.enabled")), showsDivider: true)
-                AppListRow(title: LS("cat.beta.channel"), trailing: .valuePicker(LS("cat.beta.channel.nightly")), pending: true)
+                AppListRow(
+                    title: LS("cat.beta.enabled"),
+                    trailing: .toggle(
+                        viewModel.boolBinding(\.isBetaUpdatesEnabled)
+                    ),
+                    showsDivider: true
+                )
+                AppListRow(
+                    title: LS("cat.beta.channel.nightly"),
+                    trailing: .check(
+                        configuration.betaUdpatesTrack == "nightly"
+                    ),
+                    showsDivider: true
+                ) {
+                    viewModel.selectBetaChannel("nightly")
+                }
+                AppListRow(
+                    title: LS("cat.beta.channel.stable"),
+                    trailing: .check(
+                        configuration.betaUdpatesTrack == "stable"
+                    )
+                ) {
+                    viewModel.selectBetaChannel("stable")
+                }
             }
             AppFootnote(LS("cat.beta.footnote"))
         }
@@ -589,32 +1093,56 @@ struct CategoryDetailContentView: View {
     private var advancedContent: some View {
         Group {
             AppGroupCard {
-                AppListRow(title: LS("cat.advanced.history"), trailing: .chevron, showsDivider: true) {
+                AppListRow(
+                    title: LS("cat.advanced.history"),
+                    trailing: .chevron,
+                    showsDivider: true
+                ) {
                     viewModel.showHistory = true
                 }
-                ForEach(Array(advancedDeadEndRows.enumerated()), id: \.offset) { index, row in
-                    AppListRow(title: row, trailing: .none, pending: true, showsDivider: index < advancedDeadEndRows.count - 1)
+                navRow(LS("cat.advanced.sidejitserver")) {
+                    SideJITServerView(configuration: configuration)
+                }
+                navRow(LS("cat.advanced.pairing")) {
+                    PairingFileManagementView(viewModel: settingsViewModel)
+                }
+                navRow(LS("cat.advanced.anisette")) {
+                    AnisetteServerView(
+                        viewModel: settingsViewModel,
+                        configuration: configuration
+                    )
+                }
+                navRow(LS("cat.advanced.connection")) {
+                    SettingsSubpageScaffold(title: LS("cat.advanced.connection")) {
+                        LoopbackConfigView()
+                    }
+                }
+                navRow(LS("cat.advanced.mdns")) {
+                    MDNSDiscoveryView(viewModel: settingsViewModel)
+                }
+                navRow(LS("cat.advanced.devportal")) {
+                    DeveloperPortalView(
+                        viewModel: settingsViewModel,
+                        accountViewModel: accountViewModel
+                    )
+                }
+                navRow(LS("cat.advanced.profiles")) {
+                    ProfilesManagementView(viewModel: settingsViewModel)
+                }
+                navRow(LS("cat.advanced.certmgmt")) {
+                    SettingsSubpageScaffold(title: LS("cat.advanced.certmgmt")) {
+                        certContent
+                    }
+                }
+                navRow(LS("cat.advanced.backup")) {
+                    BackupRestoreView(viewModel: settingsViewModel)
+                }
+                navRow(LS("cat.advanced.custom"), showsDivider: false) {
+                    UserCustomizationsView(configuration: configuration)
                 }
             }
             AppFootnote(LS("cat.advanced.footnote"))
         }
-    }
-
-    /// 高级死端行（原型 §4.13：除“查看刷新记录”外均为死端；连接配置、
-    /// Anisette、配对文件等是蜂窝续签关键入口，原型里只有行标题，无下一级页面）。
-    private var advancedDeadEndRows: [String] {
-        [
-            LS("cat.advanced.sidejitserver"),
-            LS("cat.advanced.pairing"),
-            LS("cat.advanced.anisette"),
-            LS("cat.advanced.connection"),
-            LS("cat.advanced.mdns"),
-            LS("cat.advanced.devportal"),
-            LS("cat.advanced.profiles"),
-            LS("cat.advanced.certmgmt"),
-            LS("cat.advanced.backup"),
-            LS("cat.advanced.custom"),
-        ]
     }
 
     // MARK: 4.14 诊断
@@ -622,17 +1150,29 @@ struct CategoryDetailContentView: View {
     private var diagContent: some View {
         Group {
             AppGroupCard {
-                AppListRow(title: LS("cat.diag.dev.options"), trailing: .none, pending: true, showsDivider: true)
-                AppListRow(title: LS("cat.diag.experimental"), trailing: .none, pending: true)
+                navRow(LS("cat.diag.dev.options")) {
+                    DeveloperOptionsView(
+                        viewModel: settingsViewModel,
+                        configuration: configuration
+                    )
+                }
+                navRow(LS("cat.diag.experimental")) {
+                    ExperimentalFeaturesView(viewModel: settingsViewModel)
+                }
+                AppListRow(
+                    title: LS("settings.diag.hide"),
+                    style: .link,
+                    trailing: .none
+                ) {
+                    configuration.diagnosticsUnlocked = false
+                    viewModel.objectWillChange.send()
+                }
             }
             AppFootnote(LS("cat.diag.footnote"))
         }
     }
 
-    // MARK: 4.15 回环连接（最小可用配置入口，Phase 4，P1-2）
-    //
-    // 回环 IP 编辑 + 就绪探针结果显示 + 错误文案；完整设置页仍留 Phase 7。
-    // 内容在 `LoopbackConfigView`，ViewModel 经 environmentObject 注入。
+    // MARK: 4.15 回环连接
 
     private var connectionContent: some View {
         LoopbackConfigView()

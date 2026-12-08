@@ -1,0 +1,722 @@
+// SettingsDetailViewModel.swift — LiveStore Phase 7 Wave 4a
+//
+// 设置详情子页的 ViewModel（UI 经本类型访问服务，不直接引用
+// Features Store 协议，与 AccountViewModel / LoopbackConfigViewModel
+// 同款分层）：配对文件管理、Anisette 服务器、描述文件、开发者
+// 门户、备份与恢复、网络发现、存储 / 数据管理、错误日志、
+// 存储浏览器、免 JIT 诊断的真实数据与动作都在这里。
+// 失败一律进 errorMessage 如实呈现，不填假数据、不假装成功。
+
+import Combine
+import Foundation
+import Network
+import OSLog
+import SideSign
+import UserNotifications
+
+/// Anisette 当前生效模式（与 AccountSessionService.resolveAnisetteMode
+/// 同一判定顺序：离线 > 自定义 > 本机 ODA > 默认远程）。
+public enum AnisetteEffectiveMode: Equatable, Sendable {
+    case offline
+    case custom(URL)
+    case onDevice
+    case defaultRemote
+
+    /// 按 Configuration 判定（纯函数，可单测；与登录侧一致性
+    /// 由测试钉死同一组输入的结论）。
+    public static func resolve(configuration: Configuration) -> AnisetteEffectiveMode {
+        if configuration.isAnisetteOfflineMode {
+            return .offline
+        }
+        if let custom = configuration.customAnisetteURL?
+            .trimmingCharacters(in: .whitespacesAndNewlines),
+            !custom.isEmpty,
+            let url = URL(string: custom), url.scheme != nil, url.host != nil
+        {
+            return .custom(url)
+        }
+        if configuration.useOnDeviceAnisette {
+            return .onDevice
+        }
+        return .defaultRemote
+    }
+}
+
+/// 存储占用行（目录名 + 字节数）。
+public struct StorageUsageEntry: Identifiable, Equatable, Sendable {
+    public var id: String { name }
+    public var name: String
+    public var bytes: Int64
+    public init(name: String, bytes: Int64) {
+        self.name = name
+        self.bytes = bytes
+    }
+}
+
+/// 客人应用存储行（bundle + 容器占用）。
+public struct GuestStorageEntry: Identifiable, Equatable, Sendable {
+    public var id: String { bundleID }
+    public var bundleID: String
+    public var name: String
+    public var bundleBytes: Int64
+    public var containerBytes: Int64
+    public var containerURLs: [URL]
+    public init(
+        bundleID: String,
+        name: String,
+        bundleBytes: Int64,
+        containerBytes: Int64,
+        containerURLs: [URL]
+    ) {
+        self.bundleID = bundleID
+        self.name = name
+        self.bundleBytes = bundleBytes
+        self.containerBytes = containerBytes
+        self.containerURLs = containerURLs
+    }
+}
+
+/// mDNS 发现的服务行。
+public struct MDNSServiceEntry: Identifiable, Equatable, Sendable {
+    public var id: String { "\(type)/\(name)/\(domain)" }
+    public var name: String
+    public var type: String
+    public var domain: String
+    public init(name: String, type: String, domain: String) {
+        self.name = name
+        self.type = type
+        self.domain = domain
+    }
+}
+
+/// 存储浏览器条目（只读）。
+public struct StorageBrowserEntry: Identifiable, Equatable, Sendable {
+    public var id: String { url.path }
+    public var name: String
+    public var url: URL
+    public var isDirectory: Bool
+    public var bytes: Int64
+    public init(name: String, url: URL, isDirectory: Bool, bytes: Int64) {
+        self.name = name
+        self.url = url
+        self.isDirectory = isDirectory
+        self.bytes = bytes
+    }
+}
+
+/// 备份文件格式（配置 + 配对文件；证书不进备份——.p12 带密码
+/// 单独导出，见备份页说明）。
+public struct SettingsBackup: Codable, Sendable {
+    public var version: Int
+    public var exportedAt: Date
+    public var values: [String: BackupValue]
+    public var pairingFileContent: String?
+
+    public init(
+        version: Int = 1,
+        exportedAt: Date = Date(),
+        values: [String: BackupValue] = [:],
+        pairingFileContent: String? = nil
+    ) {
+        self.version = version
+        self.exportedAt = exportedAt
+        self.values = values
+        self.pairingFileContent = pairingFileContent
+    }
+}
+
+/// 备份里的配置值（只备份非敏感设置键）。
+public enum BackupValue: Codable, Equatable, Sendable {
+    case bool(Bool)
+    case string(String)
+    case int(Int)
+    case double(Double)
+    case stringArray([String])
+
+    private enum CodingKeys: String, CodingKey { case type, value }
+    private enum Kind: String, Codable { case bool, string, int, double, stringArray }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        switch try container.decode(Kind.self, forKey: .type) {
+        case .bool: self = .bool(try container.decode(Bool.self, forKey: .value))
+        case .string: self = .string(try container.decode(String.self, forKey: .value))
+        case .int: self = .int(try container.decode(Int.self, forKey: .value))
+        case .double: self = .double(try container.decode(Double.self, forKey: .value))
+        case .stringArray: self = .stringArray(try container.decode([String].self, forKey: .value))
+        }
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        switch self {
+        case .bool(let value):
+            try container.encode(Kind.bool, forKey: .type)
+            try container.encode(value, forKey: .value)
+        case .string(let value):
+            try container.encode(Kind.string, forKey: .type)
+            try container.encode(value, forKey: .value)
+        case .int(let value):
+            try container.encode(Kind.int, forKey: .type)
+            try container.encode(value, forKey: .value)
+        case .double(let value):
+            try container.encode(Kind.double, forKey: .type)
+            try container.encode(value, forKey: .value)
+        case .stringArray(let value):
+            try container.encode(Kind.stringArray, forKey: .type)
+            try container.encode(value, forKey: .value)
+        }
+    }
+}
+
+@MainActor
+public final class SettingsDetailViewModel: ObservableObject {
+
+    @Published public private(set) var errorMessage: String?
+    @Published public private(set) var isBusy = false
+
+    // 配对文件
+    @Published public private(set) var hasPairingFile: Bool
+
+    // Anisette
+    @Published public private(set) var anisetteServers: [AnisetteServerItem] = []
+    @Published public var customAnisetteURLText: String
+
+    // 描述文件 / 门户 / 已装应用
+    @Published public private(set) var profiles: [ProvisioningProfileInfo] = []
+    @Published public private(set) var profilesLoaded = false
+    @Published public private(set) var portalOverview: PortalOverview?
+    @Published public private(set) var installedApps: [InstalledAppRecord] = []
+
+    // 存储
+    @Published public private(set) var storageUsage: [StorageUsageEntry] = []
+    @Published public private(set) var guestStorage: [GuestStorageEntry] = []
+    @Published public private(set) var lastCacheClearedBytes: Int64?
+
+    // mDNS
+    @Published public private(set) var mdnsServices: [MDNSServiceEntry] = []
+    @Published public private(set) var mdnsSearched = false
+
+    // 错误日志
+    @Published public private(set) var errorLogText: String = ""
+    @Published public private(set) var errorLogLoaded = false
+
+    public let configuration: Configuration
+    private let pairingFileStore: PairingFileStore
+    private let loopbackProvider: MinimuxerLoopbackProvider
+    private let database: DatabaseStack?
+    private let accountSessionService: AccountSessionService?
+    private let certificateService: (any CertificateService)?
+    private let paths: RuntimePaths
+    private let logger = UnifiedLogger.shared
+
+    /// Anisette 服务器列表源（与登录侧 remoteODA 同源）。
+    public static let anisetteServerListURL = URL(
+        string: "https://servers.sidestore.io/servers.json"
+    )!
+
+    public init(
+        configuration: Configuration,
+        pairingFileStore: PairingFileStore,
+        loopbackProvider: MinimuxerLoopbackProvider,
+        database: DatabaseStack? = nil,
+        accountSessionService: AccountSessionService? = nil,
+        certificateService: (any CertificateService)? = nil,
+        paths: RuntimePaths = .standard
+    ) {
+        self.configuration = configuration
+        self.pairingFileStore = pairingFileStore
+        self.loopbackProvider = loopbackProvider
+        self.database = database
+        self.accountSessionService = accountSessionService
+        self.certificateService = certificateService
+        self.paths = paths
+        self.hasPairingFile = pairingFileStore.hasPairingFile
+        self.customAnisetteURLText = configuration.customAnisetteURL ?? ""
+    }
+
+    public func clearError() { errorMessage = nil }
+
+    private func run(_ work: () async throws -> Void) async {
+        guard !isBusy else { return }
+        isBusy = true
+        defer { isBusy = false }
+        do {
+            try await work()
+            errorMessage = nil
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    // MARK: - 配对文件管理
+
+    /// 已存配对文件 URL（导出分享用；无文件 nil）。
+    public var pairingFileURL: URL? {
+        pairingFileStore.hasPairingFile ? pairingFileStore.fileURL : nil
+    }
+
+    public func refreshPairingState() {
+        hasPairingFile = pairingFileStore.hasPairingFile
+    }
+
+    public func importPairingFile(from url: URL) async {
+        await run {
+            try await loopbackProvider.importPairingFile(from: url)
+        }
+        refreshPairingState()
+    }
+
+    public func deletePairingFile() async {
+        await run {
+            try await loopbackProvider.deletePairingFile()
+        }
+        refreshPairingState()
+    }
+
+    // MARK: - Anisette 服务器
+
+    public var anisetteEffectiveMode: AnisetteEffectiveMode {
+        AnisetteEffectiveMode.resolve(configuration: configuration)
+    }
+
+    /// 拉取服务器列表（vendored AnisetteDataManager.fetchServerList）。
+    public func loadAnisetteServers() async {
+        await run {
+            let data = try await AnisetteDataManager.shared.fetchServerList(
+                from: Self.anisetteServerListURL
+            )
+            anisetteServers = data.servers.filter { !$0.isHidden && !$0.address.isEmpty }
+        }
+    }
+
+    /// 选一台服务器：写自定义 URL 并关离线（判定顺序下立即生效）。
+    public func selectAnisetteServer(_ server: AnisetteServerItem) {
+        configuration.customAnisetteURL = server.address
+        configuration.isAnisetteOfflineMode = false
+        customAnisetteURLText = server.address
+        objectWillChange.send()
+    }
+
+    /// 保存手填自定义 URL（空 = 清除，回落本机 / 默认远程）。
+    public func saveCustomAnisetteURL() {
+        let trimmed = customAnisetteURLText.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty {
+            configuration.customAnisetteURL = nil
+            objectWillChange.send()
+            return
+        }
+        guard let url = URL(string: trimmed), url.scheme != nil, url.host != nil else {
+            errorMessage = NSLocalizedString("settings.anisette.invalid.url", comment: "")
+            return
+        }
+        configuration.customAnisetteURL = trimmed
+        configuration.isAnisetteOfflineMode = false
+        errorMessage = nil
+        objectWillChange.send()
+    }
+
+    /// 恢复默认：清自定义、关离线、本机 ODA 开（base 默认）。
+    public func restoreDefaultAnisette() {
+        configuration.customAnisetteURL = nil
+        configuration.isAnisetteOfflineMode = false
+        configuration.useOnDeviceAnisette = true
+        customAnisetteURLText = ""
+        objectWillChange.send()
+    }
+
+    // MARK: - 描述文件管理
+
+    public func loadProfiles() async {
+        await run {
+            profiles = try await loopbackProvider.listProvisioningProfiles()
+            profilesLoaded = true
+        }
+        await loadInstalledApps()
+    }
+
+    public func removeProfile(id: String) async {
+        await run {
+            try await loopbackProvider.removeProvisioningProfile(id: id)
+            profiles.removeAll { $0.uuid == id }
+        }
+    }
+
+    public func loadInstalledApps() async {
+        guard let database else { return }
+        if let apps = try? await database.allInstalledApps() {
+            installedApps = apps
+        }
+    }
+
+    // MARK: - 开发者门户（只读）
+
+    public func loadPortalOverview() async {
+        guard let accountSessionService else {
+            errorMessage = NSLocalizedString("settings.portal.not.wired", comment: "")
+            return
+        }
+        await run {
+            portalOverview = try await accountSessionService.fetchPortalOverview()
+        }
+    }
+
+    // MARK: - 备份与恢复
+
+    /// 可备份的配置键（非敏感设置；证书 / 会话 / 密码永不进备份）。
+    static let backupKeys: [(key: String, read: (Configuration) -> BackupValue, write: (Configuration, BackupValue) -> Void)] = [
+        ("isCellularRefreshEnabled", { .bool($0.isCellularRefreshEnabled) }, { c, v in if case .bool(let b) = v { c.isCellularRefreshEnabled = b } }),
+        ("turnOffDataShortcutName", { .string($0.turnOffDataShortcutName) }, { c, v in if case .string(let s) = v { c.turnOffDataShortcutName = s } }),
+        ("turnOnDataShortcutName", { .string($0.turnOnDataShortcutName) }, { c, v in if case .string(let s) = v { c.turnOnDataShortcutName = s } }),
+        ("isRenewalNotificationEnabled", { .bool($0.isRenewalNotificationEnabled) }, { c, v in if case .bool(let b) = v { c.isRenewalNotificationEnabled = b } }),
+        ("renewalNotificationMode", { .string($0.renewalNotificationMode) }, { c, v in if case .string(let s) = v { c.renewalNotificationMode = s } }),
+        ("isBackgroundRefreshEnabled", { .bool($0.isBackgroundRefreshEnabled) }, { c, v in if case .bool(let b) = v { c.isBackgroundRefreshEnabled = b } }),
+        ("isBackgroundServiceEnabled", { .bool($0.isBackgroundServiceEnabled) }, { c, v in if case .bool(let b) = v { c.isBackgroundServiceEnabled = b } }),
+        ("backgroundServiceMode", { .string($0.backgroundServiceMode) }, { c, v in if case .string(let s) = v { c.backgroundServiceMode = s } }),
+        ("customAnisetteURL", { .string($0.customAnisetteURL ?? "") }, { c, v in if case .string(let s) = v { c.customAnisetteURL = s.isEmpty ? nil : s } }),
+        ("useOnDeviceAnisette", { .bool($0.useOnDeviceAnisette) }, { c, v in if case .bool(let b) = v { c.useOnDeviceAnisette = b } }),
+        ("isAnisetteOfflineMode", { .bool($0.isAnisetteOfflineMode) }, { c, v in if case .bool(let b) = v { c.isAnisetteOfflineMode = b } }),
+        ("isBetaUpdatesEnabled", { .bool($0.isBetaUpdatesEnabled) }, { c, v in if case .bool(let b) = v { c.isBetaUpdatesEnabled = b } }),
+        ("betaUdpatesTrack", { .string($0.betaUdpatesTrack) }, { c, v in if case .string(let s) = v { c.betaUdpatesTrack = s } }),
+        ("remoteServerIp", { .string($0.remoteServerIp) }, { c, v in if case .string(let s) = v { c.remoteServerIp = s } }),
+        ("tunnelOverridePeerIp", { .string($0.tunnelOverridePeerIp) }, { c, v in if case .string(let s) = v { c.tunnelOverridePeerIp = s } }),
+        ("excludedPeerIPs", { .stringArray($0.excludedPeerIPs) }, { c, v in if case .stringArray(let a) = v { c.excludedPeerIPs = a } }),
+        ("promptInstallTarget", { .bool($0.promptInstallTarget) }, { c, v in if case .bool(let b) = v { c.promptInstallTarget = b } }),
+        ("disableIdleTimeoutDuringRefresh", { .bool($0.disableIdleTimeoutDuringRefresh) }, { c, v in if case .bool(let b) = v { c.disableIdleTimeoutDuringRefresh = b } }),
+        ("lcAutoRefreshEnabled", { .bool($0.lcAutoRefreshEnabled) }, { c, v in if case .bool(let b) = v { c.lcAutoRefreshEnabled = b } }),
+        ("lcAutoRefreshIntervalDays", { .int($0.lcAutoRefreshIntervalDays) }, { c, v in if case .int(let i) = v { c.lcAutoRefreshIntervalDays = i } }),
+        ("lcJITEnablerType", { .int($0.lcJITEnablerType) }, { c, v in if case .int(let i) = v { c.lcJITEnablerType = i } }),
+        ("lcSideJITServerAddress", { .string($0.lcSideJITServerAddress) }, { c, v in if case .string(let s) = v { c.lcSideJITServerAddress = s } }),
+        ("lcMultitaskMode", { .int($0.lcMultitaskMode ?? 0) }, { c, v in if case .int(let i) = v { c.lcMultitaskMode = i } }),
+        ("lcDockWidth", { .double($0.lcDockWidth) }, { c, v in if case .double(let d) = v { c.lcDockWidth = d } }),
+        ("lcBreathingLightColor", { .string($0.lcBreathingLightColor) }, { c, v in if case .string(let s) = v { c.lcBreathingLightColor = s } }),
+    ]
+
+    /// 组装备份（纯组装，可单测往返）。
+    public func makeBackup() -> SettingsBackup {
+        var values: [String: BackupValue] = [:]
+        for entry in Self.backupKeys {
+            values[entry.key] = entry.read(configuration)
+        }
+        return SettingsBackup(
+            values: values,
+            pairingFileContent: pairingFileStore.load()
+        )
+    }
+
+    /// 导出备份到临时文件（分享用）。
+    public func exportBackupFile() async -> URL? {
+        var result: URL?
+        await run {
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+            encoder.dateEncodingStrategy = .iso8601
+            let data = try encoder.encode(makeBackup())
+            let url = FileManager.default.temporaryDirectory
+                .appendingPathComponent("LiveStore-Backup.json")
+            try data.write(to: url, options: .atomic)
+            result = url
+        }
+        return result
+    }
+
+    /// 导入备份：只应用已知键（未知键忽略），配对文件经
+    /// Provider 校验落盘 + core 生效。
+    public func importBackup(from url: URL) async {
+        await run {
+            let didStart = url.startAccessingSecurityScopedResource()
+            defer { if didStart { url.stopAccessingSecurityScopedResource() } }
+            let data = try Data(contentsOf: url)
+            let decoder = JSONDecoder()
+            decoder.dateDecodingStrategy = .iso8601
+            let backup = try decoder.decode(SettingsBackup.self, from: data)
+            guard backup.version == 1 else {
+                throw AppError.validation(reason: "不支持的备份版本：\(backup.version)")
+            }
+            for entry in Self.backupKeys {
+                if let value = backup.values[entry.key] {
+                    entry.write(configuration, value)
+                }
+            }
+            if let pairing = backup.pairingFileContent, !pairing.isEmpty {
+                try await loopbackProvider.importPairingFile(content: pairing)
+            }
+            customAnisetteURLText = configuration.customAnisetteURL ?? ""
+            refreshPairingState()
+            objectWillChange.send()
+        }
+    }
+
+    /// 导出活动证书 .p12（分享用；无活动证书明确报错）。
+    public func exportActiveCertificateFile() async -> URL? {
+        guard let certificateService else {
+            errorMessage = NSLocalizedString("settings.backup.cert.not.wired", comment: "")
+            return nil
+        }
+        var result: URL?
+        await run {
+            let certificates = try await certificateService.listCertificates()
+            guard let active = certificates.first(where: \.isActive) else {
+                throw AppError.signing(reason: "没有活动证书可导出。")
+            }
+            result = try await certificateService.exportCertificate(
+                certificateID: active.id
+            )
+        }
+        return result
+    }
+
+    // MARK: - 网络发现（mDNS）
+
+    /// 浏览与设备配对相关的 Bonjour 服务（Info.plist 已声明）。
+    public static let mdnsServiceTypes = [
+        "_remotepairing._tcp",
+        "_apple-mobdev2._tcp",
+        "_companion-link._tcp",
+        "_airplay._tcp",
+    ]
+
+    public func searchMDNS(timeout: TimeInterval = 5) async {
+        await run {
+            mdnsServices = await Self.browseMDNS(
+                types: Self.mdnsServiceTypes, timeout: timeout
+            )
+            mdnsSearched = true
+        }
+    }
+
+    /// NWBrowser 并发浏览多个服务类型，超时后汇总去重。
+    static func browseMDNS(types: [String], timeout: TimeInterval) async -> [MDNSServiceEntry] {
+        let queue = DispatchQueue(label: "com.livestore.app.mdns-browse")
+        let collector = MDNSCollector()
+        var browsers: [NWBrowser] = []
+        for type in types {
+            let browser = NWBrowser(
+                for: .bonjour(type: type, domain: nil), using: .tcp
+            )
+            browser.browseResultsChangedHandler = { results, _ in
+                for result in results {
+                    if case .service(let name, let serviceType, let domain, _) = result.endpoint {
+                        collector.add(MDNSServiceEntry(
+                            name: name, type: serviceType, domain: domain
+                        ))
+                    }
+                }
+            }
+            browser.start(queue: queue)
+            browsers.append(browser)
+        }
+        try? await Task.sleep(nanoseconds: UInt64(max(0, timeout) * 1_000_000_000))
+        for browser in browsers { browser.cancel() }
+        return collector.entries.sorted {
+            ($0.type, $0.name) < ($1.type, $1.name)
+        }
+    }
+
+    // MARK: - 存储 / 数据管理
+
+    /// 目录递归字节数（不存在为 0）。
+    public static func directoryBytes(at url: URL) -> Int64 {
+        let fm = FileManager.default
+        guard let enumerator = fm.enumerator(
+            at: url,
+            includingPropertiesForKeys: [.fileSizeKey, .isRegularFileKey],
+            options: [.skipsHiddenFiles]
+        ) else {
+            let size = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+            return Int64(size)
+        }
+        var total: Int64 = 0
+        for case let fileURL as URL in enumerator {
+            let values = try? fileURL.resourceValues(
+                forKeys: [.fileSizeKey, .isRegularFileKey]
+            )
+            if values?.isRegularFile == true {
+                total += Int64(values?.fileSize ?? 0)
+            }
+        }
+        return total
+    }
+
+    public func loadStorageUsage() async {
+        let paths = self.paths
+        let usage = await Task.detached(priority: .utility) {
+            let caches = FileManager.default.urls(
+                for: .cachesDirectory, in: .userDomainMask
+            ).first
+            var entries: [StorageUsageEntry] = [
+                StorageUsageEntry(
+                    name: "Documents",
+                    bytes: Self.directoryBytes(at: paths.docPath)
+                ),
+                StorageUsageEntry(
+                    name: "App Group",
+                    bytes: paths.groupRoot.map { Self.directoryBytes(at: $0) } ?? 0
+                ),
+            ]
+            if let caches {
+                entries.append(StorageUsageEntry(
+                    name: "Caches", bytes: Self.directoryBytes(at: caches)
+                ))
+            }
+            entries.append(StorageUsageEntry(
+                name: "Temporary",
+                bytes: Self.directoryBytes(at: FileManager.default.temporaryDirectory)
+            ))
+            let guests = GuestAppRecord.scanAll(paths: paths).map { record in
+                GuestStorageEntry(
+                    bundleID: record.id,
+                    name: record.displayName ?? record.id,
+                    bundleBytes: Self.directoryBytes(at: record.bundlePath),
+                    containerBytes: record.containers.reduce(Int64(0)) {
+                        $0 + Self.directoryBytes(at: $1.containerURL)
+                    },
+                    containerURLs: record.containers.map(\.containerURL)
+                )
+            }
+            return (entries, guests)
+        }.value
+        storageUsage = usage.0
+        guestStorage = usage.1
+    }
+
+    /// 清理缓存：删 Caches 与 Temporary 内容（不碰 Documents /
+    /// App Group 业务数据），返回释放字节数。
+    @discardableResult
+    public func clearCache() async -> Int64 {
+        var freed: Int64 = 0
+        await run {
+            freed = try await Task.detached(priority: .utility) {
+                var total: Int64 = 0
+                let fm = FileManager.default
+                var roots: [URL] = [fm.temporaryDirectory]
+                if let caches = fm.urls(for: .cachesDirectory, in: .userDomainMask).first {
+                    roots.append(caches)
+                }
+                for root in roots {
+                    let children = (try? fm.contentsOfDirectory(
+                        at: root, includingPropertiesForKeys: nil
+                    )) ?? []
+                    for child in children {
+                        let bytes = Self.directoryBytes(at: child)
+                        if (try? fm.removeItem(at: child)) != nil {
+                            total += bytes
+                        }
+                    }
+                }
+                return total
+            }.value
+            lastCacheClearedBytes = freed
+        }
+        await loadStorageUsage()
+        return freed
+    }
+
+    /// 删除一个客人应用的容器数据（bundle 本体保留）。
+    public func deleteGuestContainerData(_ entry: GuestStorageEntry) async {
+        await run {
+            for url in entry.containerURLs {
+                try FileManager.default.removeItem(at: url)
+            }
+            logger.info("已删除容器数据：\(entry.bundleID)", category: .ui)
+        }
+        await loadStorageUsage()
+    }
+
+    /// 存储浏览器根目录（App Group 优先，缺失回落 Documents）。
+    public var storageBrowserRoot: URL {
+        paths.groupRoot ?? paths.docPath
+    }
+
+    /// 列目录（只读，目录在前、名称排序）。
+    public static func listDirectory(at url: URL) -> [StorageBrowserEntry] {
+        let fm = FileManager.default
+        let children = (try? fm.contentsOfDirectory(
+            at: url, includingPropertiesForKeys: [.isDirectoryKey, .fileSizeKey]
+        )) ?? []
+        return children.map { child in
+            let values = try? child.resourceValues(
+                forKeys: [.isDirectoryKey, .fileSizeKey]
+            )
+            let isDirectory = values?.isDirectory ?? false
+            return StorageBrowserEntry(
+                name: child.lastPathComponent,
+                url: child,
+                isDirectory: isDirectory,
+                bytes: isDirectory
+                    ? directoryBytes(at: child)
+                    : Int64(values?.fileSize ?? 0)
+            )
+        }.sorted {
+            if $0.isDirectory != $1.isDirectory { return $0.isDirectory }
+            return $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending
+        }
+    }
+
+    // MARK: - 错误日志（OSLogStore 本进程）
+
+    /// 读本进程 os_log（UnifiedLogger 子系统），最新在前，
+    /// 最多 500 条。日志只走 os_log、无落盘文件（核实
+    /// Core/Logging.swift），故从 OSLogStore 读。
+    public func loadErrorLog() async {
+        await run {
+            errorLogText = try await Task.detached(priority: .utility) {
+                let store = try OSLogStore(scope: .currentProcessIdentifier)
+                let position = store.position(date: Date().addingTimeInterval(-24 * 3600))
+                let entries = try store.getEntries(
+                    at: position,
+                    matching: NSPredicate(
+                        format: "subsystem == %@", "com.livestore.app"
+                    )
+                )
+                let formatter = ISO8601DateFormatter()
+                var lines: [String] = []
+                for entry in entries {
+                    guard let logEntry = entry as? OSLogEntryLog else { continue }
+                    lines.append(
+                        "\(formatter.string(from: logEntry.date)) [\(logEntry.category)] \(logEntry.composedMessage)"
+                    )
+                }
+                return lines.suffix(500).reversed().joined(separator: "\n")
+            }.value
+            errorLogLoaded = true
+        }
+    }
+
+    /// 错误日志导出文件（分享用）。
+    public func exportErrorLogFile() -> URL? {
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent("LiveStore-ErrorLog.txt")
+        do {
+            try errorLogText.write(to: url, atomically: true, encoding: .utf8)
+            return url
+        } catch {
+            errorMessage = error.localizedDescription
+            return nil
+        }
+    }
+
+    // MARK: - 通知清理（续签通知页）
+
+    /// 清除全部已送达 + 待送达通知（真动作）。
+    public func clearAllNotifications() async {
+        let center = UNUserNotificationCenter.current()
+        center.removeAllDeliveredNotifications()
+        center.removeAllPendingNotificationRequests()
+        logger.info("已清除全部通知", category: .ui)
+    }
+}
+
+/// mDNS 结果收集（浏览回调在专用队列，锁保护）。
+private final class MDNSCollector: @unchecked Sendable {
+    private let lock = NSLock()
+    private var byID: [String: MDNSServiceEntry] = [:]
+
+    func add(_ entry: MDNSServiceEntry) {
+        lock.withLock { byID[entry.id] = entry }
+    }
+
+    var entries: [MDNSServiceEntry] {
+        lock.withLock { Array(byID.values) }
+    }
+}

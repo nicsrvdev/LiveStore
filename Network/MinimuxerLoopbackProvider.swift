@@ -55,6 +55,11 @@ public final class MinimuxerLoopbackProvider: LoopbackProvider, LoopbackEnvironm
         public var isPairingFileLoaded: @Sendable () -> Bool
         /// 注描述文件真连接（安装失败纠错测试注入替身，不真连设备）。
         public var installProfile: @Sendable (Data) async throws -> Void
+        /// 删除设备上描述文件（misagent_remove，Wave 4a 描述文件管理）。
+        public var removeProfile: @Sendable (String) async throws -> Void
+        /// 导出设备全部描述文件到目录（misagent_copy_all，raw 模式），
+        /// 返回实际落盘目录路径。
+        public var dumpProfiles: @Sendable (String) async throws -> String
 
         public init(
             start: @escaping @Sendable (String, String, PairingProtocol?) async throws -> Void,
@@ -64,6 +69,12 @@ public final class MinimuxerLoopbackProvider: LoopbackProvider, LoopbackEnvironm
             isPairingFileLoaded: @escaping @Sendable () -> Bool,
             installProfile: @escaping @Sendable (Data) async throws -> Void = { profile in
                 try await Minimuxer.shared.core.installProvisioningProfile(profile: profile)
+            },
+            removeProfile: @escaping @Sendable (String) async throws -> Void = { id in
+                try await Minimuxer.shared.core.removeProvisioningProfile(id: id)
+            },
+            dumpProfiles: @escaping @Sendable (String) async throws -> String = { docsPath in
+                try await Minimuxer.shared.core.dumpProfiles(docsPath: docsPath, mode: .raw)
             }
         ) {
             self.start = start
@@ -72,6 +83,8 @@ public final class MinimuxerLoopbackProvider: LoopbackProvider, LoopbackEnvironm
             self.fetchUDID = fetchUDID
             self.isPairingFileLoaded = isPairingFileLoaded
             self.installProfile = installProfile
+            self.removeProfile = removeProfile
+            self.dumpProfiles = dumpProfiles
         }
 
         /// 真实现：直调 minimuxer core（D-17 原样 vendored）。
@@ -297,6 +310,8 @@ public final class MinimuxerLoopbackProvider: LoopbackProvider, LoopbackEnvironm
             backend: backend,
             remotePairingPort: remotePort
         ))
+        // 诊断「调试模式」：minimuxer 详细日志随连接应用。
+        Minimuxer.shared.core.setLogging(configuration.isDebugModeEnabled)
         await Minimuxer.shared.core.bindConnectionConfig(makeBinding())
         _ = await Minimuxer.shared.network.start()
         lock.withLock { _connected = true }
@@ -382,6 +397,49 @@ public final class MinimuxerLoopbackProvider: LoopbackProvider, LoopbackEnvironm
         lock.withLock { _coreStarted = false }
         try await core.stop()
         logger.info("配对文件已删除，core 已停止", category: .network)
+    }
+
+    /// 列出设备上已装描述文件（Wave 4a 描述文件管理）：先
+    /// connect 幂等启动 core，再 dump 全部描述文件到临时目录
+    /// 解析。无配对文件 / 设备不可达时明确抛错，不填假列表。
+    public func listProvisioningProfiles() async throws -> [ProvisioningProfileInfo] {
+        try await connect()
+        let dumpDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("livestore-profiles-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: dumpDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dumpDir) }
+        let dumpedPath: String
+        do {
+            dumpedPath = try await core.dumpProfiles(dumpDir.path)
+        } catch let error as MinimuxerError {
+            throw Self.mapMinimuxerError(error)
+        }
+        let searchDir = URL(fileURLWithPath: dumpedPath)
+        let files = (try? FileManager.default.contentsOfDirectory(
+            at: searchDir, includingPropertiesForKeys: nil
+        )) ?? []
+        var profiles: [ProvisioningProfileInfo] = []
+        for file in files where file.pathExtension.lowercased() == "mobileprovision" {
+            guard let data = try? Data(contentsOf: file),
+                  let info = ProvisioningProfileInfo.parse(data: data) else {
+                continue
+            }
+            profiles.append(info)
+        }
+        return profiles.sorted {
+            ($0.expirationDate ?? .distantFuture) < ($1.expirationDate ?? .distantFuture)
+        }
+    }
+
+    /// 删除设备上一张描述文件（按 UUID，misagent_remove）。
+    public func removeProvisioningProfile(id: String) async throws {
+        try await connect()
+        do {
+            try await core.removeProfile(id)
+        } catch let error as MinimuxerError {
+            throw Self.mapMinimuxerError(error)
+        }
+        logger.info("描述文件已删除：\(id)", category: .network)
     }
 
     /// 断开与设备的连接：停网络观察，core 停止（core 未启动时也安全）。

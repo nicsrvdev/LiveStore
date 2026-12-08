@@ -52,6 +52,10 @@ protocol AccountPortalOperations: Sendable {
         team: SideSign.Team,
         session: SideSign.Session
     ) async throws -> SideSign.Device
+
+    func fetchAppIDs(for team: SideSign.Team, session: SideSign.Session) async throws -> [SideSign.AppID]
+
+    func fetchDevices(for team: SideSign.Team, types: SideSign.DeviceType, session: SideSign.Session) async throws -> [SideSign.Device]
 }
 
 extension DeveloperPortal: AccountPortalOperations {}
@@ -246,6 +250,29 @@ public final class AccountSessionService: ObservableObject, SigningCenterStore, 
         try storage.saveRecord(record)
         persistMetadata(record: record)
         snapshot = Self.makeSnapshot(record: record)
+    }
+
+    /// 门户总览（只读）：当前团队 App ID + 设备列表。
+    public func fetchPortalOverview() async throws -> PortalOverview {
+        guard let portalSession = try await currentPortalSession() else {
+            throw AppError.signing(reason: "尚未登录 Apple ID 或会话已过期，请先在账户页登录。")
+        }
+        async let appIDs = portal.fetchAppIDs(for: portalSession.team, session: portalSession.session)
+        async let devices = portal.fetchDevices(for: portalSession.team, types: .all, session: portalSession.session)
+        let (fetchedAppIDs, fetchedDevices) = try await (appIDs, devices)
+        return PortalOverview(
+            appIDs: fetchedAppIDs.map {
+                PortalAppIDInfo(
+                    identifier: $0.identifier,
+                    name: $0.name,
+                    bundleIdentifier: $0.bundleIdentifier,
+                    expirationDate: $0.expirationDate
+                )
+            }.sorted { $0.bundleIdentifier < $1.bundleIdentifier },
+            devices: fetchedDevices.map {
+                PortalDeviceInfo(identifier: $0.identifier, name: $0.name, status: $0.status)
+            }.sorted { $0.name < $1.name }
+        )
     }
 
     // MARK: - Anisette 模式与标识
