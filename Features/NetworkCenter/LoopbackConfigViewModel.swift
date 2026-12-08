@@ -1,0 +1,111 @@
+// LoopbackConfigViewModel.swift — LiveStore Phase 4 网络实现
+//
+// 回环配置页的 ViewModel（最小可用配置入口，P1-2）：回环 IP 编辑 +
+// 就绪探针结果显示 + 错误文案。完整设置页仍留 Phase 7。
+//
+// - 由 `DependencyContainer` 持有，经 `.environmentObject` 注入视图；
+//   UI 文件只认本类型，不直接认 `NetworkCenterStore`（接口层约束）。
+// - 可编辑的 host / port 是字符串，保存时解析并经 Store 校验；
+//   校验失败把错误文案留在本层，不改已生效的端点。
+// - 探针结果只读 Store 快照（`isLoopbackReady` / `networkStatus` /
+//   `pairingStatus`），不另维护状态副本。
+//
+// 状态：Implemented（未真机验收）。
+
+import Combine
+import Foundation
+
+/// 回环配置页的 ViewModel。
+@MainActor
+public final class LoopbackConfigViewModel: ObservableObject {
+
+    /// 可编辑的回环地址。
+    @Published public var endpointHost: String
+    /// 可编辑的回环端口（字符串，保存时解析）。
+    @Published public var endpointPort: String
+    /// 最近一次探针是否就绪（nil 表示尚未探针）。
+    @Published public private(set) var isLoopbackReady: Bool?
+    /// 最近一次探针的说明（就绪/不可达/状态）。
+    @Published public private(set) var probeDetail: String?
+    /// 最近一次操作的错误文案（工具通用措辞，不点具体回环工具名）。
+    @Published public private(set) var errorMessage: String?
+    /// 是否正在探针。
+    @Published public private(set) var isProbing = false
+
+    private let store: any NetworkCenterStore
+
+    /// - Parameter store: 网络中心 Store（快照与端点更新由此走）。
+    public init(store: any NetworkCenterStore) {
+        self.store = store
+        self.endpointHost = store.snapshot.loopbackEndpoint.host
+        self.endpointPort = String(store.snapshot.loopbackEndpoint.port)
+    }
+
+    /// 从 Store 快照同步可编辑字段（保存成功 / 外部改动后调用）。
+    public func syncFromStore() {
+        endpointHost = store.snapshot.loopbackEndpoint.host
+        endpointPort = String(store.snapshot.loopbackEndpoint.port)
+    }
+
+    /// 探针一次：刷新 Store 快照，并把就绪结果写进本层展示字段。
+    public func probe() async {
+        guard !isProbing else { return }
+        isProbing = true
+        defer { isProbing = false }
+        do {
+            try await store.refreshNetworkStatus()
+            errorMessage = nil
+        } catch {
+            errorMessage = errorMessageText(error)
+        }
+        let snapshot = store.snapshot
+        isLoopbackReady = snapshot.isLoopbackReady
+        probeDetail = probeDetailText(snapshot: snapshot)
+    }
+
+    /// 保存可编辑的端点：解析失败或 Store 校验失败时只留错误文案，
+    /// 不改已生效的端点；成功后从快照同步字段。
+    public func saveEndpoint() async {
+        let host = endpointHost.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let port = Int(endpointPort.trimmingCharacters(in: .whitespacesAndNewlines)) else {
+            errorMessage = "端口无效：请输入 1–65535 的数字"
+            return
+        }
+        do {
+            try await store.updateEndpoint(LoopbackEndpoint(host: host, port: port))
+            errorMessage = nil
+            syncFromStore()
+            isLoopbackReady = store.snapshot.isLoopbackReady
+            probeDetail = probeDetailText(snapshot: store.snapshot)
+        } catch {
+            errorMessage = errorMessageText(error)
+        }
+    }
+
+    /// 清掉错误文案（视图关闭 / 用户重新输入时调用）。
+    public func clearError() {
+        errorMessage = nil
+    }
+
+    // MARK: - 文案
+
+    /// 探针结果说明：就绪 / 不可达 / 未连接（配对状态附后，供诊断）。
+    private func probeDetailText(snapshot: NetworkCenterSnapshot) -> String {
+        switch snapshot.networkStatus {
+        case .connected:
+            return "回环就绪（\(snapshot.loopbackEndpoint.host):\(snapshot.loopbackEndpoint.port)）"
+        case .unreachable:
+            return "回环不可达（\(snapshot.loopbackEndpoint.host):\(snapshot.loopbackEndpoint.port)）"
+        case .disconnected:
+            return "回环未连接"
+        }
+    }
+
+    /// 错误文案：`AppError` 用其用户可读 message；其它错误用通用措辞。
+    private func errorMessageText(_ error: Error) -> String {
+        if let appError = error as? AppError {
+            return appError.message
+        }
+        return "回环操作失败：\(error.localizedDescription)"
+    }
+}

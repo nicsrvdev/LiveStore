@@ -1,11 +1,11 @@
 // NetworkCenterStore.swift — LiveStore Phase 1 接口层
 //
 // 网络中心（NetworkCenter）Store 协议。只暴露读状态快照 + 触发动作的方法签名，
-// 不含 SwiftUI View，不含方法实现；实现在 Phase 2。
+// 不含 SwiftUI View，不含方法实现；实现见 `NetworkCenterStoreImpl`（Phase 4）。
 // Features 之间只通过 Services 协议通信，本文件不引用其他 Features 的类型。
 // 依赖约定：错误类型为 Core 的 `AppError`（本文件不重定义）。
 // 全部方法均为 async / async throws，不用 completion 回调。
-// 状态：Pending。
+// 状态：Implemented（NetworkCenterStoreImpl，Phase 4）。
 //
 // 对应 FEATURE_INVENTORY 行：
 // - FEATURE_INVENTORY §3 Network · Minimuxer 启动 / 停止 / 重启 / 配对数据重初始化

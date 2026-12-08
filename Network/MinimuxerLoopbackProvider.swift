@@ -99,6 +99,12 @@ public final class MinimuxerLoopbackProvider: LoopbackProvider, @unchecked Senda
         set { configuration.excludedPeerIPs = newValue }
     }
 
+    /// 是否已加载配对文件（供 Store 推导配对状态用：配对失败但已加载
+    /// 配对文件时，状态是“设备不可达”而非“未配对”）。
+    public var isPairingFileLoaded: Bool {
+        Minimuxer.shared.core.isPairingFileLoaded
+    }
+
     /// 生效的回环地址：覆盖对端优先，否则为配置的远端服务器地址。
     private var effectiveHost: String {
         Self.effectiveHost(
