@@ -122,7 +122,10 @@ final class InstallationTests: XCTestCase {
             XCTFail("无设备连接时应拒绝 ID 签名安装")
         } catch let error as AppError {
             XCTAssertEqual(error.code, "network")
-            XCTAssertTrue(error.message.contains("Phase 4"))
+            XCTAssertTrue(
+                error.message.contains("设备")
+                    || error.message.lowercased().contains("device")
+            )
         }
     }
 
