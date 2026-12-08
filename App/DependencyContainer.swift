@@ -100,6 +100,15 @@ public final class DependencyContainer: ObservableObject {
     /// 续签通知服务（Phase 5）。
     public let renewalNotifications: RenewalNotificationService
 
+    /// 自动续签服务（Phase 5）；刷新服务未接线时为 nil。
+    public let autoRenewService: AutoRenewService?
+
+    /// 后台任务服务（Phase 5）。
+    public let backgroundTaskService: BackgroundTaskServiceImpl
+
+    /// 刷新中心 Store（Phase 5 状态层）。
+    public let refreshCenterStore: RefreshCenterStoreImpl
+
     /// 默认组装：真实实现。
     ///
     /// 尚未接线的部分（诚实说明，不填占位）：
@@ -274,6 +283,28 @@ public final class DependencyContainer: ObservableObject {
             await renewalNotifications.scheduleExpiryWarnings(nextExpiry: nextExpiry ?? nil)
         }
 
+        // 自动续签 + 后台任务 + 刷新中心 Store（Phase 5 Wave 4）。
+        let autoRenewService = refreshService.map { service in
+            AutoRenewService(
+                configuration: configuration,
+                refreshService: service,
+                toggler: cellularToggleManager
+            )
+        }
+        let backgroundTaskService = BackgroundTaskServiceImpl(configuration: configuration)
+        if let refreshService {
+            backgroundTaskService.registerBackgroundRefresh {
+                _ = try? await refreshService.refreshAll(method: .background)
+            }
+            backgroundTaskService.scheduleBackgroundRefresh()
+        }
+        let refreshCenterStore = RefreshCenterStoreImpl(
+            refreshService: refreshService,
+            healthService: healthCheckService,
+            database: databaseStack,
+            toggler: cellularToggleManager
+        )
+
         // 自动化：真实分发（深链 + 快捷指令动作 + 四步工作流委托）。
         let automation = LiveStoreAutomationService(
             refreshService: refreshService,
@@ -331,7 +362,10 @@ public final class DependencyContainer: ObservableObject {
             refreshService: refreshService,
             workflowCoordinator: workflowCoordinator,
             cellularToggleManager: cellularToggleManager,
-            renewalNotifications: renewalNotifications
+            renewalNotifications: renewalNotifications,
+            autoRenewService: autoRenewService,
+            backgroundTaskService: backgroundTaskService,
+            refreshCenterStore: refreshCenterStore
         )
     }
 
@@ -366,7 +400,10 @@ public final class DependencyContainer: ObservableObject {
         refreshService: (any RefreshService)?,
         workflowCoordinator: CellularWorkflowCoordinator,
         cellularToggleManager: CellularDataToggleManager,
-        renewalNotifications: RenewalNotificationService
+        renewalNotifications: RenewalNotificationService,
+        autoRenewService: AutoRenewService?,
+        backgroundTaskService: BackgroundTaskServiceImpl,
+        refreshCenterStore: RefreshCenterStoreImpl
     ) {
         self.appState = appState
         self.eventBus = eventBus
@@ -399,6 +436,9 @@ public final class DependencyContainer: ObservableObject {
         self.workflowCoordinator = workflowCoordinator
         self.cellularToggleManager = cellularToggleManager
         self.renewalNotifications = renewalNotifications
+        self.autoRenewService = autoRenewService
+        self.backgroundTaskService = backgroundTaskService
+        self.refreshCenterStore = refreshCenterStore
     }
 }
 

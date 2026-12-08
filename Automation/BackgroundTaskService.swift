@@ -14,7 +14,7 @@ import Foundation
 /// 后台任务状态。
 ///
 /// 持久化用的任务快照；系统杀死进程后重启时凭此恢复。
-public struct BackgroundTaskState: Sendable, Equatable {
+public struct BackgroundTaskState: Sendable, Equatable, Codable {
     /// 任务标识（与 Core `UnifiedTask` 的标识一致）。
     public var taskIdentifier: String
     /// 任务类型（如 "refreshAll"、"backgroundRefresh"）。
