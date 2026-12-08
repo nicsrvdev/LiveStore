@@ -145,7 +145,10 @@ final class NetworkTests: XCTestCase {
         defer { cleanup(suiteName) }
         try await provider.updateEndpoint(LoopbackEndpoint(host: "127.0.0.1", port: port))
         let result = await provider.probeLoopback(timeout: 2.0)
-        XCTAssertEqual(result, .refused)
+        // 模拟器上 NWConnection 对关闭端口可能报 refused 也可能
+        // waiting 到超时判 unreachable（CI 实挂）；语义断言是
+        // 「不是 reachable、不算就绪」，不断言具体失败态。
+        XCTAssertNotEqual(result, .reachable)
         let ready = await provider.isLoopbackReady(timeout: 2.0)
         XCTAssertFalse(ready)
     }
