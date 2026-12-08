@@ -1,4 +1,5 @@
 import Foundation
+import Security
 
 /// 类型化配置：读写 App Group suite 与标准 suite 的唯一入口。
 ///
@@ -10,14 +11,105 @@ import Foundation
 ///
 /// 两套 suite 的分工（与 base 一致）：
 /// - 标准 suite（`UserDefaults.standard`）：SS 侧全部设置键。
-/// - App Group suite（`group.com.nicsrvdev.livestore`）：LC 侧全部设置键。
+/// - App Group suite（`appGroupIdentifier` 解析值，见下）：LC 侧全部设置键。
 ///
 /// 安全缺口（S2）：`LCCertificateData` / `LCCertificatePassword`（明文证书与
 /// 密码）故意不在这里提供访问器——D-12 取消迁移后，旧明文证书不再导入；
 /// 证书只存在于宿主专属 Keychain，配置层不得再读写明文副本。
 public final class Configuration: @unchecked Sendable {
 
-    public static let appGroupIdentifier = "group.com.nicsrvdev.livestore"
+    /// 裸 App Group 标识（entitlements / xcconfig 里的写法）。
+    public static let baseAppGroupIdentifier = "group.com.nicsrvdev.livestore"
+
+    /// 实际生效的 App Group 标识，进程内只解析一次（`static let`）。
+    ///
+    /// 不能写死裸值：用 SideStore 以个人 ID 重签安装时，重签会给
+    /// App Group 加 team 后缀，实际 group 是
+    /// `group.com.nicsrvdev.livestore.<TEAMID>`，裸值
+    /// `containerURL` 返回 nil，数据库与任务持久化随之全部不可用。
+    /// ObjC 侧 `LCSharedUtils.appGroupID` 早已按裸值 + team 后缀
+    /// 探测，Swift 侧此前没有——本解析与它候选集一致：
+    /// 先探裸值（开发签名 / 模拟器行为不变），不可用再探 team
+    /// 后缀形，都不可用回落裸值（未签名 CI 行为不变，调用方照旧
+    /// 收到 nil 容器并诚实报错）。Widget 侧
+    /// `WidgetDataStore.appGroupIdentifier` 是同一逻辑的副本
+    /// （Widget target 不含 Core），两处须一致。
+    public static let appGroupIdentifier: String = resolveAppGroupIdentifier(
+        baseIdentifier: baseAppGroupIdentifier,
+        teamIdentifierProvider: { keychainTeamIdentifier() },
+        isContainerAvailable: { identifier in
+            FileManager.default.containerURL(
+                forSecurityApplicationGroupIdentifier: identifier
+            ) != nil
+        }
+    )
+
+    // MARK: - App Group 解析（纯函数，可测）
+
+    /// 候选顺序：裸值在前，team 后缀形在后。team ID 缺失 / 为空时
+    /// 只有裸值一个候选（未签名时不拼后缀，避免空后缀候选）。
+    static func appGroupCandidates(
+        baseIdentifier: String,
+        teamIdentifier: String?
+    ) -> [String] {
+        guard let teamIdentifier, !teamIdentifier.isEmpty else {
+            return [baseIdentifier]
+        }
+        return [baseIdentifier, baseIdentifier + "." + teamIdentifier]
+    }
+
+    /// 按候选顺序选第一个容器可用的；都不可用回落裸值。
+    /// 裸值可用时不调用 `teamIdentifierProvider`——不为用不上的
+    /// team ID 去碰 Keychain（模拟器 / 开发签名零副作用）。
+    static func resolveAppGroupIdentifier(
+        baseIdentifier: String,
+        teamIdentifierProvider: () -> String?,
+        isContainerAvailable: (String) -> Bool
+    ) -> String {
+        if isContainerAvailable(baseIdentifier) {
+            return baseIdentifier
+        }
+        let suffixedCandidates = appGroupCandidates(
+            baseIdentifier: baseIdentifier,
+            teamIdentifier: teamIdentifierProvider()
+        ).dropFirst()
+        for candidate in suffixedCandidates where isContainerAvailable(candidate) {
+            return candidate
+        }
+        return baseIdentifier
+    }
+
+    /// 从 Keychain access group（`<TEAMID>.<bundleID>`）取首段
+    /// team ID；缺失 / 首段为空返回 nil。
+    static func teamIdentifier(fromAccessGroup accessGroup: String?) -> String? {
+        guard let accessGroup else { return nil }
+        let first = accessGroup.components(separatedBy: ".").first ?? ""
+        return first.isEmpty ? nil : first
+    }
+
+    /// 公开 API 取 team ID：bundleSeedID 技巧（与 ObjC 侧
+    /// `LCSharedUtils.teamIdentifier` 的 SecItem 兜底同写法）——
+    /// 查 / 建一条临时 generic password，读其 access group 首段，
+    /// 随即删掉临时条目。任何一步失败返回 nil，解析回落裸值。
+    private static func keychainTeamIdentifier() -> String? {
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrAccount as String: "bundleSeedID",
+            kSecAttrService as String: "",
+            kSecReturnAttributes as String: true,
+        ]
+        var result: CFTypeRef?
+        var status = SecItemCopyMatching(query as CFDictionary, &result)
+        if status == errSecItemNotFound {
+            status = SecItemAdd(query as CFDictionary, &result)
+        }
+        guard status == errSecSuccess else { return nil }
+        _ = SecItemDelete(query as CFDictionary)
+        guard let attributes = result as? NSDictionary,
+              let accessGroup = attributes[kSecAttrAccessGroup as String] as? String
+        else { return nil }
+        return teamIdentifier(fromAccessGroup: accessGroup)
+    }
 
     /// 键名常量：与 base 逐字一致。
     public enum Keys {

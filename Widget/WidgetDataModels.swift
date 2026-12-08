@@ -8,13 +8,16 @@
 // （异 target 例外＝包含，与 LiveProcess 的 LaunchCore 同款机制）。
 //
 // 数据通道（与 base AltWidget 一致）：App Group 容器
-// （`group.com.nicsrvdev.livestore`）下 `widget_data.json` +
-// `WidgetIcons/<bundleID>.png` 图标缓存。扩展不读数据库、不联网，
-// 只读这份快照；无文件 / 解码失败一律诚实空态，不编造应用。
+// （`WidgetDataStore.appGroupIdentifier` 解析值，见下）下
+// `widget_data.json` + `WidgetIcons/<bundleID>.png` 图标缓存。
+// 扩展不读数据库、不联网，只读这份快照；无文件 / 解码失败
+// 一律诚实空态，不编造应用。
 //
-// 本文件只依赖 Foundation：主 App 与扩展两个编译上下文都能编。
+// 本文件只依赖 Foundation + Security：主 App 与扩展两个编译
+// 上下文都能编。
 
 import Foundation
+import Security
 
 /// 分页方向（活动应用小组件的上下翻页）。
 public enum WidgetPageDirection: String, Sendable {
@@ -103,9 +106,94 @@ extension Date {
 /// App Group 共享容器内小组件数据的路径与编解码（发布 / 读取同源）。
 public enum WidgetDataStore {
 
-    /// App Group 标识（与 `Configuration.appGroupIdentifier` 一致；
-    /// 本文件不能引用 Core，故在此写死同一字面量，两处须同步）。
-    public static let appGroupIdentifier = "group.com.nicsrvdev.livestore"
+    /// 裸 App Group 标识（与 `Configuration.baseAppGroupIdentifier`
+    /// 同一字面量；本文件不能引用 Core，两处须一致）。
+    public static let baseAppGroupIdentifier = "group.com.nicsrvdev.livestore"
+
+    /// 实际生效的 App Group 标识，进程内只解析一次（`static let`）。
+    ///
+    /// 与 `Configuration.appGroupIdentifier` 同一逻辑的副本
+    /// （Widget target 不含 Core，不能引用 Configuration）：
+    /// SideStore 以个人 ID 重签会给 App Group 加 team 后缀
+    /// （`group.com.nicsrvdev.livestore.<TEAMID>`），写死裸值时
+    /// 容器为 nil、小组件永远读不到快照。先探裸值，不可用再探
+    /// team 后缀形，都不可用回落裸值。改解析规则时两处一起改。
+    public static let appGroupIdentifier: String = resolveAppGroupIdentifier(
+        baseIdentifier: baseAppGroupIdentifier,
+        teamIdentifierProvider: { keychainTeamIdentifier() },
+        isContainerAvailable: { identifier in
+            FileManager.default.containerURL(
+                forSecurityApplicationGroupIdentifier: identifier
+            ) != nil
+        }
+    )
+
+    // MARK: - App Group 解析（与 Configuration 同逻辑的副本）
+
+    /// 候选顺序：裸值在前，team 后缀形在后。team ID 缺失 / 为空时
+    /// 只有裸值一个候选（未签名时不拼后缀，避免空后缀候选）。
+    static func appGroupCandidates(
+        baseIdentifier: String,
+        teamIdentifier: String?
+    ) -> [String] {
+        guard let teamIdentifier, !teamIdentifier.isEmpty else {
+            return [baseIdentifier]
+        }
+        return [baseIdentifier, baseIdentifier + "." + teamIdentifier]
+    }
+
+    /// 按候选顺序选第一个容器可用的；都不可用回落裸值。
+    /// 裸值可用时不调用 `teamIdentifierProvider`——不为用不上的
+    /// team ID 去碰 Keychain（模拟器 / 开发签名零副作用）。
+    static func resolveAppGroupIdentifier(
+        baseIdentifier: String,
+        teamIdentifierProvider: () -> String?,
+        isContainerAvailable: (String) -> Bool
+    ) -> String {
+        if isContainerAvailable(baseIdentifier) {
+            return baseIdentifier
+        }
+        let suffixedCandidates = appGroupCandidates(
+            baseIdentifier: baseIdentifier,
+            teamIdentifier: teamIdentifierProvider()
+        ).dropFirst()
+        for candidate in suffixedCandidates where isContainerAvailable(candidate) {
+            return candidate
+        }
+        return baseIdentifier
+    }
+
+    /// 从 Keychain access group（`<TEAMID>.<bundleID>`）取首段
+    /// team ID；缺失 / 首段为空返回 nil。
+    static func teamIdentifier(fromAccessGroup accessGroup: String?) -> String? {
+        guard let accessGroup else { return nil }
+        let first = accessGroup.components(separatedBy: ".").first ?? ""
+        return first.isEmpty ? nil : first
+    }
+
+    /// 公开 API 取 team ID：bundleSeedID 技巧（与 ObjC 侧
+    /// `LCSharedUtils.teamIdentifier` 的 SecItem 兜底同写法）——
+    /// 查 / 建一条临时 generic password，读其 access group 首段，
+    /// 随即删掉临时条目。任何一步失败返回 nil，解析回落裸值。
+    private static func keychainTeamIdentifier() -> String? {
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrAccount as String: "bundleSeedID",
+            kSecAttrService as String: "",
+            kSecReturnAttributes as String: true,
+        ]
+        var result: CFTypeRef?
+        var status = SecItemCopyMatching(query as CFDictionary, &result)
+        if status == errSecItemNotFound {
+            status = SecItemAdd(query as CFDictionary, &result)
+        }
+        guard status == errSecSuccess else { return nil }
+        _ = SecItemDelete(query as CFDictionary)
+        guard let attributes = result as? NSDictionary,
+              let accessGroup = attributes[kSecAttrAccessGroup as String] as? String
+        else { return nil }
+        return teamIdentifier(fromAccessGroup: accessGroup)
+    }
 
     public static let snapshotFileName = "widget_data.json"
     public static let iconFolderName = "WidgetIcons"
