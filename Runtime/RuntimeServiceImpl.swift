@@ -203,7 +203,14 @@ public final class RuntimeServiceImpl: RuntimeService, @unchecked Sendable {
     /// A guest without a tweak folder skips both tweak signings (base
     /// `guard let tweakFolder ... else { return }`).
     private func signGuest(record: GuestAppRecord) async throws {
-        let appInfo = LCAppInfo(bundlePath: record.bundlePath.path)
+        // `LCAppInfo(bundlePath:)` is failable in Swift: the vendored
+        // header carries no nullability annotations, so the importer
+        // makes the init `init?` even though the implementation never
+        // returns nil. Unwrap explicitly (CI run 48016523828:
+        // "value of optional type 'LCAppInfo?' must be unwrapped").
+        guard let appInfo = LCAppInfo(bundlePath: record.bundlePath.path) else {
+            throw AppError.signing(reason: "无法读取客人信息，无法签名。")
+        }
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
             appInfo.patchExecAndSignIfNeed(completionHandler: { success, errorInfo in
                 if success || errorInfo == nil {
