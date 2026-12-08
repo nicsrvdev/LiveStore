@@ -81,8 +81,10 @@ try:
     schemes = [s.get("CFBundleURLSchemes", [])
                for s in info.get("CFBundleURLTypes", [])]
     flat = [x for sub in schemes for x in sub]
-    check("Info.plist URL schemes 含 4 组",
-          all(s in flat for s in ("livecontainer", "livestore", "sidestore")))
+    check("Info.plist URL schemes 含 livecontainer/livestore 且无 sidestore 残留",
+          all(s in flat for s in ("livecontainer", "livestore"))
+          and not any(s == "sidestore" or s.startswith("sidestore-")
+                      for s in flat))
     check("Info.plist 后台模式 9 种",
           len(info.get("UIBackgroundModes", [])) == 9)
 except Exception as e:  # noqa: BLE001

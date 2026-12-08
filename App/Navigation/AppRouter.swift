@@ -48,7 +48,7 @@ public final class AppRouter: ObservableObject {
     }
 
     /// 分发外部 URL。只接受本应用注册的 scheme：
-    /// `livecontainer` / `livestore` / `sidestore` / `sidestore-<bundleID>`。
+    /// `livecontainer` / `livestore`。
     /// 未知 scheme 返回 `false`；已知 scheme 的内部处理交给 deep link 处理器。
     @discardableResult
     public func handleURL(_ url: URL) async -> Bool {
@@ -62,7 +62,5 @@ public final class AppRouter: ObservableObject {
     private static func isKnownScheme(_ scheme: String) -> Bool {
         scheme == "livecontainer"
             || scheme == "livestore"
-            || scheme == "sidestore"
-            || scheme.hasPrefix("sidestore-")
     }
 }

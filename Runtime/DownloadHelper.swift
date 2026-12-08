@@ -4,7 +4,7 @@
 // `DownloadHelper`（不含视图部分），只做边界适配：
 // - `LCDownloadStore.shared` → 注入的 `store`；`LCPath` 不直接用。
 // - session 由注入的 `URLSessionConfiguration` 创建（默认后台配置，
-//   固定标识 `com.livecontainer.download`）；测试注入 ephemeral 配置
+//   固定标识 `com.livestore.app.download`）；测试注入 ephemeral 配置
 //   + URLProtocol 桩。后台 session 的关键性质保留：标识固定，应用
 //   退出后传输继续、重进后可重连。
 // - `InstallCancelAllNotification` 在本文件定义（base 在 Shared.swift）。
@@ -162,7 +162,7 @@ public final class DownloadHelper: NSObject, ObservableObject {
     /// 一个后台 session，标识固定：旧代码每次下载建随机 UUID 的
     /// session，应用退出后下载永远无法重连；标识固定后系统在
     /// LiveStore 不在时继续传输，重进后 delegate 收到结果。
-    public static let backgroundSessionIdentifier = "com.livecontainer.download"
+    public static let backgroundSessionIdentifier = "com.livestore.app.download"
     /// AppDelegate 交来的后台事件完成回调；重进后事件发完调用并清空。
     public static var backgroundEventsCompletionHandler: (() -> Void)? = nil
 

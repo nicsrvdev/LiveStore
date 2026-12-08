@@ -7,16 +7,16 @@
 // 深链（`Automation/AutomationService.swift` 的 `handleDeepLink`）：
 // 先问已注册的 `URLSchemeHandler`（按注册顺序），无人认领时走内置路由
 //（见 `handleBuiltInDeepLink`）。内置路由只认本应用注册的 scheme
-//（`livestore` / `sidestore` / `livecontainer` / `sidestore-*`，与
+//（`livestore` / `livecontainer`，与
 // `AppRouter.isKnownScheme` 同款）；未知 scheme 返回 false，不静默成功。
-// 旧应用的深链形态（`sidestore://`）按原语义复现：
+// 深链形态（`livestore://`，host 语义沿用旧应用）：
 //   - `install?url=<ipa 链接>`：经安装管线安装（ID 签名安装）。
 //   - `.ipa` 文件 URL：经安装管线安装（ID 签名安装）。
 //   - `refresh[?bundle-id=<id>]`：刷新全部应用，或刷新指定应用。
 //   - `source?url=<源链接>`：打开软件源页。
 //   - `apps[/<bundleID>]`：打开我的应用页。
 //   - `settings[?category=<分类>]`：打开设置页（或指定设置分类）。
-//   - 空 host（`sidestore://`）：打开首页。
+//   - 空 host（`livestore://`）：打开首页。
 //   - `pairing` / `certificate` / `appbackupresponse` / `enable-jit`：
 //     对应服务尚未落地（配对文件导出、证书导出、备份回调、JIT），
 //     返回 false 并记日志，不假装已处理。
@@ -362,7 +362,7 @@ public final class LiveStoreAutomationService: AutomationService, @unchecked Sen
         let query = queryItems(from: components)
         switch host {
         case "":
-            // 空 host（sidestore://）：打开首页。
+            // 空 host（livestore://）：打开首页。
             return navigate(to: .home)
         case "install":
             guard let downloadURLString = query["url"],
@@ -665,8 +665,6 @@ public final class LiveStoreAutomationService: AutomationService, @unchecked Sen
     private static func isKnownScheme(_ scheme: String) -> Bool {
         scheme == "livecontainer"
             || scheme == "livestore"
-            || scheme == "sidestore"
-            || scheme.hasPrefix("sidestore-")
     }
 
     /// 非 AppError 的异常统一转译为 `AppError.unknown`。

@@ -65,7 +65,7 @@
 	<array>
 		<dict>
 			<key>CFBundleURLName</key>
-			<string>com.kdt.livecontainer.urlscheme</string>
+			<string>com.livestore.app.livecontainer.urlscheme</string>
 			<key>CFBundleURLSchemes</key>
 			<array>
 				<string>livecontainer</string>
@@ -77,22 +77,6 @@
 			<key>CFBundleURLSchemes</key>
 			<array>
 				<string>livestore</string>
-			</array>
-		</dict>
-		<dict>
-			<key>CFBundleURLName</key>
-			<string>SideStore General</string>
-			<key>CFBundleURLSchemes</key>
-			<array>
-				<string>sidestore</string>
-			</array>
-		</dict>
-		<dict>
-			<key>CFBundleURLName</key>
-			<string>SideStore Backup</string>
-			<key>CFBundleURLSchemes</key>
-			<array>
-				<string>sidestore-$(PRODUCT_BUNDLE_IDENTIFIER)</string>
 			</array>
 		</dict>
 	</array>
@@ -124,12 +108,10 @@
 	<string>public.app-category.education</string>
 	<key>LSApplicationQueriesSchemes</key>
 	<array>
-		<string>sidestore</string>
 		<string>livecontainer</string>
 		<string>livecontainer2</string>
 		<string>livecontainer3</string>
 		<string>livestore</string>
-		<string>sidestore-com.livestore.app</string>
 		<string>localdevvpn</string>
 	</array>
 	<key>LSSupportsOpeningDocumentsInPlace</key>
