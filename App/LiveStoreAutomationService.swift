@@ -7,8 +7,8 @@
 // 深链（`Automation/AutomationService.swift` 的 `handleDeepLink`）：
 // 先问已注册的 `URLSchemeHandler`（按注册顺序），无人认领时走内置路由
 //（见 `handleBuiltInDeepLink`）。内置路由只认本应用注册的 scheme
-//（`livestore` / `livecontainer`，与
-// `AppRouter.isKnownScheme` 同款）；未知 scheme 返回 false，不静默成功。
+//（`livestore`，与 `AppRouter.isKnownScheme` 同款）；
+// 未知 scheme 返回 false，不静默成功。
 // 深链形态（`livestore://`，host 语义沿用旧应用）：
 //   - `install?url=<ipa 链接>`：经安装管线安装（ID 签名安装）。
 //   - `.ipa` 文件 URL：经安装管线安装（ID 签名安装）。
@@ -663,8 +663,7 @@ public final class LiveStoreAutomationService: AutomationService, @unchecked Sen
 
     /// 是否为本应用注册的 scheme（与 `AppRouter.isKnownScheme` 同款）。
     private static func isKnownScheme(_ scheme: String) -> Bool {
-        scheme == "livecontainer"
-            || scheme == "livestore"
+        scheme == "livestore"
     }
 
     /// 非 AppError 的异常统一转译为 `AppError.unknown`。

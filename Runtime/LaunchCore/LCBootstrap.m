@@ -846,9 +846,9 @@ void LiveStoreRunGuestIfSelected(int argc, char *argv[]) {
             // Base64 encode the data
             NSString* urlStr;
             if(selectedContainer) {
-                urlStr = [NSString stringWithFormat:@"%@://livecontainer-launch?bundle-name=%@&container-folder-name=%@", runningLC, selectedAppBackUp, selectedContainer];
+                urlStr = [NSString stringWithFormat:@"%@://livestore-launch?bundle-name=%@&container-folder-name=%@", runningLC, selectedAppBackUp, selectedContainer];
             } else {
-                urlStr = [NSString stringWithFormat:@"%@://livecontainer-launch?bundle-name=%@", runningLC, selectedAppBackUp];
+                urlStr = [NSString stringWithFormat:@"%@://livestore-launch?bundle-name=%@", runningLC, selectedAppBackUp];
             }
             
             NSURL* url = [NSURL URLWithString:urlStr];
