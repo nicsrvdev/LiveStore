@@ -614,6 +614,121 @@ check("pbxproj 每个 target 级配置都设 SDKROOT = iphoneos", not _no_sdkroo
       f"缺 SDKROOT：{_no_sdkroot[:3]}")
 
 
+# 编译上下文审计：同步组例外集是双向语义。例外 target 与同步组所属
+# target 相同时表示排除，不同时表示包含。litehook 组不挂任何 target，
+# Runtime 组只挂 LiveStore；litehook.c 与 LiveProcess 的 16 个
+# LaunchCore 文件完全靠“异 target 例外＝包含”进入 appex。若顺手把组
+# 挂到对应 target，例外方向会反转并静默排除这些文件。这里按 pbxproj
+# 实际结构计算有效 membership 并钉死归属。
+_target_names = {}
+_target_groups = {}
+for _m in re.finditer(
+        r"^\s*([0-9A-F]{24}) /\* ([^*]+) \*/ = \{\n"
+        r"\t\t\tisa = PBXNativeTarget;(.*?)\n\t\t\};",
+        pbx, re.MULTILINE | re.DOTALL):
+    _tid, _tname, _body = _m.groups()
+    _target_names[_tid] = _tname.strip()
+    _groups_m = re.search(
+        r"fileSystemSynchronizedGroups = \((.*?)\);", _body, re.DOTALL)
+    _target_groups[_tname.strip()] = set(
+        re.findall(r"\b([0-9A-F]{24})\b", _groups_m.group(1))
+    ) if _groups_m else set()
+
+_root_groups = {}
+for _ln in lines:
+    _m = re.match(
+        r"^\s*([0-9A-F]{24}) /\* ([^*]+) \*/ = "
+        r"\{isa = PBXFileSystemSynchronizedRootGroup;(.*)\};$",
+        _ln)
+    if not _m:
+        continue
+    _gid, _gname, _body = _m.groups()
+    _exc_m = re.search(r"exceptions = \(([^)]*)\)", _body)
+    _path_m = re.search(r"path = ([^;]+);", _body)
+    _root_groups[_gid] = {
+        "name": _gname.strip(),
+        "path": _path_m.group(1).strip().strip('"') if _path_m else "",
+        "exceptions": set(re.findall(r"\b([0-9A-F]{24})\b", _exc_m.group(1)))
+        if _exc_m else set(),
+    }
+
+_exception_sets = {}
+for _m in re.finditer(
+        r"^\s*([0-9A-F]{24}) /\* [^*]+ \*/ = \{\n"
+        r"\t\t\tisa = PBXFileSystemSynchronizedBuildFileExceptionSet;\n"
+        r"\t\t\tmembershipExceptions = \((.*?)\n\t\t\t\);\n"
+        r"\t\t\ttarget = ([0-9A-F]{24})",
+        pbx, re.MULTILINE | re.DOTALL):
+    _eid, _paths, _tid = _m.groups()
+    _exception_sets[_eid] = {
+        "target": _target_names.get(_tid, _tid),
+        "paths": {
+            _p.strip().strip(",").strip('"')
+            for _p in _paths.splitlines() if _p.strip()
+        },
+    }
+
+_group_owners = {
+    _gid: {
+        _tname for _tname, _gids in _target_groups.items() if _gid in _gids
+    }
+    for _gid in _root_groups
+}
+_group_by_path = {_g["path"]: _gid for _gid, _g in _root_groups.items()}
+
+
+def _effective_membership(group_path, relative_path):
+    _gid = _group_by_path.get(group_path)
+    if _gid is None:
+        return set()
+    _members = set(_group_owners[_gid])
+    for _eid in _root_groups[_gid]["exceptions"]:
+        _exc = _exception_sets.get(_eid)
+        if not _exc or relative_path not in _exc["paths"]:
+            continue
+        if _exc["target"] in _group_owners[_gid]:
+            _members.discard(_exc["target"])
+        else:
+            _members.add(_exc["target"])
+    return _members
+
+
+_litehook_owners = _group_owners.get(_group_by_path.get("litehook"), set())
+_litehook_members = _effective_membership("litehook", "src/litehook.c")
+check("litehook.c 有效 membership 为 LiveStore + LiveProcess",
+      not _litehook_owners
+      and _litehook_members == {"LiveStore", "LiveProcess"}
+      and (ROOT / "litehook/src/litehook.c").is_file(),
+      f"组归属={sorted(_litehook_owners)}，文件归属={sorted(_litehook_members)}")
+
+_liveprocess_launchcore = (
+    "LaunchCore/LCBootstrap.m",
+    "LaunchCore/LCMachOUtils.m",
+    "LaunchCore/LCSharedUtils.m",
+    "LaunchCore/dyld_bypass_validation.m",
+    "LaunchCore/utils.m",
+    "LaunchCore/Tweaks/Dyld.m",
+    "LaunchCore/Tweaks/NSFileManager+GuestHooks.m",
+    "LaunchCore/Tweaks/NSUserDefaults.m",
+    "LaunchCore/Tweaks/SecItem.m",
+    "LaunchCore/Tweaks/Dead10ccFix.m",
+    "LaunchCore/Tweaks/IDFV.m",
+    "LaunchCore/Tweaks/NSBundle+FixCydiaSubstrate.m",
+    "LaunchCore/Tweaks/NSURLSessionConfiguration+GuestHooks.m",
+    "LaunchCore/Tweaks/mach_excServer.c",
+    "LaunchCore/LivePlugInSupport/NSExtension+GuestHooks.m",
+    "LaunchCore/LivePlugInSupport/LivePlugInServer.m",
+)
+_runtime_owners = _group_owners.get(_group_by_path.get("Runtime"), set())
+_launchcore_bad = [
+    _rel for _rel in _liveprocess_launchcore
+    if _effective_membership("Runtime", _rel) != {"LiveStore", "LiveProcess"}
+    or not (ROOT / "Runtime" / _rel).is_file()
+]
+check("LiveProcess 的 16 个 LaunchCore 文件有效 membership 已钉死",
+      _runtime_owners == {"LiveStore"} and not _launchcore_bad,
+      f"Runtime 组归属={sorted(_runtime_owners)}，异常={_launchcore_bad}")
+
 # ---------------------------------------------------------------- 预编译二进制校验（S16）
 # CydiaSubstrate.framework 是 base Resources/Frameworks 里唯一的预编译
 # 二进制；SHA-256 必须与审计记录一致，换了就说明被篡改。
