@@ -1,5 +1,15 @@
 // FanQuickSwitch.swift — LiveStore Phase 3 Wave 3
 //
+// SPEC-TEST REFERENCE ONLY (Phase 7 Wave 3 convergence decision):
+// the production fan is the vendored UIKit controller in
+// `Runtime/MultitaskSupport/LCFanQuickSwitch.swift`, wired inside
+// the dock. This pure machine is NOT wired into production and
+// must not be — it is retained solely so `RuntimeTests` can pin
+// the three-stage gesture spec (summon travel, per-stop angle,
+// arc-edge return) in fast unit tests. If the production
+// controller's geometry or stage thresholds change, update this
+// machine and its tests in the same commit, or delete both.
+//
 // Pure three-stage fan quick-switch state machine. The decision logic is
 // a faithful port of base `FanQuickSwitchController`
 // (`LiveContainerSwiftUI/MultitaskSupport/LCFanQuickSwitch.swift:640-1060`)

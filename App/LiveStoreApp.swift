@@ -31,6 +31,7 @@ public struct LiveStoreApp: App {
                 .environmentObject(container)
                 .environmentObject(container.appState)
                 .environmentObject(container.router)
+                .environmentObject(container.pendingInstallCenter)
                 .task {
                     // 启动数据初始化（D-16，P1-3 + P1-4）：显性启动序列——先跑
                     // 数据库版本步骤（记录版本账本），再建运行时目录；失败只记

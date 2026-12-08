@@ -4,15 +4,13 @@ import SwiftUI
 //
 // 原型：COMPONENT_GUIDELINES §9（`.bottomcount`），SCREEN_INVENTORY Screen 1。
 // 13pt 第三级文字，居中。
-// 原型演示：连点 3 次（700ms 内）在「N 个应用」与「N 个应用 · M 个隐藏应用」
-// 间切换。Phase 1：计数由真实列表长度派生（空列表即 0 个应用）；
-// 隐藏应用计数是业务数据，Phase 1 无数据时不显示隐藏段，
-// 也不做连点切换演示——连点行为待 Container 隐藏应用接线后实现。
+// Phase 7 Wave 3：计数为应用总数（搜索过滤不影响）+ 隐藏数；
+// 三击显隐隐藏应用的手势由调用方（HomeView）挂在本组件外层。
 
 struct AppBottomCount: View {
-    /// 可见应用数（由真实列表派生）。
+    /// 应用总数（由真实列表派生，搜索过滤不影响）。
     let visibleCount: Int
-    /// 隐藏应用数（nil = 未知/未接线，不显示隐藏段）。
+    /// 隐藏应用数（nil 或 0 时不显示隐藏段）。
     let hiddenCount: Int?
 
     init(visibleCount: Int, hiddenCount: Int? = nil) {

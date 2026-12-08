@@ -18,8 +18,11 @@ import UniformTypeIdentifiers
 // - 全部刷新 / 单刷：经刷新中心 ViewModel（出步进卡、管线阶段
 //   推进、完成清卡并更新历史头），失败时弹窗显示真实错误说明；
 //   刷新后重读列表（证书到期日可能变化）。
-// - 导入：文件选择器选 .ipa，经安装管线以 ID 签名安装；进行中
-//   出下载步进卡，失败时弹窗显示真实错误说明。
+// - 导入：文件选择器选 .ipa，先经 D-11 判定（询问关或活动
+//   侧载 ≥3 直达容器，开且 <3 弹目标选择），再经安装管线
+//   安装；进行中出下载步进卡，失败弹窗显示真实错误说明。
+// - 长按行菜单：刷新 / 停用·启用 / 删除记录（无设备卸载
+//   命令，只删记录，确认文案如实说明）。
 // - 更新区：应用更新检测服务尚未落地，保持真实空态，不编造更新。
 // 刷新中心 ViewModel 经 environmentObject 注入；安装服务经 init
 // 注入（可选）。服务未接线时对应按钮禁用并配门控说明，
@@ -46,6 +49,14 @@ final class MyAppsViewModel: ObservableObject {
     @Published var showImportError: Bool = false
     /// 是否展示文件选择器（导入 .ipa）。
     @Published var showImporter: Bool = false
+    /// 待用户选择安装目标的来源（D-11）；nil 表示无选择 sheet。
+    @Published var pendingChoice: PendingTargetChoice? = nil
+    /// 待确认删除记录的应用；nil 表示无确认框。
+    @Published var pendingDeleteRecord: InstalledAppListItem? = nil
+    /// 菜单动作（停用 / 删除记录）失败说明；nil 表示未失败。
+    @Published var actionError: String? = nil
+    /// 是否展示菜单动作失败弹窗。
+    @Published var showActionError: Bool = false
     /// 刷新头点按 → 刷新记录（真实导航栈跳转）。
     @Published var showHistory: Bool = false
 
@@ -116,11 +127,34 @@ final class MyAppsViewModel: ObservableObject {
         refreshingBundleIDs.remove(bundleID)
     }
 
-    /// 导入一个 .ipa 文件并以 ID 签名安装，完成后重读列表。
-    /// 进行中出下载步进卡（管线阶段推进），结束清卡。
+    /// 导入入口汇合点：D-11 判定后直达安装或弹目标选择。
+    @MainActor
+    func requestImport(
+        fileURL: URL,
+        installationService: (any InstallationService)?,
+        refreshCenter: RefreshCenterViewModel,
+        database: DatabaseStack?,
+        resolver: InstallTargetResolver
+    ) async {
+        switch await resolver.decision() {
+        case .direct(let target):
+            await importIPA(
+                fileURL: fileURL, target: target,
+                installationService: installationService,
+                refreshCenter: refreshCenter, database: database
+            )
+        case .needsChoice:
+            pendingChoice = PendingTargetChoice(sourceURL: fileURL)
+        }
+    }
+
+    /// 导入一个 .ipa 文件并按选定目标安装，完成后重读列表。
+    /// 进行中出下载步进卡（管线阶段推进），结束清卡；用户
+    /// 经下载圆圈取消时静默回到空闲，不弹窗报失败。
     @MainActor
     func importIPA(
         fileURL: URL,
+        target: InstallationTarget,
         installationService: (any InstallationService)?,
         refreshCenter: RefreshCenterViewModel,
         database: DatabaseStack?
@@ -136,14 +170,49 @@ final class MyAppsViewModel: ObservableObject {
         }
         do {
             _ = try await installationService.install(
-                InstallationRequest(sourceURL: fileURL, target: .sideloaded)
+                InstallationRequest(sourceURL: fileURL, target: target)
             )
             refreshCenter.finishDownloadCard(success: true)
             await loadApps(database: database)
+        } catch is CancellationError {
+            refreshCenter.finishDownloadCard(success: false)
         } catch {
             refreshCenter.finishDownloadCard(success: false)
             importError = error.localizedDescription
             showImportError = true
+        }
+    }
+
+    /// 停用 / 启用一个侧载应用（影响刷新与 D-11 计数）。
+    @MainActor
+    func setActive(
+        _ app: InstalledAppListItem,
+        active: Bool,
+        database: DatabaseStack?
+    ) async {
+        guard let database else { return }
+        do {
+            _ = try await database.setAppActive(bundleID: app.id, active: active)
+            await loadApps(database: database)
+        } catch {
+            actionError = error.localizedDescription
+            showActionError = true
+        }
+    }
+
+    /// 删除侧载应用记录（应用本体仍在设备上，无卸载命令）。
+    @MainActor
+    func deleteRecord(
+        _ app: InstalledAppListItem,
+        database: DatabaseStack?
+    ) async {
+        guard let database else { return }
+        do {
+            _ = try await database.deleteInstalledApp(bundleID: app.id)
+            await loadApps(database: database)
+        } catch {
+            actionError = error.localizedDescription
+            showActionError = true
         }
     }
 }
@@ -156,16 +225,24 @@ struct MyAppsView: View {
 
     private let database: DatabaseStack?
     private let installationService: (any InstallationService)?
+    private let configuration: Configuration
 
     /// 创建我的应用视图。刷新经刷新中心 ViewModel
     ///（environmentObject）；安装服务可选注入，未注入时对应按钮
-    /// 禁用并配门控说明，不做假刷新。
+    /// 禁用并配门控说明，不做假刷新。`configuration` 供
+    /// D-11 判定（询问开关）。
     init(
         database: DatabaseStack? = nil,
-        installationService: (any InstallationService)? = nil
+        installationService: (any InstallationService)? = nil,
+        configuration: Configuration = Configuration()
     ) {
         self.database = database
         self.installationService = installationService
+        self.configuration = configuration
+    }
+
+    private var targetResolver: InstallTargetResolver {
+        InstallTargetResolver(configuration: configuration, database: database)
     }
 
     /// 刷新头文案：读刷新历史头（上次刷新 · 方式 · 时间 · 成败）。
@@ -232,11 +309,12 @@ struct MyAppsView: View {
             case .success(let urls):
                 guard let url = urls.first else { return }
                 Task {
-                    await viewModel.importIPA(
+                    await viewModel.requestImport(
                         fileURL: url,
                         installationService: installationService,
                         refreshCenter: refreshCenter,
-                        database: database
+                        database: database,
+                        resolver: targetResolver
                     )
                 }
             case .failure(let error):
@@ -248,6 +326,53 @@ struct MyAppsView: View {
             title: LS("myapps.refresh.failed.title"),
             isPresented: $viewModel.showRefreshError,
             message: viewModel.refreshError
+        )
+        .sheet(item: $viewModel.pendingChoice) { choice in
+            InstallTargetChoiceView(
+                sourceDescription: choice.sourceDescription,
+                onChoose: { target in
+                    viewModel.pendingChoice = nil
+                    Task {
+                        await viewModel.importIPA(
+                            fileURL: choice.sourceURL, target: target,
+                            installationService: installationService,
+                            refreshCenter: refreshCenter,
+                            database: database
+                        )
+                    }
+                },
+                onCancel: { viewModel.pendingChoice = nil }
+            )
+            .presentationDetents([.medium])
+            .presentationDragIndicator(.visible)
+        }
+        .confirmationDialog(
+            LS("myapps.delete.record.confirm.title"),
+            isPresented: Binding(
+                get: { viewModel.pendingDeleteRecord != nil },
+                set: { if !$0 { viewModel.pendingDeleteRecord = nil } }
+            ),
+            titleVisibility: .visible
+        ) {
+            if let app = viewModel.pendingDeleteRecord {
+                Button(LS("myapps.menu.delete.record"), role: .destructive) {
+                    viewModel.pendingDeleteRecord = nil
+                    Task { await viewModel.deleteRecord(app, database: database) }
+                }
+            }
+            Button(LS("common.cancel"), role: .cancel) {
+                viewModel.pendingDeleteRecord = nil
+            }
+        } message: {
+            if let app = viewModel.pendingDeleteRecord {
+                Text(LS("myapps.delete.record.confirm.message")
+                    .replacingOccurrences(of: "%@", with: app.name))
+            }
+        }
+        .appAlert(
+            title: LS("home.action.failed.title"),
+            isPresented: $viewModel.showActionError,
+            message: viewModel.actionError
         )
         .appAlert(
             title: LS("myapps.import.failed.title"),
@@ -298,6 +423,7 @@ struct MyAppsView: View {
                     MyAppRow(
                         name: app.name,
                         subtitle: signedAppSubtitle(for: app),
+                        iconData: app.iconData,
                         isRefreshing: viewModel.refreshingBundleIDs.contains(app.id),
                         isRefreshDisabled: !refreshCenter.canRefresh || viewModel.isRefreshing
                     ) {
@@ -308,6 +434,12 @@ struct MyAppsView: View {
                                 database: database,
                                 appState: appState
                             )
+                        }
+                    }
+                    .opacity(app.isActive ? 1 : 0.55)
+                    .contextMenu {
+                        ForEach(menuActions(for: app), id: \.self) { action in
+                            menuButton(action, app: app)
                         }
                     }
                     if index < viewModel.signedApps.count - 1 {
@@ -324,6 +456,60 @@ struct MyAppsView: View {
         guard let days = app.daysRemaining else { return base }
         let daysText = LS("myapps.app.days.remaining").replacingOccurrences(of: "%lld", with: "\(days)")
         return "\(base) · \(daysText)"
+    }
+
+    // MARK: - 长按菜单（只放真动作，判定见 AppMenuAvailability）
+
+    private func menuActions(for app: InstalledAppListItem) -> [AppMenuAction] {
+        AppMenuAvailability.actions(
+            target: .sideloaded,
+            isHidden: app.isHidden,
+            isActive: app.isActive,
+            canLaunch: false,
+            canRefresh: refreshCenter.canRefresh && !viewModel.isRefreshing,
+            canModify: database != nil
+        )
+    }
+
+    @ViewBuilder
+    private func menuButton(_ action: AppMenuAction, app: InstalledAppListItem) -> some View {
+        switch action {
+        case .refresh:
+            Button(action: {
+                Task {
+                    await viewModel.refreshApp(
+                        bundleID: app.id,
+                        refreshCenter: refreshCenter,
+                        database: database,
+                        appState: appState
+                    )
+                }
+            }) {
+                Label(LS("home.menu.refresh"), systemImage: "arrow.clockwise")
+            }
+        case .deactivate, .activate:
+            Button(action: {
+                Task {
+                    await viewModel.setActive(
+                        app, active: action == .activate, database: database
+                    )
+                }
+            }) {
+                Label(
+                    LS(action == .activate ? "myapps.menu.activate" : "myapps.menu.deactivate"),
+                    systemImage: action == .activate ? "checkmark.circle" : "pause.circle"
+                )
+            }
+        case .deleteRecord:
+            Button(role: .destructive, action: {
+                viewModel.pendingDeleteRecord = app
+            }) {
+                Label(LS("myapps.menu.delete.record"), systemImage: "trash")
+            }
+        case .launch, .hide, .unhide, .deleteGuest:
+            // 客人动作不在侧载菜单出现（判定函数保证）。
+            EmptyView()
+        }
     }
 
     // MARK: - 导入 pill（服务未接线时禁用 + 门控说明）

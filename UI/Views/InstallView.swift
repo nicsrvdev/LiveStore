@@ -9,9 +9,10 @@ import UniformTypeIdentifiers
 // 导航（NAVIGATION_MAP #1–#2/#30–#31）：首页 ＋ 按钮与「模块 ›」进入；
 // 「从源内安装」→ 源屏；返回按真实导航栈回哪去。
 //
-// 真实接线（Wave 6）：
-// - 导入安装文件：文件选择器选 .ipa，经安装管线以 ID 签名安装；
-// - 从网络链接安装：输入直链后经安装管线以 ID 签名安装；
+// 真实接线（Wave 6 + Phase 7 Wave 3 D-11）：
+// - 导入安装文件 / 从网络链接安装：先经 D-11 判定
+//   （`InstallTargetResolver`）——询问关或活动侧载 ≥3 直达
+//   容器，开且 <3 弹目标选择 sheet，再经安装管线安装；
 // - ID 签名安装：展开说明条，内含导入证书入口（选 .p12 + 密码提示，
 //   密码只在本次导入调用期间持有，不做任何持久化）；
 // - 从源内安装：跳转源屏（源内安装本身待源服务接线）；
@@ -66,6 +67,28 @@ final class InstallViewModel: ObservableObject {
     @Published var showFileImporter: Bool = false
     /// 是否展示文件选择器（导入 .p12）。
     @Published var showCertImporter: Bool = false
+    /// 待用户选择安装目标的来源（D-11）；nil 表示无选择 sheet。
+    @Published var pendingChoice: PendingTargetChoice? = nil
+
+    /// 文件 / 链接入口汇合点：D-11 判定后直达安装或弹选择。
+    @MainActor
+    func requestInstall(
+        from sourceURL: URL,
+        installationService: (any InstallationService)?,
+        refreshCenter: RefreshCenterViewModel,
+        resolver: InstallTargetResolver
+    ) async {
+        switch await resolver.decision() {
+        case .direct(let target):
+            await install(
+                from: sourceURL, target: target,
+                installationService: installationService,
+                refreshCenter: refreshCenter
+            )
+        case .needsChoice:
+            pendingChoice = PendingTargetChoice(sourceURL: sourceURL)
+        }
+    }
 
     /// 当前弹窗的标题（由弹窗类型派生）。
     var alertTitle: String {
@@ -77,11 +100,13 @@ final class InstallViewModel: ObservableObject {
         }
     }
 
-    /// 经安装管线安装一个 IPA（ID 签名安装）。进行中出下载
-    /// 步进卡（管线阶段推进），结束清卡。
+    /// 经安装管线按选定目标安装一个 IPA。进行中出下载
+    /// 步进卡（管线阶段推进），结束清卡；用户经下载圆圈
+    /// 取消时回到空闲态，不显示失败。
     @MainActor
     func install(
         from sourceURL: URL,
+        target: InstallationTarget,
         installationService: (any InstallationService)?,
         refreshCenter: RefreshCenterViewModel
     ) async {
@@ -94,10 +119,13 @@ final class InstallViewModel: ObservableObject {
         }
         do {
             let record = try await installationService.install(
-                InstallationRequest(sourceURL: sourceURL, target: .sideloaded)
+                InstallationRequest(sourceURL: sourceURL, target: target)
             )
             refreshCenter.finishDownloadCard(success: true)
             phase = .succeeded(record)
+        } catch is CancellationError {
+            refreshCenter.finishDownloadCard(success: false)
+            phase = .idle
         } catch {
             refreshCenter.finishDownloadCard(success: false)
             phase = .failed(error.localizedDescription)
@@ -141,15 +169,26 @@ struct InstallView: View {
 
     private let installationService: (any InstallationService)?
     private let certificateService: (any CertificateService)?
+    private let database: DatabaseStack?
+    private let configuration: Configuration
 
-    /// 创建安装视图。服务均为可选注入（Wave 7 接线真实服务）；
-    /// 未注入时对应入口不执行真实安装。
+    /// 创建安装视图。服务均为可选注入；未注入时对应入口不
+    /// 执行真实安装。`database` + `configuration` 供 D-11
+    /// 判定（询问开关 + 活动侧载计数）。
     init(
         installationService: (any InstallationService)? = nil,
-        certificateService: (any CertificateService)? = nil
+        certificateService: (any CertificateService)? = nil,
+        database: DatabaseStack? = nil,
+        configuration: Configuration = Configuration()
     ) {
         self.installationService = installationService
         self.certificateService = certificateService
+        self.database = database
+        self.configuration = configuration
+    }
+
+    private var targetResolver: InstallTargetResolver {
+        InstallTargetResolver(configuration: configuration, database: database)
     }
 
     /// 5 个安装入口（图标色按 UI_SPECIFICATION §3.5 行顺序）。
@@ -218,7 +257,12 @@ struct InstallView: View {
             case .success(let urls):
                 guard let url = urls.first else { return }
                 Task {
-                    await viewModel.install(from: url, installationService: installationService, refreshCenter: refreshCenter)
+                    await viewModel.requestInstall(
+                        from: url,
+                        installationService: installationService,
+                        refreshCenter: refreshCenter,
+                        resolver: targetResolver
+                    )
                 }
             case .failure(let error):
                 viewModel.phase = .failed(error.localizedDescription)
@@ -237,6 +281,24 @@ struct InstallView: View {
             case .failure(let error):
                 viewModel.alertItem = .result(title: LS("cert.error.title"), message: error.localizedDescription)
             }
+        }
+        .sheet(item: $viewModel.pendingChoice) { choice in
+            InstallTargetChoiceView(
+                sourceDescription: choice.sourceDescription,
+                onChoose: { target in
+                    viewModel.pendingChoice = nil
+                    Task {
+                        await viewModel.install(
+                            from: choice.sourceURL, target: target,
+                            installationService: installationService,
+                            refreshCenter: refreshCenter
+                        )
+                    }
+                },
+                onCancel: { viewModel.pendingChoice = nil }
+            )
+            .presentationDetents([.medium])
+            .presentationDragIndicator(.visible)
         }
         .alert(
             viewModel.alertTitle,
@@ -259,7 +321,12 @@ struct InstallView: View {
                         return
                     }
                     Task {
-                        await viewModel.install(from: url, installationService: installationService, refreshCenter: refreshCenter)
+                        await viewModel.requestInstall(
+                            from: url,
+                            installationService: installationService,
+                            refreshCenter: refreshCenter,
+                            resolver: targetResolver
+                        )
                     }
                 }
                 Button(LS("common.cancel"), role: .cancel) {}

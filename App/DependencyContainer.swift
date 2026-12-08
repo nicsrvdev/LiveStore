@@ -124,6 +124,10 @@ public final class DependencyContainer: ObservableObject {
     /// My Apps 经 environmentObject 读取，不直接引用 Store。
     public let refreshCenterViewModel: RefreshCenterViewModel
 
+    /// 待安装请求队列（D-11，Phase 7 Wave 3）：深链判定为
+    /// 需要选择时暂存，根视图前台呈现目标选择 sheet。
+    public let pendingInstallCenter: PendingInstallCenter
+
     /// 默认组装：真实实现。
     ///
     /// 尚未接线的部分（诚实说明，不填占位）：
@@ -362,6 +366,7 @@ public final class DependencyContainer: ObservableObject {
         }
 
         // 自动化：真实分发（深链 + 快捷指令动作 + 四步工作流委托）。
+        let pendingInstallCenter = PendingInstallCenter()
         let automation = LiveStoreAutomationService(
             refreshService: refreshService,
             installationService: installationService,
@@ -373,6 +378,8 @@ public final class DependencyContainer: ObservableObject {
             pairingImportHandler: { url in
                 try await loopbackProvider.importPairingFile(from: url)
             },
+            configuration: configuration,
+            pendingInstallCenter: pendingInstallCenter,
             logger: logger
         )
         let router = AppRouter(automationService: automation)
@@ -428,7 +435,8 @@ public final class DependencyContainer: ObservableObject {
             autoRenewService: autoRenewService,
             backgroundTaskService: backgroundTaskService,
             refreshCenterStore: refreshCenterStore,
-            refreshCenterViewModel: refreshCenterViewModel
+            refreshCenterViewModel: refreshCenterViewModel,
+            pendingInstallCenter: pendingInstallCenter
         )
     }
 
@@ -470,7 +478,8 @@ public final class DependencyContainer: ObservableObject {
         autoRenewService: AutoRenewService?,
         backgroundTaskService: BackgroundTaskServiceImpl,
         refreshCenterStore: RefreshCenterStoreImpl,
-        refreshCenterViewModel: RefreshCenterViewModel
+        refreshCenterViewModel: RefreshCenterViewModel,
+        pendingInstallCenter: PendingInstallCenter
     ) {
         self.appState = appState
         self.eventBus = eventBus
@@ -510,6 +519,7 @@ public final class DependencyContainer: ObservableObject {
         self.backgroundTaskService = backgroundTaskService
         self.refreshCenterStore = refreshCenterStore
         self.refreshCenterViewModel = refreshCenterViewModel
+        self.pendingInstallCenter = pendingInstallCenter
     }
 }
 

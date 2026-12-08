@@ -47,7 +47,7 @@ enum CategoryDetailKind: String, CaseIterable {
     /// 分区标题 / 空态，动态内容取最少行数）：
     /// 证书 ≥5（证书列表动态 + 导入/刷新/删除 + 诊断 + 开关）、
     /// 续签 3、多任务 16、JIT 8（选择器 + 7 勾选）、外观 3、
-    /// 静默 2、存储 3、开发者 11、账户 ≥6（登录态动态）、
+    /// 静默 2、存储 3、开发者 11、账户 ≥7（登录态动态 + D-11 开关）、
     /// 自动刷新 3、技术 4、Beta 2、高级 11、诊断 2、回环 ≥7。
     /// 当前无单行子分类；行数变化时同步更新本表，内联判定
     /// 自动生效。
@@ -61,7 +61,7 @@ enum CategoryDetailKind: String, CaseIterable {
         case .silent: return 2
         case .storage: return 3
         case .dev: return 11
-        case .account: return 6
+        case .account: return 7
         case .autorefresh: return 3
         case .tech: return 4
         case .beta: return 2
@@ -202,18 +202,22 @@ struct CategoryDetailView: View {
 
     private let certificateService: (any CertificateService)?
     private let accountViewModel: AccountViewModel?
+    private let configuration: Configuration
 
     /// 创建设置详情视图。证书服务为可选注入，供证书页与账户页
     /// 使用；未注入时相关页显示真实空态。账户 ViewModel 供账户页
-    /// 登录 / 登出 / 切团队（Wave 1b）。
+    /// 登录 / 登出 / 切团队（Wave 1b）；`configuration` 供
+    /// D-11 开关真绑定（Wave 3）。
     init(
         kind: CategoryDetailKind,
         certificateService: (any CertificateService)? = nil,
-        accountViewModel: AccountViewModel? = nil
+        accountViewModel: AccountViewModel? = nil,
+        configuration: Configuration = Configuration()
     ) {
         self.kind = kind
         self.certificateService = certificateService
         self.accountViewModel = accountViewModel
+        self.configuration = configuration
     }
 
     var body: some View {
@@ -232,7 +236,8 @@ struct CategoryDetailView: View {
                 CategoryDetailContentView(
                     kind: kind,
                     certificateService: certificateService,
-                    accountViewModel: accountViewModel
+                    accountViewModel: accountViewModel,
+                    configuration: configuration
                 )
             }
             .padding(.init(top: 4, leading: 16, bottom: 28, trailing: 16))
@@ -249,18 +254,25 @@ struct CategoryDetailView: View {
 struct CategoryDetailContentView: View {
     let kind: CategoryDetailKind
     @StateObject private var viewModel = CategoryDetailViewModel()
+    /// D-11「安装时询问目标」开关（真绑定 Configuration，
+    /// Wave 3；本页其余开关仍为本地态，Wave 4 全绑）。
+    @State private var promptInstallTarget: Bool
 
     private let certificateService: (any CertificateService)?
     private let accountViewModel: AccountViewModel?
+    private let configuration: Configuration
 
     init(
         kind: CategoryDetailKind,
         certificateService: (any CertificateService)? = nil,
-        accountViewModel: AccountViewModel? = nil
+        accountViewModel: AccountViewModel? = nil,
+        configuration: Configuration = Configuration()
     ) {
         self.kind = kind
         self.certificateService = certificateService
         self.accountViewModel = accountViewModel
+        self.configuration = configuration
+        _promptInstallTarget = State(initialValue: configuration.promptInstallTarget)
     }
 
     var body: some View {
@@ -511,6 +523,23 @@ struct CategoryDetailContentView: View {
                     featureRef: "FEATURE_INVENTORY §1 · 账号状态行（名称/团队/邮箱/类型）与账号验证提示"
                 )
             }
+            // D-11 安装目标询问开关（签名设置，Wave 3 真绑定）：
+            // 关时文件 / 链接 / 深链安装直达容器；开且活动侧载
+            // <3 时弹选择，≥3 直达容器。
+            AppGroupCard {
+                AppListRow(
+                    title: LS("cat.account.prompt.install.target"),
+                    trailing: .toggle(Binding(
+                        get: { promptInstallTarget },
+                        set: {
+                            promptInstallTarget = $0
+                            configuration.promptInstallTarget = $0
+                        }
+                    ))
+                )
+            }
+            .padding(.top, 12)
+            AppFootnote(LS("cat.account.prompt.install.target.footnote"))
         }
     }
 

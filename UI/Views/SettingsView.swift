@@ -43,16 +43,20 @@ struct SettingsView: View {
 
     private let certificateService: (any CertificateService)?
     private let accountViewModel: AccountViewModel?
+    private let configuration: Configuration
 
     /// 创建设置视图。证书服务为可选注入，供设置详情的证书/账户页
     /// 使用；未注入时相关页显示真实空态。账户 ViewModel 透传给
-    /// 账户页登录接线（Wave 1b）。
+    /// 账户页登录接线（Wave 1b）；`configuration` 供签名设置
+    /// D-11 开关真绑定（Wave 3，其余开关 Wave 4）。
     init(
         certificateService: (any CertificateService)? = nil,
-        accountViewModel: AccountViewModel? = nil
+        accountViewModel: AccountViewModel? = nil,
+        configuration: Configuration = Configuration()
     ) {
         self.certificateService = certificateService
         self.accountViewModel = accountViewModel
+        self.configuration = configuration
     }
 
     var body: some View {
@@ -130,7 +134,7 @@ struct SettingsView: View {
                 if kind.isSingleRowInline {
                     inlineCategory(kind: kind, showsDivider: index < kinds.count - 1)
                 } else {
-                    NavigationLink(destination: CategoryDetailView(kind: kind, certificateService: certificateService, accountViewModel: accountViewModel)) {
+                    NavigationLink(destination: CategoryDetailView(kind: kind, certificateService: certificateService, accountViewModel: accountViewModel, configuration: configuration)) {
                         categoryRow(kind: kind, showsDivider: index < kinds.count - 1)
                     }
                     .buttonStyle(.plain)
@@ -148,7 +152,8 @@ struct SettingsView: View {
             CategoryDetailContentView(
                 kind: kind,
                 certificateService: certificateService,
-                accountViewModel: accountViewModel
+                accountViewModel: accountViewModel,
+                configuration: configuration
             )
             .padding(.init(top: 0, leading: 14, bottom: 12, trailing: 14))
             if showsDivider {

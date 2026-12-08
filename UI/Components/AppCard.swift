@@ -7,11 +7,9 @@ import SwiftUI
 // （渐变底 + 28pt 白图标）；名称 16.5/600（单行省略）；副标题 13pt 次要文字；
 // 右侧剩余天数徽章（AppDaysBadge）。
 // 网格变体：两列网格，卡片改纵向排列（图标在上、文字在下）。
-// 注意：原型应用卡不可点、无应用详情页（缺失，见 docs/UI_SKELETON.md）。
-// Phase 1 因此不给卡片加跳转；详情页待 Phase 2+ 决策后接线。
-// 接线点（Phase 2+）：Core/Container 提供真实 guest 列表后，
-// HomeView 以真实数据构造本组件；iconGradient 由应用图标派生，
-// 不得使用原型演示应用的渐变色冒充真实数据。
+// Phase 7 Wave 3：点按启动与长按菜单由调用方以手势 /
+// contextMenu 挂在本组件外层；图标优先真实图标数据
+// （客人 bundle 图标文件 / 数据库 iconData），缺失才占位。
 
 struct AppCard: View {
     enum Layout {
@@ -27,6 +25,8 @@ struct AppCard: View {
     /// 应用图标渐变（由真实应用图标派生；Phase 1 占位用 accent 单色）。
     let iconGradient: [Color]
     let iconSystemImage: String
+    /// 真实应用图标数据；nil 或解码失败时显示占位图标。
+    let iconData: Data?
     let layout: Layout
 
     init(
@@ -35,6 +35,7 @@ struct AppCard: View {
         daysRemaining: Int?,
         iconGradient: [Color] = [AppColors.accent],
         iconSystemImage: String = "app.fill",
+        iconData: Data? = nil,
         layout: Layout = .list
     ) {
         self.name = name
@@ -42,6 +43,7 @@ struct AppCard: View {
         self.daysRemaining = daysRemaining
         self.iconGradient = iconGradient
         self.iconSystemImage = iconSystemImage
+        self.iconData = iconData
         self.layout = layout
     }
 
@@ -90,7 +92,20 @@ struct AppCard: View {
         }
     }
 
+    @ViewBuilder
     private var appIcon: some View {
+        if let iconData, let uiImage = UIImage(data: iconData) {
+            Image(uiImage: uiImage)
+                .resizable()
+                .scaledToFill()
+                .frame(width: 52, height: 52)
+                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        } else {
+            placeholderIcon
+        }
+    }
+
+    private var placeholderIcon: some View {
         Image(systemName: iconSystemImage)
             .font(.system(size: 28))
             .foregroundStyle(.white)

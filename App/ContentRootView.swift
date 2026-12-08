@@ -5,10 +5,15 @@ import SwiftUI
 /// 根为 `HomeView`（服务由 `DependencyContainer` 注入）；10 个逻辑屏的
 /// 路由目标均为 Phase 2 落地的真实视图，不再有 Pending 占位。
 /// 数据库不可用时顶部显性提示（不得静默降级，见 `docs/ARCHITECTURE.md` §5）。
+/// 深链暂存的待安装请求（D-11）在此呈现目标选择 sheet：
+/// 用户选定后经安装管线安装（出下载步进卡），取消即放弃。
 public struct ContentRootView: View {
 
     @EnvironmentObject private var container: DependencyContainer
     @EnvironmentObject private var router: AppRouter
+    @EnvironmentObject private var pendingInstallCenter: PendingInstallCenter
+    /// 深链安装失败说明（弹窗）；nil 表示未失败。
+    @State private var pendingInstallError: String? = nil
 
     public init() {}
 
@@ -18,11 +23,7 @@ public struct ContentRootView: View {
                 databaseUnavailableBanner
             }
             NavigationStack(path: $router.path) {
-                HomeView(
-                    certificateService: container.certificateService,
-                    installationService: container.installationService,
-                    database: container.databaseStack
-                )
+                homeView
                 .navigationDestination(for: AppRouter.Route.self) { route in
                     destinationView(for: route)
                 }
@@ -33,6 +34,90 @@ public struct ContentRootView: View {
             // 与刷新头读取（Phase 7 Wave 2）。
             .environmentObject(container.refreshCenterViewModel)
         }
+        // D-11 深链待安装：队首请求呈现选择 sheet，选定 / 取消
+        // 后出队，下一条自动呈现。sheet 不可下滑误关——误关等同
+        // 取消（放弃安装），与显式取消同语义。
+        .sheet(item: pendingPresentedBinding) { request in
+            InstallTargetChoiceView(
+                sourceDescription: request.sourceURL.isFileURL
+                    ? request.sourceURL.lastPathComponent
+                    : request.sourceURL.absoluteString,
+                onChoose: { target in
+                    pendingInstallCenter.resolve(id: request.id)
+                    Task { await installPending(request, target: target) }
+                },
+                onCancel: {
+                    pendingInstallCenter.cancel(id: request.id)
+                }
+            )
+            .presentationDetents([.medium])
+            .presentationDragIndicator(.visible)
+        }
+        .appAlert(
+            title: LS("install.failed.title"),
+            isPresented: Binding(
+                get: { pendingInstallError != nil },
+                set: { if !$0 { pendingInstallError = nil } }
+            ),
+            message: pendingInstallError
+        )
+    }
+
+    /// 待安装队首的 sheet 绑定：下滑关闭即取消该请求。
+    private var pendingPresentedBinding: Binding<PendingInstallRequest?> {
+        Binding(
+            get: { pendingInstallCenter.presented },
+            set: { newValue in
+                if newValue == nil,
+                   let presented = pendingInstallCenter.presented {
+                    pendingInstallCenter.cancel(id: presented.id)
+                }
+            }
+        )
+    }
+
+    /// 执行一条已选定目标的深链安装（下载步进卡 + 真管线；
+    /// 用户经下载圆圈取消时静默，不弹窗）。
+    @MainActor
+    private func installPending(
+        _ request: PendingInstallRequest,
+        target: InstallationTarget
+    ) async {
+        guard let installationService = container.installationService else {
+            pendingInstallError = LS("install.failed.title")
+            return
+        }
+        let refreshCenter = container.refreshCenterViewModel
+        refreshCenter.beginDownloadCard()
+        let didStartAccessing = request.sourceURL.isFileURL
+            ? request.sourceURL.startAccessingSecurityScopedResource()
+            : false
+        defer {
+            if didStartAccessing {
+                request.sourceURL.stopAccessingSecurityScopedResource()
+            }
+        }
+        do {
+            _ = try await installationService.install(
+                InstallationRequest(sourceURL: request.sourceURL, target: target)
+            )
+            refreshCenter.finishDownloadCard(success: true)
+        } catch is CancellationError {
+            refreshCenter.finishDownloadCard(success: false)
+        } catch {
+            refreshCenter.finishDownloadCard(success: false)
+            pendingInstallError = error.localizedDescription
+        }
+    }
+
+    private var homeView: HomeView {
+        HomeView(
+            certificateService: container.certificateService,
+            installationService: container.installationService,
+            runtimeService: container.runtimeService,
+            database: container.databaseStack,
+            configuration: container.configuration
+        )
     }
 
     /// 数据库不可用时的显性横幅：应用列表与刷新记录无法加载。
@@ -53,21 +138,27 @@ public struct ContentRootView: View {
     private func destinationView(for route: AppRouter.Route) -> some View {
         switch route {
         case .home:
-            HomeView(
-                certificateService: container.certificateService,
-                installationService: container.installationService,
-                database: container.databaseStack
-            )
+            homeView
         case .apps:
             MyAppsView(
                 database: container.databaseStack,
-                installationService: container.installationService
+                installationService: container.installationService,
+                configuration: container.configuration
             )
         case .settings:
-            SettingsView(certificateService: container.certificateService, accountViewModel: container.accountViewModel)
+            SettingsView(
+                certificateService: container.certificateService,
+                accountViewModel: container.accountViewModel,
+                configuration: container.configuration
+            )
         case .categoryDetail(let id):
             if let kind = CategoryDetailKind(rawValue: id) {
-                CategoryDetailView(kind: kind, certificateService: container.certificateService, accountViewModel: container.accountViewModel)
+                CategoryDetailView(
+                    kind: kind,
+                    certificateService: container.certificateService,
+                    accountViewModel: container.accountViewModel,
+                    configuration: container.configuration
+                )
             } else {
                 AppEmptyState(title: LS("app.unknown.route"), detail: id)
             }
@@ -80,12 +171,19 @@ public struct ContentRootView: View {
         case .install:
             InstallView(
                 installationService: container.installationService,
-                certificateService: container.certificateService
+                certificateService: container.certificateService,
+                database: container.databaseStack,
+                configuration: container.configuration
             )
         case .history:
             HistoryView()
         case .account:
-            CategoryDetailView(kind: .account, certificateService: container.certificateService, accountViewModel: container.accountViewModel)
+            CategoryDetailView(
+                kind: .account,
+                certificateService: container.certificateService,
+                accountViewModel: container.accountViewModel,
+                configuration: container.configuration
+            )
         }
     }
 }

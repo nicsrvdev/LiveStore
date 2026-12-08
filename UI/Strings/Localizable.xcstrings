@@ -6144,6 +6144,358 @@
      }
     }
    }
+  },
+  "install.target.title": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Install to"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "安装到"
+     }
+    }
+   }
+  },
+  "install.target.sideloaded.title": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "ID-signed install"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "ID 签名安装"
+     }
+    }
+   }
+  },
+  "install.target.sideloaded.detail": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Signed with your Apple ID and installed as a regular app. Uses a sideload slot and needs periodic refresh."
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "用你的 Apple ID 签名后作为普通应用安装。占用侧载名额，需要定期续签。"
+     }
+    }
+   }
+  },
+  "install.target.guest.title": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Install in container"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "安装到容器"
+     }
+    }
+   }
+  },
+  "install.target.guest.detail": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Runs inside the container. Uses no sideload slot and needs no refresh."
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "在容器内运行。不占用侧载名额，无需续签。"
+     }
+    }
+   }
+  },
+  "cat.account.prompt.install.target": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Ask where to install"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "安装时询问目标"
+     }
+    }
+   }
+  },
+  "cat.account.prompt.install.target.footnote": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "When on, file, link and deep-link installs ask whether to sideload or install in the container, unless 3 sideloaded apps are already active. When off, installs always go to the container."
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "开启时，文件、链接与深链安装会询问侧载还是装进容器（已有 3 个活动侧载应用时直接装进容器）。关闭时一律装进容器。"
+     }
+    }
+   }
+  },
+  "home.menu.launch": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Launch"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "启动"
+     }
+    }
+   }
+  },
+  "home.menu.refresh": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Refresh"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "刷新"
+     }
+    }
+   }
+  },
+  "home.menu.hide": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Hide"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "隐藏"
+     }
+    }
+   }
+  },
+  "home.menu.unhide": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Unhide"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "取消隐藏"
+     }
+    }
+   }
+  },
+  "home.menu.delete": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Delete"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "删除"
+     }
+    }
+   }
+  },
+  "home.delete.confirm.title": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Delete this app?"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "删除这个应用？"
+     }
+    }
+   }
+  },
+  "home.delete.confirm.message": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "%@ will be removed from the container. Its data is kept."
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "将从容器中删除 %@，其数据会保留。"
+     }
+    }
+   }
+  },
+  "home.action.failed.title": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Action failed"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "操作失败"
+     }
+    }
+   }
+  },
+  "home.bottom.count.accessibility": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "App count. Triple-tap to show or hide hidden apps."
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "应用计数。三击显示或隐藏隐藏应用。"
+     }
+    }
+   }
+  },
+  "home.card.launch.hint": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Tap to launch. Long-press for more actions."
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "点按启动，长按查看更多操作。"
+     }
+    }
+   }
+  },
+  "myapps.menu.activate": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Activate"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "启用"
+     }
+    }
+   }
+  },
+  "myapps.menu.deactivate": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Deactivate"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "停用"
+     }
+    }
+   }
+  },
+  "myapps.menu.delete.record": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Delete record"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "删除记录"
+     }
+    }
+   }
+  },
+  "myapps.delete.record.confirm.title": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Delete this record?"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "删除这条记录？"
+     }
+    }
+   }
+  },
+  "myapps.delete.record.confirm.message": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Only the LiveStore record for %@ will be deleted. The app itself stays on this device and will no longer be refreshed."
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "只删除 %@ 在 LiveStore 中的记录。应用本体仍在设备上，且不再续签。"
+     }
+    }
+   }
   }
  },
  "version": "1.0"

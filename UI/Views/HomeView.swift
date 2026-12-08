@@ -4,26 +4,25 @@ import SwiftUI
 // MARK: - HomeView（首页 / Dashboard）
 //
 // 原型：SCREEN_INVENTORY Screen 1（home）。
-// 结构：顶部栏（＋ / 灯泡 / 健康药丸 / 布局切换 / 排序 / 齿轮）、
+// 结构：顶部栏（＋ / SS 图标 / 健康药丸 / 布局切换 / 排序 / 齿轮）、
 // 搜索框、下载细线、证书横幅、提示行、「应用」分区头 +「模块 ›」、
-// 应用卡列表、底部计数、扇形 pill、下载圆圈。
-// 导航（NAVIGATION_MAP #1–#5）：＋ → 安装；灯泡 → 我的应用；
-// 健康药丸 → 健康；齿轮 → 设置；「模块 ›」→ 安装。
+// 应用卡列表、底部计数、下载圆圈。
+// 导航：＋ → 安装底部 sheet（detents）；SS 图标 → 我的应用；
+// 健康药丸 → 健康；齿轮 → 设置；「模块 ›」→ 安装全页。
 //
-// 真实接线：
-// - 健康药丸：`AppState.healthVerdict`（初始 .unknown 时灰点“待检查”，
-//   绝不默认绿灯；健康页检查完成后写入，与健康页同源）。
-//   顶栏固定置顶，不随内容滚动（Phase 7 Wave 2）。
-// - 证书横幅：`AppState.certificateExpiryDate` 优先，否则问证书服务的
-//   `nextCertificateExpiry()`；未过期橙色横幅，已过期红色横幅，
-//   无数据时隐藏（不常驻 Pending 卡）。
-// - 应用列表：数据库 InstalledApp 记录中 target == guest 的行；
-//   搜索过滤名称与 Bundle ID；列表/网格按本地布局切换，排序按名称。
-// - 下载细线/圆圈：`AppState.downloadProgressByTask` 的真实进度；
-//   圆圈取消仅收起指示器，不取消下载本身（下载取消待下载服务接线）。
-// 服务经 init 注入（可选，默认为 nil）；Wave 7 在 ContentRootView
-// 接线依赖注入容器的真实服务。服务未注入时各业务区显示
-// 真实的空态/ Pending，不填演示数据。
+// 真实接线（Phase 7 Wave 2 + Wave 3）：
+// - 健康药丸：`AppState.healthVerdict`，顶栏固定置顶；
+// - 证书横幅：真实到期日，无数据隐藏；
+// - 应用列表：数据库 guest 记录 + bundle 图标 / plist 显隐
+//   合并（`GuestAppFiles`）；隐藏应用默认不显示，三击底部
+//   计数显隐；计数为总数（搜索不影响）+ 隐藏数；
+// - 布局 / 排序 / 提示行关闭持久化（Configuration）；
+// - 卡片点按启动客人应用，长按菜单只放真动作
+//   （`AppMenuAvailability`）；
+// - 下载细线 / 圆圈：`AppState.downloadProgressByTask` 真实
+//   进度，圆圈可拖动吸附、位置持久化、× 真取消；
+// - 真实扇形在 dock 内（`LCFanQuickSwitch`），首页不再有
+//   扇形占位 pill。
 
 /// 已安装应用的列表行（只读展示模型，从数据库 InstalledApp 记录读取）。
 struct InstalledAppListItem: Sendable, Equatable, Identifiable {
@@ -39,6 +38,11 @@ struct InstalledAppListItem: Sendable, Equatable, Identifiable {
     var isActive: Bool
     /// 安装目标（guest / sideloaded）。
     var target: String
+    /// 是否隐藏（数据库 isHidden 与客人 plist 合并后的结果）。
+    var isHidden: Bool = false
+    /// 真实图标数据（数据库 iconData 或客人 bundle 图标文件）；
+    /// nil 时列表显示占位图标。
+    var iconData: Data? = nil
 
     /// 证书剩余天数（无过期日时为 nil；已过期时为 0）。
     var daysRemaining: Int? {
@@ -54,9 +58,6 @@ struct InstalledAppListItem: Sendable, Equatable, Identifiable {
 }
 
 /// 从数据库读已安装应用列表（按目标过滤，按名称排序）。
-///
-/// 直接读 `DatabaseStack` 的 Core Data 上下文：`DatabaseStack` 暂无列表
-/// 查询方法（Wave 7 可把本查询收进 `DatabaseStack.listInstalledApps()`）。
 func fetchInstalledApps(database: DatabaseStack, target: InstallationTarget) async throws -> [InstalledAppListItem] {
     let context = database.newBackgroundContext()
     return try await context.perform {
@@ -73,7 +74,9 @@ func fetchInstalledApps(database: DatabaseStack, target: InstallationTarget) asy
                 version: (object.value(forKey: "version") as? String) ?? "",
                 expirationDate: object.value(forKey: "expirationDate") as? Date,
                 isActive: (object.value(forKey: "isActive") as? NSNumber)?.boolValue ?? true,
-                target: (object.value(forKey: "target") as? String) ?? ""
+                target: (object.value(forKey: "target") as? String) ?? "",
+                isHidden: (object.value(forKey: "isHidden") as? NSNumber)?.boolValue ?? false,
+                iconData: object.value(forKey: "iconData") as? Data
             )
         }
     }
@@ -81,34 +84,65 @@ func fetchInstalledApps(database: DatabaseStack, target: InstallationTarget) asy
 
 final class HomeViewModel: ObservableObject {
     @Published var searchText: String = ""
-    @Published var layout: AppCard.Layout = .list
-    @Published var sortAscending: Bool = true
-    @Published var isHintVisible: Bool = true
-    @Published var isFanOpen: Bool = false
+    @Published var layout: AppCard.Layout
+    @Published var sortAscending: Bool
+    @Published var isHintVisible: Bool
+    /// 三击底部计数后显示隐藏应用；再三击隐藏（不持久化，
+    /// 每次进首页默认隐藏，与 base 行为一致）。
+    @Published var showHiddenApps: Bool = false
     /// 证书横幅状态；无数据时 .hidden（横幅不渲染）。
     @Published var certBanner: CertBannerState = .hidden
-    /// 真实 guest 列表（数据库 InstalledApp 记录，target == guest）。
+    /// 真实 guest 列表（数据库记录 + bundle 图标 / 显隐合并）。
     @Published var apps: [InstalledAppListItem] = []
     /// 列表加载失败时的真实错误说明；nil 表示未失败。
     @Published var appsLoadError: String? = nil
+    /// 长按菜单动作失败说明（弹窗）；nil 表示未失败。
+    @Published var actionError: String? = nil
+    /// 待确认删除的客人应用；nil 表示无确认框。
+    @Published var pendingDelete: InstalledAppListItem? = nil
+    /// 是否展示安装底部 sheet。
+    @Published var showInstallSheet: Bool = false
 
-    var filteredApps: [InstalledAppListItem] {
-        let sorted = apps.sorted {
-            sortAscending
-                ? $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending
-                : $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedDescending
-        }
-        guard !searchText.isEmpty else { return sorted }
-        return sorted.filter {
-            $0.name.localizedCaseInsensitiveContains(searchText)
-                || $0.id.localizedCaseInsensitiveContains(searchText)
-        }
+    private let configuration: Configuration
+
+    init(configuration: Configuration) {
+        self.configuration = configuration
+        self.layout = configuration.homeAppLayout == "grid" ? .grid : .list
+        self.sortAscending = configuration.homeSortAscending
+        self.isHintVisible = !configuration.homeHiddenAppsHintDismissed
     }
 
-    /// 加载首页数据：证书横幅 + guest 应用列表。
-    ///
-    /// 证书横幅取 `AppState` 的到期日优先，否则问证书服务；查询失败不阻塞
-    /// 首页，横幅保持隐藏。数据库未注入时列表保持空态。
+    var filteredApps: [InstalledAppListItem] {
+        HomeAppListFilter.visibleApps(
+            apps,
+            searchText: searchText,
+            showHidden: showHiddenApps,
+            sortAscending: sortAscending
+        )
+    }
+
+    /// 底部计数总数（全部客人应用，搜索 / 显隐不影响）。
+    var totalCount: Int { apps.count }
+    /// 隐藏应用数。
+    var hiddenCount: Int { HomeAppListFilter.hiddenCount(apps) }
+
+    func toggleLayout() {
+        layout = layout == .list ? .grid : .list
+        configuration.homeAppLayout = layout == .grid ? "grid" : "list"
+    }
+
+    func toggleSort() {
+        sortAscending.toggle()
+        configuration.homeSortAscending = sortAscending
+    }
+
+    func dismissHint() {
+        isHintVisible = false
+        configuration.homeHiddenAppsHintDismissed = true
+    }
+
+    /// 加载首页数据：证书横幅 + guest 应用列表（图标与 plist
+    /// 显隐在后台扫描 bundle 后合并，数据库图标优先）。
     @MainActor
     func load(
         database: DatabaseStack?,
@@ -128,93 +162,229 @@ final class HomeViewModel: ObservableObject {
         }
         guard let database else { return }
         do {
-            apps = try await fetchInstalledApps(database: database, target: .guest)
+            var items = try await fetchInstalledApps(database: database, target: .guest)
+            let bundleInfo = await Task.detached(priority: .userInitiated) {
+                (icons: GuestAppFiles.guestIcons(), hidden: GuestAppFiles.guestHiddenStates())
+            }.value
+            for index in items.indices {
+                if items[index].iconData == nil {
+                    items[index].iconData = bundleInfo.icons[items[index].id]
+                }
+                items[index].isHidden = items[index].isHidden
+                    || (bundleInfo.hidden[items[index].id] ?? false)
+            }
+            apps = items
             appsLoadError = nil
         } catch {
             appsLoadError = error.localizedDescription
         }
     }
 
+    /// 启动客人应用（经典重启动 + 签名，RuntimeService 真路径）。
+    @MainActor
+    func launch(_ app: InstalledAppListItem, runtimeService: (any RuntimeService)?) async {
+        guard let runtimeService else { return }
+        do {
+            try await runtimeService.launchGuest(bundleID: app.id)
+        } catch {
+            actionError = error.localizedDescription
+        }
+    }
+
+    /// 隐藏 / 取消隐藏：数据库与客人 plist 同步写，任一失败
+    /// 都如实报错并重读列表，不假装已切换。
+    @MainActor
+    func setHidden(
+        _ app: InstalledAppListItem,
+        hidden: Bool,
+        database: DatabaseStack?,
+        certificateService: (any CertificateService)?,
+        appStateExpiry: Date?
+    ) async {
+        guard let database else { return }
+        do {
+            _ = try await database.setAppHidden(bundleID: app.id, hidden: hidden)
+            _ = try GuestAppFiles.setGuestHidden(bundleID: app.id, hidden: hidden)
+            await load(
+                database: database,
+                certificateService: certificateService,
+                appStateExpiry: appStateExpiry
+            )
+        } catch {
+            actionError = error.localizedDescription
+        }
+    }
+
+    /// 删除客人应用：删 bundle 本体 + 数据库记录（容器数据
+    /// 保留，与 base 口径一致）。bundle 删除失败不删记录。
+    @MainActor
+    func deleteGuest(
+        _ app: InstalledAppListItem,
+        database: DatabaseStack?,
+        certificateService: (any CertificateService)?,
+        appStateExpiry: Date?
+    ) async {
+        guard let database else { return }
+        do {
+            _ = try GuestAppFiles.deleteGuestBundles(bundleID: app.id)
+            _ = try await database.deleteInstalledApp(bundleID: app.id)
+            await load(
+                database: database,
+                certificateService: certificateService,
+                appStateExpiry: appStateExpiry
+            )
+        } catch {
+            actionError = error.localizedDescription
+        }
+    }
 }
 
 struct HomeView: View {
     @EnvironmentObject private var appState: AppState
-    @StateObject private var viewModel = HomeViewModel()
+    @EnvironmentObject private var refreshCenter: RefreshCenterViewModel
+    @StateObject private var viewModel: HomeViewModel
 
     private let certificateService: (any CertificateService)?
     private let installationService: (any InstallationService)?
+    private let runtimeService: (any RuntimeService)?
     private let database: DatabaseStack?
+    private let configuration: Configuration
 
     /// 创建首页视图。服务均为可选注入；未注入时各业务区显示
-    /// 真实空态，不填演示数据。刷新经刷新中心 ViewModel
-    ///（environmentObject）进入 My Apps。
+    /// 真实空态，对应菜单动作不出现，不填演示数据。
     init(
         certificateService: (any CertificateService)? = nil,
         installationService: (any InstallationService)? = nil,
-        database: DatabaseStack? = nil
+        runtimeService: (any RuntimeService)? = nil,
+        database: DatabaseStack? = nil,
+        configuration: Configuration = Configuration()
     ) {
         self.certificateService = certificateService
         self.installationService = installationService
+        self.runtimeService = runtimeService
         self.database = database
+        self.configuration = configuration
+        _viewModel = StateObject(wrappedValue: HomeViewModel(configuration: configuration))
     }
 
-    /// 当前下载进度（取进度最大的一个任务；无下载时为 nil）。
-    private var downloadProgressEntry: (id: UUID, progress: Double)? {
-        appState.downloadProgressByTask.max(by: { $0.value < $1.value })
-            .map { (id: $0.key, progress: $0.value) }
+    /// 全部下载任务条目（圆圈多任务呈现）。
+    private var downloadEntries: [DownloadCircleEntry] {
+        appState.downloadProgressByTask.map {
+            DownloadCircleEntry(id: $0.key, progress: $0.value)
+        }
+    }
+
+    /// 下载细线进度（取进度最大的一个任务；无下载时为 nil）。
+    private var downloadLineProgress: Double? {
+        appState.downloadProgressByTask.values.max()
     }
 
     var body: some View {
-        ZStack(alignment: .trailing) {
+        ZStack {
             VStack(spacing: 0) {
                 // 顶栏（含健康药丸）固定置顶，不随内容滚动。
                 topBar
                     .padding(.init(top: 4, leading: 16, bottom: 8, trailing: 16))
                 ScrollView {
-                VStack(alignment: .leading, spacing: 12) {
-                    AppSearchBar(text: $viewModel.searchText, placeholder: LS("home.search.placeholder"))
-                    // 下载细线：仅在有进行中的下载时出现（真实进度）。
-                    AppDownloadLine(progress: downloadProgressEntry?.progress)
-                    // 证书横幅区：有真实到期日时渲染橙/红横幅，
-                    // 无数据时隐藏，不常驻 Pending 卡。
-                    switch viewModel.certBanner {
-                    case .warning(let days):
-                        AppCertBanner(daysRemaining: days)
-                    case .expired:
-                        AppCertBanner(variant: .expired)
-                    case .hidden:
-                        EmptyView()
-                    }
-                    if viewModel.isHintVisible {
-                        AppHintRow(text: LS("home.hint.hidden.apps")) {
-                            viewModel.isHintVisible = false
+                    VStack(alignment: .leading, spacing: 12) {
+                        AppSearchBar(text: $viewModel.searchText, placeholder: LS("home.search.placeholder"))
+                        // 下载细线：仅在有进行中的下载时出现（真实进度）。
+                        AppDownloadLine(progress: downloadLineProgress)
+                        switch viewModel.certBanner {
+                        case .warning(let days):
+                            AppCertBanner(daysRemaining: days)
+                        case .expired:
+                            AppCertBanner(variant: .expired)
+                        case .hidden:
+                            EmptyView()
                         }
-                    }
-                    appsSectionHeader
-                    appsList
-                    AppBottomCount(visibleCount: viewModel.filteredApps.count)
+                        if viewModel.isHintVisible {
+                            AppHintRow(text: LS("home.hint.hidden.apps")) {
+                                viewModel.dismissHint()
+                            }
+                        }
+                        appsSectionHeader
+                        appsList
+                        // 底部计数：总数 + 隐藏数；三击显隐隐藏应用。
+                        AppBottomCount(
+                            visibleCount: viewModel.totalCount,
+                            hiddenCount: viewModel.hiddenCount
+                        )
                         .padding(.top, 8)
-                }
-                .padding(.init(top: 4, leading: 16, bottom: 28, trailing: 16))
+                        .contentShape(Rectangle())
+                        .onTapGesture(count: 3) {
+                            withAnimation(.easeInOut(duration: 0.2)) {
+                                viewModel.showHiddenApps.toggle()
+                            }
+                        }
+                        .accessibilityLabel(LS("home.bottom.count.accessibility"))
+                    }
+                    .padding(.init(top: 4, leading: 16, bottom: 28, trailing: 16))
                 }
             }
-            // 扇形快切 pill（右边缘）；dock 内容为真实 guest 列表。
-            AppFanSwitch(isDockOpen: $viewModel.isFanOpen, hasApps: !viewModel.filteredApps.isEmpty)
-                .padding(.trailing, 0)
-            // 下载圆圈：仅在有进行中的下载时出现（右下角）。
-            if let entry = downloadProgressEntry {
-                VStack {
-                    Spacer()
-                    AppDownloadCircle(progress: entry.progress) {
-                        // 仅收起指示器，不取消下载本身；下载取消待下载服务接线。
-                        appState.downloadProgressByTask.removeValue(forKey: entry.id)
+            // 下载圆圈：可拖动吸附的浮层，仅有下载时出现。
+            if !downloadEntries.isEmpty {
+                AppDownloadCircle(entries: downloadEntries) { taskID in
+                    // 真取消：中断下载 / 阶段检查点中止；进度条目
+                    // 立即清除，细线与圆圈同步消失。
+                    appState.downloadProgressByTask.removeValue(forKey: taskID)
+                    if let installationService {
+                        Task { await installationService.cancelInstall(taskID: taskID) }
                     }
-                    .padding(.init(top: 0, leading: 0, bottom: 22, trailing: 16))
                 }
             }
         }
         .background(AppColors.pageBackground)
         .toolbar(.hidden, for: .navigationBar)
+        .sheet(isPresented: $viewModel.showInstallSheet) {
+            NavigationStack {
+                InstallView(
+                    installationService: installationService,
+                    certificateService: certificateService,
+                    database: database,
+                    configuration: configuration
+                )
+            }
+            .presentationDetents([.medium, .large])
+            .presentationDragIndicator(.visible)
+        }
+        .appAlert(
+            title: LS("home.action.failed.title"),
+            isPresented: Binding(
+                get: { viewModel.actionError != nil },
+                set: { if !$0 { viewModel.actionError = nil } }
+            ),
+            message: viewModel.actionError
+        )
+        .confirmationDialog(
+            LS("home.delete.confirm.title"),
+            isPresented: Binding(
+                get: { viewModel.pendingDelete != nil },
+                set: { if !$0 { viewModel.pendingDelete = nil } }
+            ),
+            titleVisibility: .visible
+        ) {
+            if let app = viewModel.pendingDelete {
+                Button(LS("home.menu.delete"), role: .destructive) {
+                    viewModel.pendingDelete = nil
+                    Task {
+                        await viewModel.deleteGuest(
+                            app,
+                            database: database,
+                            certificateService: certificateService,
+                            appStateExpiry: await appState.certificateExpiryDate
+                        )
+                    }
+                }
+            }
+            Button(LS("common.cancel"), role: .cancel) {
+                viewModel.pendingDelete = nil
+            }
+        } message: {
+            if let app = viewModel.pendingDelete {
+                Text(LS("home.delete.confirm.message").replacingOccurrences(of: "%@", with: app.name))
+            }
+        }
         .task {
             await viewModel.load(
                 database: database,
@@ -229,23 +399,37 @@ struct HomeView: View {
     private var topBar: some View {
         ZStack {
             HStack(spacing: 8) {
-                NavigationLink(destination: InstallView(installationService: installationService, certificateService: certificateService)) {
+                // ＋：安装入口底部 sheet（detents）。
+                Button(action: { viewModel.showInstallSheet = true }) {
                     glassIcon("plus", label: LS("home.topbar.install"))
                 }
-                NavigationLink(destination: MyAppsView(database: database, installationService: installationService)) {
-                    // 存疑（UI_SPECIFICATION §8）：原型灯泡/问号形图标
-                    // 与其“我的应用”功能不匹配，Phase 1 暂用 apps 图标，
-                    // 待 srv 复核图标语义后定夺（见 docs/UI_SKELETON.md）。
-                    glassIcon("square.stack", label: LS("home.topbar.myapps"))
+                .buttonStyle(.plain)
+                NavigationLink(destination: MyAppsView(
+                    database: database,
+                    installationService: installationService,
+                    configuration: configuration
+                )) {
+                    // SideStore 跳转图标：真实 SS 图标 asset。
+                    Image("SSAppIcon")
+                        .resizable()
+                        .scaledToFill()
+                        .frame(width: 30, height: 30)
+                        .clipShape(Circle())
+                        .overlay(Circle().stroke(Color.white.opacity(0.6), lineWidth: 0.5))
+                        .shadow(color: Color.black.opacity(0.16), radius: 8, x: 0, y: 8)
+                        .accessibilityLabel(LS("home.topbar.myapps"))
                 }
                 Spacer()
                 AppGlassRoundButton(systemImage: viewModel.layout == .list ? "square.grid.2x2" : "list.bullet", accessibilityLabel: LS("home.topbar.layout")) {
-                    viewModel.layout = viewModel.layout == .list ? .grid : .list
+                    viewModel.toggleLayout()
                 }
                 AppGlassRoundButton(systemImage: "arrow.up.arrow.down", accessibilityLabel: LS("home.topbar.sort")) {
-                    viewModel.sortAscending.toggle()
+                    viewModel.toggleSort()
                 }
-                NavigationLink(destination: SettingsView(certificateService: certificateService)) {
+                NavigationLink(destination: SettingsView(
+                    certificateService: certificateService,
+                    configuration: configuration
+                )) {
                     glassIcon("gearshape.fill", label: LS("home.topbar.settings"))
                 }
             }
@@ -306,11 +490,13 @@ struct HomeView: View {
                 .font(AppFont.title1())
                 .foregroundStyle(AppColors.label)
             Spacer()
-            NavigationLink(destination: InstallView(installationService: installationService, certificateService: certificateService)) {
+            NavigationLink(destination: InstallView(
+                installationService: installationService,
+                certificateService: certificateService,
+                database: database,
+                configuration: configuration
+            )) {
                 HStack(spacing: 2) {
-                    // 存疑（UI_SPECIFICATION §8）：原型「模块 ›」文案
-                    // 与安装屏目标不匹配（可能是旧命名残留），Phase 1 保留
-                    // 原型文案，待 Phase 2+ 决策是否改名。
                     Text(LS("home.section.modules"))
                         .font(AppFont.value())
                         .foregroundStyle(AppColors.accent)
@@ -324,12 +510,11 @@ struct HomeView: View {
         .padding(.top, 8)
     }
 
-    // MARK: - 应用卡列表（业务数据区：真实 guest 数据）
+    // MARK: - 应用卡列表（点按启动 + 长按菜单 + 真实图标）
 
     @ViewBuilder
     private var appsList: some View {
         if !viewModel.searchText.isEmpty && viewModel.filteredApps.isEmpty {
-            // 搜索无结果：原型唯一有设计的空态（纯 UI 空态，无 featureRef）。
             AppEmptyState(title: LS("home.search.no.result"))
         } else if let loadError = viewModel.appsLoadError {
             AppErrorView(title: LS("common.load.failed.title"), detail: loadError)
@@ -341,12 +526,7 @@ struct HomeView: View {
             )
         } else if viewModel.layout == .list {
             ForEach(viewModel.filteredApps) { app in
-                AppCard(
-                    name: app.name,
-                    subtitle: app.subtitle,
-                    daysRemaining: app.daysRemaining,
-                    layout: .list
-                )
+                appCard(app, layout: .list)
             }
         } else {
             LazyVGrid(
@@ -354,14 +534,101 @@ struct HomeView: View {
                 spacing: 12
             ) {
                 ForEach(viewModel.filteredApps) { app in
-                    AppCard(
-                        name: app.name,
-                        subtitle: app.subtitle,
-                        daysRemaining: app.daysRemaining,
-                        layout: .grid
-                    )
+                    appCard(app, layout: .grid)
                 }
             }
+        }
+    }
+
+    private func appCard(_ app: InstalledAppListItem, layout: AppCard.Layout) -> some View {
+        AppCard(
+            name: app.name,
+            subtitle: app.subtitle,
+            daysRemaining: app.daysRemaining,
+            iconData: app.iconData,
+            layout: layout
+        )
+        .opacity(app.isHidden ? 0.55 : 1)
+        .contentShape(Rectangle())
+        .onTapGesture {
+            Task { await viewModel.launch(app, runtimeService: runtimeService) }
+        }
+        .contextMenu {
+            ForEach(menuActions(for: app), id: \.self) { action in
+                menuButton(action, app: app)
+            }
+        }
+        .accessibilityLabel(app.name)
+        .accessibilityHint(LS("home.card.launch.hint"))
+    }
+
+    private func menuActions(for app: InstalledAppListItem) -> [AppMenuAction] {
+        AppMenuAvailability.actions(
+            target: .guest,
+            isHidden: app.isHidden,
+            isActive: app.isActive,
+            canLaunch: runtimeService != nil,
+            canRefresh: refreshCenter.canRefresh,
+            canModify: database != nil
+        )
+    }
+
+    @ViewBuilder
+    private func menuButton(_ action: AppMenuAction, app: InstalledAppListItem) -> some View {
+        switch action {
+        case .launch:
+            Button(action: {
+                Task { await viewModel.launch(app, runtimeService: runtimeService) }
+            }) {
+                Label(LS("home.menu.launch"), systemImage: "play.fill")
+            }
+        case .refresh:
+            Button(action: {
+                Task {
+                    do {
+                        let result = try await refreshCenter.refresh(bundleID: app.id)
+                        if !result.isSuccess {
+                            viewModel.actionError = result.errorDescription
+                                ?? LS("myapps.refresh.partial.failed")
+                        }
+                    } catch {
+                        viewModel.actionError = error.localizedDescription
+                    }
+                    await viewModel.load(
+                        database: database,
+                        certificateService: certificateService,
+                        appStateExpiry: await appState.certificateExpiryDate
+                    )
+                }
+            }) {
+                Label(LS("home.menu.refresh"), systemImage: "arrow.clockwise")
+            }
+        case .hide, .unhide:
+            Button(action: {
+                Task {
+                    await viewModel.setHidden(
+                        app,
+                        hidden: action == .hide,
+                        database: database,
+                        certificateService: certificateService,
+                        appStateExpiry: await appState.certificateExpiryDate
+                    )
+                }
+            }) {
+                Label(
+                    LS(action == .hide ? "home.menu.hide" : "home.menu.unhide"),
+                    systemImage: action == .hide ? "eye.slash" : "eye"
+                )
+            }
+        case .deleteGuest:
+            Button(role: .destructive, action: {
+                viewModel.pendingDelete = app
+            }) {
+                Label(LS("home.menu.delete"), systemImage: "trash")
+            }
+        case .deactivate, .activate, .deleteRecord:
+            // 侧载动作不在客人菜单出现（判定函数保证）。
+            EmptyView()
         }
     }
 }

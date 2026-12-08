@@ -14,6 +14,8 @@ struct MyAppRow: View {
     let subtitle: String
     let iconGradient: [Color]
     let iconSystemImage: String
+    /// 真实应用图标数据（数据库 iconData）；nil 时占位。
+    let iconData: Data?
     var isRefreshing: Bool = false
     var isRefreshDisabled: Bool = false
     let onRefresh: () -> Void
@@ -23,6 +25,7 @@ struct MyAppRow: View {
         subtitle: String,
         iconGradient: [Color] = [AppColors.accent],
         iconSystemImage: String = "app.fill",
+        iconData: Data? = nil,
         isRefreshing: Bool = false,
         isRefreshDisabled: Bool = false,
         onRefresh: @escaping () -> Void
@@ -31,6 +34,7 @@ struct MyAppRow: View {
         self.subtitle = subtitle
         self.iconGradient = iconGradient
         self.iconSystemImage = iconSystemImage
+        self.iconData = iconData
         self.isRefreshing = isRefreshing
         self.isRefreshDisabled = isRefreshDisabled
         self.onRefresh = onRefresh
@@ -38,18 +42,7 @@ struct MyAppRow: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            Image(systemName: iconSystemImage)
-                .font(.system(size: 23))
-                .foregroundStyle(.white)
-                .frame(width: 44, height: 44)
-                .background(
-                    LinearGradient(
-                        colors: iconGradient.count > 1 ? iconGradient : [iconGradient[0], iconGradient[0]],
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
-                    )
-                )
-                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            appIcon
             VStack(alignment: .leading, spacing: 2) {
                 Text(name)
                     .font(AppFont.bodySmallSemibold())
@@ -76,5 +69,33 @@ struct MyAppRow: View {
         }
         .padding(.init(top: 9, leading: 14, bottom: 9, trailing: 14))
         .frame(minHeight: 44)
+    }
+
+    @ViewBuilder
+    private var appIcon: some View {
+        if let iconData, let uiImage = UIImage(data: iconData) {
+            Image(uiImage: uiImage)
+                .resizable()
+                .scaledToFill()
+                .frame(width: 44, height: 44)
+                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+        } else {
+            placeholderIcon
+        }
+    }
+
+    private var placeholderIcon: some View {
+        Image(systemName: iconSystemImage)
+                .font(.system(size: 23))
+                .foregroundStyle(.white)
+                .frame(width: 44, height: 44)
+                .background(
+                    LinearGradient(
+                        colors: iconGradient.count > 1 ? iconGradient : [iconGradient[0], iconGradient[0]],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    )
+                )
+                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
     }
 }
