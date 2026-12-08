@@ -32,6 +32,11 @@ public actor RefreshServiceImpl: RefreshService {
     /// 批次完成回调（续签完成通知用，Wave 3 接线）。
     private var completionHandler: (@Sendable (RefreshAllResult, RefreshMethod) async -> Void)?
 
+    /// 管线阶段回调（Phase 7 Wave 2 步进卡接线）：阶段字符串与
+    /// 步进卡模型的 advance(stage:) 同源，DI 把它接到刷新中心
+    /// Store；本层不引用 Features 类型，只报阶段名。
+    private var stageHandler: (@Sendable (String) async -> Void)?
+
     /// 串行链尾（单飞排队）。
     private var tail: Task<Void, Never>?
     /// 当前批次的任务句柄（取消用）。
@@ -68,6 +73,18 @@ public actor RefreshServiceImpl: RefreshService {
         _ handler: (@Sendable (RefreshAllResult, RefreshMethod) async -> Void)?
     ) {
         completionHandler = handler
+    }
+
+    /// 设置管线阶段回调（步进卡推进用）。
+    public func setStageHandler(
+        _ handler: (@Sendable (String) async -> Void)?
+    ) {
+        stageHandler = handler
+    }
+
+    /// 上报一个管线阶段（无回调时无操作）。
+    private func emitStage(_ stage: String) async {
+        await stageHandler?(stage)
     }
 
     public var isRefreshing: Bool {
@@ -158,6 +175,7 @@ public actor RefreshServiceImpl: RefreshService {
         runningBundleIDs = Set(records.map(\.bundleIdentifier))
         await taskManager.setStatus(id: task.id, status: .running)
         await taskManager.setProgress(id: task.id, progress: 0.05, stage: .preparing)
+        await emitStage("preparing")
 
         let environment = await toggler.environment()
         let mode = RefreshModeDecision.decide(environment)
@@ -173,6 +191,7 @@ public actor RefreshServiceImpl: RefreshService {
         await taskManager.setProgress(
             id: task.id, progress: 0.15, stage: TaskStage(rawValue: "fetchingProfiles")
         )
+        await emitStage("fetchingProfiles")
         var ready: [(record: InstalledAppRecord, profiles: [FetchedProvisioningProfile])] = []
         for record in records {
             if Task.isCancelled {
@@ -203,11 +222,13 @@ public actor RefreshServiceImpl: RefreshService {
             await taskManager.setProgress(
                 id: task.id, progress: 0.4, stage: TaskStage(rawValue: "togglingDataOff")
             )
+            await emitStage("togglingDataOff")
             _ = await toggler.turnOffDataIfNeeded(mode: mode)
             do {
                 await taskManager.setProgress(
                     id: task.id, progress: 0.5, stage: TaskStage(rawValue: "injectingProfiles")
                 )
+                await emitStage("injectingProfiles")
                 // 注入前补 connect：绑定配置 + 有已存配对文件时
                 // 幂等启动 core；失败抛错走整批失败，不伪造。
                 try await loopbackProvider.connect()
@@ -272,12 +293,14 @@ public actor RefreshServiceImpl: RefreshService {
             await taskManager.setProgress(
                 id: task.id, progress: 0.9, stage: TaskStage(rawValue: "togglingDataOn")
             )
+            await emitStage("togglingDataOn")
             await toggler.turnOnDataIfNeeded()
         }
 
         let results = records.compactMap { resultsByBundleID[$0.bundleIdentifier] }
         let summary = RefreshAllResult(results: results, finishedAt: Date())
         await taskManager.setProgress(id: task.id, progress: 1.0, stage: .finishing)
+        await emitStage("finishing")
         if summary.failureCount == 0 {
             await taskManager.setSuccess(id: task.id)
         } else {
@@ -300,6 +323,7 @@ public actor RefreshServiceImpl: RefreshService {
     // MARK: - 客人刷新
 
     private func runGuestRefresh(bundleID: String, method: RefreshMethod) async -> RefreshResult {
+        await emitStage("preparing")
         guard let guest = locateGuest(bundleID: bundleID) else {
             let result = failureResult(
                 bundleID: bundleID,
@@ -307,6 +331,7 @@ public actor RefreshServiceImpl: RefreshService {
                 message: "找不到应用 \(bundleID)，可能未安装或已被删除。"
             )
             await recordHistory(result, expirationDate: nil)
+            await emitStage("finishing")
             return result
         }
         if guest.dontSign {
@@ -319,6 +344,7 @@ public actor RefreshServiceImpl: RefreshService {
                 finishedAt: Date()
             )
             await recordHistory(result, expirationDate: nil)
+            await emitStage("finishing")
             return result
         }
         do {
@@ -326,6 +352,7 @@ public actor RefreshServiceImpl: RefreshService {
             guard let active = records.first(where: \.isActive) else {
                 throw AppError.signing(reason: "没有活动证书，请先导入证书。")
             }
+            await emitStage("signing")
             try await adapter.signAppBundle(
                 appURL: guest.bundleURL,
                 certificateIdentifier: active.id,
@@ -358,12 +385,14 @@ public actor RefreshServiceImpl: RefreshService {
                 daysRemaining: status.daysRemaining
             )
             await recordHistory(result, expirationDate: nil)
+            await emitStage("finishing")
             return result
         } catch {
             let result = failureResult(
                 bundleID: bundleID, method: method, message: error.localizedDescription
             )
             await recordHistory(result, expirationDate: nil)
+            await emitStage("finishing")
             return result
         }
     }

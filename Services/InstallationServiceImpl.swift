@@ -40,6 +40,17 @@ public actor InstallationServiceImpl: InstallationService {
     /// 测试注入：临时 staging 根目录（生产用系统 tmp，见 `stagingRoot()`）。
     private let stagingRootOverride: URL?
 
+    /// 管线阶段回调（Phase 7 Wave 2 下载步进卡接线）：阶段字符串
+    /// 与步进卡模型的 advance(stage:) 同源（preparing / downloading /
+    /// signing / installing / finishing），DI 接到刷新中心 Store；
+    /// 本层不引用 Features 类型，只报阶段名。
+    private var stageHandler: (@Sendable (String) async -> Void)?
+
+    /// 下载进度回调（Phase 7 Wave 2）：http(s) 下载期间按任务 id
+    /// 报 0...1 真实进度，下载结束/失败报 nil 清除；DI 写进
+    /// AppState.downloadProgressByTask 供首页细线/圆圈读取。
+    private var downloadProgressHandler: (@Sendable (UUID, Double?) async -> Void)?
+
     /// 是否已有一次安装正在进行中（`install(_:)` 单飞守卫，见 `install(_:)`）。
     private var installInFlight = false
     /// 当前管线（`install(_:)` 或分步驱动）的任务标识。
@@ -101,6 +112,24 @@ public actor InstallationServiceImpl: InstallationService {
         self.stagingRootOverride = stagingRoot
     }
 
+    /// 设置管线阶段回调（下载步进卡推进用）。
+    public func setStageHandler(
+        _ handler: (@Sendable (String) async -> Void)?
+    ) {
+        stageHandler = handler
+    }
+
+    /// 设置下载进度回调（首页下载细线/圆圈用）。
+    public func setDownloadProgressHandler(
+        _ handler: (@Sendable (UUID, Double?) async -> Void)?
+    ) {
+        downloadProgressHandler = handler
+    }
+
+    private func emitStage(_ stage: String) async {
+        await stageHandler?(stage)
+    }
+
     // MARK: - 整条管线
 
     public func install(_ request: InstallationRequest) async throws -> InstallationRecord {
@@ -121,9 +150,10 @@ public actor InstallationServiceImpl: InstallationService {
         activeTaskID = task.id
         activeRequest = request
         await taskManager.setStatus(id: task.id, status: .running)
+        await emitStage("preparing")
         do {
             await taskManager.setProgress(id: task.id, progress: 0.10, stage: TaskStage(rawValue: InstallationStage.receive.rawValue))
-            let receivedURL = try await receive(request)
+            let receivedURL = try await receive(request, progressTaskID: task.id)
             // receive 的 staging 目录在管线结束时清理（安装产物已移出）。
             let receiveStagingDir = receivedURL.deletingLastPathComponent()
             defer { removeStagingDirectoryIfOurs(receiveStagingDir) }
@@ -135,6 +165,7 @@ public actor InstallationServiceImpl: InstallationService {
             try await check(metadata: metadata, target: request.target)
 
             await taskManager.setProgress(id: task.id, progress: 0.55, stage: TaskStage(rawValue: InstallationStage.sign.rawValue))
+            await emitStage("signing")
             let signedURL: URL
             if request.target == .guest {
                 // Guest 安装不重签：Guest 应用运行在 LiveContainer 容器内，
@@ -146,6 +177,7 @@ public actor InstallationServiceImpl: InstallationService {
             }
 
             await taskManager.setProgress(id: task.id, progress: 0.75, stage: TaskStage(rawValue: InstallationStage.install.rawValue))
+            await emitStage("installing")
             let bundleID = try await installSignedIPA(signedURL, target: request.target)
 
             await taskManager.setProgress(id: task.id, progress: 0.90, stage: TaskStage(rawValue: InstallationStage.verify.rawValue))
@@ -155,10 +187,13 @@ public actor InstallationServiceImpl: InstallationService {
             let record = try await record(bundleID: bundleID)
 
             await taskManager.setSuccess(id: task.id)
+            await emitStage("finishing")
+            await downloadProgressHandler?(task.id, nil)
             return record
         } catch {
             let appError = asAppError(error)
             await taskManager.setFailure(id: task.id, errorCode: appError.code, message: appError.message)
+            await downloadProgressHandler?(task.id, nil)
             throw appError
         }
     }
@@ -166,6 +201,15 @@ public actor InstallationServiceImpl: InstallationService {
     // MARK: - 阶段：receive
 
     public func receive(_ request: InstallationRequest) async throws -> URL {
+        try await receive(request, progressTaskID: nil)
+    }
+
+    /// receive 的管线内版本：`progressTaskID` 非 nil 时 http(s) 下载
+    /// 进度经 downloadProgressHandler 按该任务 id 上报。
+    private func receive(
+        _ request: InstallationRequest,
+        progressTaskID: UUID?
+    ) async throws -> URL {
         activeRequest = request
         let staging = try makeStagingDirectory()
         let stagedURL = staging.appendingPathComponent("received.ipa")
@@ -181,12 +225,22 @@ public actor InstallationServiceImpl: InstallationService {
             }
             return stagedURL
         case "http", "https":
+            await emitStage("downloading")
             let downloadedURL: URL
             let response: URLResponse
             do {
-                (downloadedURL, response) = try await URLSession.shared.download(from: request.sourceURL)
+                (downloadedURL, response) = try await downloadWithProgress(
+                    from: request.sourceURL,
+                    progressTaskID: progressTaskID
+                )
             } catch {
+                if let progressTaskID {
+                    await downloadProgressHandler?(progressTaskID, nil)
+                }
                 throw AppError.network(reason: "下载 IPA 失败：\(error.localizedDescription)")
+            }
+            if let progressTaskID {
+                await downloadProgressHandler?(progressTaskID, nil)
             }
             guard let httpResponse = response as? HTTPURLResponse, (200...299).contains(httpResponse.statusCode) else {
                 let status = (response as? HTTPURLResponse)?.statusCode
@@ -793,5 +847,123 @@ public actor InstallationServiceImpl: InstallationService {
     private func asAppError(_ error: Error) -> AppError {
         if let appError = error as? AppError { return appError }
         return AppError.unknown(reason: error.localizedDescription)
+    }
+
+    /// 带进度的 http(s) 下载：delegate 报真实字节进度（总长未知时
+    /// 不报假进度），完成文件先搬到自有临时位置再返回（系统临时
+    /// 文件在 delegate 回调返回后即被删除）。
+    private func downloadWithProgress(
+        from url: URL,
+        progressTaskID: UUID?
+    ) async throws -> (URL, URLResponse) {
+        let handler = downloadProgressHandler
+        if let progressTaskID {
+            await handler?(progressTaskID, 0)
+        }
+        let delegate = DownloadProgressDelegate { fraction in
+            guard let progressTaskID else { return }
+            Task { await handler?(progressTaskID, fraction) }
+        }
+        let session = URLSession(
+            configuration: .ephemeral,
+            delegate: delegate,
+            delegateQueue: nil
+        )
+        defer { session.finishTasksAndInvalidate() }
+        return try await delegate.download(from: url, session: session)
+    }
+}
+
+/// URLSession 下载 delegate：把回调桥成 async，进度按
+/// totalBytesWritten / totalBytesExpectedToWrite 上报（总长未知
+/// 即 -1 时不报，避免假进度）。continuation 只 resume 一次：
+/// didFinishDownloadingTo 与 didCompleteWithError 都会到，先到者胜。
+private final class DownloadProgressDelegate: NSObject, URLSessionDownloadDelegate, @unchecked Sendable {
+
+    private let onProgress: @Sendable (Double) -> Void
+    private let lock = NSLock()
+    private var continuation: CheckedContinuation<(URL, URLResponse), Error>?
+    private var finishedFileURL: URL?
+    private var finishedResponse: URLResponse?
+
+    init(onProgress: @escaping @Sendable (Double) -> Void) {
+        self.onProgress = onProgress
+    }
+
+    func download(from url: URL, session: URLSession) async throws -> (URL, URLResponse) {
+        try await withCheckedThrowingContinuation { continuation in
+            lock.withLock { self.continuation = continuation }
+            session.downloadTask(with: url).resume()
+        }
+    }
+
+    func urlSession(
+        _ session: URLSession,
+        downloadTask: URLSessionDownloadTask,
+        didWriteData bytesWritten: Int64,
+        totalBytesWritten: Int64,
+        totalBytesExpectedToWrite: Int64
+    ) {
+        guard totalBytesExpectedToWrite > 0 else { return }
+        let fraction = min(1, max(0, Double(totalBytesWritten) / Double(totalBytesExpectedToWrite)))
+        onProgress(fraction)
+    }
+
+    func urlSession(
+        _ session: URLSession,
+        downloadTask: URLSessionDownloadTask,
+        didFinishDownloadingTo location: URL
+    ) {
+        // 系统临时文件在回调返回后删除，必须同步搬走。
+        let movedURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("livestore-download-\(UUID().uuidString).ipa")
+        do {
+            try FileManager.default.moveItem(at: location, to: movedURL)
+        } catch {
+            resume(throwing: error)
+            return
+        }
+        lock.withLock {
+            finishedFileURL = movedURL
+            finishedResponse = downloadTask.response
+        }
+    }
+
+    func urlSession(
+        _ session: URLSession,
+        task: URLSessionTask,
+        didCompleteWithError error: Error?
+    ) {
+        if let error {
+            resume(throwing: error)
+            return
+        }
+        let finished: (URL, URLResponse)? = lock.withLock {
+            guard let finishedFileURL, let finishedResponse else { return nil }
+            return (finishedFileURL, finishedResponse)
+        }
+        if let finished {
+            resume(returning: finished)
+        } else {
+            resume(throwing: AppError.network(reason: "下载未产生文件。"))
+        }
+    }
+
+    private func resume(returning value: (URL, URLResponse)) {
+        let continuation: CheckedContinuation<(URL, URLResponse), Error>? = lock.withLock {
+            let current = self.continuation
+            self.continuation = nil
+            return current
+        }
+        continuation?.resume(returning: value)
+    }
+
+    private func resume(throwing error: Error) {
+        let continuation: CheckedContinuation<(URL, URLResponse), Error>? = lock.withLock {
+            let current = self.continuation
+            self.continuation = nil
+            return current
+        }
+        continuation?.resume(throwing: error)
     }
 }

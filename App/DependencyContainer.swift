@@ -120,6 +120,10 @@ public final class DependencyContainer: ObservableObject {
     /// 刷新中心 Store（Phase 5 状态层）。
     public let refreshCenterStore: RefreshCenterStoreImpl
 
+    /// 刷新中心 ViewModel（Phase 7 Wave 2）：健康页 / 历史页 /
+    /// My Apps 经 environmentObject 读取，不直接引用 Store。
+    public let refreshCenterViewModel: RefreshCenterViewModel
+
     /// 默认组装：真实实现。
     ///
     /// 尚未接线的部分（诚实说明，不填占位）：
@@ -202,7 +206,7 @@ public final class DependencyContainer: ObservableObject {
             certificateService: certificateService
         )
         let ipaService: any IPAService = IPAServiceImpl()
-        let installationService: (any InstallationService)? = databaseStack.map { stack in
+        let installationServiceImpl: InstallationServiceImpl? = databaseStack.map { stack in
             InstallationServiceImpl(
                 ipaService: ipaService,
                 signingEngine: signingEngine,
@@ -212,6 +216,7 @@ public final class DependencyContainer: ObservableObject {
                 networkProvider: loopbackProvider
             )
         }
+        let installationService: (any InstallationService)? = installationServiceImpl
 
         // 运行时服务图（Phase 3）：容器 / 多任务 / JIT / 运行时 / 下载 /
         // 保活 / 运行时管理 Store。Wave L（L1）后经典启动是真实的：
@@ -326,6 +331,35 @@ public final class DependencyContainer: ObservableObject {
             database: databaseStack,
             toggler: cellularToggleManager
         )
+        let refreshCenterViewModel = RefreshCenterViewModel(
+            store: refreshCenterStore,
+            appState: appState
+        )
+        // 步进卡阶段接线（Phase 7 Wave 2）：刷新与下载管线报阶段名，
+        // Store 按 StepProgressState.advance(stage:) 推进当前卡。
+        // 弱持有 Store：Store 强持有刷新服务，handler 强捕获 Store
+        // 会成环。
+        let weakStore = WeakRefreshCenterStore(store: refreshCenterStore)
+        let stageHandler: @Sendable (String) async -> Void = { stage in
+            await weakStore.store?.advanceStepCard(stage: stage)
+        }
+        if let refreshServiceImpl {
+            Task { await refreshServiceImpl.setStageHandler(stageHandler) }
+        }
+        if let installationServiceImpl {
+            Task {
+                await installationServiceImpl.setStageHandler(stageHandler)
+                await installationServiceImpl.setDownloadProgressHandler { taskID, progress in
+                    await MainActor.run {
+                        if let progress {
+                            appState.downloadProgressByTask[taskID] = progress
+                        } else {
+                            appState.downloadProgressByTask.removeValue(forKey: taskID)
+                        }
+                    }
+                }
+            }
+        }
 
         // 自动化：真实分发（深链 + 快捷指令动作 + 四步工作流委托）。
         let automation = LiveStoreAutomationService(
@@ -393,7 +427,8 @@ public final class DependencyContainer: ObservableObject {
             renewalNotifications: renewalNotifications,
             autoRenewService: autoRenewService,
             backgroundTaskService: backgroundTaskService,
-            refreshCenterStore: refreshCenterStore
+            refreshCenterStore: refreshCenterStore,
+            refreshCenterViewModel: refreshCenterViewModel
         )
     }
 
@@ -434,7 +469,8 @@ public final class DependencyContainer: ObservableObject {
         renewalNotifications: RenewalNotificationService,
         autoRenewService: AutoRenewService?,
         backgroundTaskService: BackgroundTaskServiceImpl,
-        refreshCenterStore: RefreshCenterStoreImpl
+        refreshCenterStore: RefreshCenterStoreImpl,
+        refreshCenterViewModel: RefreshCenterViewModel
     ) {
         self.appState = appState
         self.eventBus = eventBus
@@ -473,6 +509,17 @@ public final class DependencyContainer: ObservableObject {
         self.autoRenewService = autoRenewService
         self.backgroundTaskService = backgroundTaskService
         self.refreshCenterStore = refreshCenterStore
+        self.refreshCenterViewModel = refreshCenterViewModel
+    }
+}
+
+/// 弱持有刷新中心 Store 的盒子：管线 stage handler 经它回调，
+/// 避免 Store → 刷新服务 → handler → Store 的强引用环。
+private final class WeakRefreshCenterStore: @unchecked Sendable {
+    weak var store: RefreshCenterStoreImpl?
+
+    init(store: RefreshCenterStoreImpl) {
+        self.store = store
     }
 }
 
