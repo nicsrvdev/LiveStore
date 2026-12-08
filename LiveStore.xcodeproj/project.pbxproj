@@ -11,6 +11,7 @@
 		A8625D84D75FBB4DEEF90444 /* Minimuxer in Frameworks */ = {isa = PBXBuildFile; productRef = 51BA3E78ECB216F4A22EA415 /* Minimuxer */; };
 		3BB1897AFF9E25A119C25867 /* TweakLoader.dylib in Embed Frameworks */ = {isa = PBXBuildFile; fileRef = 77C71FE6FDDD4F2D0F6EF905 /* TweakLoader.dylib */; settings = {ATTRIBUTES = (CodeSignOnCopy, ); }; };
 		C4F11C1D18370EEFE894BB41 /* LiveProcess.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 733CC584C364BF49869DDB97 /* LiveProcess.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		FFF9F2542E4286F144D6A714 /* LiveStoreWidget.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 855BDF15E4ED07D58D7F0F98 /* LiveStoreWidget.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -35,6 +36,13 @@
 			remoteGlobalIDString = 450A31A211271B079D98CDDF;
 			remoteInfo = LiveProcess;
 		};
+		CAC2DAF4E8C5803B1658CA53 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = CED1C0A4B1B37D407079EBE6 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = AAE0434942F8EB196E3CC12B;
+			remoteInfo = LiveStoreWidget;
+		};
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXFileReference section */
@@ -42,6 +50,7 @@
 		4695D13A433577E47EC3D6F8 /* LiveStoreTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = LiveStoreTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		77C71FE6FDDD4F2D0F6EF905 /* TweakLoader.dylib */ = {isa = PBXFileReference; explicitFileType = "compiled.mach-o.dylib"; includeInIndex = 0; path = TweakLoader.dylib; sourceTree = BUILT_PRODUCTS_DIR; };
 		733CC584C364BF49869DDB97 /* LiveProcess.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = LiveProcess.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		855BDF15E4ED07D58D7F0F98 /* LiveStoreWidget.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = LiveStoreWidget.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXHeadersBuildPhase section */
@@ -117,6 +126,29 @@
 			);
 			target = 450A31A211271B079D98CDDF /* LiveProcess */;
 		};
+		62C79679004A98E291757723 /* Exceptions for PBXNativeTarget "LiveStore" */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				WidgetDataModels.swift,
+				Intents/RefreshAllAppsWidgetIntent.swift,
+			);
+			target = 409D96BF50C8140FCE7C3D42 /* LiveStore */;
+		};
+		93432A0603BD581E533082EE /* Exceptions for PBXNativeTarget "LiveStoreWidget" */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				Info.plist,
+				LiveStoreWidget.entitlements,
+			);
+			target = AAE0434942F8EB196E3CC12B /* LiveStoreWidget */;
+		};
+		B605A99546F43A74D8821B7D /* Exceptions for PBXNativeTarget "LiveStoreWidget" */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				Strings/Localizable.xcstrings,
+			);
+			target = AAE0434942F8EB196E3CC12B /* LiveStoreWidget */;
+		};
 /* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
 
 /* Begin PBXFileSystemSynchronizedGroupBuildPhaseMembershipExceptionSet section */
@@ -148,9 +180,10 @@
 		5C0986C92A3950A4D4283B7E /* TweakLoader */ = {isa = PBXFileSystemSynchronizedRootGroup; explicitFileTypes = {}; explicitFolders = (); path = Runtime/TweakLoader; sourceTree = "<group>"; };
 		0A62C38FB97DD94DBDC22BBF /* Services */ = {isa = PBXFileSystemSynchronizedRootGroup; explicitFileTypes = {}; explicitFolders = (); path = Services; sourceTree = "<group>"; };
 		EEEE2462EA1C6B76E8CA698F /* Signing */ = {isa = PBXFileSystemSynchronizedRootGroup; explicitFileTypes = {}; explicitFolders = (); path = Signing; sourceTree = "<group>"; };
-		B8BE293093F1CC8586C746C1 /* UI */ = {isa = PBXFileSystemSynchronizedRootGroup; explicitFileTypes = {}; explicitFolders = (); path = UI; sourceTree = "<group>"; };
+		B8BE293093F1CC8586C746C1 /* UI */ = {isa = PBXFileSystemSynchronizedRootGroup; exceptions = (B605A99546F43A74D8821B7D /* Exceptions for PBXNativeTarget "LiveStoreWidget" */, ); explicitFileTypes = {}; explicitFolders = (); path = UI; sourceTree = "<group>"; };
 		2F31CBA9C1DE34738B2711F8 /* xcconfigs */ = {isa = PBXFileSystemSynchronizedRootGroup; explicitFileTypes = {}; explicitFolders = (); path = xcconfigs; sourceTree = "<group>"; };
 		23A391F76116C218E821874B /* LiveProcess */ = {isa = PBXFileSystemSynchronizedRootGroup; exceptions = (7AFDBEC9ADC6AAD22F7BDF53 /* Exceptions for PBXNativeTarget "LiveProcess" */, ); explicitFileTypes = {}; explicitFolders = (); path = LiveProcess; sourceTree = "<group>"; };
+		75BE9C1A56BDA2A416D8BE3E /* Widget */ = {isa = PBXFileSystemSynchronizedRootGroup; exceptions = (62C79679004A98E291757723 /* Exceptions for PBXNativeTarget "LiveStore" */, 93432A0603BD581E533082EE /* Exceptions for PBXNativeTarget "LiveStoreWidget" */, ); explicitFileTypes = {}; explicitFolders = (); path = Widget; sourceTree = "<group>"; };
 /* End PBXFileSystemSynchronizedRootGroup section */
 
 /* Begin PBXCopyFilesBuildPhase section */
@@ -172,6 +205,7 @@
 			dstSubfolderSpec = 13;
 			files = (
 				C4F11C1D18370EEFE894BB41 /* LiveProcess.appex in Embed Foundation Extensions */,
+				FFF9F2542E4286F144D6A714 /* LiveStoreWidget.appex in Embed Foundation Extensions */,
 			);
 			name = "Embed Foundation Extensions";
 			runOnlyForDeploymentPostprocessing = 0;
@@ -209,6 +243,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		AA2EA8EDB500E02477E0DB31 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
@@ -230,6 +271,7 @@
 				B8BE293093F1CC8586C746C1 /* UI */,
 				2F31CBA9C1DE34738B2711F8 /* xcconfigs */,
 				23A391F76116C218E821874B /* LiveProcess */,
+				75BE9C1A56BDA2A416D8BE3E /* Widget */,
 				8C1969BC5989E871C77EB3CC /* Products */,
 			);
 			sourceTree = "<group>";
@@ -241,6 +283,7 @@
 				4695D13A433577E47EC3D6F8 /* LiveStoreTests.xctest */,
 				77C71FE6FDDD4F2D0F6EF905 /* TweakLoader.dylib */,
 				733CC584C364BF49869DDB97 /* LiveProcess.appex */,
+				855BDF15E4ED07D58D7F0F98 /* LiveStoreWidget.appex */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -263,6 +306,7 @@
 			dependencies = (
 				D02E25C7635BCF99BAE45614 /* PBXTargetDependency */,
 				CD7D3458E3DED1DCEB3D970B /* PBXTargetDependency */,
+				04E86CD0B38F8CF77EBB5189 /* PBXTargetDependency */,
 			);
 			fileSystemSynchronizedGroups = (
 				814A54513BF05BAE4863DC61 /* App */,
@@ -329,6 +373,28 @@
 			productReference = 733CC584C364BF49869DDB97 /* LiveProcess.appex */;
 			productType = "com.apple.product-type.app-extension";
 		};
+		AAE0434942F8EB196E3CC12B /* LiveStoreWidget */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 0DC755DDBDEDB19EC533926E /* Build configuration list for PBXNativeTarget "LiveStoreWidget" */;
+			buildPhases = (
+				CCFC4E0463432218B00C1CDF /* Sources */,
+				AA2EA8EDB500E02477E0DB31 /* Frameworks */,
+				89E0228C25FF38619BB45373 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				75BE9C1A56BDA2A416D8BE3E /* Widget */,
+			);
+			name = LiveStoreWidget;
+			packageProductDependencies = (
+			);
+			productName = LiveStoreWidget;
+			productReference = 855BDF15E4ED07D58D7F0F98 /* LiveStoreWidget.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
 		9152A59A31F0F1B8D94567DC /* LiveStoreTests */ = {
 			isa = PBXNativeTarget;
 			buildConfigurationList = 1F75E9AEEBCDD56D88883AC0 /* Build configuration list for PBXNativeTarget "LiveStoreTests" */;
@@ -373,6 +439,9 @@
 					450A31A211271B079D98CDDF = {
 						CreatedOnToolsVersion = 16.0;
 					};
+					AAE0434942F8EB196E3CC12B = {
+						CreatedOnToolsVersion = 16.0;
+					};
 				};
 			};
 			buildConfigurationList = 7D2811BDE7CEF7224D362561 /* Build configuration list for PBXProject "LiveStore" */;
@@ -396,6 +465,7 @@
 				9152A59A31F0F1B8D94567DC /* LiveStoreTests */,
 				A79F0E7BE7E587B8C65158BE /* TweakLoader */,
 				450A31A211271B079D98CDDF /* LiveProcess */,
+				AAE0434942F8EB196E3CC12B /* LiveStoreWidget */,
 			);
 		};
 /* End PBXProject section */
@@ -416,6 +486,13 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		01BE55152C99B5178A6FF97B /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		89E0228C25FF38619BB45373 /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -453,6 +530,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		CCFC4E0463432218B00C1CDF /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
@@ -470,6 +554,11 @@
 			isa = PBXTargetDependency;
 			target = 450A31A211271B079D98CDDF /* LiveProcess */;
 			targetProxy = FCCFF5B323110DBD05BB6D73 /* PBXContainerItemProxy */;
+		};
+		04E86CD0B38F8CF77EBB5189 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = AAE0434942F8EB196E3CC12B /* LiveStoreWidget */;
+			targetProxy = CAC2DAF4E8C5803B1658CA53 /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
 
@@ -878,6 +967,76 @@
 			};
 			name = Release;
 		};
+		A67ABE0BBE5D08C957E21725 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReferenceAnchor = 2F31CBA9C1DE34738B2711F8 /* xcconfigs */;
+			baseConfigurationReferenceRelativePath = Debug.xcconfig;
+			buildSettings = {
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CODE_SIGN_ENTITLEMENTS = Widget/LiveStoreWidget.entitlements;
+				CODE_SIGN_IDENTITY = "$(inherited)";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = "$(DEVELOPMENT_TEAM)";
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = Widget/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.5;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.livestore.app.LiveStoreWidget;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				PROVISIONING_PROFILE_SPECIFIER = "";
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG WIDGET_EXTENSION";
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		B2119F07D2A639733B614CEF /* Release */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReferenceAnchor = 2F31CBA9C1DE34738B2711F8 /* xcconfigs */;
+			baseConfigurationReferenceRelativePath = Release.xcconfig;
+			buildSettings = {
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CODE_SIGN_ENTITLEMENTS = Widget/LiveStoreWidget.entitlements;
+				CODE_SIGN_IDENTITY = "$(inherited)";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = "$(DEVELOPMENT_TEAM)";
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = Widget/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.5;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.livestore.app.LiveStoreWidget;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				PROVISIONING_PROFILE_SPECIFIER = "";
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "WIDGET_EXTENSION";
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -922,6 +1081,15 @@
 			buildConfigurations = (
 				5C15A673E72D7DE5B75E14B0 /* Debug */,
 				FA8126A19F49B511FB19DA10 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		0DC755DDBDEDB19EC533926E /* Build configuration list for PBXNativeTarget "LiveStoreWidget" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				A67ABE0BBE5D08C957E21725 /* Debug */,
+				B2119F07D2A639733B614CEF /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
