@@ -21,7 +21,16 @@ import Foundation
 @objc public final class GuestSigningBridge: NSObject {
 
     /// Set by `DependencyContainer` at startup; nil until then.
-    public static var shared: GuestSigningBridge?
+    /// A computed class property (backed by `_shared`) so the ObjC shim
+    /// (`LCGuestSigningAdapter`) can read it: a stored `static var`
+    /// without `@objc` is absent from `LiveStore-Swift.h` (run
+    /// 48015526178: "property 'shared' not found"), and the computed
+    /// form is the unambiguous way to expose it to ObjC.
+    @objc public static var shared: GuestSigningBridge? {
+        get { _shared }
+        set { _shared = newValue }
+    }
+    private static var _shared: GuestSigningBridge?
 
     private let adapter: any SideSignServiceProvider
     private let certificateService: any CertificateService
