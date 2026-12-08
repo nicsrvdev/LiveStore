@@ -53,7 +53,7 @@ final class ActiveAppsTimelineProvider: AppsTimelineProviderBase<WidgetInstanceC
             ?? WidgetPagination(itemsPerPage: Self.maxRowsPerPage)
 
         let page: [AppSnapshot]
-        if let event, let direction = event.direction, !event.consumed {
+        if var event, let direction = event.direction, !event.consumed {
             // 消费一次翻页事件：重复的时间线请求不许连翻两页。
             page = pagination.targetPage(for: direction, inItems: apps)
             event.consumed = true
