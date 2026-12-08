@@ -8,7 +8,10 @@
 // Phase 7 落地）。Wave L L3 桥接客人模型与 Mach-O 工具：`LCAppInfo.h`
 //（客人模型、图标、patch + 签名）与 `LCMachOUtils.h`
 //（`checkCodeSignature` / `LCPatchAppBundleFixupARM64eSlice`，供 Swift
-// 侧 `signTweaks` 用）。
+// 侧 `signTweaks` 用）。Wave L L3 桥接多任务坞：`PiPManager.h`（画中画
+// 状态）、`VirtualWindowsHostView.h`（虚拟窗口宿主视图）、
+// `LCStatusBarManager.h`（状态栏覆盖）与 `UIView+ViewDelegate.h`
+//（私有 `-_viewDelegate`，坞用它找视图所属的控制器）。
 #import "JITCheck.h"
 #import "LCBootstrap.h"
 #import "LCSharedUtils.h"
@@ -16,3 +19,7 @@
 #import "AppSceneViewController.h"
 #import "LCAppInfo.h"
 #import "LCMachOUtils.h"
+#import "PiPManager.h"
+#import "VirtualWindowsHostView.h"
+#import "LCStatusBarManager.h"
+#import "UIView+ViewDelegate.h"
