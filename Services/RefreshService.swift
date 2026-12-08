@@ -1,32 +1,13 @@
-// RefreshService.swift — LiveStore Phase 1 接口层
+// RefreshService.swift — LiveStore Phase 1 接口层 / Phase 5 实现
 //
 // 刷新 / 续签服务接口。对应 FEATURE_INVENTORY §2 Refresh。
-// 本文件只定义协议与轻量值类型，不含实现；实现在 Phase 2。
+// 本文件只定义协议与轻量值类型；实现在 `RefreshServiceImpl.swift`
+//（Phase 5）。`RefreshMethod` 已移到 Core（数据层刷新历史要用）。
 // 依赖约定：任务类型为 Core 的 `UnifiedTask` / `TaskManager`，错误为 Core 的 `AppError`
 // （本文件不重定义）。全部方法均为 async / async throws，不用 completion 回调。
-// 状态：Pending。
+// 状态：Implemented（未真机验收）。
 
 import Foundation
-
-/// 刷新方式。
-///
-/// 与刷新历史（`RefreshAttempt.method`）的取值保持一致；新增方式时两边同步加。
-public enum RefreshMethod: String, Sendable, Equatable, CaseIterable {
-    /// 应用内手动刷新。
-    case inAppManual
-    /// 快捷指令经 WiFi 刷新。
-    case intentWiFi
-    /// 快捷指令经蜂窝刷新。
-    case intentCellular
-    /// 静默蜂窝刷新（不经 Shortcuts 跳转，应用内直刷）。
-    case silentCellular
-    /// override 直连刷新（回环可达时跳过数据开关）。
-    case directLoopback
-    /// 后台刷新。
-    case background
-    /// 打开应用时自动刷新。
-    case autoRefresh
-}
 
 /// 单个应用的刷新结果。
 public struct RefreshResult: Sendable, Equatable {
@@ -83,21 +64,29 @@ public struct RefreshAllResult: Sendable, Equatable {
 
 /// 刷新服务协议。
 ///
-/// 覆盖单应用刷新、全部应用刷新与刷新状态查询；刷新历史的读写由 Core 的
-/// DatabaseStack 承载，本协议只返回当次结果，不直接操作历史表。
+/// 覆盖单应用刷新、全部应用刷新与刷新状态查询。刷新语义（Phase 5
+/// 计划 §1–§2）：侧载应用 = 取新描述文件 + 回环注入 + 落盘，不重装、
+/// 不本地重签冒充；客人应用 = 就地重签。每次尝试都写刷新历史。
+/// 单应用失败不抛错，结果里 `isSuccess == false` 并带原因；只有
+/// 基础设施不可用（数据库读不出等）才抛 `AppError`。
 public protocol RefreshService: AnyObject, Sendable {
-    /// 刷新单个应用（重签 + 重装）。
+    /// 刷新单个应用。
     ///
-    /// - Parameter bundleID: 待刷新应用的 Bundle ID。
-    /// - Returns: 本次刷新的结果。
-    /// - Throws: 刷新失败时抛出 Core 的 `AppError`。
-    func refresh(bundleID: String) async throws -> RefreshResult
+    /// - Parameters:
+    ///   - bundleID: 待刷新应用的 Bundle ID。
+    ///   - method: 触发来源（写入刷新历史；应用内手动时按实际网络
+    ///     模式细化，见 `RefreshMode.historyMethod`）。
+    /// - Returns: 本次刷新的结果（失败也在结果里，不抛错）。
+    func refresh(bundleID: String, method: RefreshMethod) async throws -> RefreshResult
 
-    /// 刷新全部应用。
+    /// 刷新全部活动侧载应用（过期日升序，数据开关整批只开关一次）。
     ///
-    /// - Returns: 全部应用刷新的汇总结果（单个应用失败不中断其余应用）。
-    /// - Throws: 整体无法启动（如无配对、无网络）时抛出 Core 的 `AppError`。
-    func refreshAll() async throws -> RefreshAllResult
+    /// - Parameter method: 触发来源。
+    /// - Returns: 汇总结果（单个应用失败不中断其余应用）。
+    func refreshAll(method: RefreshMethod) async throws -> RefreshAllResult
+
+    /// 是否有刷新批次正在运行（auto-renew 让路判断用）。
+    var isRefreshing: Bool { get async }
 
     /// 查询一个应用的当前刷新状态。
     ///
@@ -112,4 +101,18 @@ public protocol RefreshService: AnyObject, Sendable {
     /// - Parameter bundleID: 应用的 Bundle ID。
     /// - Throws: 取消失败时抛出 Core 的 `AppError`。
     func cancelRefresh(bundleID: String) async throws
+}
+
+// MARK: - 应用内手动触发的无 method 重载（既有调用方）
+
+public extension RefreshService {
+    /// 应用内手动刷新单个应用。
+    func refresh(bundleID: String) async throws -> RefreshResult {
+        try await refresh(bundleID: bundleID, method: .inAppManual)
+    }
+
+    /// 应用内手动刷新全部应用。
+    func refreshAll() async throws -> RefreshAllResult {
+        try await refreshAll(method: .inAppManual)
+    }
 }

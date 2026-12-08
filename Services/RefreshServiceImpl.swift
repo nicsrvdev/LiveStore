@@ -1,0 +1,437 @@
+// RefreshServiceImpl.swift — LiveStore Phase 5
+//
+// 统一刷新管线（计划见 docs/PHASE5_PLAN.md §1–§3）：
+// - 侧载应用：取新描述文件（门户）→ 数据开关判定 → 回环探针 →
+//   注入描述文件 → 恢复数据 → 落盘 + 历史。不重装、不本地重签冒充。
+// - 客人应用：就地重签 bundle + tweaks（Phase 2 SPI），不注入、
+//   不占侧载名额、不开关数据。
+// - refreshAll：活动侧载应用过期日升序串行；描述文件整批先取，
+//   数据开关整批只开关一次；单应用失败不中断其余。
+// - 单飞：所有批次串行排队，手动 / 快捷指令 / 自动续签不并发竞态。
+// - 取消协作式：应用之间与注入前检查；取消也恢复数据、写历史。
+//
+// 诚实接缝（不伪造成功）：门户会话未接线时取描述文件明确失败
+// （未登录）；配对文件未接线时注入明确失败（回环未连接）。
+
+import Foundation
+
+/// 统一刷新服务实现。
+public actor RefreshServiceImpl: RefreshService {
+
+    private let database: DatabaseStack
+    private let adapter: any SideSignServiceProvider
+    private let certificateService: any CertificateService
+    private let loopbackProvider: any LoopbackProvider
+    private let toggler: any CellularDataToggling
+    private let taskManager: any TaskManager
+    private let guestBundleRoots: [URL]
+    private let tweakRoots: [URL]
+    private let logger: UnifiedLogger
+
+    /// 批次完成回调（续签完成通知用，Wave 3 接线）。
+    private var completionHandler: (@Sendable (RefreshAllResult, RefreshMethod) async -> Void)?
+
+    /// 串行链尾（单飞排队）。
+    private var tail: Task<Void, Never>?
+    /// 当前批次的任务句柄（取消用）。
+    private var runningBatch: Task<RefreshAllResult, Error>?
+    /// 当前批次包含的 Bundle ID（状态查询 / 取消定位用）。
+    private var runningBundleIDs: Set<String> = []
+    /// 当前批次的 UnifiedTask id（进度卡 / 状态查询用）。
+    private var runningTaskID: UUID?
+
+    public init(
+        database: DatabaseStack,
+        adapter: any SideSignServiceProvider,
+        certificateService: any CertificateService,
+        loopbackProvider: any LoopbackProvider,
+        toggler: any CellularDataToggling,
+        taskManager: any TaskManager,
+        guestBundleRoots: [URL],
+        tweakRoots: [URL],
+        logger: UnifiedLogger = .shared
+    ) {
+        self.database = database
+        self.adapter = adapter
+        self.certificateService = certificateService
+        self.loopbackProvider = loopbackProvider
+        self.toggler = toggler
+        self.taskManager = taskManager
+        self.guestBundleRoots = guestBundleRoots
+        self.tweakRoots = tweakRoots
+        self.logger = logger
+    }
+
+    /// 设置批次完成回调（通知层）。
+    public func setCompletionHandler(
+        _ handler: (@Sendable (RefreshAllResult, RefreshMethod) async -> Void)?
+    ) {
+        completionHandler = handler
+    }
+
+    public var isRefreshing: Bool {
+        runningBatch != nil
+    }
+
+    // MARK: - RefreshService
+
+    public func refresh(bundleID: String, method: RefreshMethod) async throws -> RefreshResult {
+        let record = try await database.installedAppRecord(bundleID: bundleID)
+        if let record, record.target == "sideloaded" {
+            let result = try await enqueueBatch { [self] in
+                await runSideloadedBatch(records: [record], method: method)
+            }
+            return result.results.first ?? failureResult(
+                bundleID: bundleID, method: method, message: "刷新未执行。"
+            )
+        }
+        // 客人应用（含无 DB 行但磁盘上有 guest bundle 的情况）。
+        return try await enqueueSingle { [self] in
+            await runGuestRefresh(bundleID: bundleID, method: method)
+        }
+    }
+
+    public func refreshAll(method: RefreshMethod) async throws -> RefreshAllResult {
+        let records = try await database.activeSideloadedApps()
+        return try await enqueueBatch { [self] in
+            await runSideloadedBatch(records: records, method: method)
+        }
+    }
+
+    public func refreshStatus(bundleID: String) async throws -> UnifiedTask? {
+        guard runningBundleIDs.contains(bundleID), let runningTaskID else { return nil }
+        return await taskManager.task(id: runningTaskID)
+    }
+
+    public func cancelRefresh(bundleID: String) async throws {
+        guard runningBundleIDs.contains(bundleID) else { return }
+        runningBatch?.cancel()
+        if let runningTaskID {
+            await taskManager.cancel(id: runningTaskID)
+        }
+        logger.info("刷新取消已请求：\(bundleID)", category: .refresh)
+    }
+
+    // MARK: - 单飞排队
+
+    private func enqueueBatch(
+        _ work: @escaping @Sendable () async -> RefreshAllResult
+    ) async throws -> RefreshAllResult {
+        let previous = tail
+        let task = Task<RefreshAllResult, Error> {
+            if let previous { await previous.value }
+            return await work()
+        }
+        tail = Task { _ = try? await task.value }
+        runningBatch = task
+        defer {
+            if runningBatch == task {
+                runningBatch = nil
+                runningBundleIDs = []
+                runningTaskID = nil
+            }
+        }
+        return try await task.value
+    }
+
+    private func enqueueSingle(
+        _ work: @escaping @Sendable () async -> RefreshResult
+    ) async throws -> RefreshResult {
+        let previous = tail
+        let task = Task<RefreshResult, Error> {
+            if let previous { await previous.value }
+            return await work()
+        }
+        tail = Task { _ = try? await task.value }
+        return try await task.value
+    }
+
+    // MARK: - 侧载批次
+
+    private func runSideloadedBatch(
+        records: [InstalledAppRecord],
+        method: RefreshMethod
+    ) async -> RefreshAllResult {
+        let task = await taskManager.submit(type: .refresh)
+        runningTaskID = task.id
+        runningBundleIDs = Set(records.map(\.bundleIdentifier))
+        await taskManager.setStatus(id: task.id, status: .running)
+        await taskManager.setProgress(id: task.id, progress: 0.05, stage: .preparing)
+
+        let environment = await toggler.environment()
+        let mode = RefreshModeDecision.decide(environment)
+        let historyMethod = mode.historyMethod(callerMethod: method)
+        logger.info(
+            "刷新批次开始：\(records.count) 个应用，模式 \(mode.rawValue)，方式 \(historyMethod.rawValue)",
+            category: .refresh
+        )
+
+        var resultsByBundleID: [String: RefreshResult] = [:]
+
+        // 1) 整批先取描述文件（数据还开着，门户请求走正常网络）。
+        await taskManager.setProgress(
+            id: task.id, progress: 0.15, stage: TaskStage(rawValue: "fetchingProfiles")
+        )
+        var ready: [(record: InstalledAppRecord, profiles: [FetchedProvisioningProfile])] = []
+        for record in records {
+            if Task.isCancelled {
+                let result = cancelledResult(bundleID: record.bundleIdentifier, method: historyMethod)
+                resultsByBundleID[record.bundleIdentifier] = result
+                await recordHistory(result, expirationDate: nil)
+                continue
+            }
+            do {
+                let identifiers = [record.bundleIdentifier] + record.extensionBundleIdentifiers
+                let profiles = try await adapter.fetchProvisioningProfiles(
+                    bundleIdentifiers: identifiers
+                )
+                ready.append((record, profiles))
+            } catch {
+                let result = failureResult(
+                    bundleID: record.bundleIdentifier,
+                    method: historyMethod,
+                    message: error.localizedDescription
+                )
+                resultsByBundleID[record.bundleIdentifier] = result
+                await recordHistory(result, expirationDate: nil)
+            }
+        }
+
+        // 2) 数据开关（整批一次）→ 探针 → 注入 → 恢复数据。
+        if !ready.isEmpty {
+            await taskManager.setProgress(
+                id: task.id, progress: 0.4, stage: TaskStage(rawValue: "togglingDataOff")
+            )
+            _ = await toggler.turnOffDataIfNeeded(mode: mode)
+            do {
+                await taskManager.setProgress(
+                    id: task.id, progress: 0.5, stage: TaskStage(rawValue: "injectingProfiles")
+                )
+                guard await loopbackProvider.isLoopbackReady(timeout: 2.0) else {
+                    throw AppError.network(
+                        reason: "回环端点不可达，无法注入描述文件。请确认回环工具已连接后重试。"
+                    )
+                }
+                for (record, profiles) in ready {
+                    if Task.isCancelled {
+                        let result = cancelledResult(
+                            bundleID: record.bundleIdentifier, method: historyMethod
+                        )
+                        resultsByBundleID[record.bundleIdentifier] = result
+                        await recordHistory(result, expirationDate: nil)
+                        continue
+                    }
+                    do {
+                        for profile in profiles {
+                            let response = try await loopbackProvider.execute(
+                                request: DeviceRequest(
+                                    command: "installProvisioningProfile",
+                                    parameters: ["profileBase64": profile.data.base64EncodedString()]
+                                )
+                            )
+                            guard response.isSuccess else {
+                                throw AppError.network(reason: "注入描述文件失败（\(profile.bundleIdentifier)）。")
+                            }
+                        }
+                        let expiration = profiles.first?.expirationDate
+                        let result = RefreshResult(
+                            bundleIdentifier: record.bundleIdentifier,
+                            isSuccess: true,
+                            method: historyMethod,
+                            finishedAt: Date(),
+                            daysRemaining: expiration.map(daysRemaining(until:))
+                        )
+                        resultsByBundleID[record.bundleIdentifier] = result
+                        await recordHistory(result, expirationDate: expiration)
+                    } catch {
+                        let result = failureResult(
+                            bundleID: record.bundleIdentifier,
+                            method: historyMethod,
+                            message: error.localizedDescription
+                        )
+                        resultsByBundleID[record.bundleIdentifier] = result
+                        await recordHistory(result, expirationDate: nil)
+                    }
+                }
+            } catch {
+                // 探针失败等整批错误：尚未出结果的应用全部记失败。
+                for (record, _) in ready where resultsByBundleID[record.bundleIdentifier] == nil {
+                    let result = failureResult(
+                        bundleID: record.bundleIdentifier,
+                        method: historyMethod,
+                        message: error.localizedDescription
+                    )
+                    resultsByBundleID[record.bundleIdentifier] = result
+                    await recordHistory(result, expirationDate: nil)
+                }
+            }
+            await taskManager.setProgress(
+                id: task.id, progress: 0.9, stage: TaskStage(rawValue: "togglingDataOn")
+            )
+            await toggler.turnOnDataIfNeeded()
+        }
+
+        let results = records.compactMap { resultsByBundleID[$0.bundleIdentifier] }
+        let summary = RefreshAllResult(results: results, finishedAt: Date())
+        await taskManager.setProgress(id: task.id, progress: 1.0, stage: .finishing)
+        if summary.failureCount == 0 {
+            await taskManager.setSuccess(id: task.id)
+        } else {
+            await taskManager.setFailure(
+                id: task.id,
+                errorCode: "refresh",
+                message: "\(summary.failureCount) 个应用刷新失败。"
+            )
+        }
+        logger.info(
+            "刷新批次完成：成功 \(summary.successCount)，失败 \(summary.failureCount)",
+            category: .refresh
+        )
+        if let completionHandler {
+            await completionHandler(summary, historyMethod)
+        }
+        return summary
+    }
+
+    // MARK: - 客人刷新
+
+    private func runGuestRefresh(bundleID: String, method: RefreshMethod) async -> RefreshResult {
+        guard let guest = locateGuest(bundleID: bundleID) else {
+            let result = failureResult(
+                bundleID: bundleID,
+                method: method,
+                message: "找不到应用 \(bundleID)，可能未安装或已被删除。"
+            )
+            await recordHistory(result, expirationDate: nil)
+            return result
+        }
+        if guest.dontSign {
+            // dontSign 客人按设计跳过签名；如实记成功（无需刷新），
+            // 不假装签过。
+            let result = RefreshResult(
+                bundleIdentifier: bundleID,
+                isSuccess: true,
+                method: method,
+                finishedAt: Date()
+            )
+            await recordHistory(result, expirationDate: nil)
+            return result
+        }
+        do {
+            let records = try await certificateService.listCertificates()
+            guard let active = records.first(where: \.isActive) else {
+                throw AppError.signing(reason: "没有活动证书，请先导入证书。")
+            }
+            try await adapter.signAppBundle(
+                appURL: guest.bundleURL,
+                certificateIdentifier: active.id,
+                entitlements: nil
+            )
+            if let tweakFolder = guest.tweakFolder {
+                for root in tweakRoots {
+                    let folder = root.appendingPathComponent(tweakFolder, isDirectory: true)
+                    if FileManager.default.fileExists(atPath: folder.path) {
+                        _ = try await TweakSigner.signTweaks(
+                            tweakFolderURL: folder,
+                            force: true,
+                            hasCertificate: { true },
+                            fileSigner: { [adapter] urls in
+                                try await adapter.signFiles(
+                                    fileURLs: urls, certificateIdentifier: active.id
+                                )
+                            }
+                        )
+                        break
+                    }
+                }
+            }
+            let status = try await certificateService.certificateStatus(certificateID: active.id)
+            let result = RefreshResult(
+                bundleIdentifier: bundleID,
+                isSuccess: true,
+                method: method,
+                finishedAt: Date(),
+                daysRemaining: status.daysRemaining
+            )
+            await recordHistory(result, expirationDate: nil)
+            return result
+        } catch {
+            let result = failureResult(
+                bundleID: bundleID, method: method, message: error.localizedDescription
+            )
+            await recordHistory(result, expirationDate: nil)
+            return result
+        }
+    }
+
+    private struct GuestLocation {
+        var bundleURL: URL
+        var dontSign: Bool
+        var tweakFolder: String?
+    }
+
+    private func locateGuest(bundleID: String) -> GuestLocation? {
+        let fileManager = FileManager.default
+        for root in guestBundleRoots {
+            let contents = (try? fileManager.contentsOfDirectory(
+                at: root, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles]
+            )) ?? []
+            for candidate in contents where candidate.pathExtension.lowercased() == "app" {
+                let appInfo = NSDictionary(
+                    contentsOf: candidate.appendingPathComponent("LCAppInfo.plist")
+                ) as? [String: Any] ?? [:]
+                let info = NSDictionary(
+                    contentsOf: candidate.appendingPathComponent("Info.plist")
+                ) as? [String: Any] ?? [:]
+                let candidateID = appInfo["LCBundleIdentifier"] as? String
+                    ?? info["CFBundleIdentifier"] as? String
+                guard candidateID == bundleID else { continue }
+                return GuestLocation(
+                    bundleURL: candidate,
+                    dontSign: appInfo["dontSign"] as? Bool ?? false,
+                    tweakFolder: appInfo["LCTweakFolder"] as? String
+                )
+            }
+        }
+        return nil
+    }
+
+    // MARK: - 结果与历史
+
+    private func failureResult(bundleID: String, method: RefreshMethod, message: String) -> RefreshResult {
+        RefreshResult(
+            bundleIdentifier: bundleID,
+            isSuccess: false,
+            method: method,
+            finishedAt: Date(),
+            errorDescription: message
+        )
+    }
+
+    private func cancelledResult(bundleID: String, method: RefreshMethod) -> RefreshResult {
+        failureResult(bundleID: bundleID, method: method, message: "刷新已取消。")
+    }
+
+    private func recordHistory(_ result: RefreshResult, expirationDate: Date?) async {
+        do {
+            try await database.recordRefreshResult(
+                bundleID: result.bundleIdentifier,
+                succeeded: result.isSuccess,
+                method: result.method,
+                errorMessage: result.errorDescription,
+                expirationDate: expirationDate,
+                date: result.finishedAt
+            )
+        } catch {
+            // 历史落盘失败不改刷新结论，但必须可见于日志。
+            logger.error(
+                "刷新历史落盘失败（\(result.bundleIdentifier)）：\(error.localizedDescription)",
+                category: .refresh
+            )
+        }
+    }
+
+    private func daysRemaining(until date: Date) -> Int {
+        max(0, Calendar.current.dateComponents([.day], from: Date(), to: date).day ?? 0)
+    }
+}

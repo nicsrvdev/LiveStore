@@ -10,6 +10,24 @@
 
 import Foundation
 
+/// 从门户取回的一份描述文件（刷新注入用）。
+///
+/// 只带注入与落盘需要的字段；描述文件字节不落盘、不进日志。
+public struct FetchedProvisioningProfile: Sendable, Equatable {
+    /// 描述文件对应的 Bundle ID。
+    public var bundleIdentifier: String
+    /// 描述文件原始字节（注入设备用）。
+    public var data: Data
+    /// 过期日（刷新成功后写回应用记录）。
+    public var expirationDate: Date
+
+    public init(bundleIdentifier: String, data: Data, expirationDate: Date) {
+        self.bundleIdentifier = bundleIdentifier
+        self.data = data
+        self.expirationDate = expirationDate
+    }
+}
+
 /// 底层签名 SPI。
 ///
 /// 由 Phase 2 的适配器实现：把 `SigningEngine` 的调用翻译为底层签名库的操作。
@@ -49,6 +67,17 @@ public protocol SideSignServiceProvider: AnyObject, Sendable {
     /// - Returns: 解析出的证书状态。
     /// - Throws: 解析失败时抛出 Core 的 `AppError`。
     func parseCertificate(p12Data: Data, password: String?) async throws -> CertificateStatus
+
+    /// 从门户取回指定 Bundle ID 的新描述文件（Phase 5 刷新管线）。
+    ///
+    /// 门户上没有对应 App ID 时会新建（占 7 天 10 个额度，额度不足
+    /// 如实失败）。未登录 Apple 开发者账号时明确失败，绝不用应用内
+    /// 置的旧描述文件冒充刷新（旧文件不延长过期日）。
+    ///
+    /// - Parameter bundleIdentifiers: 主应用 + 扩展的 Bundle ID。
+    /// - Returns: 与入参同序的描述文件列表。
+    /// - Throws: 未登录 / 门户失败时抛出 Core 的 `AppError`。
+    func fetchProvisioningProfiles(bundleIdentifiers: [String]) async throws -> [FetchedProvisioningProfile]
 }
 
 // MARK: - 无密码重载（协议方法不允许默认参数，默认值由扩展提供）

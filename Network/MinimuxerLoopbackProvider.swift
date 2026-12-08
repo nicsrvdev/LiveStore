@@ -26,7 +26,7 @@ import Minimuxer
 import MinimuxerCommon
 
 /// 通用回环 Provider 的 minimuxer 实现。
-public final class MinimuxerLoopbackProvider: LoopbackProvider, @unchecked Sendable {
+public final class MinimuxerLoopbackProvider: LoopbackProvider, LoopbackEnvironmentReporting, @unchecked Sendable {
 
     public let identifier = "loopback"
 
@@ -42,6 +42,8 @@ public final class MinimuxerLoopbackProvider: LoopbackProvider, @unchecked Senda
     /// fork 绑定回调回写的隧道状态（仅供诊断记录；UI 展示待 Phase 7）。
     private var _tunnelPeerIP: String?
     private var _tunnelPeerReachable = false
+    /// fork 回写的 override 对端可达状态（override 直连判定用）。
+    private var _overridePeerReachable = false
 
     /// 创建一个回环 Provider。
     ///
@@ -103,6 +105,20 @@ public final class MinimuxerLoopbackProvider: LoopbackProvider, @unchecked Senda
     /// 配对文件时，状态是“设备不可达”而非“未配对”）。
     public var isPairingFileLoaded: Bool {
         Minimuxer.shared.core.isPairingFileLoaded
+    }
+
+    // MARK: - LoopbackEnvironmentReporting（Phase 5 模式判定）
+
+    /// Wi-Fi 路径当前可用（fork 网络观察的结论）。
+    public var isWiFiSatisfied: Bool {
+        Minimuxer.shared.network.isWifiSatisfied
+    }
+
+    /// override 对端已设置且可达：信号与连接配置页渲染的是同一份
+    /// fork 回写的 reachable 状态，UI 与模式判定不会不一致。
+    public var isOverridePeerReachable: Bool {
+        guard overridePeerIP != nil else { return false }
+        return lock.withLock { _overridePeerReachable }
     }
 
     /// 生效的回环地址：覆盖对端优先，否则为配置的远端服务器地址。
@@ -380,7 +396,10 @@ public final class MinimuxerLoopbackProvider: LoopbackProvider, @unchecked Senda
             getRemoteServerIp: { [configuration] in configuration.remoteServerIp },
             setRemoteReachable: { _ in },
             getOverrideTunnelPeerIp: { [configuration] in configuration.tunnelOverridePeerIp },
-            setOverrideTunnelPeerReachable: { _ in },
+            setOverrideTunnelPeerReachable: { [weak self] reachable in
+                guard let self else { return }
+                self.lock.withLock { self._overridePeerReachable = reachable }
+            },
             getExcludedPeerIPs: { [configuration] in configuration.excludedPeerIPs },
             getConnectionMode: { [configuration] in
                 configuration.useLocalVPN ? .localVPN : .remoteServer

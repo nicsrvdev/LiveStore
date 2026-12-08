@@ -79,3 +79,15 @@ public protocol LoopbackProvider: NetworkProvider {
     /// - Throws: 配置非法时抛出 Core 的 `AppError`。
     func updateEndpoint(_ endpoint: LoopbackEndpoint) async throws
 }
+
+/// 回环环境状态报告（Phase 5 刷新模式判定用）。
+///
+/// 与 `LoopbackProvider` 分开定义：判定只需要这两个只读结论，
+/// 不把模式逻辑塞进 Provider 协议。结论来自回环实现内部的网络
+/// 观察与对端探针（cache-first / excluded 逻辑仍在实现内部）。
+public protocol LoopbackEnvironmentReporting: AnyObject, Sendable {
+    /// Wi-Fi 路径当前可用。
+    var isWiFiSatisfied: Bool { get }
+    /// override 对端已设置且当前可达（未设置时为 false）。
+    var isOverridePeerReachable: Bool { get }
+}

@@ -77,6 +77,7 @@ public enum LogCategory: String, Sendable, CaseIterable {
     case database
     case network
     case signing
+    case refresh
     case runtime
     case automation
     case migration

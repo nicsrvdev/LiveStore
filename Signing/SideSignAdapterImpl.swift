@@ -166,6 +166,37 @@ public final class SideSignAdapterImpl: SideSignServiceProvider, Sendable {
         )
     }
 
+    /// 从门户取回新描述文件（刷新注入用）。未登录明确失败，不回落
+    /// 内置旧描述文件。
+    public func fetchProvisioningProfiles(bundleIdentifiers: [String]) async throws -> [FetchedProvisioningProfile] {
+        guard let portalSession = await currentPortalSession() else {
+            throw AppError.signing(reason: "未登录 Apple 开发者账号，无法获取新的描述文件。请先在签名设置中登录。")
+        }
+        var fetched: [FetchedProvisioningProfile] = []
+        for bundleIdentifier in bundleIdentifiers {
+            let appID = try await appID(
+                for: bundleIdentifier, name: bundleIdentifier, portalSession: portalSession
+            )
+            do {
+                let profile = try await portal.downloadProvisioningProfile(
+                    for: appID,
+                    isTeamProfile: true,
+                    team: portalSession.team,
+                    session: portalSession.session
+                )
+                fetched.append(FetchedProvisioningProfile(
+                    bundleIdentifier: bundleIdentifier,
+                    data: profile.data,
+                    expirationDate: profile.expirationDate
+                ))
+            } catch {
+                logger.debug("下载描述文件失败（\(bundleIdentifier)）：\(error.localizedDescription)", category: .signing)
+                throw mapError(error)
+            }
+        }
+        return fetched
+    }
+
     // MARK: - 证书密钥
 
     /// 从 Keychain 取回 P12 与密码，建成 SideSign 的 KeyStore。

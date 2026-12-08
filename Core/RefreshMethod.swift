@@ -1,0 +1,26 @@
+// RefreshMethod.swift — LiveStore Phase 5
+//
+// 刷新方式。原定义在 `Services/RefreshService.swift`；Phase 5 数据层
+// （Core DatabaseStack 刷新历史）也要用它，按依赖方向（Core 不引用
+// Services）移到 Core，类型名与取值不变。
+// 与刷新历史（`RefreshAttempt.method`）的取值保持一致；新增方式时两边同步加。
+
+import Foundation
+
+/// 刷新方式。
+public enum RefreshMethod: String, Sendable, Equatable, CaseIterable {
+    /// 应用内手动刷新。
+    case inAppManual
+    /// 快捷指令经 WiFi 刷新。
+    case intentWiFi
+    /// 快捷指令经蜂窝刷新。
+    case intentCellular
+    /// 静默蜂窝刷新（不经 Shortcuts 跳转，应用内直刷）。
+    case silentCellular
+    /// override 直连刷新（回环可达时跳过数据开关）。
+    case directLoopback
+    /// 后台刷新。
+    case background
+    /// 打开应用时自动刷新。
+    case autoRefresh
+}
