@@ -647,6 +647,16 @@ _explicit_modules_yes = [
 check("显式模块模式钉死为 NO",
       not _explicit_modules_bad and not _explicit_modules_yes,
       f"工程级缺失={_explicit_modules_bad}，target 级 YES={_explicit_modules_yes}")
+# 编译上下文审计：原工程 Debug 定义 DEBUG=1 / Swift DEBUG，新工程此前
+# 全无，LCBootstrap.m 的 callAppMain 永不编译，迁入的 #if DEBUG 代码会
+# 静默走错分支。工程级 Debug 必须定义，Release 必须不定义。
+_project_debug_body = _cfg_body_by_id.get("687E6A61460ED98F7478F186", "")
+_project_release_body = _cfg_body_by_id.get("C3FEA3E2F47AC48AFBCFCFDB", "")
+check("DEBUG 条件仅在工程级 Debug 定义",
+      '"DEBUG=1"' in _project_debug_body
+      and "SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;" in _project_debug_body
+      and '"DEBUG=1"' not in _project_release_body
+      and "SWIFT_ACTIVE_COMPILATION_CONDITIONS" not in _project_release_body)
 
 
 # 编译上下文审计：同步组例外集是双向语义。例外 target 与同步组所属
