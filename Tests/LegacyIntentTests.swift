@@ -171,6 +171,19 @@ final class LegacyIntentTests: XCTestCase {
 
     /// 抢跑：confirm 阶段就启动刷新并回 ready，handle 等到
     /// 真实结果后交付 success。
+    /// 生成的 ViewAppIntent 无参数构造器：建空 intent 后设 app 属性。
+    private func makeViewAppIntent(
+        identifier: String?, display: String = "Example"
+    ) -> ViewAppIntent {
+        let intent = ViewAppIntent()
+        if let identifier {
+            intent.app = LiveStoreInstalledApp(
+                identifier: identifier, display: display
+            )
+        }
+        return intent
+    }
+
     func testConfirmStartsRefreshEarlyAndHandleDeliversSuccess()
         async
     {
@@ -441,16 +454,14 @@ final class LegacyIntentTests: XCTestCase {
             "com.example.app"
         )
 
-        let noApp = ViewAppIntent(app: nil)
+        let noApp = makeViewAppIntent(identifier: nil)
         XCTAssertNil(
             LegacyViewAppIntentHandler.parseBundleIdentifier(
                 from: noApp
             )
         )
-        let withApp = ViewAppIntent(
-            app: LiveStoreInstalledApp(
-                identifier: "com.example.app", display: "Example"
-            )
+        let withApp = makeViewAppIntent(
+            identifier: "com.example.app", display: "Example"
         )
         XCTAssertEqual(
             LegacyViewAppIntentHandler.parseBundleIdentifier(
@@ -471,10 +482,8 @@ final class LegacyIntentTests: XCTestCase {
                 return bundleID == "com.example.app"
             }
         )
-        let intent = ViewAppIntent(
-            app: LiveStoreInstalledApp(
-                identifier: "com.example.app", display: "Example"
-            )
+        let intent = makeViewAppIntent(
+            identifier: "com.example.app", display: "Example"
         )
         let confirmRecorder = ViewAppResponseRecorder()
         let handleRecorder = ViewAppResponseRecorder()
@@ -503,10 +512,8 @@ final class LegacyIntentTests: XCTestCase {
         )
 
         // 打开回调返回 false：failure。
-        let intent = ViewAppIntent(
-            app: LiveStoreInstalledApp(
-                identifier: "com.example.missing", display: "Missing"
-            )
+        let intent = makeViewAppIntent(
+            identifier: "com.example.missing", display: "Missing"
         )
         let recorder = ViewAppResponseRecorder()
         handler.handle(intent: intent) { recorder.record($0) }
@@ -515,7 +522,7 @@ final class LegacyIntentTests: XCTestCase {
         XCTAssertEqual(opened.value, 1)
 
         // 无参数：confirm 与 handle 均 failure，且不调用打开回调。
-        let empty = ViewAppIntent(app: nil)
+        let empty = makeViewAppIntent(identifier: nil)
         let confirmRecorder = ViewAppResponseRecorder()
         let handleRecorder = ViewAppResponseRecorder()
         handler.confirm(intent: empty) {
@@ -551,7 +558,7 @@ final class LegacyIntentTests: XCTestCase {
                 Never
             >) in
             handler.provideAppOptionsCollection(
-                for: ViewAppIntent(app: nil)
+                for: makeViewAppIntent(identifier: nil)
             ) { collection, error in
                 cont.resume(returning: (collection, error))
             }
@@ -559,10 +566,10 @@ final class LegacyIntentTests: XCTestCase {
         XCTAssertNil(result.1)
         let items = result.0?.allItems ?? []
         XCTAssertEqual(
-            items.compactMap(\.identifier), ["com.example.a", "com.example.b"]
+            items.compactMap { $0.identifier }, ["com.example.a", "com.example.b"]
         )
         XCTAssertEqual(
-            items.map(\.displayString), ["Alpha", "Beta"]
+            items.map { $0.displayString }, ["Alpha", "Beta"]
         )
     }
 
@@ -579,7 +586,7 @@ final class LegacyIntentTests: XCTestCase {
                 Never
             >) in
             handler.provideAppOptionsCollection(
-                for: ViewAppIntent(app: nil)
+                for: makeViewAppIntent(identifier: nil)
             ) { collection, error in
                 cont.resume(returning: (collection, error))
             }
@@ -608,7 +615,7 @@ final class LegacyIntentTests: XCTestCase {
                 as? LegacyRefreshAllIntentHandler) === refresh
         )
         XCTAssertTrue(
-            (handlers.handler(for: ViewAppIntent(app: nil))
+            (handlers.handler(for: makeViewAppIntent(identifier: nil))
                 as? LegacyViewAppIntentHandler) === viewApp
         )
         XCTAssertNil(handlers.handler(for: INIntent()))

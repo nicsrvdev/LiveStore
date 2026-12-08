@@ -1272,3 +1272,13 @@ if FAIL:
     for f in FAIL:
         print(f"  - {f}")
     sys.exit(1)
+
+# 生成 intent 无参数构造器（批次1 run 48133471769）：ViewAppIntent
+# 生成代码只有 init()，app 属性后设；ViewAppIntent(app:) 不存在。
+bad_intent_init = []
+for p in list((ROOT / "Tests").rglob("*.swift")) + list(
+        (ROOT / "Automation").rglob("*.swift")):
+    if "ViewAppIntent(app:" in p.read_text():
+        bad_intent_init.append(str(p.relative_to(ROOT)))
+check("生成 intent 构造器用法（无 ViewAppIntent(app:)）",
+      not bad_intent_init, f"命中 {bad_intent_init}")
