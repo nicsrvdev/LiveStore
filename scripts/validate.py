@@ -1157,6 +1157,26 @@ _tests_block = _pbx.split("name = LiveStoreTests;")[0].rsplit("packageProductDep
     if "name = LiveStoreTests;" in _pbx else ""
 check("LiveStoreTests 不直链 SideSign 静态库", "SideSign" not in _tests_block)
 
+# ---------------------------------------------------------------- 探活语义防回潮（蜂窝冷启动专项 2026-12-08）
+# 被拒绝（RST，守护进程未监听）不得再计入就绪：自有代码禁止
+# `.reachable, .refused` 合并判定、reachable||refused 同行判定，
+# 以及用 fork 的 testDeviceConnection 作就绪证据（它把 RST 算通）。
+_probe_bad = []
+for _p in swift_files():
+    for _i, _line in enumerate(_p.read_text(errors="ignore").splitlines(), 1):
+        _s = _line.strip()
+        if _s.startswith(("//", "/*", "*")):
+            continue
+        if ".reachable, .refused" in _line or ".refused, .reachable" in _line:
+            _probe_bad.append(f"{_p.relative_to(ROOT)}:{_i}: refused 计入就绪")
+        if "== .reachable" in _line and "== .refused" in _line:
+            _probe_bad.append(f"{_p.relative_to(ROOT)}:{_i}: refused 计入就绪")
+        if "testDeviceConnection" in _line:
+            _probe_bad.append(
+                f"{_p.relative_to(ROOT)}:{_i}: testDeviceConnection 作就绪证据")
+check("探活语义不回潮（refused 不算就绪）", not _probe_bad,
+      "; ".join(_probe_bad[:5]))
+
 # ---------------------------------------------------------------- 总结
 print(f"\n{len(PASS)} 通过，{len(FAIL)} 失败"
       + (f"，{len(SKIP)} 跳过" if SKIP else ""))

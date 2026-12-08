@@ -52,6 +52,25 @@ public struct LoopbackProviderDescriptor: Sendable, Equatable {
     }
 }
 
+/// 回环端点 TCP 探针三态。
+///
+/// `refused`（RST）只证明路径通、该端口无人监听——蜂窝冷启动时
+/// 守护进程尚未监听的正是这一态（2026-12-08 真机日志定性）。旧语义
+/// 把 refused 也算就绪，注入门假通后真连接连死端口失败。安装/注入
+/// 前的就绪判定只认 `reachable`（真连上）；refused 触发一次端口
+/// 重新发现 + 等待重试，仍 refused 如实报守护进程未监听。
+public enum LoopbackProbeResult: Sendable, Equatable {
+    /// 真连上：守护进程在该端口监听。
+    case reachable
+    /// 被拒绝（RST）：路径通，端口无人监听。
+    case refused
+    /// 不可达：超时或路径不通。
+    case unreachable
+
+    /// 是否可放行安装/注入（只有真连上才算就绪）。
+    public var isReady: Bool { self == .reachable }
+}
+
 /// 通用回环 Provider 协议。
 ///
 /// 继承 `NetworkProvider`，另加回环端点配置与就绪探针。
@@ -67,17 +86,48 @@ public protocol LoopbackProvider: NetworkProvider {
     /// 排除的对端 IP 列表（单个 IP + CIDR，仅 IPv4；自动发现时跳过，不影响 override）。
     var excludedPeerIPs: [String] { get set }
 
-    /// 回环就绪探针：探测回环端点是否可达。
+    /// 回环就绪探针：探测回环端点是否真连上。
+    ///
+    /// 只有真连上（`LoopbackProbeResult.reachable`）才返回 true；
+    /// 被拒绝（端口无人监听）与不可达都返回 false（不是错误）。
     ///
     /// - Parameter timeout: 探测超时时间（秒）。
-    /// - Returns: 可达为 true，不可达为 false（不可达不是错误，只返回 false）。
+    /// - Returns: 真连上为 true，否则 false。
     func isLoopbackReady(timeout: TimeInterval) async -> Bool
+
+    /// 回环端点三态探针（reachable / refused / unreachable）。
+    ///
+    /// - Parameter timeout: 单次探测超时时间（秒）。
+    func probeLoopback(timeout: TimeInterval) async -> LoopbackProbeResult
+
+    /// 安装/注入前就绪门：真连上才放行；被拒绝或不可达时先做一次
+    /// 端口重新发现 + 等待重试（冷启动守护进程可能还没开始监听），
+    /// 仍被拒绝抛 `NetworkError.daemonNotListening`（含可操作提示），
+    /// 仍不可达抛 `NetworkError.loopbackUnreachable`。
+    /// 并发调用合并为一次恢复，不循环重新发现。
+    func ensureLoopbackReadyForInstall() async throws
 
     /// 更新回环端点配置。
     ///
     /// - Parameter endpoint: 新的回环端点。
     /// - Throws: 配置非法时抛出 Core 的 `AppError`。
     func updateEndpoint(_ endpoint: LoopbackEndpoint) async throws
+}
+
+public extension LoopbackProvider {
+    /// 默认三态探针：由就绪探针推导（无 refused 分辨能力；真实现
+    /// 覆盖本方法提供三态）。测试替身走此默认即可。
+    func probeLoopback(timeout: TimeInterval) async -> LoopbackProbeResult {
+        await isLoopbackReady(timeout: timeout) ? .reachable : .unreachable
+    }
+
+    /// 默认就绪门：就绪探针不通即抛不可达（无重新发现能力；真实现
+    /// 覆盖本方法做重新发现 + 等待重试 + 未监听诚实报错）。
+    func ensureLoopbackReadyForInstall() async throws {
+        guard await isLoopbackReady(timeout: 2.0) else {
+            throw NetworkError.loopbackUnreachable
+        }
+    }
 }
 
 /// 回环环境状态报告（Phase 5 刷新模式判定用）。

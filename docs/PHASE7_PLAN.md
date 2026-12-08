@@ -147,6 +147,35 @@
   SourceManager 实现、widget 发布侧、下层本地化通道、设置绑定层。
 - 不碰：`.github/workflows/`；Dependencies/minimuxer 内部；已验收模块无理由不改。
 
+## 专项（2026-12-08 晚，srv 指令）：蜂窝冷启动探活语义修正
+
+来源：replycore fork 代码 + 真机控制台日志定性——蜂窝冷启动守护进程未在
+49152 监听，TCP 探活被 RST 瞬间拒绝，旧探活语义把「被拒绝」算 reachable，
+注入门假通、Bonjour 端口重新发现永不触发、真连接连死端口 3 次全拒报
+ProfileInstall InternalError（device socket io failed）；WiFi 开关一次能刷
+是因为守护进程 WiFi 时已监听。LiveStore 不照搬旧语义，专项修正：
+
+- 三态探针 `LoopbackProbeResult`（reachable/refused/unreachable），安装/注入
+  前就绪门 `ensureLoopbackReadyForInstall` 只有真连上放行；宿主探针弃用
+  fork `testDeviceConnection`（RST 算通）作就绪证据，保留 `isReady`
+  UDID 真握手快捷路径。健康 ping 同改：refused 不算通，文案区分未监听
+  与不可达。
+- 被拒绝/不可达时一次 Bonjour 端口重新发现 + 等待递增重试（总预算约
+  10–15 秒，并发合并、只发现一次）。fork 无公开强制再发现入口（公开
+  `network.refreshEndpoint()` 只是缓存优先轮询，强制版内部专用），宿主侧
+  NWBrowser 浏览 `_remotepairing._tcp`（Info.plist 已声明），发现端口写
+  `lastDiscoveredRemotePairingPort` + 会话端点 + gateway 热更新。
+- 发现不到诚实报错 `NetworkError.daemonNotListening`（文案含开一次 Wi-Fi
+  再关的提示，xcstrings en+zh-Hans），不报误导性 ProfileInstall 错误。
+- 安装连接类失败（profileInstall+socket io failed、noDevice、noConnection、
+  notReachable、muxerNotListening、connect）先走一次同一就绪门再重试一次，
+  不再同死端口盲重试 3 次；非连接类立即抛错。
+- 测试 `Tests/ProbeRecoveryTests` 钉死三条路径 + 健康 ping；validate.py
+  加防回潮检查（refused 计入就绪 / testDeviceConnection 作证据拦截，
+  负测试验证）。minimuxer fork 内部一行未改（D-17）；其内部探针与
+  override 可达回调仍把 RST 算通，模式判定可能选直连——注入门是兜底。
+  真机验证属 Phase 8。
+
 ## 诚实接缝（Phase 7 后仍待 Phase 8 真机）
 登录/2FA 真机流程、配对注入、锁屏四步、Silent/override 蜂窝直刷、原生窗口多场景、
 扇形手感、Widget 数据刷新、Legacy intent 快捷指令触发——全部 Implemented 后仍

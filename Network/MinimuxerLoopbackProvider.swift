@@ -9,10 +9,18 @@
 // - 回环工具不指定死（D-01）：本文件不出现任何具体回环工具的专属逻辑；
 //   minimuxer 只是当前接入的实现，可替换。
 // - 网络只走回环（D-02）：不建 Native Provider。
-// - 探针语义与 fork 一致：`isLoopbackReady` 是回环端点的 TCP 可达探针
-//   （NWConnection；RST 也算通——路径通，只是该端口无人监听）；设备上
-//   另走 fork 的 `isReady`（UDID 握手）与 `testDeviceConnection` 快捷路径。
-//   不可达不是错误，只返回 false；Wi-Fi 不参与结论（去 Wi-Fi 门，fork 行为）。
+// - 探针语义（2026-12-08 蜂窝冷启动专项修正，不照搬 fork）：三态
+//   reachable / refused / unreachable，只有真连上算就绪。fork 内部
+//   探针（含 `testDeviceConnection`）把 RST 也算通，冷启动守护进程
+//   未监听时注入门假通、真连接连死端口报 ProfileInstall 误导错误
+//   （replycore 真机日志定性）；宿主侧探针因此不用
+//   `testDeviceConnection` 作就绪证据，只保留 fork `isReady`
+//   （含 UDID 真握手）快捷路径 + 宿主三态端点探针。被拒绝时
+//   `ensureLoopbackReadyForInstall` 做一次 Bonjour 端口重新发现
+//   （`_remotepairing._tcp`，fork 内部无公开强制再发现入口——公开
+//   `network.refreshEndpoint()` 只是缓存优先轮询，故宿主侧 NWBrowser
+//   实现）+ 等待重试；仍被拒绝抛 `NetworkError.daemonNotListening`
+//   诚实报错。Wi-Fi 不参与结论（去 Wi-Fi 门，fork 行为）。
 // - 模拟器上没有设备：`execute` 直接抛 `NetworkError.notConnected`，
 //   不伪造成功（D-09）；`isLoopbackReady` 只跑纯 TCP 探针，不碰设备握手。
 // - `connect()` 做绑定配置 + 启动网络观察，并（Phase 7 Wave 1a）
@@ -26,8 +34,11 @@
 // 状态：Implemented（未真机验收）。
 
 import Foundation
-import Minimuxer
+// @_exported：测试经 LiveStore 模块拿到 MinimuxerError 等类型构造
+// 连接类失败替身（仿 SideSign 先例），测试 target 不直链 minimuxer。
+@_exported import Minimuxer
 import MinimuxerCommon
+import Network
 
 /// 通用回环 Provider 的 minimuxer 实现。
 public final class MinimuxerLoopbackProvider: LoopbackProvider, LoopbackEnvironmentReporting, @unchecked Sendable {
@@ -42,19 +53,25 @@ public final class MinimuxerLoopbackProvider: LoopbackProvider, LoopbackEnvironm
         public var reinitializePairingData: @Sendable (String) async throws -> Void
         public var fetchUDID: @Sendable () async throws -> String
         public var isPairingFileLoaded: @Sendable () -> Bool
+        /// 注描述文件真连接（安装失败纠错测试注入替身，不真连设备）。
+        public var installProfile: @Sendable (Data) async throws -> Void
 
         public init(
             start: @escaping @Sendable (String, String, PairingProtocol?) async throws -> Void,
             stop: @escaping @Sendable () async throws -> Void,
             reinitializePairingData: @escaping @Sendable (String) async throws -> Void,
             fetchUDID: @escaping @Sendable () async throws -> String,
-            isPairingFileLoaded: @escaping @Sendable () -> Bool
+            isPairingFileLoaded: @escaping @Sendable () -> Bool,
+            installProfile: @escaping @Sendable (Data) async throws -> Void = { profile in
+                try await Minimuxer.shared.core.installProvisioningProfile(profile: profile)
+            }
         ) {
             self.start = start
             self.stop = stop
             self.reinitializePairingData = reinitializePairingData
             self.fetchUDID = fetchUDID
             self.isPairingFileLoaded = isPairingFileLoaded
+            self.installProfile = installProfile
         }
 
         /// 真实现：直调 minimuxer core（D-17 原样 vendored）。
@@ -73,10 +90,67 @@ public final class MinimuxerLoopbackProvider: LoopbackProvider, LoopbackEnvironm
         )
     }
 
+    /// 探针/发现接缝：默认真实现（NWConnection 三态探针 + NWBrowser
+    /// Bonjour 发现），测试注入脚本化替身验证被拒绝≠就绪、重新发现
+    /// 后继续、发现不到诚实报错，不真联网。
+    public struct ProbeOperations: Sendable {
+        /// 端点三态探针。
+        public var probe: @Sendable (LoopbackEndpoint, TimeInterval) async -> LoopbackProbeResult
+        /// Bonjour 发现守护进程端口（超时返回 nil）。
+        public var discoverDaemonPort: @Sendable (TimeInterval) async -> UInt16?
+        /// 刷新 fork 端点（公开入口，缓存优先轮询）。
+        public var refreshEndpoint: @Sendable () async -> Void
+        /// 把发现的端口应用到 minimuxer gateway（热更新 servicePort）。
+        public var applyDaemonPort: @Sendable (UInt16) -> Void
+        /// 等待（测试注入即时返回，预算逻辑不真等）。
+        public var sleep: @Sendable (TimeInterval) async -> Void
+
+        public init(
+            probe: @escaping @Sendable (LoopbackEndpoint, TimeInterval) async -> LoopbackProbeResult,
+            discoverDaemonPort: @escaping @Sendable (TimeInterval) async -> UInt16?,
+            refreshEndpoint: @escaping @Sendable () async -> Void,
+            applyDaemonPort: @escaping @Sendable (UInt16) -> Void,
+            sleep: @escaping @Sendable (TimeInterval) async -> Void
+        ) {
+            self.probe = probe
+            self.discoverDaemonPort = discoverDaemonPort
+            self.refreshEndpoint = refreshEndpoint
+            self.applyDaemonPort = applyDaemonPort
+            self.sleep = sleep
+        }
+
+        /// 真实现。
+        public static let live = ProbeOperations(
+            probe: { endpoint, timeout in
+                let result = await NetworkUtils.probeTCPWithNWConnection(
+                    ip: endpoint.host,
+                    port: UInt16(endpoint.port),
+                    timeoutMs: Int(max(0, timeout) * 1000)
+                )
+                switch result {
+                case .reachable: return .reachable
+                case .refused: return .refused
+                case .unreachable: return .unreachable
+                }
+            },
+            discoverDaemonPort: { timeout in
+                await MinimuxerLoopbackProvider.discoverRemotePairingPort(timeout: timeout)
+            },
+            refreshEndpoint: { await Minimuxer.shared.network.refreshEndpoint() },
+            applyDaemonPort: { port in
+                Minimuxer.shared.set(MinimuxerParams(remotePairingPort: port))
+            },
+            sleep: { seconds in
+                try? await Task.sleep(nanoseconds: UInt64(max(0, seconds) * 1_000_000_000))
+            }
+        )
+    }
+
     private let configuration: Configuration
     private let pairingFileStore: PairingFileStore
     private let mountPath: String
     private let core: CoreOperations
+    private let probeOps: ProbeOperations
     private let logger = UnifiedLogger.shared
 
     /// 互斥锁：守护 `_endpoint` 与 `_connected`（`Configuration` 自身
@@ -90,6 +164,8 @@ public final class MinimuxerLoopbackProvider: LoopbackProvider, LoopbackEnvironm
     private var _coreStarted = false
     /// core 启动进行中（并发 connect 防重复启动）。
     private var _coreStarting = false
+    /// 就绪门恢复进行中（并发 ensure 合并为一次重新发现）。
+    private var _ensureTask: Task<Void, Error>?
 
     /// fork 绑定回调回写的隧道状态（仅供诊断记录；UI 展示待 Phase 7）。
     private var _tunnelPeerIP: String?
@@ -105,22 +181,30 @@ public final class MinimuxerLoopbackProvider: LoopbackProvider, LoopbackEnvironm
     ///   - mountPath: core 启动的 mountPath；nil 用 RuntimePaths 的
     ///     doc 路径。
     ///   - core: core 操作接缝；默认真实现，测试注入替身。
+    ///   - probeOps: 探针/发现接缝；默认真实现，测试注入替身。
     public init(
         configuration: Configuration,
         pairingFileStore: PairingFileStore? = nil,
         mountPath: String? = nil,
-        core: CoreOperations = .live
+        core: CoreOperations = .live,
+        probeOps: ProbeOperations = .live
     ) {
         self.configuration = configuration
         self.pairingFileStore = pairingFileStore
             ?? PairingFileStore(configuration: configuration)
         self.mountPath = mountPath ?? RuntimePaths.standard.docPath.path
         self.core = core
+        self.probeOps = probeOps
         let host = Self.effectiveHost(
             override: configuration.tunnelOverridePeerIp,
             remoteServerIp: configuration.remoteServerIp
         )
-        self._endpoint = LoopbackEndpoint(host: host, port: LoopbackEndpoint.default.port)
+        // 端点端口与 connect 应用的远端配对端口同源（覆盖 > 上次
+        // 发现 > 默认），探针探的正是注入真连接要连的端口。
+        self._endpoint = LoopbackEndpoint(
+            host: host,
+            port: Int(Self.resolveRemotePairingPort(configuration: configuration))
+        )
     }
 
     // MARK: - LoopbackProvider 状态
@@ -366,32 +450,103 @@ public final class MinimuxerLoopbackProvider: LoopbackProvider, LoopbackEnvironm
 
     // MARK: - LoopbackProvider
 
-    /// 回环就绪探针：探测回环端点是否可达（不可达不是错误，只返回 false）。
-    ///
-    /// 设备：先刷新端点，再走 fork 的 `isReady`（UDID 握手）快捷路径，
-    /// 握手抖动时退到对端 TCP 探针与端点 NWConnection 探针；直到超时。
-    /// 模拟器：只跑端点 NWConnection 探针（无设备、无配对文件）。
+    /// 回环就绪探针：只有真连上才返回 true（被拒绝/不可达为 false，
+    /// 不是错误）。超时内轮询三态探针。
     public func isLoopbackReady(timeout: TimeInterval) async -> Bool {
-        let deadline = Date().addingTimeInterval(max(0, timeout))
         #if targetEnvironment(simulator)
-        return await probeEndpoint(timeout: timeout)
+        return await probeLoopback(timeout: timeout).isReady
         #else
-        while Date() < deadline {
-            await Minimuxer.shared.network.refreshEndpoint()
-            if case .success(true) = await Minimuxer.shared.core.isReady(withNetworkCheck: false) {
+        let deadline = Date().addingTimeInterval(max(0, timeout))
+        while true {
+            let remaining = deadline.timeIntervalSinceNow
+            if remaining <= 0 { return false }
+            if await probeLoopback(timeout: min(0.25, remaining)).isReady {
                 return true
             }
-            if let peer = effectivePeerIP(),
-               await Minimuxer.shared.core.testDeviceConnection(ifaddr: peer) {
-                return true
-            }
-            if await probeEndpoint(timeout: 0.25) {
-                return true
-            }
+            if Date() >= deadline { return false }
             try? await Task.sleep(nanoseconds: 200_000_000)
         }
-        return false
         #endif
+    }
+
+    /// 回环端点三态探针。
+    ///
+    /// 设备：先刷新 fork 端点，再走 `isReady`（含 UDID 真握手）快捷
+    /// 路径，握手不通退到宿主三态端点探针。不用 fork 的
+    /// `testDeviceConnection`——它把被拒绝也算通，正是冷启动假通源头。
+    /// 模拟器：只跑宿主三态端点探针（无设备、无配对文件）。
+    public func probeLoopback(timeout: TimeInterval) async -> LoopbackProbeResult {
+        #if !targetEnvironment(simulator)
+        await probeOps.refreshEndpoint()
+        if case .success(true) = await Minimuxer.shared.core.isReady(withNetworkCheck: false) {
+            return .reachable
+        }
+        #endif
+        return await probeOps.probe(loopbackEndpoint, timeout)
+    }
+
+    /// 安装/注入前就绪门（见协议注释）。并发调用合并：后到者等同
+    /// 一次恢复的结果，重新发现只触发一次。
+    public func ensureLoopbackReadyForInstall() async throws {
+        let (task, isOwner): (Task<Void, Error>, Bool) = lock.withLock {
+            if let existing = _ensureTask {
+                return (existing, false)
+            }
+            let created = Task { try await self.performEnsureLoopbackReady() }
+            _ensureTask = created
+            return (created, true)
+        }
+        defer {
+            if isOwner {
+                lock.withLock { _ensureTask = nil }
+            }
+        }
+        try await task.value
+    }
+
+    /// 就绪门本体：先探一次，真连上放行；被拒绝/不可达则刷新端点、
+    /// 等待递增重试，期间做一次 Bonjour 端口重新发现（发现到即更新
+    /// 端点与 gateway 端口后继续探）。总预算约 10–15 秒：冷启动守护
+    /// 进程可能还没开始监听，不能一拒判死，也不能无限等。仍被拒绝
+    /// 抛守护进程未监听，仍不可达抛端点不可达。
+    private func performEnsureLoopbackReady() async throws {
+        var last = await probeLoopback(timeout: 1.0)
+        if last.isReady { return }
+        logger.warning(
+            "注入前探针未就绪（\(last)），开始一次端口重新发现 + 等待重试",
+            category: .network
+        )
+        await probeOps.refreshEndpoint()
+        // 等待间隔递增（秒）；第一段后做唯一一次重新发现——给守护
+        // 进程一点启动时间再浏览，之后靠重探等它在（新）端口监听。
+        let waits: [TimeInterval] = [0.5, 1.0, 2.0, 3.0]
+        for (index, wait) in waits.enumerated() {
+            try Task.checkCancellation()
+            await probeOps.sleep(wait)
+            if index == 0 {
+                if let port = await probeOps.discoverDaemonPort(3.0) {
+                    applyDiscoveredDaemonPort(port)
+                }
+            }
+            last = await probeLoopback(timeout: 1.0)
+            if last.isReady {
+                logger.info("重新发现/等待后回环端点已真连上，继续注入", category: .network)
+                return
+            }
+        }
+        if last == .refused {
+            throw NetworkError.daemonNotListening
+        }
+        throw NetworkError.loopbackUnreachable
+    }
+
+    /// 应用发现到的守护进程端口：持久化上次发现端口、更新会话端点、
+    /// 热更新 minimuxer gateway 端口，三处同源。
+    private func applyDiscoveredDaemonPort(_ port: UInt16) {
+        configuration.lastDiscoveredRemotePairingPort = Int(port)
+        lock.withLock { _endpoint.port = Int(port) }
+        probeOps.applyDaemonPort(port)
+        logger.info("Bonjour 重新发现守护进程端口 \(port)，端点已更新", category: .network)
     }
 
     /// 更新回环端点配置：校验通过后更新会话内端点，并把 host 持久化到
@@ -445,8 +600,8 @@ public final class MinimuxerLoopbackProvider: LoopbackProvider, LoopbackEnvironm
     }
 
     /// `installProvisioningProfile`：注描述文件（base64 或文件路径二选一）。
-    /// 瞬时传输失败（fork 的“device socket io failed”）最多重试 3 次，
-    /// 与 base 的 e1 重试一致；配对错误、VPN 掉线等立即抛错。
+    /// 连接类失败走统一纠错（见 `installProvisioningProfileWithRecovery`）；
+    /// 配对错误、VPN 掉线等立即抛错。
     private func executeInstallProvisioningProfile(_ request: DeviceRequest) async throws -> DeviceResponse {
         let profileData: Data
         if let path = request.parameters["profilePath"], !path.isEmpty {
@@ -463,59 +618,106 @@ public final class MinimuxerLoopbackProvider: LoopbackProvider, LoopbackEnvironm
         } else {
             throw AppError.validation(reason: "installProvisioningProfile 缺少 profilePath 或 profileBase64")
         }
-        var attempt = 1
-        while true {
-            do {
-                try await Minimuxer.shared.core.installProvisioningProfile(profile: profileData)
-                return DeviceResponse(isSuccess: true, payload: [:])
-            } catch {
-                guard Self.isTransientProfileInstallTransportError(error), attempt < 3 else {
-                    throw error
-                }
-                logger.warning(
-                    "注描述文件第 \(attempt)/3 次瞬时传输失败，1 秒后重试",
-                    category: .network
-                )
-                attempt += 1
-                try? await Task.sleep(nanoseconds: 1_000_000_000)
-                try Task.checkCancellation()
-            }
+        try await installProvisioningProfileWithRecovery(profileData: profileData)
+        return DeviceResponse(isSuccess: true, payload: [:])
+    }
+
+    /// 注描述文件真连接 + 连接类失败纠错（与注入前就绪门同一套策略，
+    /// 不再同死端口盲重试 3 次）：首次连接类失败后走一次就绪门
+    /// （重新发现 + 等待重试）；门仍被拒绝时抛守护进程未监听，不报
+    /// 误导性 ProfileInstall 错误；门放行后重试一次，仍失败如实抛
+    /// 第二次的错误。非连接类错误（配对、VPN 掉线等）立即抛错。
+    /// internal 供测试直调（模拟器 `execute` 无设备短路，不走此路）。
+    func installProvisioningProfileWithRecovery(profileData: Data) async throws {
+        do {
+            try await core.installProfile(profileData)
+        } catch {
+            guard Self.isConnectionClassInstallError(error) else { throw error }
+            logger.warning(
+                "注描述文件连接类失败（\(error.localizedDescription)），走一次重新发现 + 等待后重试",
+                category: .network
+            )
+            try Task.checkCancellation()
+            try await ensureLoopbackReadyForInstall()
+            try await core.installProfile(profileData)
         }
     }
 
-    /// fork 的瞬时首连传输失败：`.profileInstall` 且原因为
-    /// "device socket io failed"。Rust 侧错误类型丢了底层 errno，
-    /// 字符串是唯一信号；其它错误一律不重试。
-    private static func isTransientProfileInstallTransportError(_ error: Error) -> Bool {
+    /// 连接类安装失败（核实 `MinimuxerError` 全集后取连接相关子集）：
+    /// 无设备/无连接/不可达/守护未监听/连接失败，以及 fork 的瞬时
+    /// 首连传输失败 `.profileInstall` + "device socket io failed"
+    /// （Rust 侧丢了底层 errno，字符串是唯一信号；冷启动守护未监听
+    /// 也以此面目出现，旧代码盲重试 3 次同死端口）。配对错误、
+    /// VPN 掉线（invalidVPN/noVPN）、未启动等不在此列，不重试。
+    static func isConnectionClassInstallError(_ error: Error) -> Bool {
         guard let minimuxerError = error as? MinimuxerError else { return false }
-        guard case .profileInstall(let reason) = minimuxerError else { return false }
-        return reason.contains("device socket io failed")
-    }
-
-    // MARK: - 探针与绑定
-
-    /// 端点 NWConnection TCP 探针：reachable 或 refused（RST，路径通）
-    /// 都算就绪；只有 unreachable 算不通。
-    private func probeEndpoint(timeout: TimeInterval) async -> Bool {
-        let endpoint = loopbackEndpoint
-        let result = await NetworkUtils.probeTCPWithNWConnection(
-            ip: endpoint.host,
-            port: UInt16(endpoint.port),
-            timeoutMs: Int(max(0, timeout) * 1000)
-        )
-        switch result {
-        case .reachable, .refused:
+        switch minimuxerError {
+        case .noDevice, .noConnection, .notReachable, .muxerNotListening, .connect:
             return true
-        case .unreachable:
+        case .profileInstall(let reason):
+            return reason.contains("device socket io failed")
+        default:
             return false
         }
     }
 
-    /// 实际连设备用的对端：覆盖对端优先，否则为当前端点 host。
-    private func effectivePeerIP() -> String? {
-        if let override = overridePeerIP { return override }
-        return loopbackEndpoint.host
+    // MARK: - Bonjour 端口重新发现（宿主侧，fork 无公开强制再发现入口）
+
+    /// 浏览 `_remotepairing._tcp`（fork 常量 `remotePairingDaemonServiceType`，
+    /// Info.plist NSBonjourServices 已声明）发现守护进程端口：连上
+    /// 浏览到的服务、从连接路径读远端端口（连上本身即证明在监听）。
+    /// 超时/浏览失败返回 nil，由就绪门诚实报错，不伪造端口。
+    /// 只取第一个浏览结果；本机守护进程通常只有一个广告者。
+    static func discoverRemotePairingPort(timeout: TimeInterval) async -> UInt16? {
+        let box = DaemonDiscoveryBox()
+        let queue = DispatchQueue(label: "com.livestore.app.daemon-discovery")
+        let browser = NWBrowser(
+            for: .bonjour(
+                type: MinimuxerConstants.remotePairingDaemonServiceType,
+                domain: nil
+            ),
+            using: .tcp
+        )
+        box.browser = browser
+        browser.stateUpdateHandler = { state in
+            if case .failed = state {
+                box.finish(nil)
+            }
+        }
+        browser.browseResultsChangedHandler = { results, _ in
+            guard box.connection == nil,
+                  let endpoint = results.first?.endpoint else { return }
+            let connection = NWConnection(to: endpoint, using: .tcp)
+            box.connection = connection
+            connection.stateUpdateHandler = { state in
+                switch state {
+                case .ready:
+                    if case .hostPort(_, let port) = connection.currentPath?.remoteEndpoint {
+                        box.finish(port.rawValue)
+                    } else {
+                        box.finish(nil)
+                    }
+                case .failed, .cancelled:
+                    box.finish(nil)
+                default:
+                    break
+                }
+            }
+            connection.start(queue: queue)
+        }
+        browser.start(queue: queue)
+        let timeoutTask = Task {
+            try? await Task.sleep(
+                nanoseconds: UInt64(max(0, timeout) * 1_000_000_000))
+            box.finish(nil)
+        }
+        defer { timeoutTask.cancel() }
+        return await withCheckedContinuation { continuation in
+            box.install(continuation)
+        }
     }
+
+    // MARK: - 绑定
 
     /// 远端配对端口：用户覆盖优先，其次上次发现的端口，否则 fork 默认值。
     private static func resolveRemotePairingPort(configuration: Configuration) -> UInt16 {
@@ -531,8 +733,10 @@ public final class MinimuxerLoopbackProvider: LoopbackProvider, LoopbackEnvironm
     }
 
     /// 传给 minimuxer core 的连接配置绑定：读全部取自 Configuration，
-    /// 回写只记隧道状态（诊断用）；服务端口解析只应用已配置的覆盖，
-    /// 不做 Bonjour 再发现（待后续配对流程）。
+    /// 回写只记隧道状态（诊断用）；服务端口解析应用已配置的覆盖与
+    /// 上次 Bonjour 发现的端口（发现本身在宿主就绪门做，见
+    /// `performEnsureLoopbackReady`；fork 内部探针被拒绝时不调本
+    /// 解析器，故不能只靠它纠错）。
     private func makeBinding() -> ConnectionConfigBinding {
         ConnectionConfigBinding(
             setTunnelIfaceIp: { _ in
@@ -563,10 +767,17 @@ public final class MinimuxerLoopbackProvider: LoopbackProvider, LoopbackEnvironm
                 configuration.useLocalVPN ? .localVPN : .remoteServer
             },
             resolveServicePort: { [configuration] servicePort in
-                if servicePort.protocolType == .rppairing,
-                   let override = configuration.remotePairingPortOverride,
+                guard servicePort.protocolType == .rppairing else {
+                    return servicePort
+                }
+                // 覆盖优先，其次上次发现；都没有时不干预 fork 当前端口。
+                if let override = configuration.remotePairingPortOverride,
                    override > 0, override <= 65535 {
                     return ServicePort(protocolType: .rppairing, port: UInt16(override))
+                }
+                if let discovered = configuration.lastDiscoveredRemotePairingPort,
+                   discovered > 0, discovered <= 65535 {
+                    return ServicePort(protocolType: .rppairing, port: UInt16(discovered))
                 }
                 return servicePort
             }
@@ -608,5 +819,40 @@ public final class MinimuxerLoopbackProvider: LoopbackProvider, LoopbackEnvironm
               !trimmed.hasPrefix(".") && !trimmed.hasSuffix("."),
               !trimmed.hasPrefix("-") && !trimmed.hasSuffix("-") else { return false }
         return trimmed.allSatisfy { $0.isLetter || $0.isNumber || $0 == "." || $0 == "-" }
+    }
+}
+
+/// Bonjour 发现的一次性结果盒：浏览/连接回调（专用串行队列）与
+/// 超时任务竞争，先到者定结果并取消浏览与连接，continuation 只
+/// resume 一次。
+private final class DaemonDiscoveryBox: @unchecked Sendable {
+    private let lock = NSLock()
+    private var continuation: CheckedContinuation<UInt16?, Never>?
+    private var result: UInt16??
+    var browser: NWBrowser?
+    var connection: NWConnection?
+
+    func install(_ continuation: CheckedContinuation<UInt16?, Never>) {
+        let ready: UInt16?? = lock.withLock {
+            if let result { return result }
+            self.continuation = continuation
+            return nil
+        }
+        if let ready {
+            continuation.resume(returning: ready)
+        }
+    }
+
+    func finish(_ port: UInt16?) {
+        let pending: CheckedContinuation<UInt16?, Never>? = lock.withLock {
+            guard result == nil else { return nil }
+            result = .some(port)
+            let pending = continuation
+            continuation = nil
+            return pending
+        }
+        browser?.cancel()
+        connection?.cancel()
+        pending?.resume(returning: port)
     }
 }

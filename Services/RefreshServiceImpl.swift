@@ -232,11 +232,10 @@ public actor RefreshServiceImpl: RefreshService {
                 // 注入前补 connect：绑定配置 + 有已存配对文件时
                 // 幂等启动 core；失败抛错走整批失败，不伪造。
                 try await loopbackProvider.connect()
-                guard await loopbackProvider.isLoopbackReady(timeout: 2.0) else {
-                    throw AppError.network(
-                        reason: "回环端点不可达，无法注入描述文件。请确认回环工具已连接后重试。"
-                    )
-                }
+                // 注入前就绪门：真连上才放行；被拒绝（守护进程未
+                // 监听，蜂窝冷启动）先一次重新发现 + 等待重试，仍
+                // 不通抛诚实错误（未监听含开一次 Wi-Fi 的提示）。
+                try await loopbackProvider.ensureLoopbackReadyForInstall()
                 for (record, profiles) in ready {
                     if Task.isCancelled {
                         let result = cancelledResult(

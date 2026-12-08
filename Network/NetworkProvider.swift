@@ -66,14 +66,33 @@ public enum NetworkStatus: String, Sendable, Equatable, CaseIterable {
 public enum NetworkError: Error, Sendable, Equatable {
     /// 连接被拒绝或超时。
     case connectionFailed(reason: String)
-    /// 回环端点不可达（探针失败）。
+    /// 回环端点不可达（探针超时/路径不通）。
     case loopbackUnreachable
+    /// 路径通但守护进程未在回环端口监听（探针被拒绝且重新发现 +
+    /// 等待重试后仍被拒绝；蜂窝冷启动典型态）。文案含可操作提示，
+    /// 不得用误导性的 ProfileInstall 错误代替。
+    case daemonNotListening
     /// 请求超时。
     case requestTimedOut
     /// 响应无法解析。
     case invalidResponse(reason: String)
     /// Provider 未连接。
     case notConnected
+}
+
+extension NetworkError: LocalizedError {
+    public var errorDescription: String? {
+        switch self {
+        case .daemonNotListening:
+            return NSLocalizedString("error.network.daemonNotListening", comment: "")
+        case .loopbackUnreachable:
+            return NSLocalizedString("error.network.loopbackUnreachable", comment: "")
+        case .connectionFailed(let reason), .invalidResponse(let reason):
+            return reason
+        case .requestTimedOut, .notConnected:
+            return nil
+        }
+    }
 }
 
 /// 通用网络 Provider 协议。

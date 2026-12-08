@@ -6064,6 +6064,86 @@
      }
     }
    }
+  },
+  "error.network.daemonNotListening": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "The device daemon is not listening on the loopback port, so the provisioning profile cannot be installed. Turn Wi-Fi on once and then off again (or check the loopback tool is connected), then retry."
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "设备守护进程未在回环端口监听，无法注入描述文件。请打开一次 Wi-Fi 再关闭（或确认回环工具已连接）后重试。"
+     }
+    }
+   }
+  },
+  "error.network.loopbackUnreachable": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "The loopback endpoint is unreachable, so the provisioning profile cannot be installed. Check the loopback tool is connected, then retry."
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "回环端点不可达，无法注入描述文件。请确认回环工具已连接后重试。"
+     }
+    }
+   }
+  },
+  "health.ping.reachable": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Loopback endpoint %1$@:%2$lld is reachable"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "回环端点 %1$@:%2$lld 可达"
+     }
+    }
+   }
+  },
+  "health.ping.refused": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Loopback endpoint %1$@:%2$lld refused the connection (daemon not listening)"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "回环端点 %1$@:%2$lld 被拒绝（守护进程未监听）"
+     }
+    }
+   }
+  },
+  "health.ping.unreachable": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Loopback endpoint %1$@:%2$lld is unreachable"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "回环端点 %1$@:%2$lld 不可达"
+     }
+    }
+   }
   }
  },
  "version": "1.0"

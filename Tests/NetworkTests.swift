@@ -4,9 +4,8 @@
 // 全部在模拟器上可跑：探针用本机 TCP 监听/关闭端口与不可达地址；
 // 设备命令在模拟器上预期抛 `NetworkError.notConnected`（无设备，不伪造成功）。
 //
-// 注意：闭合端口探针预期 ready——fork 的探针规则是 RST 也算通（路径通，
-// 只是该端口无人监听），与 `EMProxyImpl.isProbeSuccessful` 一致；
-// 不可用已关闭的本机端口当“不可达”用例。
+// 注意：闭合端口探针预期 refused 且不就绪——2026-12-08 蜂窝冷启动
+// 专项修正后不照搬 fork 的 RST 算通规则；只有真连上算就绪。
 
 import Network
 import XCTest
@@ -136,16 +135,19 @@ final class NetworkTests: XCTestCase {
         XCTAssertTrue(ready)
     }
 
-    func testLoopbackReadyAgainstClosedPortReportsRefusedAsReady() async throws {
-        // 先占一个端口再释放：该端口随后关闭，探针收到 RST——按 fork 规则算通。
+    func testLoopbackReadyAgainstClosedPortReportsRefusedAsNotReady() async throws {
+        // 先占一个端口再释放：该端口随后关闭，探针收到 RST——路径通
+        // 但无人监听，冷启动专项修正后不算就绪，三态为 refused。
         let (port, cancel) = try await startLocalListener()
         cancel()
         try await Task.sleep(nanoseconds: 200_000_000)
         let (provider, _, suiteName) = makeProvider()
         defer { cleanup(suiteName) }
         try await provider.updateEndpoint(LoopbackEndpoint(host: "127.0.0.1", port: port))
+        let result = await provider.probeLoopback(timeout: 2.0)
+        XCTAssertEqual(result, .refused)
         let ready = await provider.isLoopbackReady(timeout: 2.0)
-        XCTAssertTrue(ready)
+        XCTAssertFalse(ready)
     }
 
     func testLoopbackReadyAgainstUnreachableEndpointReturnsFalse() async throws {

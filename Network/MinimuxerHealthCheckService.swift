@@ -16,7 +16,9 @@
 // - vpn：存在 utun* 接口（回环通道可用）。
 // - ipsec：仅在适用时计入——配对类型非远程配对且 iOS 26.4+；
 //   不适用时为 unknown 且不计入结论（模拟器上恒不适用）。
-// - ping：回环端点 TCP 探针（reachable 或 refused 都算通，与 fork 规则一致）。
+// - ping：回环端点 TCP 三态探针，只有真连上算通；被拒绝（守护进程
+//   未监听，蜂窝冷启动典型态）与不可达都判失败，文案区分两者
+//   （2026-12-08 专项修正，不照搬 fork 的 RST 算通规则）。
 // - pairing：有配对文件时试 UDID 握手（5 秒上限，超时算未配对；
 //   无配对文件时不试握手——握手必然失败，且健康检查不应触发信任弹窗），
 //   握手失败则退到“配对文件已加载 + 对端 TCP 可达”。
@@ -34,6 +36,8 @@ public final class MinimuxerHealthCheckService: HealthCheckService, @unchecked S
 
     private let provider: MinimuxerLoopbackProvider
     private let configuration: Configuration
+    /// ping 三态探针接缝（测试注入 refused 等脚本结果，不真联网）。
+    private let probe: @Sendable (LoopbackEndpoint) async -> LoopbackProbeResult
     private let logger = UnifiedLogger.shared
 
     /// UDID 握手 / DDI 查询的单次上限：设备不可达时不让健康检查久等。
@@ -45,9 +49,17 @@ public final class MinimuxerHealthCheckService: HealthCheckService, @unchecked S
     /// - Parameters:
     ///   - provider: 回环 Provider（端点与探针由此读）。
     ///   - configuration: 覆盖对端等配置由此读。
-    public init(provider: MinimuxerLoopbackProvider, configuration: Configuration) {
+    ///   - probe: ping 三态探针接缝；默认走 Provider 的三态探针。
+    public init(
+        provider: MinimuxerLoopbackProvider,
+        configuration: Configuration,
+        probe: (@Sendable (LoopbackEndpoint) async -> LoopbackProbeResult)? = nil
+    ) {
         self.provider = provider
         self.configuration = configuration
+        self.probe = probe ?? { _ in
+            await provider.probeLoopback(timeout: 1.0)
+        }
     }
 
     // MARK: - HealthCheckService
@@ -148,27 +160,27 @@ public final class MinimuxerHealthCheckService: HealthCheckService, @unchecked S
         )
     }
 
-    /// ping：回环端点 TCP 探针（reachable 或 refused 都算通）。
+    /// ping：回环端点 TCP 三态探针，只有真连上算通；被拒绝如实报
+    /// 守护进程未监听，与不可达区分。
     private func checkPing() async -> HealthCheckItemResult {
         let endpoint = provider.loopbackEndpoint
-        let result = await NetworkUtils.probeTCPWithNWConnection(
-            ip: endpoint.host,
-            port: UInt16(endpoint.port),
-            timeoutMs: 1000
-        )
-        let passing: Bool
+        let result = await probe(endpoint)
+        let detailKey: String
         switch result {
-        case .reachable, .refused:
-            passing = true
+        case .reachable:
+            detailKey = "health.ping.reachable"
+        case .refused:
+            detailKey = "health.ping.refused"
         case .unreachable:
-            passing = false
+            detailKey = "health.ping.unreachable"
         }
         return HealthCheckItemResult(
             item: .ping,
-            isPassing: passing,
-            detail: passing
-                ? "回环端点 \(endpoint.host):\(endpoint.port) 可达"
-                : "回环端点 \(endpoint.host):\(endpoint.port) 不可达"
+            isPassing: result.isReady,
+            detail: String(
+                format: NSLocalizedString(detailKey, comment: ""),
+                endpoint.host, endpoint.port
+            )
         )
     }
 
