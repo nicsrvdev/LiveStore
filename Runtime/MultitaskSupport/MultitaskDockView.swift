@@ -2622,13 +2622,18 @@ final class LCHiddenDockHandleView: UIView, UIGestureRecognizerDelegate {
     /// all. The frosted blur below is only the pre-glass
     /// fallback.
     private func applyMaterial() {
+        // `UIGlassEffect` only exists in the iOS 26 SDK (Swift 6.2+ /
+        // Xcode 26+); CI's Xcode 16.4 cannot name it even behind
+        // #available, so compile it only where the SDK has it.
+        #if compiler(>=6.2)
         if #available(iOS 26.0, *), useLiquidGlass {
             blurView.effect = UIGlassEffect(style: .regular)
             tintView.backgroundColor = .clear
-        } else {
-            blurView.effect = UIBlurEffect(style: .systemUltraThinMaterialLight)
-            tintView.backgroundColor = UIColor.white.withAlphaComponent(0.35)
+            return
         }
+        #endif
+        blurView.effect = UIBlurEffect(style: .systemUltraThinMaterialLight)
+        tintView.backgroundColor = UIColor.white.withAlphaComponent(0.35)
     }
     /// The handle's outline: ONE closed path of fixed
     /// structure (M C C L C C Z, cubics only, so any two

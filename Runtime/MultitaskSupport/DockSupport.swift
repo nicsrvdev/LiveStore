@@ -55,11 +55,21 @@ extension View {
         enabled: Bool = true,
         @ViewBuilder fallback: (Self) -> Fallback
     ) -> some View {
+        // `glassEffect` only exists in the iOS 26 SDK (Swift 6.2+ /
+        // Xcode 26+); CI builds with Xcode 16.4 (iOS 18.5 SDK), where
+        // the symbol is unknown even behind #available. Compile the
+        // glass branch only where the SDK has it; older toolchains
+        // always take the fallback (the runtime probe
+        // `LiveStoreLiquidGlass.isEnabled` is false there anyway).
+        #if compiler(>=6.2)
         if #available(iOS 26.0, *), enabled {
             AnyView(glassEffect(.regular.interactive(interactive), in: shape))
         } else {
             AnyView(fallback(self))
         }
+        #else
+        AnyView(fallback(self))
+        #endif
     }
 }
 

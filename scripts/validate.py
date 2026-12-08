@@ -799,6 +799,19 @@ for _p in files:
 check("测试构造 RuntimeServiceImpl 注入 classicRelauncher",
       not _relauncher_hits, str(_relauncher_hits[:3]))
 
+# 防重犯（CI 48031093238）：iOS 26 SDK 才有的符号（glassEffect /
+# UIGlassEffect）在 CI 的 Xcode 16.4（iOS 18.5 SDK）里根本不存在，
+# #available 挡不住编译期 unknown symbol。引用它们的文件必须带
+# #if compiler(>=6.2) 编译期守卫（Swift 6.2 = Xcode 26 / iOS 26 SDK）。
+_glass_hits = []
+for _p in files:
+    _t = _strip_comments_and_strings(_p.read_text())
+    if re.search(r"\bglassEffect\b|\bUIGlassEffect\b", _t) and \
+            "#if compiler(>=6.2)" not in _t:
+        _glass_hits.append(str(_p.relative_to(ROOT)))
+check("iOS 26 符号带 compiler(>=6.2) 守卫", not _glass_hits,
+      str(_glass_hits[:3]))
+
 # ---------------------------------------------------------------- 总结
 print(f"\n{len(PASS)} 通过，{len(FAIL)} 失败"
       + (f"，{len(SKIP)} 跳过" if SKIP else ""))
