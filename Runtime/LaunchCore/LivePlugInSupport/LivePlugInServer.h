@@ -11,7 +11,7 @@ typedef NS_ENUM(int64_t, LCLivePlugInCommand) {
 static const NSTimeInterval LCLivePlugInLaunchTimeout = 30;
 
 static inline NSString *LCLivePlugInServiceName(NSString *appGroup, pid_t hostPID) {
-    return [NSString stringWithFormat:@"%@.LiveContainer.LivePlugIn-%d", appGroup, hostPID];
+    return [NSString stringWithFormat:@"%@.LiveStore.LivePlugIn-%d", appGroup, hostPID];
 }
 
 @interface LCLivePlugIn : NSObject

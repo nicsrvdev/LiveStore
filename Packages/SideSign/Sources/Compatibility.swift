@@ -42,9 +42,9 @@ public typealias ALTServerError             = ServerError
 public typealias ALTCertificateError        = CertificateError
 public typealias CertificatesManager        = CertificateParser
 
-public let AltSignErrorDomain               = "com.altstore.AltSign"
-public let ALTAppleAPIErrorDomain           = "com.altstore.AltSign.AppleAPI"
-public let ALTUnderlyingAppleAPIErrorDomain = "com.altstore.AltSign.UnderlyingAppleAPI"
+public let AltSignErrorDomain               = "com.livestore.SideSign"
+public let ALTAppleAPIErrorDomain           = "com.livestore.SideSign.AppleAPI"
+public let ALTUnderlyingAppleAPIErrorDomain = "com.livestore.SideSign.UnderlyingAppleAPI"
 public let ALTAppNameErrorKey               = "ALTAppName"
 
 public extension DeviceType {
