@@ -23,10 +23,13 @@ public final class MinimuxerLoopbackProviderManager: LoopbackProviderManager, @u
     private let logger = UnifiedLogger.shared
 
     private let lock = NSLock()
-    private var _descriptors: [LoopbackProviderDescriptor] = []
+    private var _descriptors: [LoopbackProviderDescriptor]
     private var _currentIdentifier: String?
 
     /// 创建一个回环 Provider 管理器。
+    ///
+    /// 构造时即注册回环描述符并生效（管理器只持有这一个 Provider 实例；
+    /// `registerProvider` 留给以后接入更多回环工具时用）。
     ///
     /// - Parameters:
     ///   - provider: 唯一回环 Provider 实例。
@@ -34,6 +37,17 @@ public final class MinimuxerLoopbackProviderManager: LoopbackProviderManager, @u
     public init(provider: MinimuxerLoopbackProvider, taskManager: any TaskManager) {
         self.provider = provider
         self.taskManager = taskManager
+        self._descriptors = [
+            LoopbackProviderDescriptor(
+                identifier: provider.identifier,
+                displayName: "回环",
+                configurationSchema: [
+                    "remoteServerIp": LoopbackEndpoint.default.host,
+                    "tunnelOverridePeerIp": "",
+                ]
+            )
+        ]
+        self._currentIdentifier = provider.identifier
     }
 
     /// 当前生效的回环 Provider；未注册时为 nil。
@@ -49,8 +63,8 @@ public final class MinimuxerLoopbackProviderManager: LoopbackProviderManager, @u
     /// 注册一个回环 Provider 描述符。
     ///
     /// 只接受标识为 "loopback" 的描述符（管理器只持有这一个 Provider 实例，
-    /// 无法提供其它标识的 Provider）；重复注册同一标识抛错。
-    /// 首次注册即成为当前 Provider。
+    /// 无法提供其它标识的 Provider）；回环描述符在构造时已注册，
+    /// 再次注册同一标识抛错。
     public func registerProvider(_ descriptor: LoopbackProviderDescriptor) async throws {
         guard descriptor.identifier == provider.identifier else {
             throw AppError.validation(

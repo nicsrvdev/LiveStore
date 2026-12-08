@@ -72,15 +72,32 @@ public final class DependencyContainer: ObservableObject {
     /// 运行时管理 Store（快照 + 动作委托 + 启动入口分支）。
     public let runtimeManagerStore: any RuntimeManagerStore
 
+    /// 回环 Provider（minimuxer 适配，Phase 4）。
+    public let loopbackProvider: MinimuxerLoopbackProvider
+
+    /// 回环 Provider 管理器（单回环 Provider，Phase 4）。
+    public let loopbackProviderManager: any LoopbackProviderManager
+
+    /// 健康检查服务（四核 verdict，Phase 4）。
+    public let healthCheckService: any HealthCheckService
+
+    /// 网络中心 Store（快照 + 动作委托，Phase 4）。
+    public let networkCenterStore: any NetworkCenterStore
+
+    /// 回环配置页 ViewModel（最小可用配置入口，Phase 4）。
+    public let loopbackConfigViewModel: LoopbackConfigViewModel
+
     /// 默认组装：Phase 2 的真实实现。
     ///
     /// 尚未接线的部分（诚实说明，不填占位）：
     /// - `RefreshService` 尚无实现（Phase 5 范围）：自动化与各视图的刷新
     ///   依赖为 nil，对应动作明确抛“服务尚未接线”，不做假刷新；
-    /// - 设备网络 Provider 尚无 Phase 2 实现（Phase 4 接线）：安装服务的
-    ///   设备步为 nil 时明确报错（Phase 2 决策 2），不静默成功；
     /// - 门户会话提供方为 nil：生成 / 吊销证书等门户操作在未登录时以
     ///   “未登录 Apple 开发者账号”失败，不伪造会话。
+    /// 已接线（Phase 4）：回环 Provider / 健康检查 / 网络中心 Store /
+    /// 回环配置 ViewModel；安装服务与自动化服务的设备步走真实 Provider。
+    /// 配对文件存储尚未接入：minimuxer core 启动（需配对文件）留待配对
+    /// 流程，`connect()` 只绑定配置 + 启动网络观察。
     public static func makeDefault() -> DependencyContainer {
         let logger = UnifiedLogger.shared
         let eventBus = EventBus()
@@ -105,6 +122,21 @@ public final class DependencyContainer: ObservableObject {
             databaseStack = nil
         }
         let migrationRunner = databaseStack.map { MigrationRunner(stack: $0) }
+
+        // 网络图（Phase 4，D-17）：回环 Provider → 健康检查 → 管理器 →
+        // 网络中心 Store → 回环配置 ViewModel。端点一律从 Configuration 读。
+        let loopbackProvider = MinimuxerLoopbackProvider(configuration: configuration)
+        let healthCheckService = MinimuxerHealthCheckService(
+            provider: loopbackProvider,
+            configuration: configuration
+        )
+        let loopbackProviderManager: any LoopbackProviderManager =
+            MinimuxerLoopbackProviderManager(provider: loopbackProvider, taskManager: taskManager)
+        let networkCenterStore: any NetworkCenterStore = NetworkCenterStoreImpl(
+            provider: loopbackProvider,
+            healthService: healthCheckService
+        )
+        let loopbackConfigViewModel = LoopbackConfigViewModel(store: networkCenterStore)
 
         // 签名 / 安装服务图。证书只走宿主 Keychain（Phase 2 决策 6）：
         // `KeychainCertificateStore` 默认不设访问组，条目落入宿主专属组。
@@ -134,7 +166,7 @@ public final class DependencyContainer: ObservableObject {
                 certificateService: certificateService,
                 database: stack,
                 taskManager: taskManager,
-                networkProvider: nil
+                networkProvider: loopbackProvider
             )
         }
 
@@ -169,12 +201,12 @@ public final class DependencyContainer: ObservableObject {
             appState: appState
         )
 
-        // 自动化：真实分发；刷新服务与网络 Provider 尚无实现，传 nil。
+        // 自动化：真实分发；刷新服务尚无实现（Phase 5），传 nil。
         let automation = LiveStoreAutomationService(
             refreshService: nil,
             installationService: installationService,
             certificateService: certificateService,
-            networkProvider: nil,
+            networkProvider: loopbackProvider,
             database: databaseStack,
             appState: appState,
             logger: logger
@@ -210,7 +242,12 @@ public final class DependencyContainer: ObservableObject {
             downloadStore: downloadStore,
             downloadHelper: downloadHelper,
             keepAlive: keepAlive,
-            runtimeManagerStore: runtimeManagerStore
+            runtimeManagerStore: runtimeManagerStore,
+            loopbackProvider: loopbackProvider,
+            loopbackProviderManager: loopbackProviderManager,
+            healthCheckService: healthCheckService,
+            networkCenterStore: networkCenterStore,
+            loopbackConfigViewModel: loopbackConfigViewModel
         )
     }
 
@@ -236,7 +273,12 @@ public final class DependencyContainer: ObservableObject {
         downloadStore: LCDownloadStore,
         downloadHelper: DownloadHelper,
         keepAlive: CZFHostKeepAlive,
-        runtimeManagerStore: any RuntimeManagerStore
+        runtimeManagerStore: any RuntimeManagerStore,
+        loopbackProvider: MinimuxerLoopbackProvider,
+        loopbackProviderManager: any LoopbackProviderManager,
+        healthCheckService: any HealthCheckService,
+        networkCenterStore: any NetworkCenterStore,
+        loopbackConfigViewModel: LoopbackConfigViewModel
     ) {
         self.appState = appState
         self.eventBus = eventBus
@@ -260,6 +302,11 @@ public final class DependencyContainer: ObservableObject {
         self.downloadHelper = downloadHelper
         self.keepAlive = keepAlive
         self.runtimeManagerStore = runtimeManagerStore
+        self.loopbackProvider = loopbackProvider
+        self.loopbackProviderManager = loopbackProviderManager
+        self.healthCheckService = healthCheckService
+        self.networkCenterStore = networkCenterStore
+        self.loopbackConfigViewModel = loopbackConfigViewModel
     }
 }
 

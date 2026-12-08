@@ -199,13 +199,13 @@ final class LoopbackProviderManagerTests: XCTestCase {
         UserDefaults(suiteName: suiteName)?.removePersistentDomain(forName: suiteName)
     }
 
-    func testRegisterLoopbackBecomesCurrent() async throws {
+    /// 管理器构造时即注册回环描述符并生效（DI 容器的同步组装不需要
+    /// 再调一次异步注册）。
+    func testManagerIsBornWithLoopbackRegistered() async throws {
         let (manager, provider, _, suiteName) = makeManager()
         defer { cleanup(suiteName) }
-        XCTAssertNil(manager.currentProvider)
-        try await manager.registerProvider(
-            LoopbackProviderDescriptor(identifier: "loopback", displayName: "回环"))
         XCTAssertEqual(manager.availableProviders.count, 1)
+        XCTAssertEqual(manager.availableProviders.first?.identifier, "loopback")
         let current = manager.currentProvider
         XCTAssertNotNil(current)
         XCTAssertEqual(current?.identifier, provider.identifier)
@@ -215,7 +215,6 @@ final class LoopbackProviderManagerTests: XCTestCase {
         let (manager, _, _, suiteName) = makeManager()
         defer { cleanup(suiteName) }
         let descriptor = LoopbackProviderDescriptor(identifier: "loopback", displayName: "回环")
-        try await manager.registerProvider(descriptor)
         do {
             try await manager.registerProvider(descriptor)
             XCTFail("重复注册应抛错")
@@ -235,14 +234,13 @@ final class LoopbackProviderManagerTests: XCTestCase {
         } catch {
             XCTAssertTrue(error is AppError)
         }
-        XCTAssertNil(manager.currentProvider)
+        // 非法注册不影响已生效的回环 Provider。
+        XCTAssertEqual(manager.currentProvider?.identifier, "loopback")
     }
 
     func testSwitchToLoopbackIsNoopSuccess() async throws {
         let (manager, _, _, suiteName) = makeManager()
         defer { cleanup(suiteName) }
-        try await manager.registerProvider(
-            LoopbackProviderDescriptor(identifier: "loopback", displayName: "回环"))
         try await manager.switchProvider(to: "loopback")
         XCTAssertNotNil(manager.currentProvider)
     }
@@ -250,8 +248,6 @@ final class LoopbackProviderManagerTests: XCTestCase {
     func testSwitchToUnknownThrowsAndKeepsCurrent() async throws {
         let (manager, _, _, suiteName) = makeManager()
         defer { cleanup(suiteName) }
-        try await manager.registerProvider(
-            LoopbackProviderDescriptor(identifier: "loopback", displayName: "回环"))
         do {
             try await manager.switchProvider(to: "unknown-tool")
             XCTFail("切到未知标识应抛错")
