@@ -51,9 +51,9 @@ Core 不引用任何 Features / Services / Network / Runtime / Signing / Automat
 
 - Bundle ID 保持 `com.livestore.app`（D-04）；App Group `group.com.nicsrvdev.livestore`。
 - 回环走通用接口，不硬编码 Loon（D-01）；网络不做 Native 模式（D-02）。
-- 数据库用 Core Data（SS 已用，迁移成本最低），新库 `Database/LiveStore.sqlite`，
-  位于 App Group 内，与 base 的 `Database/SideStore.sqlite` 同目录。
+- 数据库用 Core Data（SS 已用，模型复用），新库 `Database/LiveStore.sqlite`，
+  位于 App Group 内，与 base 的 `Database/SideStore.sqlite` 同目录、不同文件。
 - 证书明文（`LCCertificateData` / `LCCertificatePassword`）不得进入新架构：
-  迁移时一次性转入宿主专属 Keychain 并删除明文副本（S2）。
+  证书由用户重新导入，只存宿主专属 Keychain（S2）。
 
 详见 `docs/ARCHITECTURE.md`。
