@@ -2,8 +2,9 @@
 
 统一应用重构（Phase 1：工程骨架）。
 
-单 App、单 Bundle ID（`com.livestore.app`），最低 iOS 17.5。旧数据原地迁移
-（情形 A，见 `docs/ARCHITECTURE.md` 与 Phase 0 的 `DATA_MIGRATION_PLAN.md`）。
+单 App、单 Bundle ID（`com.livestore.app`），最低 iOS 17.5。全新安装
+（D-12）：不迁移旧 SideStore / LiveContainer 数据，用户在新 App 里
+重新登录、重新配置。
 
 ## 打开方式
 
