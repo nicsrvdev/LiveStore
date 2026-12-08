@@ -1,0 +1,422 @@
+// Phase7Wave2Tests.swift — LiveStore Phase 7 Wave 2 测试
+//
+// 覆盖：步进卡阶段映射（下载 4 / Wi-Fi·直连 4 / 跳转 6）、
+// 健康 verdict 映射与 AppState 同源写入、历史批次分组与刷新头
+// 格式化、设置折叠持久化、版本派生、证书横幅状态、单行内联
+// 判定、步进卡生命周期（finish 清卡 / 新卡不被旧计时清掉）、
+// 刷新管线阶段发射。设备/门户步骤用注入替身测编排；
+// 生产路径接真实服务（替身不冒充功能完成）。
+
+import Foundation
+import XCTest
+
+@testable import LiveStore
+
+// MARK: - 替身
+
+private final class FakeHealthService: HealthCheckService, @unchecked Sendable {
+    var verdict: HealthBannerVerdict = .green
+    var error: Error?
+
+    func runHealthCheck() async throws -> HealthCheckResult {
+        if let error { throw error }
+        return HealthCheckResult(verdict: verdict, items: [], checkedAt: Date())
+    }
+
+    func checkItem(_ item: HealthCheckItem) async throws -> HealthCheckItemResult {
+        HealthCheckItemResult(item: item, isPassing: true)
+    }
+
+    func evaluateOverallHealth(items: [HealthCheckItemResult]) -> HealthBannerVerdict {
+        verdict
+    }
+}
+
+private final class StageRecorder: @unchecked Sendable {
+    private let lock = NSLock()
+    private(set) var stages: [String] = []
+
+    func record(_ stage: String) {
+        lock.withLock { stages.append(stage) }
+    }
+}
+
+private final class FakeAdapter: SideSignServiceProvider, @unchecked Sendable {
+    func signAppBundle(appURL: URL, certificateIdentifier: String, entitlements: Data?) async throws {}
+    func signFiles(fileURLs: [URL], certificateIdentifier: String) async throws {}
+    func validateCertificate(certificateIdentifier: String) async throws -> Bool { true }
+    func parseCertificate(p12Data: Data, password: String?) async throws -> CertificateStatus {
+        CertificateStatus(isValid: true, serialNumber: "1", teamIdentifier: nil,
+                          expiryDate: nil, daysRemaining: nil, reason: nil)
+    }
+    func fetchProvisioningProfiles(bundleIdentifiers: [String]) async throws -> [FetchedProvisioningProfile] {
+        bundleIdentifiers.map {
+            FetchedProvisioningProfile(
+                bundleIdentifier: $0, data: Data($0.utf8),
+                expirationDate: Date().addingTimeInterval(7 * 24 * 3600)
+            )
+        }
+    }
+}
+
+private final class FakeCertificateService: CertificateService, @unchecked Sendable {
+    func listCertificates() async throws -> [CertificateRecord] {
+        [CertificateRecord(id: "cert-1", isActive: true)]
+    }
+    func listSignableCertificates() async throws -> [CertificateRecord] { try await listCertificates() }
+    func certificateStatus(certificateID: String) async throws -> CertificateStatus {
+        CertificateStatus(isValid: true, serialNumber: certificateID, teamIdentifier: nil,
+                          expiryDate: Date().addingTimeInterval(7 * 24 * 3600),
+                          daysRemaining: 7, reason: nil)
+    }
+    func nextCertificateExpiry() async throws -> Date? { nil }
+    func generateCertificate() async throws -> CertificateRecord { throw AppError.signing(reason: "n/a") }
+    func importCertificate(from fileURL: URL, password: String?) async throws -> CertificateRecord {
+        throw AppError.signing(reason: "n/a")
+    }
+    func exportCertificate(certificateID: String) async throws -> URL { throw AppError.signing(reason: "n/a") }
+    func deleteCertificate(certificateID: String) async throws {}
+    func setActiveCertificate(certificateID: String) async throws {}
+    func revokeCertificate(certificateID: String) async throws {}
+}
+
+private final class FakeLoopbackProvider: LoopbackProvider, @unchecked Sendable {
+    let identifier = "fake"
+    var loopbackEndpoint = LoopbackEndpoint.default
+    var overridePeerIP: String?
+    var excludedPeerIPs: [String] = []
+
+    func connect() async throws {}
+    func disconnect() async throws {}
+    func healthCheck() async -> NetworkStatus { .connected }
+    func execute(request: DeviceRequest) async throws -> DeviceResponse {
+        DeviceResponse(isSuccess: true)
+    }
+    func isLoopbackReady(timeout: TimeInterval) async -> Bool { true }
+    func updateEndpoint(_ endpoint: LoopbackEndpoint) async throws { loopbackEndpoint = endpoint }
+}
+
+private final class FakeToggler: CellularDataToggling, @unchecked Sendable {
+    var env = RefreshEnvironment(isWiFiSatisfied: true)
+    var hasActiveWorkflowSession: Bool { env.hasActiveWorkflowSession }
+    func environment() async -> RefreshEnvironment { env }
+    func turnOffDataIfNeeded(mode: RefreshMode) async -> Bool { mode.requiresDataToggle }
+    func turnOnDataIfNeeded() async {}
+    func restoreDataIfLeftOff() async {}
+}
+
+// MARK: - 测试
+
+final class Phase7Wave2Tests: XCTestCase {
+
+    // MARK: 步进卡阶段映射
+
+    func testStepProgressDownloadStages() {
+        var card = StepProgressState(kind: .download)
+        XCTAssertEqual(card.kind.steps.map(\.id), ["prepare", "download", "sign", "install"])
+        card.advance(stage: "preparing")
+        XCTAssertEqual(card.currentIndex, 0)
+        card.advance(stage: "downloading")
+        XCTAssertEqual(card.currentIndex, 1)
+        card.advance(stage: "signing")
+        XCTAssertEqual(card.currentIndex, 2)
+        card.advance(stage: "installing")
+        XCTAssertEqual(card.currentIndex, 3)
+        XCTAssertFalse(card.isFinished)
+        card.complete()
+        XCTAssertTrue(card.isFinished)
+    }
+
+    func testStepProgressDirectRefreshStages() {
+        var card = StepProgressState(kind: .refreshDirect)
+        XCTAssertEqual(
+            card.kind.steps.map(\.id),
+            ["prepare", "fetchProfiles", "injectProfiles", "finish"]
+        )
+        card.advance(stage: "fetchingProfiles")
+        XCTAssertEqual(card.currentIndex, 1)
+        // 直连不开关数据：toggling 阶段映射到注入/完成，不出现开关步。
+        card.advance(stage: "togglingDataOff")
+        XCTAssertEqual(card.currentIndex, 2)
+        card.advance(stage: "togglingDataOn")
+        XCTAssertEqual(card.currentIndex, 3)
+        card.advance(stage: "finishing")
+        XCTAssertEqual(card.currentIndex, 3)
+    }
+
+    func testStepProgressJumpsRefreshStages() {
+        var card = StepProgressState(kind: .refreshJumps)
+        XCTAssertEqual(
+            card.kind.steps.map(\.id),
+            ["prepare", "fetchProfiles", "toggleOff", "injectProfiles", "toggleOn", "finish"]
+        )
+        card.advance(stage: "fetchingProfiles")
+        XCTAssertEqual(card.currentIndex, 1)
+        card.advance(stage: "togglingDataOff")
+        XCTAssertEqual(card.currentIndex, 2)
+        card.advance(stage: "injectingProfiles")
+        XCTAssertEqual(card.currentIndex, 3)
+        card.advance(stage: "togglingDataOn")
+        XCTAssertEqual(card.currentIndex, 4)
+        card.advance(stage: "finishing")
+        XCTAssertEqual(card.currentIndex, 5)
+    }
+
+    func testStepProgressNeverRegressesAndIgnoresUnknownStage() {
+        var card = StepProgressState(kind: .refreshWiFi)
+        card.advance(stage: "injectingProfiles")
+        XCTAssertEqual(card.currentIndex, 2)
+        card.advance(stage: "preparing")
+        XCTAssertEqual(card.currentIndex, 2)
+        card.advance(stage: "no-such-stage")
+        XCTAssertEqual(card.currentIndex, 2)
+        card.fail()
+        XCTAssertTrue(card.isFailed)
+        XCTAssertEqual(card.currentIndex, 2)
+    }
+
+    func testStepProgressKindFromMode() {
+        XCTAssertEqual(StepProgressKind(mode: .directWiFi), .refreshWiFi)
+        XCTAssertEqual(StepProgressKind(mode: .directSilent), .refreshDirect)
+        XCTAssertEqual(StepProgressKind(mode: .directOverride), .refreshDirect)
+        XCTAssertEqual(StepProgressKind(mode: .direct), .refreshDirect)
+        XCTAssertEqual(StepProgressKind(mode: .workflowToggle), .refreshJumps)
+        XCTAssertEqual(StepProgressKind(mode: .shortcutJumps), .refreshJumps)
+    }
+
+    // MARK: 健康 verdict 映射与同源写入
+
+    func testHealthVerdictMapping() {
+        XCTAssertEqual(HealthVerdict(bannerVerdict: .green), .healthy)
+        XCTAssertEqual(HealthVerdict(bannerVerdict: .orange), .degraded)
+        XCTAssertEqual(HealthVerdict(bannerVerdict: .red), .unhealthy)
+        XCTAssertEqual(HealthVerdict(bannerVerdict: .grey), .unknown)
+    }
+
+    @MainActor
+    func testHealthCheckWritesAppStateVerdict() async {
+        let health = FakeHealthService()
+        let store = RefreshCenterStoreImpl(
+            refreshService: nil, healthService: health, database: nil
+        )
+        let appState = AppState()
+        let viewModel = RefreshCenterViewModel(store: store, appState: appState)
+        // 首次未检查：灰色，不假绿。
+        XCTAssertEqual(appState.healthVerdict, .unknown)
+        XCTAssertNil(viewModel.healthResult)
+
+        health.verdict = .green
+        await viewModel.runHealthCheck()
+        XCTAssertEqual(appState.healthVerdict, .healthy)
+        XCTAssertEqual(viewModel.healthResult?.verdict, .green)
+
+        health.verdict = .red
+        await viewModel.runHealthCheck()
+        XCTAssertEqual(appState.healthVerdict, .unhealthy)
+
+        // 检查抛错：保留上次结论并发布错误，不伪装成未检查。
+        health.error = AppError.network(reason: "probe failed")
+        await viewModel.runHealthCheck()
+        XCTAssertEqual(appState.healthVerdict, .unhealthy)
+        XCTAssertNotNil(viewModel.healthErrorMessage)
+    }
+
+    // MARK: 历史批次分组与刷新头
+
+    private func entry(
+        _ bundleID: String,
+        minutesAgo: Double,
+        succeeded: Bool = true,
+        method: String? = RefreshMethod.inAppManual.rawValue,
+        error: String? = nil
+    ) -> RefreshHistoryEntry {
+        RefreshHistoryEntry(
+            id: UUID().uuidString,
+            bundleIdentifier: bundleID,
+            date: Date().addingTimeInterval(-minutesAgo * 60),
+            succeeded: succeeded,
+            errorMessage: error,
+            method: method
+        )
+    }
+
+    func testHistoryBatchGrouping() {
+        // 同一分钟同方式归一批；不同分钟或不同方式拆批。
+        let base = Date()
+        func at(_ seconds: TimeInterval, _ id: String, method: String? = "inAppManual",
+                succeeded: Bool = true) -> RefreshHistoryEntry {
+            RefreshHistoryEntry(
+                id: id, bundleIdentifier: id,
+                date: base.addingTimeInterval(seconds),
+                succeeded: succeeded, errorMessage: nil, method: method
+            )
+        }
+        let entries = [
+            at(0, "com.example.c"),
+            at(-10, "com.example.b", succeeded: false),
+            at(-20, "com.example.a"),
+            at(-3600, "com.example.old"),
+            at(-3700, "com.example.bg", method: "background"),
+        ]
+        let batches = RefreshHistoryBatch.group(entries)
+        XCTAssertEqual(batches.count, 3)
+        XCTAssertEqual(batches[0].appCount, 3)
+        XCTAssertEqual(batches[0].successCount, 2)
+        XCTAssertEqual(batches[0].failureCount, 1)
+        XCTAssertFalse(batches[0].isSuccess)
+        XCTAssertEqual(batches[1].appCount, 1)
+        XCTAssertEqual(batches[2].method, "background")
+        XCTAssertTrue(RefreshHistoryBatch.group([]).isEmpty)
+    }
+
+    func testHistoryHeaderFormatting() {
+        let none = RefreshHistoryText.header(entry: nil)
+        XCTAssertEqual(none.status, .unknown)
+        XCTAssertFalse(none.title.isEmpty)
+
+        let success = RefreshHistoryText.header(entry: entry("com.example.a", minutesAgo: 5))
+        XCTAssertEqual(success.status, .success)
+        XCTAssertTrue(success.title.contains(RefreshHistoryText.methodLabel(rawValue: "inAppManual")))
+        XCTAssertTrue(success.subtitle.contains("com.example.a"))
+
+        let failure = RefreshHistoryText.header(
+            entry: entry("com.example.b", minutesAgo: 5, succeeded: false,
+                         method: "silentCellular", error: "boom")
+        )
+        XCTAssertEqual(failure.status, .failure)
+        XCTAssertTrue(failure.subtitle.contains("boom"))
+
+        XCTAssertEqual(
+            RefreshHistoryText.methodLabel(rawValue: "no-such-method"),
+            RefreshHistoryText.methodLabel(rawValue: nil)
+        )
+    }
+
+    // MARK: 设置折叠持久化 / 单行内联判定
+
+    func testSettingsExpansionPersistence() throws {
+        let suite = "Phase7Wave2Tests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        // 无记录默认展开。
+        XCTAssertTrue(SettingsExpansionStore.isExpanded(
+            key: SettingsExpansionStore.containerKey, defaults: defaults))
+        SettingsExpansionStore.setExpanded(
+            false, key: SettingsExpansionStore.containerKey, defaults: defaults)
+        XCTAssertFalse(SettingsExpansionStore.isExpanded(
+            key: SettingsExpansionStore.containerKey, defaults: defaults))
+        // 两大类互不影响。
+        XCTAssertTrue(SettingsExpansionStore.isExpanded(
+            key: SettingsExpansionStore.signingKey, defaults: defaults))
+        SettingsExpansionStore.setExpanded(
+            true, key: SettingsExpansionStore.containerKey, defaults: defaults)
+        XCTAssertTrue(SettingsExpansionStore.isExpanded(
+            key: SettingsExpansionStore.containerKey, defaults: defaults))
+    }
+
+    func testSingleRowInlineJudgement() {
+        // 15 分类行数表完整；当前无单行子分类（核实结果）。
+        XCTAssertEqual(CategoryDetailKind.allCases.count, 15)
+        for kind in CategoryDetailKind.allCases {
+            XCTAssertGreaterThan(kind.settingRowCount, 1, "\(kind) 行数应 > 1")
+            XCTAssertFalse(kind.isSingleRowInline, "\(kind) 当前不应内联")
+        }
+        XCTAssertEqual(CategoryDetailKind.silent.settingRowCount, 2)
+        XCTAssertEqual(CategoryDetailKind.multi.settingRowCount, 16)
+    }
+
+    // MARK: 版本派生 / 证书横幅
+
+    func testAppVersionTextDerivation() {
+        XCTAssertEqual(AppVersionText.make(shortVersion: "1.0", build: "53"), "Version 1.0 (53)")
+        XCTAssertEqual(AppVersionText.make(shortVersion: "1.0", build: nil), "Version 1.0")
+        XCTAssertEqual(AppVersionText.make(shortVersion: nil, build: "53"), "Version (53)")
+        XCTAssertEqual(AppVersionText.make(shortVersion: "", build: " "), "Version —")
+        XCTAssertEqual(AppVersionText.make(shortVersion: nil, build: nil), "Version —")
+    }
+
+    func testCertBannerState() {
+        let now = Date()
+        XCTAssertEqual(CertBannerState.make(expiryDate: nil, now: now), .hidden)
+        XCTAssertEqual(
+            CertBannerState.make(expiryDate: now.addingTimeInterval(-60), now: now),
+            .expired
+        )
+        // 今天内到期：至少显示 1 天，不误报已过期。
+        XCTAssertEqual(
+            CertBannerState.make(expiryDate: now.addingTimeInterval(3600), now: now),
+            .warning(daysRemaining: 1)
+        )
+        XCTAssertEqual(
+            CertBannerState.make(expiryDate: now.addingTimeInterval(3 * 24 * 3600 + 60), now: now),
+            .warning(daysRemaining: 3)
+        )
+    }
+
+    // MARK: 步进卡生命周期
+
+    @MainActor
+    func testStepCardLifecycleClearsAfterFinish() async {
+        let store = RefreshCenterStoreImpl(
+            refreshService: nil, healthService: FakeHealthService(), database: nil
+        )
+        store.cardClearDelaySeconds = 0.05
+        XCTAssertNil(store.stepCard)
+        store.beginDownloadCard()
+        XCTAssertEqual(store.stepCard?.kind, .download)
+        store.advanceStepCard(stage: "downloading")
+        XCTAssertEqual(store.stepCard?.currentIndex, 1)
+        store.finishDownloadCard(success: true)
+        XCTAssertEqual(store.stepCard?.isFinished, true)
+        try? await Task.sleep(nanoseconds: 200_000_000)
+        XCTAssertNil(store.stepCard)
+    }
+
+    @MainActor
+    func testStepCardNewTaskNotClearedByOldTimer() async {
+        let store = RefreshCenterStoreImpl(
+            refreshService: nil, healthService: FakeHealthService(), database: nil
+        )
+        store.cardClearDelaySeconds = 0.05
+        store.beginDownloadCard()
+        store.finishDownloadCard(success: false)
+        XCTAssertEqual(store.stepCard?.isFailed, true)
+        // 旧卡清除计时未到时新任务建卡：旧计时不得清掉新卡。
+        store.beginDownloadCard()
+        try? await Task.sleep(nanoseconds: 200_000_000)
+        XCTAssertNotNil(store.stepCard)
+        XCTAssertEqual(store.stepCard?.isFailed, false)
+    }
+
+    // MARK: 刷新管线阶段发射
+
+    func testRefreshPipelineEmitsStages() async throws {
+        let database = try DatabaseStack(inMemory: true)
+        try await database.recordInstallation(InstallationRecord(
+            taskIdentifier: UUID().uuidString,
+            bundleIdentifier: "com.example.a",
+            target: .sideloaded,
+            installedAt: Date().addingTimeInterval(-3600),
+            certificateExpiryDate: Date().addingTimeInterval(24 * 3600)
+        ))
+        let service = RefreshServiceImpl(
+            database: database,
+            adapter: FakeAdapter(),
+            certificateService: FakeCertificateService(),
+            loopbackProvider: FakeLoopbackProvider(),
+            toggler: FakeToggler(),
+            taskManager: InMemoryTaskManager(),
+            guestBundleRoots: [],
+            tweakRoots: []
+        )
+        let recorder = StageRecorder()
+        await service.setStageHandler { stage in recorder.record(stage) }
+        let summary = try await service.refreshAll()
+        XCTAssertEqual(summary.failureCount, 0)
+        XCTAssertEqual(
+            recorder.stages,
+            ["preparing", "fetchingProfiles", "togglingDataOff",
+             "injectingProfiles", "togglingDataOn", "finishing"]
+        )
+    }
+}

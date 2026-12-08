@@ -78,12 +78,12 @@ public final class RefreshCenterViewModel: ObservableObject {
     @Published public private(set) var isCheckingHealth = false
     /// 健康检查失败原因（检查本身抛错时）；成功后清掉。
     @Published public private(set) var healthErrorMessage: String?
-    /// 刷新历史列表（新到旧）。
-    @Published public private(set) var history: [RefreshHistoryEntry] = []
+    /// 刷新历史列表（新到旧；直读 Store，变更经 objectWillChange 转发）。
+    public var history: [RefreshHistoryEntry] { store.history }
     /// 最近一次刷新尝试（My Apps 刷新头）。
-    @Published public private(set) var historyHeader: RefreshHistoryEntry?
+    public var historyHeader: RefreshHistoryEntry? { store.historyHeader }
     /// 当前任务步进卡；nil = 空闲隐藏。
-    @Published public private(set) var stepCard: StepProgressState?
+    public var stepCard: StepProgressState? { store.stepCard }
 
     /// 刷新服务是否已接线（按钮门控）。
     public var canRefresh: Bool { store.canRefresh }
@@ -96,17 +96,12 @@ public final class RefreshCenterViewModel: ObservableObject {
         self.store = store
         self.appState = appState
         self.healthResult = store.snapshot.healthResult
-        self.history = store.history
-        self.historyHeader = store.historyHeader
-        self.stepCard = store.stepCard
-        store.$history
-            .sink { [weak self] in self?.history = $0 }
-            .store(in: &cancellables)
-        store.$historyHeader
-            .sink { [weak self] in self?.historyHeader = $0 }
-            .store(in: &cancellables)
-        store.$stepCard
-            .sink { [weak self] in self?.stepCard = $0 }
+        // Store 的 @Published 变更（历史 / 历史头 / 步进卡）转发为
+        // 本 ViewModel 的 objectWillChange，视图直读计算属性，
+        // 不维护第二份状态副本。Store 在 MainActor 上发布，
+        // 转发同步发生在主线程。
+        store.objectWillChange
+            .sink { [weak self] _ in self?.objectWillChange.send() }
             .store(in: &cancellables)
     }
 
