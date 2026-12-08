@@ -33,16 +33,11 @@
 //   - getCertificateStatus → CertificateService（活动证书状态）；
 //   - cancelTask → RefreshService.cancelRefresh。
 //
-// 四步蜂窝续签工作流（Begin / Continue / Finish + Step，`CellularRenewalStep`）：
-// 语义与旧应用的 CellularWorkflowCoordinator 一致——Begin 建会话并以
-// 后台任务点火真刷新管线（已有未结束会话时返回现有会话，不重复点火），
-// Continue 确认后短轮询等管线到达结束（5 秒窗口），Finish 只在管线已
-// 结束时清理会话并返回 true（还在跑时返回 false、不强杀）。
-// 差异：新架构的刷新管线（RefreshService）不暴露数据开关挂起点，
-// 因此 Step 的 `cellularEnabled` 恒为 true（刷新期间数据保持开启，
-// 不向快捷指令索要开关操作）；重复上限 20 次由快捷指令的 Repeat 循环
-// 执行，本服务在会话 sequence 超过 20 时同样以 interrupted 收尾。
-// AppIntents 实体（Phase 5）调用本服务的三个公开方法。
+// 四步蜂窝续签工作流（Begin / Continue / Finish + Step）：Phase 5
+// 起由 `CellularWorkflowCoordinator` 承载真语义——会话落盘、管线在
+// 数据开关点挂起、Step 的 `cellularEnabled` 真实表达关/开数据期望、
+// Continue 确认后管线才继续（锁屏续签靠它）。本服务只做委托。
+// AppIntents 实体调用本服务的三个公开方法。
 
 import Foundation
 
@@ -72,67 +67,12 @@ public enum AutomationDestination: Sendable, Equatable {
     case openApp(bundleID: String)
 }
 
-/// 四步蜂窝续签工作流的一张 Step 纸条。
-///
-/// 与旧应用的 CellularRenewalWorkflowStep 同字段：`continuation` 同时是
-/// 会话标识；`cellularEnabled` 表示快捷指令是否应保持蜂窝数据开启；
-/// `finished` 表示本次续签已结束；`state` 为 running / succeeded /
-/// failed / interrupted；`taskId` 为会话创建时生成的任务标识；
-/// `sequence` 为本会话已发出的纸条序号（首张为 0）。
-public struct CellularRenewalStep: Sendable, Equatable {
-    /// 接续标识（同时是会话标识）。
-    public var continuation: String
-    /// 快捷指令是否应保持蜂窝数据开启。
-    public var cellularEnabled: Bool
-    /// 本次续签是否已结束。
-    public var finished: Bool
-    /// 显式阶段名：running / succeeded / failed / interrupted。
-    public var state: String
-    /// 任务标识。
-    public var taskId: String
-    /// 纸条序号（首张为 0）。
-    public var sequence: Int
-
-    /// 创建一张 Step 纸条。
-    public init(
-        continuation: String,
-        cellularEnabled: Bool,
-        finished: Bool,
-        state: String,
-        taskId: String,
-        sequence: Int
-    ) {
-        self.continuation = continuation
-        self.cellularEnabled = cellularEnabled
-        self.finished = finished
-        self.state = state
-        self.taskId = taskId
-        self.sequence = sequence
-    }
-}
-
 /// 自动化服务的真实实现。
 ///
 /// 全部依赖均为可选注入：Wave 7 在 `DependencyContainer` 中传入真实服务；
 /// 任一依赖缺失时，对应动作抛明确的 `AppError`（服务尚未接线），绝不
 /// 静默成功、不写假结果。
 public final class LiveStoreAutomationService: AutomationService, @unchecked Sendable {
-
-    /// 四步续签单次会话的最大 Continue 次数（与快捷指令 Repeat 上限一致）。
-    private static let maximumContinueCount = 20
-    /// Continue 等待管线结束的单次轮询窗口（纳秒）。
-    private static let continuePollWindowNanoseconds: UInt64 = 5_000_000_000
-    /// Finish 判断管线是否已结束的宽限窗口（纳秒）。
-    private static let finishGraceNanoseconds: UInt64 = 250_000_000
-
-    /// 四步续签会话（进程内状态，不落盘；进程退出即丢弃）。
-    private struct CellularSession {
-        var continuation: String
-        var taskId: UUID
-        var sequence: Int
-        var state: String
-        var refreshTask: Task<RefreshAllResult, Error>
-    }
 
     private let refreshService: (any RefreshService)?
     private let installationService: (any InstallationService)?
@@ -146,9 +86,9 @@ public final class LiveStoreAutomationService: AutomationService, @unchecked Sen
     private var schemeHandlers: [any URLSchemeHandler] = []
     /// 导航回调（Wave 7 接线；为 nil 时导航类深链返回 false）。
     private var navigator: (@Sendable (AutomationDestination) -> Void)?
-    /// 四步续签会话（按 continuation 索引）。
-    private var cellularSessions: [String: CellularSession] = [:]
-    /// 保护 `schemeHandlers` / `navigator` / `cellularSessions` 的锁。
+    /// 四步蜂窝工作流协调员（Phase 5）；为 nil 时工作流动作抛未接线。
+    private let workflowCoordinator: CellularWorkflowCoordinator?
+    /// 保护 `schemeHandlers` / `navigator` 的锁。
     private let stateLock = NSLock()
 
     /// 创建一个自动化服务。
@@ -169,6 +109,7 @@ public final class LiveStoreAutomationService: AutomationService, @unchecked Sen
         networkProvider: (any NetworkProvider)? = nil,
         database: DatabaseStack? = nil,
         appState: AppState? = nil,
+        workflowCoordinator: CellularWorkflowCoordinator? = nil,
         logger: UnifiedLogger = .shared
     ) {
         self.refreshService = refreshService
@@ -177,6 +118,7 @@ public final class LiveStoreAutomationService: AutomationService, @unchecked Sen
         self.networkProvider = networkProvider
         self.database = database
         self.appState = appState
+        self.workflowCoordinator = workflowCoordinator
         self.logger = logger
     }
 
@@ -243,104 +185,35 @@ public final class LiveStoreAutomationService: AutomationService, @unchecked Sen
 
     // MARK: - 四步蜂窝续签工作流（Begin / Continue / Finish + Step）
 
-    /// 开始一次蜂窝续签：建会话并以后台任务点火真刷新管线，立即返回首张纸条。
+    /// 开始一次蜂窝续签：协调员建会话并点火真刷新管线，立即返回首张纸条。
     ///
-    /// 已有未结束会话时返回现有会话的当前纸条，不重复点火。
-    /// 刷新服务未接线时抛错，不建会话。
+    /// 已有未结束会话时返回现有纸条，不重复点火。协调员未接线时抛错。
     public func beginCellularRenewal() async throws -> CellularRenewalStep {
-        guard let refreshService else {
-            throw AppError.runtime(reason: "蜂窝续签需要刷新服务，当前尚未接线。")
+        guard let workflowCoordinator else {
+            throw AppError.runtime(reason: "蜂窝续签工作流尚未接线。")
         }
-        if let existing = stateLock.withLock({ cellularSessions.values.first(where: { $0.state == "running" }) }) {
-            logger.debug("已有未结束的蜂窝续签会话，返回现有会话：\(existing.continuation)", category: .automation)
-            return step(for: existing)
-        }
-        let continuation = UUID().uuidString
-        let taskId = UUID()
-        let refreshTask = Task {
-            try await refreshService.refreshAll()
-        }
-        let session = CellularSession(
-            continuation: continuation,
-            taskId: taskId,
-            sequence: 0,
-            state: "running",
-            refreshTask: refreshTask
-        )
-        stateLock.withLock {
-            cellularSessions[continuation] = session
-        }
-        logger.debug("蜂窝续签会话已创建：\(continuation)", category: .automation)
-        return step(for: session)
+        await setRefreshState(.running)
+        return workflowCoordinator.begin()
     }
 
-    /// 继续一次蜂窝续签：确认上一张纸条后，短轮询等管线结束，返回新纸条。
-    ///
-    /// 未知会话时返回 finished 的拒绝纸条（state 为 interrupted），不抛错；
-    /// 会话 sequence 超过上限时同样以 interrupted 收尾。
+    /// 继续一次蜂窝续签：确认上一张纸条的开关期望，短轮询等下一个
+    /// 开关点或管线结束，返回新纸条。未知会话返回 finished 拒绝纸条。
     public func continueCellularRenewal(continuation: String) async throws -> CellularRenewalStep {
-        guard var session = stateLock.withLock({ cellularSessions[continuation] }) else {
-            logger.debug("未知蜂窝续签会话，返回拒绝纸条：\(continuation)", category: .automation)
-            return CellularRenewalStep(
-                continuation: continuation,
-                cellularEnabled: true,
-                finished: true,
-                state: "interrupted",
-                taskId: "",
-                sequence: 0
-            )
+        guard let workflowCoordinator else {
+            throw AppError.runtime(reason: "蜂窝续签工作流尚未接线。")
         }
-        guard session.sequence < Self.maximumContinueCount else {
-            logger.debug("蜂窝续签会话超过 Continue 上限，以 interrupted 收尾：\(continuation)", category: .automation)
-            session.state = "interrupted"
-            stateLock.withLock {
-                cellularSessions.removeValue(forKey: continuation)
-            }
-            return CellularRenewalStep(
-                continuation: continuation,
-                cellularEnabled: true,
-                finished: true,
-                state: "interrupted",
-                taskId: session.taskId.uuidString,
-                sequence: session.sequence
-            )
+        let step = await workflowCoordinator.continueSession(continuation: continuation)
+        if step.finished {
+            await setRefreshState(step.state == "succeeded" ? .completed : .failed)
         }
-        let finished = await waitForRefresh(task: session.refreshTask, timeoutNanoseconds: Self.continuePollWindowNanoseconds)
-        session.sequence += 1
-        if finished {
-            do {
-                let result = try await session.refreshTask.value
-                await noteRefreshCompletion(.success(result))
-                session.state = result.failureCount == 0 ? "succeeded" : "failed"
-            } catch {
-                await noteRefreshCompletion(.failure(error))
-                session.state = "failed"
-            }
-        }
-        stateLock.withLock {
-            cellularSessions[continuation] = session
-        }
-        return step(for: session)
+        return step
     }
 
-    /// 结束一次蜂窝续签：管线已结束时清理会话并返回 true；还在跑时返回
-    /// false 并保留会话（不强杀管线）。
-    ///
-    /// 未知会话时返回 false。
+    /// 结束一次蜂窝续签：管线已结束时清理会话并返回 true；还在跑时
+    /// 返回 false 并保留会话（不强杀管线）。未知会话返回 false。
     public func finishCellularRenewal(continuation: String) async -> Bool {
-        guard let session = stateLock.withLock({ cellularSessions[continuation] }) else {
-            return false
-        }
-        let finished = await waitForRefresh(task: session.refreshTask, timeoutNanoseconds: Self.finishGraceNanoseconds)
-        guard finished else {
-            logger.debug("蜂窝续签管线仍在运行，Finish 返回 false 并保留会话：\(continuation)", category: .automation)
-            return false
-        }
-        stateLock.withLock {
-            cellularSessions.removeValue(forKey: continuation)
-        }
-        logger.debug("蜂窝续签会话已清理：\(continuation)", category: .automation)
-        return true
+        guard let workflowCoordinator else { return false }
+        return workflowCoordinator.finishSession(continuation: continuation)
     }
 
     // MARK: - 深链内置路由
@@ -572,37 +445,6 @@ public final class LiveStoreAutomationService: AutomationService, @unchecked Sen
         }
         guard status.isValid else {
             throw AppError.signing(reason: status.reason ?? "活动证书不可用。")
-        }
-    }
-
-    // MARK: - 四步续签辅助
-
-    /// 由会话建成当前纸条。
-    private func step(for session: CellularSession) -> CellularRenewalStep {
-        CellularRenewalStep(
-            continuation: session.continuation,
-            cellularEnabled: true,
-            finished: session.state != "running",
-            state: session.state,
-            taskId: session.taskId.uuidString,
-            sequence: session.sequence
-        )
-    }
-
-    /// 等待一次刷新任务在窗口内结束；超时返回 false（任务本身继续跑）。
-    private func waitForRefresh(task: Task<RefreshAllResult, Error>, timeoutNanoseconds: UInt64) async -> Bool {
-        await withTaskGroup(of: Bool.self) { group in
-            group.addTask {
-                _ = try? await task.value
-                return true
-            }
-            group.addTask {
-                try? await Task.sleep(nanoseconds: timeoutNanoseconds)
-                return false
-            }
-            let first = await group.next() ?? false
-            group.cancelAll()
-            return first
         }
     }
 
