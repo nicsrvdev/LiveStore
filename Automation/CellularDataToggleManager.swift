@@ -2,21 +2,22 @@
 //
 // 蜂窝数据开关执行方（`CellularDataToggling` 实现）。模式判定在
 // `RefreshModeDecision`（纯函数）；本类只执行判定结果：
-// - Silent / Wi-Fi / override 直连：不开数据开关；Silent + 工作流
-//   会话时告知协调员直刷，Step 不等开关请求。
+// - Wi-Fi 直刷：不开数据开关。
 // - 四步工作流：向协调员登记期望并挂起等 Continue 确认；超时/取消
 //   不回退打开 Shortcuts（锁屏打不开，只会藏起真原因）。
 // - 快捷指令跳转：打开 TurnOffData / TurnOnData（名称从
 //   Configuration 读并清洗）；内置 Cellular Refresh 经
-//   shortcuts://run-shortcut 前台跳转，不能静默、不能锁屏可靠运行，
-//   这正是 Silent / override / 四步工作流存在的原因。
+//   shortcuts://run-shortcut 前台跳转，不能静默、不能锁屏可靠运行。
+//   srv 2026-12-08 22:45 决定 LiveStore 先不做蜂窝数据直接刷新
+//   （暂无好方案），应用内蜂窝刷新采取转跳方式——Silent / override
+//   两条直刷绕过已移除，本类不再消费其开关或可达信号。
 // - 持久化镜像 `cellularRefreshDataTurnedOff`：关数据时置位，恢复
 //   成功才清；失败/取消/进程被杀都有恢复路径（回前台重试 + 启动
 //   `restoreDataIfLeftOff`），绝不把蜂窝数据留在关闭状态。
 //
 // cache-first peer selection 与 excluded-peer-IP 在 vendored
-// minimuxer fork 内部；本类只消费 Provider 报告的 Wi-Fi / override
-// 可达结论。
+// minimuxer fork 内部；本类只消费 Provider 报告的 Wi-Fi 结论。
+// override 对端 IP 仍是回环端点配置，不再参与刷新模式判定。
 
 import Foundation
 import UIKit
@@ -85,15 +86,9 @@ public final class CellularDataToggleManager: CellularDataToggling, @unchecked S
     }
 
     public func environment() async -> RefreshEnvironment {
-        let override = configuration.tunnelOverridePeerIp
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-        return RefreshEnvironment(
-            isSilent: configuration.isCellularRefreshSilent,
+        RefreshEnvironment(
             isWiFiSatisfied: environmentReporting?.isWiFiSatisfied ?? false,
-            hasActiveWorkflowSession: coordinator.hasActiveSession,
-            isOverridePeerSet: !override.isEmpty,
-            isOverridePeerReachable: environmentReporting?.isOverridePeerReachable ?? false,
-            isCellularRefreshEnabled: configuration.isCellularRefreshEnabled
+            hasActiveWorkflowSession: coordinator.hasActiveSession
         )
     }
 
@@ -104,14 +99,8 @@ public final class CellularDataToggleManager: CellularDataToggling, @unchecked S
         guard !alreadyOff else { return false }
 
         switch mode {
-        case .directSilent:
-            if coordinator.hasActiveSession {
-                coordinator.noteSilentDirectRefresh()
-            }
-            logger.debug("Silent 蜂窝刷新：跳过数据开关", category: .refresh)
-            return false
-        case .directWiFi, .directOverride, .direct:
-            logger.debug("直刷模式 \(mode.rawValue)：跳过数据开关", category: .refresh)
+        case .directWiFi:
+            logger.debug("Wi-Fi 直刷：跳过数据开关", category: .refresh)
             return false
         case .workflowToggle:
             let outcome = await coordinator.requestToggleAndWait(desired: false)
@@ -149,12 +138,7 @@ public final class CellularDataToggleManager: CellularDataToggling, @unchecked S
     public func turnOnDataIfNeeded() async {
         let needsRestore = lock.withLock { didTurnOffData }
             || configuration.cellularRefreshDataTurnedOff
-        guard needsRestore else {
-            if configuration.isCellularRefreshSilent, coordinator.hasActiveSession {
-                coordinator.noteSilentDirectRefresh()
-            }
-            return
-        }
+        guard needsRestore else { return }
 
         // 工作流模式：登记期望（开）并挂起等确认。正在取消收尾时不
         // 挂起——直接走打开链接的老办法，尽快恢复数据，兜底优先。

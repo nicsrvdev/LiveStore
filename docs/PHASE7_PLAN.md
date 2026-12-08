@@ -173,10 +173,37 @@ ProfileInstall InternalError（device socket io failed）；WiFi 开关一次能
 - 测试 `Tests/ProbeRecoveryTests` 钉死三条路径 + 健康 ping；validate.py
   加防回潮检查（refused 计入就绪 / testDeviceConnection 作证据拦截，
   负测试验证）。minimuxer fork 内部一行未改（D-17）；其内部探针与
-  override 可达回调仍把 RST 算通，模式判定可能选直连——注入门是兜底。
-  真机验证属 Phase 8。
+  override 可达回调仍把 RST 算通（其信号自下节决定起已不再被模式
+  判定消费）——注入门是兜底。真机验证属 Phase 8。
+
+## 专项（2026-12-08 22:45，srv 决定）：蜂窝不做直刷，应用内走转跳
+
+srv 原话：「LiveStore先不做蜂窝数据直接刷新目前还没找个好的方案。
+如果在应用内用蜂窝数据刷新我们还是采取转跳的方式」。背景：replycore
+蜂窝冷启动守护进程不监听、探活假通未找到根治方案；此前「必须保留
+Silent / override 直刷」对 LiveStore 的要求被本决定覆盖（replycore
+fork 不受影响）。探活修补（被拒绝≠就绪 + 端口重新发现 + 诚实报错）
+保留，Wi-Fi 与转跳路径同样受益。
+
+- 模式判定新顺序：Wi-Fi 直刷（4 步）> 四步工作流会话（快捷指令
+  开关数据，锁屏续签，srv 未说动、保留原样）> TurnOffData /
+  TurnOnData 转跳（6 步）。Silent 与 override 两条直刷分支及
+  「直接尝试」回退一并删除——非 Wi-Fi 直连尝试即蜂窝直刷。
+- Silent 开关的 Configuration 键与访问器删除，无 UI 入口，旧值
+  残留也无人读取；设置里不存在能打开直刷的开关（设置「静默」
+  分类是静默切换应用，与蜂窝刷新无关，未动）。override 对端 IP
+  保留为回环端点（连接）配置，其可达信号不再参与模式判定。
+  `isCellularRefreshEnabled` 存储保留但不再作判定门，Wave 4 绑定
+  前须先定语义，不得绑成假开关、不得恢复直刷。
+- 步进卡直连 4 步只剩 Wi-Fi，蜂窝走 6 步转跳形态（开关步出现）；
+  `refreshDirect` 步序删除。auto-renew 在蜂窝下恒为开关模式、
+  整轮跳过，绝不直刷。刷新历史的 silentCellular / directLoopback
+  取值仅保留读旧记录，不再产生新记录。
+- FEATURE_MAPPING 静默蜂窝刷新与 override 直连刷新两行标
+  Cancelled（主动暂缓，非功能丢失）；validate.py 加防回潮检查
+  （自有代码不得再出现 Silent / override 直刷判定标识）。
 
 ## 诚实接缝（Phase 7 后仍待 Phase 8 真机）
-登录/2FA 真机流程、配对注入、锁屏四步、Silent/override 蜂窝直刷、原生窗口多场景、
+登录/2FA 真机流程、配对注入、锁屏四步、蜂窝转跳刷新（Silent/override 直刷已按 srv 2026-12-08 决定取消）、原生窗口多场景、
 扇形手感、Widget 数据刷新、Legacy intent 快捷指令触发——全部 Implemented 后仍
 0 Verified，真机验收 Phase 8。

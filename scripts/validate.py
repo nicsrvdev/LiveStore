@@ -1195,6 +1195,36 @@ for _p in swift_files():
 check("探活语义不回潮（refused 不算就绪）", not _probe_bad,
       "; ".join(_probe_bad[:5]))
 
+# ---------------------------------------------------------------- 蜂窝直刷防回潮（srv 2026-12-08 22:45 决定）
+# LiveStore 先不做蜂窝数据直接刷新，应用内蜂窝刷新走转跳：自有
+# 代码（剥注释与字符串后）不得再出现 Silent / override 直刷的
+# 模式判定标识。刷新历史的 silentCellular / directLoopback 取值
+# 仅兼容旧记录，不在拦截名单；override 对端 IP 作为回环端点配置
+# 保留，同样不拦。
+_CELLULAR_DIRECT_TOKENS = [
+    "directSilent", "directOverride", "noteSilentDirectRefresh",
+    "refreshDirect", "isCellularRefreshSilent",
+    "isOverridePeerReachable", "isOverridePeerSet",
+]
+_cellular_direct_bad = []
+for _p in swift_files():
+    _stripped = _strip_comments_and_strings(
+        _p.read_text(errors="ignore"))
+    for _i, _line in enumerate(_stripped.splitlines(), 1):
+        for _token in _CELLULAR_DIRECT_TOKENS:
+            if _token in _line:
+                _cellular_direct_bad.append(
+                    f"{_p.relative_to(ROOT)}:{_i}: {_token}")
+        if re.search(r"\bisSilent\b", _line):
+            _cellular_direct_bad.append(
+                f"{_p.relative_to(ROOT)}:{_i}: isSilent")
+    if _p.relative_to(ROOT).as_posix() == "Services/RefreshMode.swift" \
+            and re.search(r"case\s+direct\b", _stripped):
+        _cellular_direct_bad.append(
+            "Services/RefreshMode.swift: case direct（直连回退）")
+check("蜂窝直刷不回潮（srv 2026-12-08 决定）",
+      not _cellular_direct_bad, "; ".join(_cellular_direct_bad[:5]))
+
 # ---------------------------------------------------------------- 总结
 print(f"\n{len(PASS)} 通过，{len(FAIL)} 失败"
       + (f"，{len(SKIP)} 跳过" if SKIP else ""))

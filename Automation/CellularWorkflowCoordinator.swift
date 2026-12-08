@@ -13,7 +13,8 @@
 //   未知/陈旧 continuation 返回 finished 拒绝纸条，不抛错。
 // - 开关确认超时 180 s；超时/取消撤下挂起登记，不假装开关成功，
 //   不回退打开 Shortcuts（锁屏打不开，只会藏起真原因）。
-// - Silent 直刷时会话记 directRefresh 阶段，Step 不等开关请求。
+// - srv 2026-12-08 决定蜂窝不做直刷后，Silent 直刷告知入口已移除；
+//   会话只经开关请求推进（工作流本体不变）。
 
 import Foundation
 import Network
@@ -23,7 +24,7 @@ import Network
 /// 与 base 同字段同标题：`continuation` 同时是会话标识；
 /// `cellularEnabled` 表示快捷指令应把蜂窝数据设为开启（true）还是
 /// 关闭（false）；`finished` 表示本次续签已结束；`state` 为
-/// running / dataOffRequested / dataOnRequested / directRefresh /
+/// running / dataOffRequested / dataOnRequested /
 /// succeeded / failed / interrupted；`sequence` 为已宣布的开关
 /// 请求序号。
 public struct CellularRenewalStep: Sendable, Equatable {
@@ -305,20 +306,6 @@ public final class CellularWorkflowCoordinator: @unchecked Sendable {
     }
 
     // MARK: - 管线开关点
-
-    /// Silent 直刷：管线到开关点时 Silent 开，不会有开关请求；
-    /// 会话记 directRefresh，Step 不等开关。幂等。
-    public func noteSilentDirectRefresh() {
-        lock.withLock {
-            guard var current = snapshotLocked(), !current.finished,
-                  current.stage == "running" else { return }
-            current.stage = "directRefresh"
-            current.updatedAt = Date()
-            session = current
-            persistLocked()
-            logger.debug("蜂窝续签：Silent 直刷，不请求开关数据", category: .automation)
-        }
-    }
 
     /// 管线在开关点调用：登记期望并挂起，直到 Continue 确认、
     /// 超时或取消。

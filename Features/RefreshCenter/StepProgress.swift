@@ -1,8 +1,10 @@
 // StepProgress.swift — LiveStore Phase 5 Wave 4
 //
 // 单步进度卡状态模型（纯值类型；渲染留 Phase 7）：每任务一张嵌入
-// 式卡，步序由模式决定——下载 4 步、Wi-Fi/直连刷新 4 步、跳转
+// 式卡，步序由模式决定——下载 4 步、Wi-Fi 刷新 4 步、跳转/工作流
 // 刷新 6 步；开关步（关数据/开数据）只在真的会开关数据时出现。
+// srv 2026-12-08 决定蜂窝不做直刷后，直连 4 步只剩 Wi-Fi，
+// 蜂窝一律 6 步转跳形态，原 refreshDirect 步序已删除。
 // 步序与管线阶段字符串同源映射，卡与管线不能漂移；模式在开关点
 // 复评时可换序（`updateKind`），当前步按阶段重新定位。
 
@@ -14,8 +16,6 @@ public enum StepProgressKind: String, Sendable, Equatable, CaseIterable {
     case download
     /// Wi-Fi 刷新：准备 → 获取描述文件 → 注入描述文件 → 完成。
     case refreshWiFi
-    /// 直连刷新（Silent / override）：同 Wi-Fi 4 步。
-    case refreshDirect
     /// 跳转刷新：准备 → 获取描述文件 → 关数据 → 注入描述文件 →
     /// 开数据 → 完成。
     case refreshJumps
@@ -25,8 +25,6 @@ public enum StepProgressKind: String, Sendable, Equatable, CaseIterable {
         switch mode {
         case .directWiFi:
             self = .refreshWiFi
-        case .directSilent, .directOverride, .direct:
-            self = .refreshDirect
         case .workflowToggle, .shortcutJumps:
             self = .refreshJumps
         }
@@ -42,7 +40,7 @@ public enum StepProgressKind: String, Sendable, Equatable, CaseIterable {
                 ("sign", "step.sign"),
                 ("install", "step.install"),
             ]
-        case .refreshWiFi, .refreshDirect:
+        case .refreshWiFi:
             return [
                 ("prepare", "step.prepare"),
                 ("fetchProfiles", "step.fetchProfiles"),

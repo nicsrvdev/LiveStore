@@ -2,7 +2,8 @@
 //
 // 覆盖：四步工作流 Step 序列（关数据宣布→确认→开数据宣布→确认→
 // 结束）、陈旧纸条拒绝、孤儿会话收尾、数据开关管理器（跳转打开
-// TurnOffData/TurnOnData、持久化镜像、Silent 不跳转、工作流超时
+// TurnOffData/TurnOnData、持久化镜像、蜂窝必转跳（旧 Silent 键
+// 残留 / override 已设也不直刷）、工作流超时
 // 不回退打开 Shortcuts）。
 
 import Foundation
@@ -16,7 +17,6 @@ private final class FakeLoopbackProvider2: LoopbackProvider, LoopbackEnvironment
     var overridePeerIP: String?
     var excludedPeerIPs: [String] = []
     var isWiFiSatisfied = false
-    var isOverridePeerReachable = false
     func connect() async throws {}
     func disconnect() async throws {}
     func healthCheck() async -> NetworkStatus { .connected }
@@ -148,7 +148,6 @@ final class CellularWorkflowTests: XCTestCase {
     func testShortcutJumpsOpenTurnOffAndTurnOn() async {
         let (configuration, suiteName) = makeConfiguration()
         defer { UserDefaults(suiteName: suiteName)?.removePersistentDomain(forName: suiteName) }
-        configuration.isCellularRefreshEnabled = true
         let coordinator = CellularWorkflowCoordinator(sessionFileURL: temporarySessionURL())
         var opened: [String] = []
         let lock = NSLock()
@@ -176,28 +175,38 @@ final class CellularWorkflowTests: XCTestCase {
         XCTAssertTrue(opened[1].contains("TurnOnData"))
     }
 
-    func testSilentNeverOpensShortcuts() async {
+    func testCellularAlwaysJumpsDespiteLegacySilentKeyAndOverridePeer() async {
+        // srv 2026-12-08 决定：蜂窝不做直刷。旧 Silent 键残留在
+        // defaults 里、override 对端已设（端点配置保留），应用内
+        // 蜂窝刷新仍必走 TurnOffData / TurnOnData 转跳。
         let (configuration, suiteName) = makeConfiguration()
         defer { UserDefaults(suiteName: suiteName)?.removePersistentDomain(forName: suiteName) }
-        configuration.isCellularRefreshEnabled = true
-        configuration.isCellularRefreshSilent = true
+        UserDefaults(suiteName: suiteName)?.set(true, forKey: "isCellularRefreshSilent")
+        configuration.tunnelOverridePeerIp = "10.7.0.1"
         let coordinator = CellularWorkflowCoordinator(sessionFileURL: temporarySessionURL())
-        var opened = 0
+        var opened: [String] = []
         let lock = NSLock()
         let manager = CellularDataToggleManager(
             configuration: configuration,
             provider: FakeLoopbackProvider2(),
             coordinator: coordinator,
-            shortcutOpener: { _ in lock.withLock { opened += 1 }; return true },
+            shortcutOpener: { url in
+                lock.withLock { opened.append(url.absoluteString) }
+                return true
+            },
             turnOffBaseDelay: 0,
             turnOnBaseDelay: 0
         )
         let environment = await manager.environment()
-        XCTAssertEqual(RefreshModeDecision.decide(environment), .directSilent)
-        let turnedOff = await manager.turnOffDataIfNeeded(mode: .directSilent)
-        XCTAssertFalse(turnedOff)
+        XCTAssertEqual(RefreshModeDecision.decide(environment), .shortcutJumps)
+        let turnedOff = await manager.turnOffDataIfNeeded(mode: .shortcutJumps)
+        XCTAssertTrue(turnedOff)
         await manager.turnOnDataIfNeeded()
-        XCTAssertEqual(opened, 0, "Silent 绝不跳 Shortcuts")
+        XCTAssertEqual(opened.count, 2)
+        XCTAssertTrue(opened[0].contains("TurnOffData"))
+        XCTAssertTrue(opened[1].contains("TurnOnData"))
+        // override 对端配置本身保留（回环端点），只是不再据此直刷。
+        XCTAssertEqual(configuration.tunnelOverridePeerIp, "10.7.0.1")
     }
 
     func testRestoreDataIfLeftOffUsesMirror() async {

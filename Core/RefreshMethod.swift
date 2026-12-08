@@ -15,9 +15,10 @@ public enum RefreshMethod: String, Sendable, Equatable, CaseIterable {
     case intentWiFi
     /// 快捷指令经蜂窝刷新。
     case intentCellular
-    /// 静默蜂窝刷新（不经 Shortcuts 跳转，应用内直刷）。
+    /// 静默蜂窝刷新。srv 2026-12-08 决定 LiveStore 先不做蜂窝直刷，
+    /// 不再产生新记录；保留取值仅为读回旧刷新历史并正确显示。
     case silentCellular
-    /// override 直连刷新（回环可达时跳过数据开关）。
+    /// override 直连刷新。同上：不再产生新记录，仅兼容旧历史。
     case directLoopback
     /// 后台刷新。
     case background

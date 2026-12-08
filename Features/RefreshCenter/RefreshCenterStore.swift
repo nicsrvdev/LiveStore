@@ -18,10 +18,12 @@
 // - FEATURE_INVENTORY §2 Refresh · 刷新状态机（prepare → network → download → sign → install → verify → done，含超时）
 // - FEATURE_INVENTORY §2 Refresh · [FORK] 四核健康 verdict（net / vpn / ping / pairing 为核心，ipsec 仅在适用时计入，DDI/JIT 不计入）
 // - FEATURE_INVENTORY §2 Refresh · 健康检查页（网络/VPN/IPSec/Ping/配对/DDI 六项状态 + isReady 带重试的 UDID 握手）
-// - FEATURE_INVENTORY §2 Refresh · [FORK] 静默蜂窝刷新（不经 Shortcuts 跳转，直接在应用内完成蜂窝刷新）
-// - FEATURE_INVENTORY §2 Refresh · [FORK] override 直连刷新（Connection Config 中设置对端 IP，仅探该 IP 可达即直连，跳过数据开关）
+// - FEATURE_INVENTORY §2 Refresh · [FORK] 静默蜂窝刷新 — Cancelled
+//   （srv 2026-12-08 决定：暂无好方案先不做，应用内蜂窝刷新走转跳）
+// - FEATURE_INVENTORY §2 Refresh · [FORK] override 直连刷新 — Cancelled
+//   （同上；override 对端 IP 保留为回环端点配置，不再据此直刷）
 // - FEATURE_INVENTORY §2 Refresh · [FORK] 缓存优先对端选择（有缓存先探缓存 IP，冷启动/模式变化才全量推导）
-// - FEATURE_INVENTORY §2 Refresh · [FORK] 排除对端 IP 列表（单个 IP + CIDR，仅 IPv4，自动发现时跳过，override 不受影响）
+// - FEATURE_INVENTORY §2 Refresh · [FORK] 排除对端 IP 列表（单个 IP + CIDR，仅 IPv4，自动发现时跳过，override 端点不受影响）
 // - FEATURE_INVENTORY §2 Refresh · [FORK] 内置 Cellular Refresh（经 TurnOffData / TurnOnData 快捷指令开关蜂窝数据）
 // - FEATURE_INVENTORY §2 Refresh · [FORK] 四步蜂窝续签工作流（Begin / Continue / Finish + Step，锁屏可用）
 // - FEATURE_INVENTORY §2 Refresh · [FORK] 06:00 自动化（锁屏定时自动续签）

@@ -170,8 +170,6 @@ public final class MinimuxerLoopbackProvider: LoopbackProvider, LoopbackEnvironm
     /// fork 绑定回调回写的隧道状态（仅供诊断记录；UI 展示待 Phase 7）。
     private var _tunnelPeerIP: String?
     private var _tunnelPeerReachable = false
-    /// fork 回写的 override 对端可达状态（override 直连判定用）。
-    private var _overridePeerReachable = false
 
     /// 创建一个回环 Provider。
     ///
@@ -268,13 +266,6 @@ public final class MinimuxerLoopbackProvider: LoopbackProvider, LoopbackEnvironm
     /// Wi-Fi 路径当前可用（fork 网络观察的结论）。
     public var isWiFiSatisfied: Bool {
         Minimuxer.shared.network.isWifiSatisfied
-    }
-
-    /// override 对端已设置且可达：信号与连接配置页渲染的是同一份
-    /// fork 回写的 reachable 状态，UI 与模式判定不会不一致。
-    public var isOverridePeerReachable: Bool {
-        guard overridePeerIP != nil else { return false }
-        return lock.withLock { _overridePeerReachable }
     }
 
     /// 生效的回环地址：覆盖对端优先，否则为配置的远端服务器地址。
@@ -758,10 +749,9 @@ public final class MinimuxerLoopbackProvider: LoopbackProvider, LoopbackEnvironm
             getRemoteServerIp: { [configuration] in configuration.remoteServerIp },
             setRemoteReachable: { _ in },
             getOverrideTunnelPeerIp: { [configuration] in configuration.tunnelOverridePeerIp },
-            setOverrideTunnelPeerReachable: { [weak self] reachable in
-                guard let self else { return }
-                self.lock.withLock { self._overridePeerReachable = reachable }
-            },
+            // srv 2026-12-08 决定后刷新不再据 override 可达性直刷，
+            // fork 回写的该信号不再消费（绑定签名属 fork 接口，保留）。
+            setOverrideTunnelPeerReachable: { _ in },
             getExcludedPeerIPs: { [configuration] in configuration.excludedPeerIPs },
             getConnectionMode: { [configuration] in
                 configuration.useLocalVPN ? .localVPN : .remoteServer

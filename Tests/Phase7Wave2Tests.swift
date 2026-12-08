@@ -127,15 +127,15 @@ final class Phase7Wave2Tests: XCTestCase {
         XCTAssertTrue(card.isFinished)
     }
 
-    func testStepProgressDirectRefreshStages() {
-        var card = StepProgressState(kind: .refreshDirect)
+    func testStepProgressWiFiRefreshStages() {
+        var card = StepProgressState(kind: .refreshWiFi)
         XCTAssertEqual(
             card.kind.steps.map(\.id),
             ["prepare", "fetchProfiles", "injectProfiles", "finish"]
         )
         card.advance(stage: "fetchingProfiles")
         XCTAssertEqual(card.currentIndex, 1)
-        // 直连不开关数据：toggling 阶段映射到注入/完成，不出现开关步。
+        // Wi-Fi 不开关数据：toggling 阶段映射到注入/完成，不出现开关步。
         card.advance(stage: "togglingDataOff")
         XCTAssertEqual(card.currentIndex, 2)
         card.advance(stage: "togglingDataOn")
@@ -177,9 +177,6 @@ final class Phase7Wave2Tests: XCTestCase {
 
     func testStepProgressKindFromMode() {
         XCTAssertEqual(StepProgressKind(mode: .directWiFi), .refreshWiFi)
-        XCTAssertEqual(StepProgressKind(mode: .directSilent), .refreshDirect)
-        XCTAssertEqual(StepProgressKind(mode: .directOverride), .refreshDirect)
-        XCTAssertEqual(StepProgressKind(mode: .direct), .refreshDirect)
         XCTAssertEqual(StepProgressKind(mode: .workflowToggle), .refreshJumps)
         XCTAssertEqual(StepProgressKind(mode: .shortcutJumps), .refreshJumps)
     }

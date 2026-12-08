@@ -133,7 +133,9 @@ public final class RefreshCenterStoreImpl: RefreshCenterStore {
 
     /// 按当前模式建卡（开关步只在真的会开关时出现）。
     private func beginCard() async {
-        var kind = StepProgressKind.refreshDirect
+        // 无 toggler（未接线）时按 Wi-Fi 4 步建卡；生产接线恒有
+        // toggler，蜂窝转跳走 6 步（srv 2026-12-08 决定）。
+        var kind = StepProgressKind.refreshWiFi
         if let toggler {
             let environment = await toggler.environment()
             kind = StepProgressKind(mode: RefreshModeDecision.decide(environment))

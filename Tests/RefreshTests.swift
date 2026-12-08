@@ -137,55 +137,35 @@ final class RefreshTests: XCTestCase {
     // MARK: 模式判定
 
     func testModeDecisionMatrix() {
-        // Silent 压过一切（含工作流会话）。
+        // srv 2026-12-08 决定：蜂窝不做直刷。Wi-Fi 直刷压过工作流。
         XCTAssertEqual(
             RefreshModeDecision.decide(RefreshEnvironment(
-                isSilent: true, hasActiveWorkflowSession: true,
-                isCellularRefreshEnabled: true)),
-            .directSilent
-        )
-        // Wi-Fi 次之。
-        XCTAssertEqual(
-            RefreshModeDecision.decide(RefreshEnvironment(
-                isWiFiSatisfied: true, hasActiveWorkflowSession: true,
-                isCellularRefreshEnabled: true)),
+                isWiFiSatisfied: true, hasActiveWorkflowSession: true)),
             .directWiFi
         )
-        // 工作流会话压过 override（快捷指令负责开关）。
+        // 工作流会话次之（快捷指令负责开关，锁屏续签）。
         XCTAssertEqual(
             RefreshModeDecision.decide(RefreshEnvironment(
-                hasActiveWorkflowSession: true, isOverridePeerSet: true,
-                isOverridePeerReachable: true, isCellularRefreshEnabled: true)),
+                hasActiveWorkflowSession: true)),
             .workflowToggle
         )
-        // override 已设且可达 → 直连；已设不可达 → 不回退，走跳转。
+        // 蜂窝应用内必转跳：无 Silent / override 直刷分支，
+        // 也无「直接尝试」回退。
         XCTAssertEqual(
-            RefreshModeDecision.decide(RefreshEnvironment(
-                isOverridePeerSet: true, isOverridePeerReachable: true,
-                isCellularRefreshEnabled: true)),
-            .directOverride
-        )
-        XCTAssertEqual(
-            RefreshModeDecision.decide(RefreshEnvironment(
-                isOverridePeerSet: true, isOverridePeerReachable: false,
-                isCellularRefreshEnabled: true)),
+            RefreshModeDecision.decide(RefreshEnvironment()),
             .shortcutJumps
         )
-        // 蜂窝刷新关 → 直接尝试（工作流会话也不开关）。
-        XCTAssertEqual(
-            RefreshModeDecision.decide(RefreshEnvironment(
-                hasActiveWorkflowSession: true, isCellularRefreshEnabled: false)),
-            .direct
-        )
-        XCTAssertEqual(RefreshModeDecision.decide(RefreshEnvironment()), .direct)
+        XCTAssertTrue(RefreshMode.shortcutJumps.requiresDataToggle)
+        XCTAssertTrue(RefreshMode.workflowToggle.requiresDataToggle)
+        XCTAssertFalse(RefreshMode.directWiFi.requiresDataToggle)
     }
 
     func testHistoryMethodRefinement() {
-        XCTAssertEqual(RefreshMode.directSilent.historyMethod(callerMethod: .inAppManual), .silentCellular)
-        XCTAssertEqual(RefreshMode.directOverride.historyMethod(callerMethod: .inAppManual), .directLoopback)
+        XCTAssertEqual(RefreshMode.shortcutJumps.historyMethod(callerMethod: .inAppManual), .intentCellular)
         XCTAssertEqual(RefreshMode.workflowToggle.historyMethod(callerMethod: .inAppManual), .intentCellular)
+        XCTAssertEqual(RefreshMode.directWiFi.historyMethod(callerMethod: .inAppManual), .inAppManual)
         // 调用方已标注来源时不改写。
-        XCTAssertEqual(RefreshMode.directSilent.historyMethod(callerMethod: .autoRefresh), .autoRefresh)
+        XCTAssertEqual(RefreshMode.shortcutJumps.historyMethod(callerMethod: .autoRefresh), .autoRefresh)
         XCTAssertEqual(RefreshMode.directWiFi.historyMethod(callerMethod: .intentWiFi), .intentWiFi)
     }
 
@@ -241,7 +221,7 @@ final class RefreshTests: XCTestCase {
         let provider = FakeLoopbackProvider()
         provider.ready = false
         let toggler = FakeToggler()
-        toggler.env = RefreshEnvironment(isCellularRefreshEnabled: true)
+        toggler.env = RefreshEnvironment()
         let (service, database) = try makeService(provider: provider, toggler: toggler)
         try await seedSideloaded(database, bundleID: "com.example.a", expiresInDays: 1)
         try await seedSideloaded(database, bundleID: "com.example.b", expiresInDays: 2)
@@ -253,16 +233,17 @@ final class RefreshTests: XCTestCase {
         XCTAssertTrue(provider.injectedCommands.isEmpty)
     }
 
-    func testSilentModeStampsSilentMethod() async throws {
+    func testCellularInAppRefreshJumpsAndStampsIntentMethod() async throws {
+        // srv 2026-12-08 决定：应用内蜂窝刷新走转跳，不直刷。
         let toggler = FakeToggler()
-        toggler.env = RefreshEnvironment(isSilent: true, isCellularRefreshEnabled: true)
+        toggler.env = RefreshEnvironment()
         let (service, database) = try makeService(toggler: toggler)
         try await seedSideloaded(database, bundleID: "com.example.a", expiresInDays: 1)
 
         let result = try await service.refresh(bundleID: "com.example.a")
         XCTAssertTrue(result.isSuccess)
-        XCTAssertEqual(result.method, .silentCellular)
-        XCTAssertEqual(toggler.turnOffModes, [.directSilent])
+        XCTAssertEqual(result.method, .intentCellular)
+        XCTAssertEqual(toggler.turnOffModes, [.shortcutJumps])
     }
 
     // MARK: 客人 / 未知

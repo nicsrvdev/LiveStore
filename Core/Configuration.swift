@@ -34,7 +34,6 @@ public final class Configuration: @unchecked Sendable {
 
         // MARK: - 标准 suite：蜂窝续签
         public static let isCellularRefreshEnabled = "isCellularRefreshEnabled"
-        public static let isCellularRefreshSilent = "isCellularRefreshSilent"
         public static let cellularRefreshDataTurnedOff = "cellularRefreshDataTurnedOff"
         public static let turnOffDataShortcutName = "turnOffDataShortcutName"
         public static let turnOnDataShortcutName = "turnOnDataShortcutName"
@@ -144,7 +143,8 @@ public final class Configuration: @unchecked Sendable {
     // MARK: - 网络 / 回环（标准 suite）
 
     /// 对端 IP 覆盖；为空时按远端服务器 IP 推导端点。用户按自己的回环工具
-    /// 配置（D-01，工具可替换，不写死地址）。
+    /// 配置（D-01，工具可替换，不写死地址）。这是回环端点（连接）配置，
+    /// 保留不变；srv 2026-12-08 决定后刷新模式不再据其可达性直刷。
     public var tunnelOverridePeerIp: String {
         get { string(Keys.tunnelOverridePeerIp, in: standard, default: "") }
         set { standard.set(newValue, forKey: Keys.tunnelOverridePeerIp) }
@@ -200,16 +200,19 @@ public final class Configuration: @unchecked Sendable {
 
     // MARK: - 蜂窝续签（标准 suite）
 
+    /// 蜂窝刷新总开关的存储。srv 2026-12-08 决定后模式判定不再以
+    /// 它为门：非 Wi-Fi 应用内刷新一律转跳（关掉它不得恢复直刷）。
+    /// Wave 4 绑定设置 UI 前须先定它的语义（例如关=蜂窝不刷新），
+    /// 不得绑成无效果的假开关。
     public var isCellularRefreshEnabled: Bool {
         get { bool(Keys.isCellularRefreshEnabled, in: standard, default: false) }
         set { standard.set(newValue, forKey: Keys.isCellularRefreshEnabled) }
     }
 
-    /// Silent 直刷开关；默认 false（用户已在设备上打开，见记忆 2026-12-06）。
-    public var isCellularRefreshSilent: Bool {
-        get { bool(Keys.isCellularRefreshSilent, in: standard, default: false) }
-        set { standard.set(newValue, forKey: Keys.isCellularRefreshSilent) }
-    }
+    // Silent 直刷开关已移除（srv 2026-12-08 22:45 决定：LiveStore
+    // 先不做蜂窝数据直接刷新，应用内蜂窝刷新走转跳）。键与访问器
+    // 一并删除，旧值即使残留在 defaults 里也无人读取、无 UI 入口，
+    // 不存在被误开的可能。
 
     /// 数据开关崩溃恢复用的持久化镜像。
     public var cellularRefreshDataTurnedOff: Bool {

@@ -3329,22 +3329,6 @@
     }
    }
   },
-  "stepcard.title.direct": {
-   "localizations": {
-    "en": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "Direct Refresh"
-     }
-    },
-    "zh-Hans": {
-     "stringUnit": {
-      "state": "translated",
-      "value": "直连刷新"
-     }
-    }
-   }
-  },
   "stepcard.title.download": {
    "localizations": {
     "en": {

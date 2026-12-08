@@ -12,7 +12,7 @@ import SwiftUI
 // 步骤卡上无取消按钮（原型没有；如需取消，需新增设计并登记）。
 //
 // Phase 7 Wave 2：直接吃步进卡模型 StepProgressState——步序以模型
-// 为准（下载 4 步 / Wi-Fi·直连刷新 4 步 / 跳转刷新 6 步，开关步
+// 为准（下载 4 步 / Wi-Fi 刷新 4 步 / 跳转刷新 6 步，开关步
 // 只在真的会开关数据时出现），废弃 Phase 1 的静态 7 步表。
 // 管线阶段经 advance(stage:) 推进 currentIndex；说明文字由
 // 当前步派生，不由调用方编造。
@@ -36,7 +36,6 @@ struct AppStepCard: View {
         switch state.kind {
         case .download: return LS("stepcard.title.download")
         case .refreshWiFi: return LS("stepcard.title.refresh")
-        case .refreshDirect: return LS("stepcard.title.direct")
         case .refreshJumps: return LS("stepcard.title.cellular")
         }
     }

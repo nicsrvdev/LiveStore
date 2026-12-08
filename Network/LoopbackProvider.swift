@@ -1,8 +1,9 @@
 // LoopbackProvider.swift — LiveStore Phase 1 接口层
 //
 // 通用回环 Provider 接口。对应 FEATURE_INVENTORY §3 Network · 连接配置页 /
-// 设备端点探测，以及 §2 Refresh · override 直连刷新 / 缓存优先对端选择 /
-// 排除对端 IP 列表。
+// 设备端点探测，以及 §2 Refresh · 缓存优先对端选择 / 排除对端 IP
+// 列表。override 对端 IP 是端点配置（见下）；srv 2026-12-08 决定
+// 后刷新不再据其可达性直刷，override 直连刷新已取消。
 // 决策：回环通用接口，不硬编码任何具体回环工具；回环地址可配置，默认 10.7.0.1，
 // 但不得硬编码进业务逻辑。
 // 本文件只定义协议与轻量值类型，不含实现；实现在 Phase 2。
@@ -132,12 +133,11 @@ public extension LoopbackProvider {
 
 /// 回环环境状态报告（Phase 5 刷新模式判定用）。
 ///
-/// 与 `LoopbackProvider` 分开定义：判定只需要这两个只读结论，
+/// 与 `LoopbackProvider` 分开定义：判定只需要这个只读结论，
 /// 不把模式逻辑塞进 Provider 协议。结论来自回环实现内部的网络
-/// 观察与对端探针（cache-first / excluded 逻辑仍在实现内部）。
+/// 观察（cache-first / excluded 逻辑仍在实现内部）。override 对端
+/// 可达信号已随 srv 2026-12-08 决定移除——不再据此直刷。
 public protocol LoopbackEnvironmentReporting: AnyObject, Sendable {
     /// Wi-Fi 路径当前可用。
     var isWiFiSatisfied: Bool { get }
-    /// override 对端已设置且当前可达（未设置时为 false）。
-    var isOverridePeerReachable: Bool { get }
 }

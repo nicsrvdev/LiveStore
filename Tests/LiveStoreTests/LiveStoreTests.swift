@@ -103,10 +103,8 @@ final class LiveStoreTests: XCTestCase {
         let config = Configuration(standard: suite, appGroup: suite)
         config.tunnelOverridePeerIp = "10.7.0.1"
         config.excludedPeerIPs = ["192.0.2.1", "198.51.100.0/24"]
-        config.isCellularRefreshSilent = true
         XCTAssertEqual(config.tunnelOverridePeerIp, "10.7.0.1")
         XCTAssertEqual(config.excludedPeerIPs, ["192.0.2.1", "198.51.100.0/24"])
-        XCTAssertTrue(config.isCellularRefreshSilent)
         // 键名必须与 base 逐字一致。
         XCTAssertEqual(suite.string(forKey: "TunnelOverridePeerIp"), "10.7.0.1")
         XCTAssertEqual(suite.stringArray(forKey: "ExcludedPeerIPs"), ["192.0.2.1", "198.51.100.0/24"])
@@ -137,7 +135,7 @@ final class LiveStoreTests: XCTestCase {
         XCTAssertEqual(config.remoteServerIp, "10.7.0.1")
         XCTAssertEqual(config.wireGuardServerPort, 51820)
         XCTAssertTrue(config.useLocalVPN)
-        XCTAssertFalse(config.isCellularRefreshSilent)
+        // Silent 直刷开关已移除（srv 2026-12-08 决定），无访问器。
         XCTAssertEqual(config.turnOffDataShortcutName, "TurnOffData")
         XCTAssertEqual(config.turnOnDataShortcutName, "TurnOnData")
         XCTAssertTrue(config.isRenewalNotificationEnabled)

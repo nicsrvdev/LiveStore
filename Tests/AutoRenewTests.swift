@@ -111,8 +111,9 @@ final class AutoRenewTests: XCTestCase {
         configuration.lcAutoRefreshEnabled = true
         let refresh = FakeRefreshService()
         let toggler = FakeToggler2()
-        // 蜂窝 + Silent 关 + 无 override → 跳转模式 → 整轮跳过。
-        toggler.env = RefreshEnvironment(isCellularRefreshEnabled: true)
+        // 蜂窝（非 Wi-Fi）→ 转跳模式 → 整轮跳过，绝不直刷
+        // （srv 2026-12-08 决定）。
+        toggler.env = RefreshEnvironment()
         let service = AutoRenewService(
             configuration: configuration, refreshService: refresh, toggler: toggler
         )
@@ -161,14 +162,14 @@ final class AutoRenewTests: XCTestCase {
     func testStepProgressSequences() {
         XCTAssertEqual(StepProgressKind.download.steps.count, 4)
         XCTAssertEqual(StepProgressKind.refreshWiFi.steps.count, 4)
-        XCTAssertEqual(StepProgressKind.refreshDirect.steps.count, 4)
         XCTAssertEqual(StepProgressKind.refreshJumps.steps.count, 6)
-        XCTAssertEqual(StepProgressKind(mode: .directSilent), .refreshDirect)
-        XCTAssertEqual(StepProgressKind(mode: .directOverride), .refreshDirect)
+        // 直连 4 步只剩 Wi-Fi；蜂窝转跳/工作流走 6 步含开关步。
+        XCTAssertEqual(StepProgressKind(mode: .directWiFi), .refreshWiFi)
         XCTAssertEqual(StepProgressKind(mode: .workflowToggle), .refreshJumps)
         XCTAssertEqual(StepProgressKind(mode: .shortcutJumps), .refreshJumps)
-        // 直连步序不含开关步。
-        XCTAssertFalse(StepProgressKind.refreshDirect.steps.contains { $0.id == "toggleOff" })
+        XCTAssertFalse(StepProgressKind.refreshWiFi.steps.contains { $0.id == "toggleOff" })
+        XCTAssertTrue(StepProgressKind.refreshJumps.steps.contains { $0.id == "toggleOff" })
+        XCTAssertTrue(StepProgressKind.refreshJumps.steps.contains { $0.id == "toggleOn" })
     }
 
     func testStepProgressAdvance() {
@@ -184,9 +185,9 @@ final class AutoRenewTests: XCTestCase {
         card.complete()
         XCTAssertTrue(card.isFinished)
 
-        var direct = StepProgressState(kind: .refreshDirect)
-        direct.advance(stage: "togglingDataOff")
-        XCTAssertEqual(direct.currentIndex, 2, "直连模式开关点映射到注入步")
+        var wifi = StepProgressState(kind: .refreshWiFi)
+        wifi.advance(stage: "togglingDataOff")
+        XCTAssertEqual(wifi.currentIndex, 2, "Wi-Fi 模式开关点映射到注入步")
     }
 
     // MARK: 后台任务状态
