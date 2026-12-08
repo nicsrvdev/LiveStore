@@ -20,6 +20,25 @@ public extension CodeSignerAPI {
     func signApp(at appURL: URL, provisioningProfiles profiles: [ProvisioningProfile]) async throws {
         try await signApp(at: appURL, provisioningProfiles: profiles, progress: nil)
     }
+
+    /// Sign individual Mach-O files (tweak `.dylib` / `.framework`
+    /// executables). `CodeSigner.sign` resolves a lone Mach-O path to
+    /// the file itself, so no bundle or provisioning profile is needed;
+    /// entitlements are empty for these files (base `LCUtils`
+    /// `signFilesWithURLs:` behaviour, Phase 3 Wave L block (b)).
+    func signFiles(at fileURLs: [URL], progress: Progress? = nil) throws {
+        let keyData = try keyStore.exportP12()
+        for fileURL in fileURLs {
+            try CodeSigner.sign(
+                appPath: fileURL.path,
+                keyData: keyData,
+                entitlementProvider: { _ in "" },
+                progress: {
+                    progress?.completedUnitCount += 1
+                }
+            )
+        }
+    }
 }
 
 public struct AppBundleSigner: CodeSignerAPI, Sendable {

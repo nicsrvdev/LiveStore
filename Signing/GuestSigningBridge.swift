@@ -59,6 +59,20 @@ import Foundation
         }
     }
 
+    /// Sign individual Mach-O files with the active certificate
+    /// (the replacement for base `LCUtils.signFilesWithURLs:`).
+    @objc public func signFiles(at fileURLs: [URL], completion: @escaping (Bool, Error?) -> Void) {
+        Task {
+            do {
+                let identifier = try await activeCertificateIdentifier()
+                try await adapter.signFiles(fileURLs: fileURLs, certificateIdentifier: identifier)
+                completion(true, nil)
+            } catch {
+                completion(false, error)
+            }
+        }
+    }
+
     /// The active certificate's identifier (serial), or a signing error
     /// when there is none.
     private func activeCertificateIdentifier() async throws -> String {

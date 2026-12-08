@@ -388,11 +388,38 @@ final class RuntimeTests: XCTestCase {
         }
     }
 
+    /// Test-only launch-signing recorder (Wave L block (b)): records the
+    /// guest bundle IDs passed to the launch signer, instead of signing.
+    private final class GuestSignerRecorder: @unchecked Sendable {
+        private let lock = NSLock()
+        private var bundleIDs: [String] = []
+        func sign(record: GuestAppRecord) async throws {
+            lock.withLock { bundleIDs.append(record.id) }
+        }
+        func snapshot() -> [String] {
+            lock.withLock { bundleIDs }
+        }
+    }
+
+    /// Test-only tweak file-signer recorder (Wave L block (b)): records
+    /// the file batches passed to the signer, instead of signing.
+    private final class FileSignerRecorder: @unchecked Sendable {
+        private let lock = NSLock()
+        private var batches: [[URL]] = []
+        func sign(fileURLs: [URL]) async throws {
+            lock.withLock { batches.append(fileURLs) }
+        }
+        func snapshot() -> [[URL]] {
+            lock.withLock { batches }
+        }
+    }
+
     private func makeRuntimeService(
         signingEngine: StubSigningEngine = StubSigningEngine(),
         multitask: StubMultitaskService? = nil,
         jit: StubJITService? = nil,
-        classicRelauncher: RuntimeServiceImpl.ClassicRelauncher? = nil
+        classicRelauncher: RuntimeServiceImpl.ClassicRelauncher? = nil,
+        guestSigner: RuntimeServiceImpl.GuestSigner? = nil
     ) -> (RuntimeServiceImpl, StubSigningEngine) {
         let entry = GuestLaunchEntry(defaults: testDefaults, paths: paths)
         let service = RuntimeServiceImpl(
@@ -401,7 +428,8 @@ final class RuntimeTests: XCTestCase {
             multitaskService: multitask,
             jitService: jit,
             launchEntry: entry,
-            classicRelauncher: classicRelauncher
+            classicRelauncher: classicRelauncher,
+            guestSigner: guestSigner
         )
         return (service, signingEngine)
     }
@@ -466,10 +494,177 @@ final class RuntimeTests: XCTestCase {
     func testLaunchGuestClassicPathChecksCertificateWhenSigningNeeded() async throws {
         try makeGuest(jitNeeded: false, dontSign: false)
         let recorder = RelaunchRecorder()
-        let (service, signing) = makeRuntimeService(classicRelauncher: recorder.relaunch)
+        let signer = GuestSignerRecorder()
+        let (service, signing) = makeRuntimeService(classicRelauncher: recorder.relaunch, guestSigner: signer.sign)
         try await service.launchGuest(bundleID: "com.example.guest")
         XCTAssertEqual(signing.validateCalls, 1)
+        XCTAssertEqual(signer.snapshot(), ["com.example.guest"], "launch signing runs when signing is needed")
         XCTAssertEqual(recorder.snapshot(), [0])
+    }
+
+    // MARK: - Wave L (L3 block (b)): launch signing hook
+
+    func testLaunchGuestCallsGuestSignerWhenSigningNeeded() async throws {
+        try makeGuest(jitNeeded: false, dontSign: false)
+        let signer = GuestSignerRecorder()
+        let (service, _) = makeRuntimeService(guestSigner: signer.sign)
+        try await service.launchGuest(bundleID: "com.example.guest")
+        XCTAssertEqual(signer.snapshot(), ["com.example.guest"])
+    }
+
+    func testLaunchGuestSkipsGuestSignerWhenDontSign() async throws {
+        try makeGuest(jitNeeded: false, dontSign: true)
+        let signer = GuestSignerRecorder()
+        let (service, signing) = makeRuntimeService(guestSigner: signer.sign)
+        try await service.launchGuest(bundleID: "com.example.guest")
+        XCTAssertEqual(signing.validateCalls, 0, "dontSign skips the certificate gate")
+        XCTAssertEqual(signer.snapshot(), [], "dontSign skips launch signing")
+    }
+
+    // MARK: - Wave L (L3 block (b)): TweakSigner
+
+    private func makeTweakFolder() -> URL {
+        tempRoot.appendingPathComponent("Tweaks-\(UUID().uuidString)", isDirectory: true)
+    }
+
+    /// A dummy Mach-O-shaped file: 64 zero bytes. `LCParseMachO`
+    /// rejects it ("Not a Mach-O file") without invoking the callback,
+    /// so `checkCodeSignature` returns false and the ARM64e fixup
+    /// no-ops — the file is treated as unsigned and signable.
+    private func writeDummyDylib(named name: String, in folder: URL) throws -> URL {
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let url = folder.appendingPathComponent(name, isDirectory: false)
+        try Data(repeating: 0, count: 64).write(to: url)
+        return url
+    }
+
+    func testSignTweaksSkipsWithoutCertificate() async throws {
+        let folder = makeTweakFolder()
+        _ = try writeDummyDylib(named: "Foo.dylib", in: folder)
+        let recorder = FileSignerRecorder()
+        let outcome = try await TweakSigner.signTweaks(
+            tweakFolderURL: folder, hasCertificate: { false }, fileSigner: recorder.sign
+        )
+        XCTAssertEqual(outcome, .skippedNoCertificate)
+        XCTAssertFalse(outcome.didSign)
+        XCTAssertEqual(recorder.snapshot(), [])
+    }
+
+    func testSignTweaksSkipsMissingFolderWithDisabledSibling() async throws {
+        let folder = makeTweakFolder()
+        let disabled = folder.deletingLastPathComponent().appendingPathComponent(folder.lastPathComponent + ".disabled", isDirectory: true)
+        try FileManager.default.createDirectory(at: disabled, withIntermediateDirectories: true)
+        let recorder = FileSignerRecorder()
+        let outcome = try await TweakSigner.signTweaks(
+            tweakFolderURL: folder, hasCertificate: { true }, fileSigner: recorder.sign
+        )
+        XCTAssertEqual(outcome, .skippedFolderMissing)
+        XCTAssertEqual(recorder.snapshot(), [])
+    }
+
+    func testSignTweaksSkipsFilePath() async throws {
+        let folder = makeTweakFolder()
+        try FileManager.default.createDirectory(at: folder.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data("not a folder".utf8).write(to: folder)
+        let recorder = FileSignerRecorder()
+        let outcome = try await TweakSigner.signTweaks(
+            tweakFolderURL: folder, hasCertificate: { true }, fileSigner: recorder.sign
+        )
+        XCTAssertEqual(outcome, .skippedFolderMissing)
+        XCTAssertEqual(recorder.snapshot(), [])
+    }
+
+    func testSignTweaksMissingFolderThrows() async throws {
+        let folder = makeTweakFolder()
+        let recorder = FileSignerRecorder()
+        do {
+            _ = try await TweakSigner.signTweaks(
+                tweakFolderURL: folder, hasCertificate: { true }, fileSigner: recorder.sign
+            )
+            XCTFail("missing folder without a .disabled sibling should throw")
+        } catch {
+            XCTAssertEqual((error as NSError).domain, NSCocoaErrorDomain)
+        }
+        XCTAssertEqual(recorder.snapshot(), [])
+    }
+
+    func testSignTweaksNoFilesForEmptyFolder() async throws {
+        let folder = makeTweakFolder()
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let recorder = FileSignerRecorder()
+        let outcome = try await TweakSigner.signTweaks(
+            tweakFolderURL: folder, hasCertificate: { true }, fileSigner: recorder.sign
+        )
+        XCTAssertEqual(outcome, .noFiles)
+        XCTAssertFalse(outcome.didSign)
+        XCTAssertEqual(recorder.snapshot(), [])
+    }
+
+    func testSignTweaksNoFilesForNonSignableFiles() async throws {
+        let folder = makeTweakFolder()
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try Data("notes".utf8).write(to: folder.appendingPathComponent("README.txt"))
+        try FileManager.default.createDirectory(
+            at: folder.appendingPathComponent("NotAFramework", isDirectory: true),
+            withIntermediateDirectories: true
+        )
+        let recorder = FileSignerRecorder()
+        let outcome = try await TweakSigner.signTweaks(
+            tweakFolderURL: folder, hasCertificate: { true }, fileSigner: recorder.sign
+        )
+        XCTAssertEqual(outcome, .noFiles)
+        XCTAssertEqual(recorder.snapshot(), [])
+    }
+
+    func testSignTweaksSignsUnsignedDylib() async throws {
+        let folder = makeTweakFolder()
+        let dylib = try writeDummyDylib(named: "Foo.dylib", in: folder)
+        let recorder = FileSignerRecorder()
+        let outcome = try await TweakSigner.signTweaks(
+            tweakFolderURL: folder, hasCertificate: { true }, fileSigner: recorder.sign
+        )
+        XCTAssertEqual(outcome, .signed(count: 1))
+        XCTAssertTrue(outcome.didSign)
+        XCTAssertEqual(recorder.snapshot(), [[dylib]])
+    }
+
+    func testSignTweaksSignsFrameworkExecutable() async throws {
+        let folder = makeTweakFolder()
+        let framework = folder.appendingPathComponent("Foo.framework", isDirectory: true)
+        try FileManager.default.createDirectory(at: framework, withIntermediateDirectories: true)
+        let executable = framework.appendingPathComponent("Foo", isDirectory: false)
+        try Data(repeating: 0, count: 64).write(to: executable)
+        try writePlist(
+            ["CFBundleExecutable": "Foo"],
+            to: framework.appendingPathComponent("Info.plist")
+        )
+        let recorder = FileSignerRecorder()
+        let outcome = try await TweakSigner.signTweaks(
+            tweakFolderURL: folder, hasCertificate: { true }, fileSigner: recorder.sign
+        )
+        XCTAssertEqual(outcome, .signed(count: 1))
+        XCTAssertEqual(recorder.snapshot(), [[executable]])
+    }
+
+    func testSignTweaksSignsDisabledSuffixedDylib() async throws {
+        // Base strips a trailing `.disabled` from the name before the
+        // suffix check, so `Foo.dylib.disabled` is still signable.
+        let folder = makeTweakFolder()
+        let dylib = try writeDummyDylib(named: "Foo.dylib.disabled", in: folder)
+        let recorder = FileSignerRecorder()
+        let outcome = try await TweakSigner.signTweaks(
+            tweakFolderURL: folder, hasCertificate: { true }, fileSigner: recorder.sign
+        )
+        XCTAssertEqual(outcome, .signed(count: 1))
+        XCTAssertEqual(recorder.snapshot(), [[dylib]])
+    }
+
+    func testSignTweaksOutcomeDidSign() {
+        XCTAssertTrue(TweakSigner.Outcome.signed(count: 2).didSign)
+        XCTAssertFalse(TweakSigner.Outcome.alreadySigned.didSign)
+        XCTAssertFalse(TweakSigner.Outcome.noFiles.didSign)
+        XCTAssertFalse(TweakSigner.Outcome.skippedNoCertificate.didSign)
+        XCTAssertFalse(TweakSigner.Outcome.skippedFolderMissing.didSign)
     }
 
     func testLaunchGuestUnknownBundleThrowsValidation() async throws {

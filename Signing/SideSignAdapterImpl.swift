@@ -105,6 +105,31 @@ public final class SideSignAdapterImpl: SideSignServiceProvider, Sendable {
         logger.debug("签名完成：\(appBundle.bundleIdentifier)", category: .signing)
     }
 
+    /// 对单个 Mach-O 文件签名（tweak `.dylib` / `.framework` 可执行文件）。
+    ///
+    /// 与 `signAppBundle` 共用同一份 Keychain 证书密钥；不需要描述文件，
+    /// 团队只用于携带身份（底层签名器实际取自描述文件的团队标识，
+    /// 此处无描述文件，故按 `resolveTeam` 的兜底顺序取）。
+    public func signFiles(fileURLs: [URL], certificateIdentifier: String) async throws {
+        let keyStore = try await loadKeyStore(identifier: certificateIdentifier)
+
+        if let notAfter = keyStore.certificate.notAfter, notAfter <= Date() {
+            throw AppError.signing(reason: "证书已过期（\(certificateIdentifier)），请先导入或生成新证书。")
+        }
+
+        let portalSession = await currentPortalSession()
+        let team = resolveTeam(profiles: [], portalSession: portalSession)
+
+        let signer = AppBundleSigner(team: team, keyStore: keyStore)
+        do {
+            try signer.signFiles(at: fileURLs)
+        } catch {
+            logger.debug("签名失败：\(error.localizedDescription)", category: .signing)
+            throw mapError(error)
+        }
+        logger.debug("文件签名完成：\(fileURLs.count) 个文件", category: .signing)
+    }
+
     /// 校验一个证书是否可用于签名（存在、未过期、未到生效期）。
     public func validateCertificate(certificateIdentifier: String) async throws -> Bool {
         let keyStore = try await loadKeyStore(identifier: certificateIdentifier)

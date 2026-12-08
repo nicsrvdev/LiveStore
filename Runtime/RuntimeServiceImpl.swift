@@ -30,31 +30,40 @@ public final class RuntimeServiceImpl: RuntimeService, @unchecked Sendable {
     /// tests (records the call instead of relaunching the process).
     public typealias ClassicRelauncher = @Sendable (UInt) -> Void
 
+    /// Guest launch signing: patch the executable, sign the bundle in
+    /// place and sign the tweak folders (base `LCAppModel.signApp`).
+    /// Injectable for tests (records the call instead of signing).
+    public typealias GuestSigner = @Sendable (GuestAppRecord) async throws -> Void
+
     private let paths: RuntimePaths
     private let signingEngine: any SigningEngine
     private let multitaskService: (any MultitaskService)?
     private let jitService: (any JITService)?
     private let launchEntry: GuestLaunchEntry
     private let classicRelauncher: ClassicRelauncher
+    private let guestSigner: GuestSigner?
     private let lock = NSLock()
     private var states: [String: ContainerState] = [:]
 
     /// - Parameters:
     ///   - paths: Runtime filesystem paths.
     ///   - signingEngine: Phase 2 signing engine (certificate gate only;
-    ///     the in-place launch sign is Wave L).
+    ///     the in-place launch sign is Wave L block (b)).
     ///   - multitaskService: Wave 3 service; nil until wired.
     ///   - jitService: Wave 4 service; nil until wired.
     ///   - launchEntry: `selected` handoff keys (injectable for tests).
     ///   - classicRelauncher: classic relaunch hook (default: the
     ///     vendored `LCSharedUtils` core).
+    ///   - guestSigner: launch-signing hook (default: the real
+    ///     `signGuest` below, via `LCAppInfo` + `TweakSigner`).
     public init(
         paths: RuntimePaths = .standard,
         signingEngine: any SigningEngine,
         multitaskService: (any MultitaskService)? = nil,
         jitService: (any JITService)? = nil,
         launchEntry: GuestLaunchEntry? = nil,
-        classicRelauncher: ClassicRelauncher? = nil
+        classicRelauncher: ClassicRelauncher? = nil,
+        guestSigner: GuestSigner? = nil
     ) {
         self.paths = paths
         self.signingEngine = signingEngine
@@ -64,6 +73,7 @@ public final class RuntimeServiceImpl: RuntimeService, @unchecked Sendable {
         self.classicRelauncher = classicRelauncher ?? { classicMode in
             _ = LCSharedUtils.launchToGuestApp(withClassicMode: classicMode)
         }
+        self.guestSigner = guestSigner
     }
 
     // MARK: - RuntimeService
@@ -91,10 +101,16 @@ public final class RuntimeServiceImpl: RuntimeService, @unchecked Sendable {
             }
         }
 
-        // Certificate gate (base `signApp`, before the selection is written).
-        // The in-place sign + exec patch itself is Wave L.
+        // Certificate gate + launch signing (base `signApp`, before the
+        // selection is written): validate the certificate, then patch
+        // the executable, sign the bundle in place and sign the tweaks.
         if !record.dontSign {
             _ = try await signingEngine.validateCertificate()
+            if let guestSigner {
+                try await guestSigner(record)
+            } else {
+                try await signGuest(record: record)
+            }
         }
 
         // Record the selection first (base behavior): a failure below still
@@ -176,6 +192,51 @@ public final class RuntimeServiceImpl: RuntimeService, @unchecked Sendable {
     }
 
     // MARK: - Helpers
+
+    /// Launch signing (base `LCAppModel.signApp`): patch the guest
+    /// executable and sign the bundle in place, then sign the guest's
+    /// tweak folder and the global tweak folder, in that order.
+    ///
+    /// The `LCAppInfo` step reports success with a non-nil error string
+    /// when the post-sign check passes (base ignores the string unless
+    /// success is false); only a failed sign with an error throws.
+    /// A guest without a tweak folder skips both tweak signings (base
+    /// `guard let tweakFolder ... else { return }`).
+    private func signGuest(record: GuestAppRecord) async throws {
+        let appInfo = LCAppInfo(bundlePath: record.bundlePath.path)
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+            appInfo.patchExecAndSignIfNeed(completionHandler: { success, errorInfo in
+                if success || errorInfo == nil {
+                    continuation.resume()
+                } else {
+                    continuation.resume(throwing: AppError.signing(reason: errorInfo ?? "签名失败"))
+                }
+            }, progressHandler: { _ in }, forceSign: false)
+        }
+        guard let tweakFolder = record.tweakFolder else { return }
+        let guestTweakURL = record.isShared
+            ? paths.lcGroupTweakPath.appendingPathComponent(tweakFolder)
+            : paths.tweakPath.appendingPathComponent(tweakFolder)
+        try await TweakSigner.signTweaks(tweakFolderURL: guestTweakURL, fileSigner: bridgeFileSigner)
+        try await TweakSigner.signTweaks(tweakFolderURL: paths.tweakPath, fileSigner: bridgeFileSigner)
+    }
+
+    /// File signer for `TweakSigner`, over the `GuestSigningBridge`
+    /// (set by `DependencyContainer` at startup).
+    private func bridgeFileSigner(fileURLs: [URL]) async throws {
+        guard let bridge = GuestSigningBridge.shared else {
+            throw AppError.signing(reason: "签名桥未接线，无法签名 tweak 文件。")
+        }
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+            bridge.signFiles(at: fileURLs) { success, error in
+                if success || error == nil {
+                    continuation.resume()
+                } else {
+                    continuation.resume(throwing: error ?? AppError.signing(reason: "签名失败"))
+                }
+            }
+        }
+    }
 
     private func setState(_ state: ContainerState, for bundleID: String) {
         lock.lock()

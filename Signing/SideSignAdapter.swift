@@ -24,6 +24,16 @@ public protocol SideSignServiceProvider: AnyObject, Sendable {
     /// - Throws: 签名失败时抛出 Core 的 `AppError`。
     func signAppBundle(appURL: URL, certificateIdentifier: String, entitlements: Data?) async throws
 
+    /// 底层签名：对单个 Mach-O 文件签名（tweak `.dylib` / `.framework`
+    /// 可执行文件，Phase 3 Wave L block (b)）。
+    ///
+    /// 不依赖描述文件；Entitlements 为空。
+    /// - Parameters:
+    ///   - fileURLs: 待签名的文件 URL 列表。
+    ///   - certificateIdentifier: 证书标识。
+    /// - Throws: 签名失败时抛出 Core 的 `AppError`。
+    func signFiles(fileURLs: [URL], certificateIdentifier: String) async throws
+
     /// 校验一个证书是否可用于签名。
     ///
     /// - Parameter certificateIdentifier: 证书标识。
