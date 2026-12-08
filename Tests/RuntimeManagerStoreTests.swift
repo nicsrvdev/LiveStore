@@ -222,7 +222,13 @@ final class RuntimeManagerStoreTests: XCTestCase {
             .write(relativeBundlePath: "Guest.app", containerFolderName: nil)
         await store.handleLaunchEntry()
         XCTAssertEqual(runtime.launched, ["com.example.guest"])
-        XCTAssertEqual(appState.lastLaunchError, "运行时错误：test launch failure")
+        // key 断言：期望值经同一本地化入口生成，不依赖运行 locale。
+        XCTAssertEqual(
+            appState.lastLaunchError,
+            LocalizedText.string(
+                "error.message.runtime", "test launch failure"
+            )
+        )
         XCTAssertNil(GuestLaunchEntry(defaults: testDefaults, paths: paths).selectedRelativePath)
     }
 

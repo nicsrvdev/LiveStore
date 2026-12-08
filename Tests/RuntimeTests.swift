@@ -1335,7 +1335,11 @@ final class RuntimeTests: XCTestCase {
             XCTFail("a non-shared tool guest should throw")
         } catch let error as AppError {
             XCTAssertEqual(error.code, "validation")
-            XCTAssertTrue(error.message.contains("共享"))
+            // 双语子串：断言不依赖运行 locale（jit.error.toolNotShared）。
+            XCTAssertTrue(
+                error.message.contains("共享")
+                    || error.message.contains("shared app")
+            )
         }
         XCTAssertTrue(recorder.snapshot().isEmpty)
     }

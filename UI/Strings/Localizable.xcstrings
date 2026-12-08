@@ -6113,6 +6113,22 @@
         }
       }
     },
+    "home.apps.empty.featureRef": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "FEATURE_INVENTORY §4 · Guest list (grid / list, search, custom sorting)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "FEATURE_INVENTORY §4 · Guest 列表（网格 / 列表、搜索、自定义排序）"
+          }
+        }
+      }
+    },
     "home.apps.empty.title": {
       "localizations": {
         "en": {
@@ -9857,6 +9873,22 @@
         }
       }
     },
+    "myapps.signed.empty.featureRef": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "FEATURE_INVENTORY §4 · Installed app list (active / inactive / updatable groups)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "FEATURE_INVENTORY §4 · 已安装应用列表（活动 / 非活动 / 可更新分组）"
+          }
+        }
+      }
+    },
     "myapps.signed.empty.title": {
       "localizations": {
         "en": {
@@ -9901,6 +9933,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "有可用更新时将显示在这里。"
+          }
+        }
+      }
+    },
+    "myapps.updates.empty.featureRef": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "FEATURE_INVENTORY §6 · App update detection / updates page (automatic update checks)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "FEATURE_INVENTORY §6 · 应用更新检测 / 更新页（自动检查更新）"
           }
         }
       }
@@ -13453,6 +13501,294 @@
           "stringUnit": {
             "state": "translated",
             "value": "暂无软件源"
+          }
+        }
+      }
+    },
+    "sources.error.alreadyAdded": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This source has already been added"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "该软件源已添加，不能重复添加"
+          }
+        }
+      }
+    },
+    "sources.error.appsNotArray": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The source's apps field is not an array"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "源的 apps 字段不是数组"
+          }
+        }
+      }
+    },
+    "sources.error.encodeListFailed": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Failed to encode the source list: %1$@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "编码源列表失败：%1$@"
+          }
+        }
+      }
+    },
+    "sources.error.fetchFailed": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Failed to fetch the source (%1$@): %2$@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "抓取源失败（%1$@）：%2$@"
+          }
+        }
+      }
+    },
+    "sources.error.fetchFailedHTTP": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Failed to fetch the source (%1$@): HTTP %2$lld"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "抓取源失败（%1$@）：HTTP %2$lld"
+          }
+        }
+      }
+    },
+    "sources.error.installationNotWired": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The installation service is not wired up, so apps cannot be installed from a source"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "安装服务未接线，无法从源内安装"
+          }
+        }
+      }
+    },
+    "sources.error.invalidJSON": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The source content is not valid JSON: %1$@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "源内容不是有效的 JSON：%1$@"
+          }
+        }
+      }
+    },
+    "sources.error.invalidURL": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Invalid source URL: %1$@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "源地址无效：%1$@"
+          }
+        }
+      }
+    },
+    "sources.error.listCorrupted": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The source list data is corrupted: %1$@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "源列表数据损坏：%1$@"
+          }
+        }
+      }
+    },
+    "sources.error.loadInstalledVersionsFailed": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Failed to read installed app versions: %1$@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "读取已安装应用版本失败：%1$@"
+          }
+        }
+      }
+    },
+    "sources.error.loadListFailed": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Failed to read the source list: %1$@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "读取源列表失败：%1$@"
+          }
+        }
+      }
+    },
+    "sources.error.missingName": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The source is missing the name field and is not a valid AltSource"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "源缺少 name 字段，不是有效的 AltSource"
+          }
+        }
+      }
+    },
+    "sources.error.noDownloadableVersion": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“%1$@” has no downloadable version in this source"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "「%1$@」在源内没有可下载的版本"
+          }
+        }
+      }
+    },
+    "sources.error.notAltSourceObject": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The source content is not an AltSource object (the top level should be a JSON object)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "源内容不是 AltSource 对象（顶层应为 JSON 对象）"
+          }
+        }
+      }
+    },
+    "sources.error.notFound": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Source not found: %1$@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "软件源不存在：%1$@"
+          }
+        }
+      }
+    },
+    "sources.error.officialCannotRemove": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The official source cannot be removed"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "官方源不能删除"
+          }
+        }
+      }
+    },
+    "sources.error.refreshAllFailed": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "All sources failed to refresh: %1$@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "全部软件源刷新失败：%1$@"
+          }
+        }
+      }
+    },
+    "sources.error.saveListFailed": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Failed to save the source list: %1$@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "保存源列表失败：%1$@"
           }
         }
       }

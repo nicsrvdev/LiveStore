@@ -23,7 +23,7 @@
     GuestSigningBridge *bridge = GuestSigningBridge.shared;
     if (!bridge) {
         NSError *error = [NSError errorWithDomain:@"LiveStoreSigning" code:1 userInfo:@{
-            NSLocalizedDescriptionKey: @"签名服务尚未接线（GuestSigningBridge.shared 未设置）"
+            NSLocalizedDescriptionKey: NSLocalizedString(@"runtime.error.signingServiceNotWired", nil)
         }];
         completionHandler(NO, error);
         return progress;

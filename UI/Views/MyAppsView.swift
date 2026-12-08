@@ -267,7 +267,7 @@ struct MyAppsView: View {
             AppEmptyState(
                 title: LS("myapps.updates.empty.title"),
                 detail: LS("myapps.updates.empty.detail"),
-                featureRef: "FEATURE_INVENTORY §6 · 应用更新检测 / 更新页（自动检查更新）"
+                featureRef: LS("myapps.updates.empty.featureRef")
             )
         } else {
             AppGroupCard {
@@ -463,7 +463,7 @@ struct MyAppsView: View {
             AppEmptyState(
                 title: LS("myapps.signed.empty.title"),
                 detail: LS("myapps.signed.empty.detail"),
-                featureRef: "FEATURE_INVENTORY §4 · 已安装应用列表（活动 / 非活动 / 可更新分组）"
+                featureRef: LS("myapps.signed.empty.featureRef")
             )
         } else {
             AppGroupCard {

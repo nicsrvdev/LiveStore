@@ -33,28 +33,28 @@ public enum AltSourceParser {
     /// - Throws: 结构性错误抛 `AppError.validation`。
     public static func parse(data: Data, sourceURL: URL) throws -> SourceRecord {
         guard let identifier = SourceIdentifier.normalized(sourceURL) else {
-            throw AppError.validation(reason: "源地址无效：\(sourceURL.absoluteString)")
+            throw AppError.validation(reason: LocalizedText.string("sources.error.invalidURL", sourceURL.absoluteString))
         }
         let object: Any
         do {
             object = try JSONSerialization.jsonObject(with: data)
         } catch {
             throw AppError.validation(
-                reason: "源内容不是有效的 JSON：\(error.localizedDescription)"
+                reason: LocalizedText.string("sources.error.invalidJSON", error.localizedDescription)
             )
         }
         guard let root = object as? [String: Any] else {
-            throw AppError.validation(reason: "源内容不是 AltSource 对象（顶层应为 JSON 对象）")
+            throw AppError.validation(reason: LocalizedText.string("sources.error.notAltSourceObject"))
         }
         guard let name = nonEmptyString(root["name"]) else {
-            throw AppError.validation(reason: "源缺少 name 字段，不是有效的 AltSource")
+            throw AppError.validation(reason: LocalizedText.string("sources.error.missingName"))
         }
         // apps 缺失按空源处理（base decodeIfPresent ?? []）；
         // 存在但不是数组是结构性错误，明确报错。
         var apps: [SourceApp] = []
         if let rawApps = root["apps"] {
             guard let appList = rawApps as? [Any] else {
-                throw AppError.validation(reason: "源的 apps 字段不是数组")
+                throw AppError.validation(reason: LocalizedText.string("sources.error.appsNotArray"))
             }
             var seenBundleIDs = Set<String>()
             for rawApp in appList {

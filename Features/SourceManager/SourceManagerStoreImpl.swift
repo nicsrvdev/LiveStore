@@ -42,13 +42,21 @@ public struct URLSessionSourceFetcher: SourceFetching {
             (data, response) = try await session.data(for: request)
         } catch {
             throw AppError.network(
-                reason: "抓取源失败（\(url.host ?? url.absoluteString)）：\(error.localizedDescription)"
+                reason: LocalizedText.string(
+                    "sources.error.fetchFailed",
+                    url.host ?? url.absoluteString,
+                    error.localizedDescription
+                )
             )
         }
         if let http = response as? HTTPURLResponse,
            !(200..<300).contains(http.statusCode) {
             throw AppError.network(
-                reason: "抓取源失败（\(url.host ?? url.absoluteString)）：HTTP \(http.statusCode)"
+                reason: LocalizedText.string(
+                    "sources.error.fetchFailedHTTP",
+                    url.host ?? url.absoluteString,
+                    http.statusCode
+                )
             )
         }
         return data
@@ -85,14 +93,14 @@ public struct SourcePersistence: Sendable {
         do {
             data = try Data(contentsOf: fileURL)
         } catch {
-            throw AppError.storage(reason: "读取源列表失败：\(error.localizedDescription)")
+            throw AppError.storage(reason: LocalizedText.string("sources.error.loadListFailed", error.localizedDescription))
         }
         do {
             let decoder = JSONDecoder()
             decoder.dateDecodingStrategy = .iso8601
             return try decoder.decode([SourceRecord].self, from: data)
         } catch {
-            throw AppError.storage(reason: "源列表数据损坏：\(error.localizedDescription)")
+            throw AppError.storage(reason: LocalizedText.string("sources.error.listCorrupted", error.localizedDescription))
         }
     }
 
@@ -105,7 +113,7 @@ public struct SourcePersistence: Sendable {
         do {
             data = try encoder.encode(records)
         } catch {
-            throw AppError.storage(reason: "编码源列表失败：\(error.localizedDescription)")
+            throw AppError.storage(reason: LocalizedText.string("sources.error.encodeListFailed", error.localizedDescription))
         }
         do {
             try FileManager.default.createDirectory(
@@ -114,7 +122,7 @@ public struct SourcePersistence: Sendable {
             )
             try data.write(to: fileURL, options: [.atomic])
         } catch {
-            throw AppError.storage(reason: "保存源列表失败：\(error.localizedDescription)")
+            throw AppError.storage(reason: LocalizedText.string("sources.error.saveListFailed", error.localizedDescription))
         }
     }
 }
@@ -219,10 +227,10 @@ public final class SourceManagerStoreImpl: SourceManagerStore {
 
     public func addSource(url sourceURL: URL) async throws {
         guard let identifier = SourceIdentifier.normalized(sourceURL) else {
-            throw AppError.validation(reason: "源地址无效：\(sourceURL.absoluteString)")
+            throw AppError.validation(reason: LocalizedText.string("sources.error.invalidURL", sourceURL.absoluteString))
         }
         if records.contains(where: { $0.id == identifier }) {
-            throw AppError.validation(reason: "该软件源已添加，不能重复添加")
+            throw AppError.validation(reason: LocalizedText.string("sources.error.alreadyAdded"))
         }
         let data = try await fetcher.fetchSourceData(from: sourceURL)
         var record = try AltSourceParser.parse(data: data, sourceURL: sourceURL)
@@ -242,7 +250,7 @@ public final class SourceManagerStoreImpl: SourceManagerStore {
             return // 不存在即已删除（base remove 语义）。
         }
         guard !record.isOfficial else {
-            throw AppError.validation(reason: "官方源不能删除")
+            throw AppError.validation(reason: LocalizedText.string("sources.error.officialCannotRemove"))
         }
         let previous = records
         records.removeAll { $0.id == sourceID }
@@ -277,7 +285,7 @@ public final class SourceManagerStoreImpl: SourceManagerStore {
 
     public func refreshSource(sourceID: String) async throws {
         guard let index = records.firstIndex(where: { $0.id == sourceID }) else {
-            throw AppError.validation(reason: "软件源不存在：\(sourceID)")
+            throw AppError.validation(reason: LocalizedText.string("sources.error.notFound", sourceID))
         }
         do {
             let data = try await fetcher.fetchSourceData(from: records[index].sourceURL)
@@ -312,7 +320,10 @@ public final class SourceManagerStoreImpl: SourceManagerStore {
         // 单源失败已记在行上；全部失败才整体抛错。
         if !records.isEmpty && failures.count == records.count {
             throw AppError.network(
-                reason: "全部软件源刷新失败：\(failures.joined(separator: "、"))"
+                reason: LocalizedText.string(
+                    "sources.error.refreshAllFailed",
+                    failures.joined(separator: ", ")
+                )
             )
         }
     }
@@ -337,7 +348,10 @@ public final class SourceManagerStoreImpl: SourceManagerStore {
             )
         } catch {
             updates = []
-            loadError = "读取已安装应用版本失败：\(error.localizedDescription)"
+            loadError = LocalizedText.string(
+                "sources.error.loadInstalledVersionsFailed",
+                error.localizedDescription
+            )
         }
     }
 
@@ -386,7 +400,7 @@ public final class SourceManagerStoreImpl: SourceManagerStore {
             betaUpdatesEnabled: configuration.isBetaUpdatesEnabled,
             betaTrack: configuration.betaUdpatesTrack
         ) else {
-            throw AppError.validation(reason: "「\(app.name)」在源内没有可下载的版本")
+            throw AppError.validation(reason: LocalizedText.string("sources.error.noDownloadableVersion", app.name))
         }
         let pending = PendingSourceInstall(
             appName: app.name,
@@ -416,7 +430,7 @@ public final class SourceManagerStoreImpl: SourceManagerStore {
         target: InstallationTarget
     ) async throws {
         guard let installationService else {
-            throw AppError.validation(reason: "安装服务未接线，无法从源内安装")
+            throw AppError.validation(reason: LocalizedText.string("sources.error.installationNotWired"))
         }
         downloadHelper?.setSourceInstallState(pending.bundleIdentifier, .queued)
         downloadHelper?.activeSourceBundleID = pending.bundleIdentifier

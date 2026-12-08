@@ -239,7 +239,11 @@ final class AccountSessionTests: XCTestCase {
             try await signIn(service)
             XCTFail("应抛错")
         } catch let error as AppError {
-            XCTAssertTrue(error.message.contains("不正确"))
+            // 双语子串：断言不依赖运行 locale（account.error.wrongCredentials）。
+            XCTAssertTrue(
+                error.message.contains("不正确")
+                    || error.message.contains("incorrect")
+            )
         } catch {
             XCTFail("应为 AppError，实际 \(error)")
         }
@@ -385,7 +389,11 @@ final class AccountSessionTests: XCTestCase {
             }
             XCTFail("取消应抛错")
         } catch let error as AppError {
-            XCTAssertTrue(error.message.contains("取消"))
+            // 双语子串：断言不依赖运行 locale（account.error.signInCancelled）。
+            XCTAssertTrue(
+                error.message.contains("取消")
+                    || error.message.contains("cancelled")
+            )
         } catch {
             XCTFail("应为 AppError，实际 \(error)")
         }

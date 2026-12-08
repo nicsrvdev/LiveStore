@@ -247,7 +247,7 @@ public final class LegacyRefreshAllIntentHandler:
                 // 描述取第一个失败原因。
                 let reason = summary.results
                     .first(where: { !$0.isSuccess })?.errorDescription
-                    ?? "刷新失败"
+                    ?? LocalizedText.string("refresh.error.failed")
                 logger.error(
                     "Legacy RefreshAll 刷新未全部完成（成功 "
                         + "\(summary.successCount)，失败 "

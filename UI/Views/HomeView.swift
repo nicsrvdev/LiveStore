@@ -530,7 +530,7 @@ struct HomeView: View {
             AppEmptyState(
                 title: LS("home.apps.empty.title"),
                 detail: LS("home.apps.empty.detail"),
-                featureRef: "FEATURE_INVENTORY §4 · Guest 列表（网格 / 列表、搜索、自定义排序）"
+                featureRef: LS("home.apps.empty.featureRef")
             )
         } else if viewModel.layout == .list {
             ForEach(viewModel.filteredApps) { app in
