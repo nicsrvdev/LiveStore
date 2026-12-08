@@ -271,5 +271,5 @@ Swift 括号平衡、模块依赖方向、pbxproj 完整性、接口↔功能清
 1. `LiveStoreApp` 的 `@StateObject` 初始化与 `App` 协议的 `@MainActor` 隔离是否
    一致——若编译器报错，在 `LiveStoreApp.init` 上显式加 `@MainActor` 注解即可。
 2. 同步组里的 `.xcdatamodeld` 是否被正确编译进 `LiveStore.momd`（单元测试
-   `testMigrationRunnerAppliesIdentityStepOnce` 依赖它；测试 target 以
+   `testMigrationRunnerAppliesDefaultStepsOnce` 依赖它；测试 target 以
    `TEST_HOST` 挂在主 App 上，故 `NSPersistentContainer(name:)` 能找到模型）。

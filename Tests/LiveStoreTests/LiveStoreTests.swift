@@ -162,16 +162,16 @@ final class LiveStoreTests: XCTestCase {
 
     // MARK: - MigrationRunner
 
-    func testMigrationRunnerAppliesIdentityStepOnce() async throws {
+    func testMigrationRunnerAppliesDefaultStepsOnce() async throws {
         let stack = try DatabaseStack(inMemory: true)
         let runner = MigrationRunner(stack: stack)
         let firstRun = try await runner.runIfNeeded()
-        XCTAssertEqual(firstRun, [1])
-        XCTAssertEqual(try runner.appliedVersions(), [1])
+        XCTAssertEqual(firstRun, [1, 2])
+        XCTAssertEqual(try runner.appliedVersions(), [1, 2])
         // 幂等：第二次运行跳过已应用步骤。
         let secondRun = try await runner.runIfNeeded()
         XCTAssertEqual(secondRun, [])
-        XCTAssertEqual(try runner.appliedVersions(), [1])
+        XCTAssertEqual(try runner.appliedVersions(), [1, 2])
     }
 
     // MARK: - Logging

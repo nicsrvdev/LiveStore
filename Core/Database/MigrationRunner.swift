@@ -43,6 +43,25 @@ public struct IdentityMigrationStep: MigrationStep {
     }
 }
 
+/// 1 → 2 空步骤：只把版本账本推进到 `currentVersion`（= 2，当前模型版本）。
+///
+/// schema 升级本身由 Core Data 轻量迁移处理（`DatabaseStack` 的
+/// `shouldMigrateStoreAutomatically` / `shouldInferMappingModelAutomatically`），
+/// 本步骤不搬运任何数据，只记录“v2 模型已生效”，让账本与 `currentVersion`
+/// 一致。新增模型版本时同步加一个同款空步骤，不要让账本落后。
+public struct ModelVersion2Step: MigrationStep {
+
+    public let fromVersion = 1
+    public let toVersion = 2
+    public let isReversible = true
+
+    public init() {}
+
+    public func migrate(in context: NSManagedObjectContext) async throws {
+        // 空步骤：schema 由 Core Data 轻量迁移处理，只记账本。
+    }
+}
+
 /// 迁移执行器：按版本号顺序执行未应用的步骤，并在 `MigrationRecord` 实体里
 /// 记录已应用的版本；已应用的步骤再次运行时会被跳过。
 ///
@@ -50,7 +69,9 @@ public struct IdentityMigrationStep: MigrationStep {
 /// `isReversible` 且调用方另行实现回滚）；失败信息以 `AppError.migration` 抛出。
 public final class MigrationRunner: Sendable {
 
-    /// 当前模型版本。Phase 2 增加实体 / 步骤时同步递增。
+    /// 当前模型版本，也是版本账本的目标：默认步骤必须走到该版本
+    ///（新鲜安装首次运行应用 [1, 2]）。新增模型版本时同步加一个空步骤
+    ///（schema 由 Core Data 轻量迁移处理），不要让账本落后。
     public static let currentVersion = 2
 
     private let stack: DatabaseStack
@@ -76,11 +97,11 @@ public final class MigrationRunner: Sendable {
         self.init(stack: stack, steps: Self.defaultSteps())
     }
 
-    /// 默认步骤：恒含 1 → 1 占位步骤。D-12：不做旧数据迁移，不再追加
-    /// 旧库搬运步骤；共享测试 `testMigrationRunnerAppliesIdentityStepOnce`
-    /// 冻结了默认行为（全新安装首次运行只应用 [1]）。
+    /// 默认步骤：1 → 1 占位步骤 + 1 → 2 账本步骤。D-12：不做旧数据迁移，不再追加
+    /// 旧库搬运步骤；共享测试 `testMigrationRunnerAppliesDefaultStepsOnce`
+    /// 冻结了默认行为（全新安装首次运行应用 [1, 2]，与 `currentVersion` 一致）。
     public static func defaultSteps() -> [MigrationStep] {
-        [IdentityMigrationStep()]
+        [IdentityMigrationStep(), ModelVersion2Step()]
     }
 
     /// 已应用的版本号列表（升序）。
