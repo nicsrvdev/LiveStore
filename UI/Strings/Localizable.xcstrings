@@ -5120,6 +5120,406 @@
      }
     }
    }
+  },
+  "intent.refreshAll.title": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Refresh All Apps"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "续签全部应用"
+     }
+    }
+   }
+  },
+  "intent.refreshAll.description": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Refresh all sideloaded apps"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "续签全部侧载应用"
+     }
+    }
+   }
+  },
+  "intent.refreshApp.title": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Refresh App"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "刷新指定应用"
+     }
+    }
+   }
+  },
+  "intent.refreshApp.bundleID": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Bundle ID"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Bundle ID"
+     }
+    }
+   }
+  },
+  "intent.wifiRenewal.title": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Begin Wi-Fi Renewal"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "开始Wi-Fi续签"
+     }
+    }
+   }
+  },
+  "intent.cellular.begin.title": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Begin Cellular Renewal"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "开始蜂窝续签"
+     }
+    }
+   }
+  },
+  "intent.cellular.continue.title": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Continue Cellular Renewal"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "继续蜂窝续签"
+     }
+    }
+   }
+  },
+  "intent.cellular.finish.title": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Finish Cellular Renewal"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "结束蜂窝续签"
+     }
+    }
+   }
+  },
+  "intent.installIPA.title": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Install IPA"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "安装 IPA"
+     }
+    }
+   }
+  },
+  "intent.installIPA.file": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "IPA File"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "IPA 文件"
+     }
+    }
+   }
+  },
+  "intent.step.entity": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Cellular Renewal Step"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "蜂窝续签步骤"
+     }
+    }
+   }
+  },
+  "intent.step.continuation": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Continuation"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "接续标识"
+     }
+    }
+   }
+  },
+  "intent.step.cellularEnabled": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Cellular Enabled"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "开启蜂窝"
+     }
+    }
+   }
+  },
+  "intent.step.finished": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Finished"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "已结束"
+     }
+    }
+   }
+  },
+  "intent.step.state": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "State"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "状态"
+     }
+    }
+   }
+  },
+  "intent.step.taskId": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Task ID"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "任务标识"
+     }
+    }
+   }
+  },
+  "intent.step.sequence": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Sequence"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "序号"
+     }
+    }
+   }
+  },
+  "notification.renewal.success.title": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Renewal Complete"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "续签完成"
+     }
+    }
+   }
+  },
+  "notification.renewal.success.body": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Successfully renewed %d app(s)."
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "成功续签 %d 个应用。"
+     }
+    }
+   }
+  },
+  "notification.renewal.failure.title": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Renewal Incomplete"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "续签未全部完成"
+     }
+    }
+   }
+  },
+  "notification.renewal.failure.body": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Renewed %d, failed %d: %@"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "成功 %d 个，失败 %d 个：%@"
+     }
+    }
+   }
+  },
+  "notification.expiry.24h.title": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Expiring Soon"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "即将过期"
+     }
+    }
+   }
+  },
+  "notification.expiry.24h.body": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Your certificate expires in 24 hours. Open LiveStore and refresh to prevent expiration."
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "证书将在 24 小时后过期。打开 LiveStore 续签以免过期。"
+     }
+    }
+   }
+  },
+  "notification.expiry.6h.title": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Expiring Extremely Soon"
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "即将过期"
+     }
+    }
+   }
+  },
+  "notification.expiry.6h.body": {
+   "localizations": {
+    "en": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "Your certificate expires in 6 hours! Refresh now to prevent expiration."
+     }
+    },
+    "zh-Hans": {
+     "stringUnit": {
+      "state": "translated",
+      "value": "证书将在 6 小时后过期！请立即续签。"
+     }
+    }
+   }
   }
  },
  "version": "1.0"

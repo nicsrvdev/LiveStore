@@ -87,17 +87,29 @@ public final class DependencyContainer: ObservableObject {
     /// 回环配置页 ViewModel（最小可用配置入口，Phase 4）。
     public let loopbackConfigViewModel: LoopbackConfigViewModel
 
-    /// 默认组装：Phase 2 的真实实现。
+    /// 统一刷新服务（Phase 5）；数据库不可用时为 nil，刷新动作明确
+    /// 抛未接线，不做假刷新。
+    public let refreshService: (any RefreshService)?
+
+    /// 四步蜂窝工作流协调员（Phase 5）。
+    public let workflowCoordinator: CellularWorkflowCoordinator
+
+    /// 蜂窝数据开关管理器（Phase 5）。
+    public let cellularToggleManager: CellularDataToggleManager
+
+    /// 续签通知服务（Phase 5）。
+    public let renewalNotifications: RenewalNotificationService
+
+    /// 默认组装：真实实现。
     ///
     /// 尚未接线的部分（诚实说明，不填占位）：
-    /// - `RefreshService` 尚无实现（Phase 5 范围）：自动化与各视图的刷新
-    ///   依赖为 nil，对应动作明确抛“服务尚未接线”，不做假刷新；
-    /// - 门户会话提供方为 nil：生成 / 吊销证书等门户操作在未登录时以
-    ///   “未登录 Apple 开发者账号”失败，不伪造会话。
-    /// 已接线（Phase 4）：回环 Provider / 健康检查 / 网络中心 Store /
-    /// 回环配置 ViewModel；安装服务与自动化服务的设备步走真实 Provider。
-    /// 配对文件存储尚未接入：minimuxer core 启动（需配对文件）留待配对
-    /// 流程，`connect()` 只绑定配置 + 启动网络观察。
+    /// - 门户会话提供方为 nil：生成 / 吊销证书、刷新取描述文件等门户
+    ///   操作在未登录时以“未登录 Apple 开发者账号”失败，不伪造会话。
+    /// - 配对文件存储尚未接入：minimuxer core 启动（需配对文件）留待
+    ///   配对流程，描述文件注入在此之前明确失败，不假装续签成功。
+    /// 已接线：回环 Provider / 健康检查 / 网络中心（Phase 4）；统一
+    /// 刷新管线 / 四步工作流 / 数据开关 / 续签通知 / App Intents
+    /// （Phase 5）。
     public static func makeDefault() -> DependencyContainer {
         let logger = UnifiedLogger.shared
         let eventBus = EventBus()
@@ -212,14 +224,65 @@ public final class DependencyContainer: ObservableObject {
             appState: appState
         )
 
-        // 自动化：真实分发；刷新服务尚无实现（Phase 5），传 nil。
+        // 刷新图（Phase 5）：工作流协调员 → 数据开关管理器 → 统一
+        // 刷新管线 → 续签通知。协调员点火管线、管线在开关点挂起等
+        // 协调员确认，两者经闭包/协议互指，不成环持有。
+        let workflowCoordinator = CellularWorkflowCoordinator()
+        let cellularToggleManager = CellularDataToggleManager(
+            configuration: configuration,
+            provider: loopbackProvider,
+            coordinator: workflowCoordinator
+        )
+        let renewalNotifications = RenewalNotificationService(configuration: configuration)
+        let refreshServiceImpl: RefreshServiceImpl? = databaseStack.map { stack in
+            RefreshServiceImpl(
+                database: stack,
+                adapter: sideSignAdapter,
+                certificateService: certificateService,
+                loopbackProvider: loopbackProvider,
+                toggler: cellularToggleManager,
+                taskManager: taskManager,
+                guestBundleRoots: [paths.bundlePath, paths.lcGroupBundlePath],
+                tweakRoots: [paths.tweakPath, paths.lcGroupTweakPath],
+                logger: logger
+            )
+        }
+        if let refreshServiceImpl {
+            workflowCoordinator.setRefreshHandler {
+                try await refreshServiceImpl.refreshAll(method: .intentCellular)
+            }
+            Task {
+                await refreshServiceImpl.setCompletionHandler { summary, method in
+                    await renewalNotifications.handleBatchCompletion(
+                        summary: summary, method: method
+                    )
+                }
+            }
+        }
+        let refreshService: (any RefreshService)? = refreshServiceImpl
+        AutomationIntentServices.register(
+            refreshService: refreshService,
+            coordinator: workflowCoordinator,
+            installationService: installationService,
+            toggler: cellularToggleManager
+        )
+        // 启动恢复：上一轮若死在蜂窝数据关闭状态，先恢复；到期警告
+        // 按最近证书过期日重排。
+        Task {
+            await cellularToggleManager.restoreDataIfLeftOff()
+            let nextExpiry = try? await certificateService.nextCertificateExpiry()
+            await renewalNotifications.scheduleExpiryWarnings(nextExpiry: nextExpiry ?? nil)
+        }
+
+        // 自动化：真实分发（深链 + 快捷指令动作 + 四步工作流委托）。
         let automation = LiveStoreAutomationService(
-            refreshService: nil,
+            refreshService: refreshService,
             installationService: installationService,
             certificateService: certificateService,
             networkProvider: loopbackProvider,
             database: databaseStack,
             appState: appState,
+            workflowCoordinator: workflowCoordinator,
             logger: logger
         )
         let router = AppRouter(automationService: automation)
@@ -228,6 +291,12 @@ public final class DependencyContainer: ObservableObject {
         automation.setNavigator { [weak router] destination in
             Task { @MainActor [weak router] in
                 router?.navigate(to: destination.route)
+            }
+        }
+        // 通知点按：深链进应用内界面（前台展示策略在通知服务内）。
+        renewalNotifications.install { [weak router] url in
+            Task { @MainActor [weak router] in
+                _ = await router?.handleURL(url)
             }
         }
 
@@ -258,7 +327,11 @@ public final class DependencyContainer: ObservableObject {
             loopbackProviderManager: loopbackProviderManager,
             healthCheckService: healthCheckService,
             networkCenterStore: networkCenterStore,
-            loopbackConfigViewModel: loopbackConfigViewModel
+            loopbackConfigViewModel: loopbackConfigViewModel,
+            refreshService: refreshService,
+            workflowCoordinator: workflowCoordinator,
+            cellularToggleManager: cellularToggleManager,
+            renewalNotifications: renewalNotifications
         )
     }
 
@@ -289,7 +362,11 @@ public final class DependencyContainer: ObservableObject {
         loopbackProviderManager: any LoopbackProviderManager,
         healthCheckService: any HealthCheckService,
         networkCenterStore: any NetworkCenterStore,
-        loopbackConfigViewModel: LoopbackConfigViewModel
+        loopbackConfigViewModel: LoopbackConfigViewModel,
+        refreshService: (any RefreshService)?,
+        workflowCoordinator: CellularWorkflowCoordinator,
+        cellularToggleManager: CellularDataToggleManager,
+        renewalNotifications: RenewalNotificationService
     ) {
         self.appState = appState
         self.eventBus = eventBus
@@ -318,6 +395,10 @@ public final class DependencyContainer: ObservableObject {
         self.healthCheckService = healthCheckService
         self.networkCenterStore = networkCenterStore
         self.loopbackConfigViewModel = loopbackConfigViewModel
+        self.refreshService = refreshService
+        self.workflowCoordinator = workflowCoordinator
+        self.cellularToggleManager = cellularToggleManager
+        self.renewalNotifications = renewalNotifications
     }
 }
 
