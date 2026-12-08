@@ -69,15 +69,20 @@ jobs:
           CODE_SIGNING_ALLOWED=NO
       # Wave L: the test host is the app itself, so a launch crash
       # (e.g. an uncaught exception in the C entry point) only shows
-      # as "Early unexpected exit" in the log. Keep the xcresult and
-      # the simulator crash reports so the next failure can be read
-      # instead of guessed.
+      # as "Early unexpected exit" in the log. Dump the xcresult
+      # failure summary into the log and keep the bundle, so the
+      # next failure can be read instead of guessed.
+      - name: Show test failure diagnostics
+        if: failure()
+        run: |
+          XCRESULT=$(ls -dt /Users/runner/Library/Developer/Xcode/DerivedData/LiveStore-*/Logs/Test/*.xcresult | head -1)
+          echo "xcresult: $XCRESULT"
+          xcrun xcresulttool get --path "$XCRESULT" --format json > /tmp/xcresult.json
+          python3 -c "import json; d=json.load(open('/tmp/xcresult.json')); print(json.dumps(d.get('issues', {}), indent=1)[:15000])"
       - name: Upload test diagnostics on failure
         if: failure()
         uses: actions/upload-artifact@v4
         with:
           name: test-diagnostics-${{ github.run_number }}
-          path: |
-            /Users/runner/Library/Developer/Xcode/DerivedData/LiveStore-*/Logs/Test/
-            /Users/runner/Library/Logs/DiagnosticReports/LiveStore-*.ips
+          path: /Users/runner/Library/Developer/Xcode/DerivedData/LiveStore-*/Logs/Test/*.xcresult
           if-no-files-found: warn
