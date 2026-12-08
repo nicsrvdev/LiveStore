@@ -4,10 +4,11 @@
 // 健康检查页，以及 §10 Shell · 单页壳的健康 pill。
 // 与原型健康屏一致：核心检查项 net / vpn / ipsec / ping / pairing，
 // DDI / JIT 为展示项，不计入结论。
-// 本文件只定义协议与轻量值类型，不含实现；实现在 Phase 2。
+// 本文件只定义协议与轻量值类型，不含实现；实现见
+// `MinimuxerHealthCheckService`（Phase 4）。
 // 依赖约定：错误类型为 Core 的 `AppError`（本文件不重定义）。
 // 全部方法均为 async / async throws，不用 completion 回调。
-// 状态：Pending.
+// 状态：Implemented（MinimuxerHealthCheckService，Phase 4）。
 
 import Foundation
 
@@ -36,7 +37,9 @@ public enum HealthCheckItem: String, Sendable, Equatable, CaseIterable {
         case .net, .vpn, .ping, .pairing:
             return true
         case .ipsec:
-            // ipsec 仅在适用时计入；适用性由检查结果的 `isApplicable` 表达。
+            // ipsec 是核心项；是否实际计入由检查结果的 `isApplicable` 决定
+            //（见 `HealthCheckItemResult.countsTowardVerdict`）——本属性只表达
+            //“该项属于核心项”，不含适用性判断（P3-3）。
             return true
         case .ddi, .jit:
             return false
@@ -56,6 +59,13 @@ public struct HealthCheckItemResult: Sendable, Equatable {
     public var isApplicable: Bool
     /// 人类可读的状态说明。
     public var detail: String?
+
+    /// 该项结果是否计入健康结论：项本身是核心项，且适用于当前环境
+    ///（P3-3：只看项的 `countsTowardVerdict` 会把不适用的 ipsec 也算进去，
+    /// 使结论被一个不该计入的项拉低；结论评估必须用这一结果级判定）。
+    public var countsTowardVerdict: Bool {
+        item.countsTowardVerdict && isApplicable
+    }
 
     /// 创建一个单项检查结果。
     public init(

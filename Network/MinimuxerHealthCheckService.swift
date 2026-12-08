@@ -1,0 +1,276 @@
+// MinimuxerHealthCheckService.swift — LiveStore Phase 4 网络实现
+//
+// 四核健康检查的 minimuxer 实现（D-17）：读 fork 的网络观察器与
+// 回环探针，按 base 的四核 verdict 规则评估。
+//
+// 结论规则（base `HealthCheckViewModel`，P3-3 已修正表达）：
+// 核心项 net / vpn / ping / pairing + 适用时的 ipsec；DDI / JIT 只展示。
+// 任一计入项明确失败 → 红；全部计入项通过 → 绿；
+// 有计入项未知 → 橙；尚未检查 → 灰。
+// 每项是否计入由结果级 `HealthCheckItemResult.countsTowardVerdict`
+//（核心项且适用）决定，不再只看项本身。
+//
+// 各单项语义：
+// - net：Wi-Fi 或蜂窝可用，或 ping 探针通（base 规则；有线不算——
+//   与 base 一致，模拟器上无 Wi-Fi/蜂窝且对端不可达时为失败，是诚实读数）。
+// - vpn：存在 utun* 接口（回环通道可用）。
+// - ipsec：仅在适用时计入——配对类型非远程配对且 iOS 26.4+；
+//   不适用时为 unknown 且不计入结论（模拟器上恒不适用）。
+// - ping：回环端点 TCP 探针（reachable 或 refused 都算通，与 fork 规则一致）。
+// - pairing：有配对文件时试 UDID 握手（5 秒上限，超时算未配对；
+//   无配对文件时不试握手——握手必然失败，且健康检查不应触发信任弹窗），
+//   握手失败则退到“配对文件已加载 + 对端 TCP 可达”。
+// - ddi / jit：展示项。模拟器上不适用；设备上 ddi 读 fork 的挂载状态，
+//   jit 探针尚未接入（诚实 unknown，待 Phase 7 接 Runtime JIT 服务）。
+//
+// 状态：Implemented（未真机验收）。
+
+import Foundation
+import Minimuxer
+import MinimuxerCommon
+
+/// 四核健康检查的 minimuxer 实现。
+public final class MinimuxerHealthCheckService: HealthCheckService, @unchecked Sendable {
+
+    private let provider: MinimuxerLoopbackProvider
+    private let configuration: Configuration
+    private let logger = UnifiedLogger.shared
+
+    /// UDID 握手 / DDI 查询的单次上限：设备不可达时不让健康检查久等。
+    /// 超时只停止等待，不中断底层同步调用（它在自己的队列上跑完）。
+    private static let deviceCallTimeoutSeconds: TimeInterval = 5
+
+    /// 创建一个健康检查服务。
+    ///
+    /// - Parameters:
+    ///   - provider: 回环 Provider（端点与探针由此读）。
+    ///   - configuration: 覆盖对端等配置由此读。
+    public init(provider: MinimuxerLoopbackProvider, configuration: Configuration) {
+        self.provider = provider
+        self.configuration = configuration
+    }
+
+    // MARK: - HealthCheckService
+
+    /// 执行一次完整健康检查（核心项 + 展示项；单项失败不抛错，只记入结果）。
+    public func runHealthCheck() async throws -> HealthCheckResult {
+        let ping = await checkPing()
+        var items: [HealthCheckItemResult] = []
+        items.append(await checkNet(ping: ping))
+        items.append(checkVPN())
+        items.append(checkIPSec())
+        items.append(ping)
+        items.append(await checkPairing(ping: ping))
+        items.append(await checkDDI())
+        items.append(checkJIT())
+        let verdict = evaluateOverallHealth(items: items)
+        logger.debug("健康检查完成：\(verdict.rawValue)", category: .network)
+        return HealthCheckResult(verdict: verdict, items: items, checkedAt: Date())
+    }
+
+    /// 只检查单个检查项。
+    public func checkItem(_ item: HealthCheckItem) async throws -> HealthCheckItemResult {
+        switch item {
+        case .net:
+            return await checkNet(ping: checkPing())
+        case .vpn:
+            return checkVPN()
+        case .ipsec:
+            return checkIPSec()
+        case .ping:
+            return await checkPing()
+        case .pairing:
+            return await checkPairing(ping: checkPing())
+        case .ddi:
+            return await checkDDI()
+        case .jit:
+            return checkJIT()
+        }
+    }
+
+    /// 按四核规则评估健康结论（见文件头注释；用结果级计入判定）。
+    public func evaluateOverallHealth(items: [HealthCheckItemResult]) -> HealthBannerVerdict {
+        let counted = items.filter { $0.countsTowardVerdict }
+        guard !counted.isEmpty else { return .grey }
+        if counted.contains(where: { !$0.isPassing && !$0.isUnknown }) { return .red }
+        if counted.contains(where: { $0.isUnknown }) { return .orange }
+        return .green
+    }
+
+    // MARK: - 单项检查
+
+    /// net：Wi-Fi 或蜂窝可用，或 ping 探针通。
+    private func checkNet(ping: HealthCheckItemResult) async -> HealthCheckItemResult {
+        let network = Minimuxer.shared.network
+        let wifi = network.isWifiSatisfied
+        let cellular = network.activeInterfaces.contains { $0.type == .cellular }
+        let passing = wifi || cellular || ping.isPassing
+        return HealthCheckItemResult(
+            item: .net,
+            isPassing: passing,
+            detail: passing ? "网络可达" : "无 Wi-Fi/蜂窝且回环端点不可达"
+        )
+    }
+
+    /// vpn：存在 utun* 接口。
+    private func checkVPN() -> HealthCheckItemResult {
+        let available = Minimuxer.shared.network.isUTunAvailable
+        return HealthCheckItemResult(
+            item: .vpn,
+            isPassing: available,
+            detail: available ? "回环通道可用" : "未检测到回环通道"
+        )
+    }
+
+    /// ipsec：仅在适用时计入（配对类型非远程配对且 iOS 26.4+）。
+    private func checkIPSec() -> HealthCheckItemResult {
+        let pairingType = Minimuxer.shared.core.pairingFileType
+        let applicable: Bool
+        if #available(iOS 26.4, *) {
+            applicable = pairingType != .rppairing
+        } else {
+            applicable = false
+        }
+        guard applicable else {
+            return HealthCheckItemResult(
+                item: .ipsec,
+                isPassing: false,
+                isUnknown: true,
+                isApplicable: false,
+                detail: "不适用（远程配对或系统版本低于 26.4）"
+            )
+        }
+        let available = Minimuxer.shared.network.isIKEv2IPSecAvailable
+        return HealthCheckItemResult(
+            item: .ipsec,
+            isPassing: available,
+            detail: available ? "安全通道可用" : "未检测到 IPSec 通道"
+        )
+    }
+
+    /// ping：回环端点 TCP 探针（reachable 或 refused 都算通）。
+    private func checkPing() async -> HealthCheckItemResult {
+        let endpoint = provider.loopbackEndpoint
+        let result = await NetworkUtils.probeTCPWithNWConnection(
+            ip: endpoint.host,
+            port: UInt16(endpoint.port),
+            timeoutMs: 1000
+        )
+        let passing: Bool
+        switch result {
+        case .reachable, .refused:
+            passing = true
+        case .unreachable:
+            passing = false
+        }
+        return HealthCheckItemResult(
+            item: .ping,
+            isPassing: passing,
+            detail: passing
+                ? "回环端点 \(endpoint.host):\(endpoint.port) 可达"
+                : "回环端点 \(endpoint.host):\(endpoint.port) 不可达"
+        )
+    }
+
+    /// pairing：有配对文件时试 UDID 握手（5 秒上限），握手失败退到
+    /// “配对文件已加载 + 对端 TCP 可达”；无配对文件时直接判失败。
+    private func checkPairing(ping: HealthCheckItemResult) async -> HealthCheckItemResult {
+        guard Minimuxer.shared.core.isPairingFileLoaded else {
+            return HealthCheckItemResult(
+                item: .pairing,
+                isPassing: false,
+                detail: "未加载配对文件"
+            )
+        }
+        let udid: String? = try? await Self.withTimeout(seconds: Self.deviceCallTimeoutSeconds) {
+            try await Minimuxer.shared.core.fetchUDID()
+        }
+        if udid != nil {
+            return HealthCheckItemResult(item: .pairing, isPassing: true, detail: "配对有效")
+        }
+        if ping.isPassing {
+            return HealthCheckItemResult(
+                item: .pairing,
+                isPassing: true,
+                detail: "配对文件已加载且对端可达"
+            )
+        }
+        return HealthCheckItemResult(
+            item: .pairing,
+            isPassing: false,
+            detail: "配对文件已加载但设备不可达"
+        )
+    }
+
+    /// ddi：展示项。模拟器上不适用；设备上读 fork 的挂载状态。
+    private func checkDDI() async -> HealthCheckItemResult {
+        #if targetEnvironment(simulator)
+        return HealthCheckItemResult(
+            item: .ddi,
+            isPassing: false,
+            isUnknown: true,
+            isApplicable: false,
+            detail: "模拟器无设备"
+        )
+        #else
+        let mounted: Bool? = try? await Self.withTimeout(seconds: Self.deviceCallTimeoutSeconds) {
+            try await Minimuxer.shared.core.isDDIMounted()
+        }
+        guard let mounted else {
+            return HealthCheckItemResult(
+                item: .ddi,
+                isPassing: false,
+                isUnknown: true,
+                detail: "未能确认开发者磁盘映像状态"
+            )
+        }
+        return HealthCheckItemResult(
+            item: .ddi,
+            isPassing: mounted,
+            detail: mounted ? "开发者磁盘映像已挂载" : "开发者磁盘映像未挂载"
+        )
+        #endif
+    }
+
+    /// jit：展示项。模拟器上不适用；设备上探针尚未接入（诚实 unknown）。
+    private func checkJIT() -> HealthCheckItemResult {
+        #if targetEnvironment(simulator)
+        return HealthCheckItemResult(
+            item: .jit,
+            isPassing: false,
+            isUnknown: true,
+            isApplicable: false,
+            detail: "模拟器无设备"
+        )
+        #else
+        return HealthCheckItemResult(
+            item: .jit,
+            isPassing: false,
+            isUnknown: true,
+            detail: "JIT 探针尚未接入"
+        )
+        #endif
+    }
+
+    // MARK: - 辅助
+
+    /// 带上限的异步调用：操作先完成取其结果，超时则抛错（调用方用 try? 接）。
+    /// 超时只停止等待；操作若卡在同步底层调用上，会在自己的队列上跑完。
+    private static func withTimeout<T: Sendable>(
+        seconds: TimeInterval,
+        operation: @escaping @Sendable () async throws -> T
+    ) async throws -> T {
+        try await withThrowingTaskGroup(of: T.self) { group in
+            group.addTask { try await operation() }
+            group.addTask {
+                try await Task.sleep(nanoseconds: UInt64(max(0, seconds) * 1_000_000_000))
+                throw AppError.network(reason: "设备调用超时")
+            }
+            guard let result = try await group.next() else {
+                throw AppError.network(reason: "设备调用无结果")
+            }
+            group.cancelAll()
+            return result
+        }
+    }
+}
