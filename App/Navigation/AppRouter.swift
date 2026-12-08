@@ -47,7 +47,9 @@ public final class AppRouter: ObservableObject {
         path.removeLast(path.count)
     }
 
-    /// 分发外部 URL。只接受本应用注册的 scheme：`livestore`。
+    /// 分发外部 URL。接受多宿主 scheme：`livestore` / `livestore2` /
+    /// `livestore3`（生产者按正在运行容器的宿主改写 launch URL 的
+    /// scheme，见 `LiveStoreAutomationService` 文件头）。
     /// 未知 scheme 返回 `false`；已知 scheme 的内部处理交给 deep link 处理器。
     @discardableResult
     public func handleURL(_ url: URL) async -> Bool {
@@ -59,6 +61,6 @@ public final class AppRouter: ObservableObject {
     }
 
     private static func isKnownScheme(_ scheme: String) -> Bool {
-        scheme == "livestore"
+        scheme == "livestore" || scheme == "livestore2" || scheme == "livestore3"
     }
 }

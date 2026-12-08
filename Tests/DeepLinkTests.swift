@@ -1,0 +1,133 @@
+// DeepLinkTests.swift — LiveStore Phase 7 Wave 1a
+//
+// 深链路由测试：`livestore-launch` host 转调客人启动钩子（注入记录
+// 闭包，不真触发经典重启动）、多宿主 scheme（livestore2/3）同等
+// 处理、未知 scheme/host 返回 false 且不调用钩子。
+
+import Foundation
+import XCTest
+
+@testable import LiveStore
+
+/// 记录启动钩子调用的替身（线程安全）。
+private final class GuestLaunchRecorder: @unchecked Sendable {
+    private let lock = NSLock()
+    private var _urls: [URL] = []
+    var result = true
+
+    var urls: [URL] {
+        lock.withLock { _urls }
+    }
+
+    func handle(_ url: URL) -> Bool {
+        lock.withLock { _urls.append(url) }
+        return result
+    }
+}
+
+/// 记录深链分发的自动化服务替身（测 AppRouter scheme 门）。
+private final class RecordingAutomationService: AutomationService, @unchecked Sendable {
+    private let lock = NSLock()
+    private var _urls: [URL] = []
+
+    var urls: [URL] {
+        lock.withLock { _urls }
+    }
+
+    func handleDeepLink(_ url: URL) async -> Bool {
+        lock.withLock { _urls.append(url) }
+        return true
+    }
+
+    func performShortcutAction(_ action: ShortcutAction, bundleID: String?) async throws {}
+
+    func registerSchemeHandler(_ handler: any URLSchemeHandler) {}
+}
+
+final class DeepLinkLaunchTests: XCTestCase {
+
+    private func makeService(
+        recorder: GuestLaunchRecorder
+    ) -> LiveStoreAutomationService {
+        LiveStoreAutomationService(guestLaunchHandler: { url in
+            recorder.handle(url)
+        })
+    }
+
+    func testLaunchHostRoutesToGuestLaunchHandler() async {
+        let recorder = GuestLaunchRecorder()
+        let service = makeService(recorder: recorder)
+        let url = URL(string: "livestore://livestore-launch?bundle-name=Foo.app&container-folder-name=ABC")!
+
+        let handled = await service.handleDeepLink(url)
+
+        XCTAssertTrue(handled)
+        XCTAssertEqual(recorder.urls, [url])
+    }
+
+    func testLaunchHostReturnsHandlerFailure() async {
+        let recorder = GuestLaunchRecorder()
+        recorder.result = false
+        let service = makeService(recorder: recorder)
+        let url = URL(string: "livestore://livestore-launch?bundle-name=Missing.app")!
+
+        let handled = await service.handleDeepLink(url)
+
+        XCTAssertFalse(handled)
+        XCTAssertEqual(recorder.urls, [url])
+    }
+
+    func testMultiHostSchemesRouteLaunchEqually() async {
+        for scheme in ["livestore", "livestore2", "livestore3"] {
+            let recorder = GuestLaunchRecorder()
+            let service = makeService(recorder: recorder)
+            let url = URL(string: "\(scheme)://livestore-launch?bundle-name=Foo.app")!
+
+            let handled = await service.handleDeepLink(url)
+
+            XCTAssertTrue(handled, scheme)
+            XCTAssertEqual(recorder.urls, [url], scheme)
+        }
+    }
+
+    func testUnknownSchemeDoesNotReachLaunchHandler() async {
+        let recorder = GuestLaunchRecorder()
+        let service = makeService(recorder: recorder)
+        let url = URL(string: "otherapp://livestore-launch?bundle-name=Foo.app")!
+
+        let handled = await service.handleDeepLink(url)
+
+        XCTAssertFalse(handled)
+        XCTAssertTrue(recorder.urls.isEmpty)
+    }
+
+    func testUnknownHostReturnsFalse() async {
+        let recorder = GuestLaunchRecorder()
+        let service = makeService(recorder: recorder)
+        let url = URL(string: "livestore://no-such-host")!
+
+        let handled = await service.handleDeepLink(url)
+
+        XCTAssertFalse(handled)
+        XCTAssertTrue(recorder.urls.isEmpty)
+    }
+
+    @MainActor
+    func testRouterAcceptsMultiHostSchemesAndRejectsUnknown() async {
+        let automation = RecordingAutomationService()
+        let router = AppRouter(automationService: automation)
+
+        for scheme in ["livestore", "livestore2", "livestore3"] {
+            let url = URL(string: "\(scheme)://livestore-launch?bundle-name=Foo.app")!
+            let handled = await router.handleURL(url)
+            XCTAssertTrue(handled, scheme)
+        }
+        XCTAssertEqual(automation.urls.count, 3)
+
+        let rejected = await router.handleURL(
+            URL(string: "otherapp://livestore-launch?bundle-name=Foo.app")!
+        )
+        XCTAssertFalse(rejected)
+        XCTAssertEqual(automation.urls.count, 3)
+    }
+}

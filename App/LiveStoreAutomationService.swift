@@ -6,9 +6,13 @@
 //
 // 深链（`Automation/AutomationService.swift` 的 `handleDeepLink`）：
 // 先问已注册的 `URLSchemeHandler`（按注册顺序），无人认领时走内置路由
-//（见 `handleBuiltInDeepLink`）。内置路由只认本应用注册的 scheme
-//（`livestore`，与 `AppRouter.isKnownScheme` 同款）；
-// 未知 scheme 返回 false，不静默成功。
+//（见 `handleBuiltInDeepLink`）。内置路由认多宿主 scheme
+//（`livestore` / `livestore2` / `livestore3`，与 `AppRouter.isKnownScheme`
+// 同款）：生产者会把 launch URL 的 scheme 改写为正在运行该容器的宿主
+//（`LCSharedUtils.lcUrlSchemes` 三宿主；`UIKit+GuestHooks` 与
+// `LCBootstrap` 按 runningLC 拼 `%@://livestore-launch?...`，
+// `LCShowSwitchAppConfirmation` 亦改写 scheme 跳另一宿主），故三者
+// 同等处理；未知 scheme 返回 false，不静默成功。
 // 深链形态（`livestore://`，host 语义沿用旧应用）：
 //   - `install?url=<ipa 链接>`：经安装管线安装（ID 签名安装）。
 //   - `.ipa` 文件 URL：经安装管线安装（ID 签名安装）。
@@ -17,6 +21,10 @@
 //   - `apps[/<bundleID>]`：打开我的应用页。
 //   - `settings[?category=<分类>]`：打开设置页（或指定设置分类）。
 //   - 空 host（`livestore://`）：打开首页。
+//   - `livestore-launch?bundle-name=…[&container-folder-name=…]`：
+//     桌面图标 / 跨宿主切换启动客人应用，转调
+//     `LCSharedUtils.launchToGuestAppWithURL:`（写 selected 并经典
+//     重启动），返回其结果。
 //   - `pairing` / `certificate` / `appbackupresponse` / `enable-jit`：
 //     对应服务尚未落地（配对文件导出、证书导出、备份回调、JIT），
 //     返回 false 并记日志，不假装已处理。
@@ -88,6 +96,10 @@ public final class LiveStoreAutomationService: AutomationService, @unchecked Sen
     private var navigator: (@Sendable (AutomationDestination) -> Void)?
     /// 四步蜂窝工作流协调员（Phase 5）；为 nil 时工作流动作抛未接线。
     private let workflowCoordinator: CellularWorkflowCoordinator?
+    /// `livestore-launch` 深链的客人启动钩子（默认转调
+    /// `LCSharedUtils.launchToGuestAppWithURL:`，会写 defaults 并可能
+    /// 触发经典重启动；可注入供测试记录调用、不真重启动）。
+    private let guestLaunchHandler: @Sendable (URL) -> Bool
     /// 保护 `schemeHandlers` / `navigator` 的锁。
     private let stateLock = NSLock()
 
@@ -101,6 +113,8 @@ public final class LiveStoreAutomationService: AutomationService, @unchecked Sen
     ///   - database: 数据库栈；当前仅保留供后续深链（如应用详情）使用。
     ///   - appState: 全局 UI 状态；刷新结果写回此处（`refreshState` /
     ///     `lastRefreshDate` / `lastRefreshErrorCode`），为 nil 时不写回。
+    ///   - guestLaunchHandler: `livestore-launch` 启动钩子；nil 用
+    ///     `LCSharedUtils.launchToGuestAppWithURL:` 真实现。
     ///   - logger: 统一日志。
     public init(
         refreshService: (any RefreshService)? = nil,
@@ -110,6 +124,7 @@ public final class LiveStoreAutomationService: AutomationService, @unchecked Sen
         database: DatabaseStack? = nil,
         appState: AppState? = nil,
         workflowCoordinator: CellularWorkflowCoordinator? = nil,
+        guestLaunchHandler: (@Sendable (URL) -> Bool)? = nil,
         logger: UnifiedLogger = .shared
     ) {
         self.refreshService = refreshService
@@ -119,6 +134,9 @@ public final class LiveStoreAutomationService: AutomationService, @unchecked Sen
         self.database = database
         self.appState = appState
         self.workflowCoordinator = workflowCoordinator
+        self.guestLaunchHandler = guestLaunchHandler ?? { url in
+            LCSharedUtils.launchToGuestApp(with: url)
+        }
         self.logger = logger
     }
 
@@ -277,6 +295,15 @@ public final class LiveStoreAutomationService: AutomationService, @unchecked Sen
                 return navigate(to: .categoryDetail(category))
             }
             return navigate(to: .settings)
+        case "livestore-launch":
+            // 桌面图标 / 跨宿主切换：转调启动核心（解析 bundle-name /
+            // container-folder-name、写 selected、经典重启动），
+            // 其返回值即处理结果，失败不假装成功。
+            let launched = guestLaunchHandler(url)
+            if !launched {
+                logger.debug("livestore-launch 深链未启动客人应用：\(url.absoluteString)", category: .automation)
+            }
+            return launched
         case "pairing", "certificate", "appbackupresponse", "enable-jit":
             // 对应服务尚未落地（配对文件导出、证书导出、备份回调、JIT），
             // 不假装已处理。
@@ -503,9 +530,10 @@ public final class LiveStoreAutomationService: AutomationService, @unchecked Sen
         } ?? [:]
     }
 
-    /// 是否为本应用注册的 scheme（与 `AppRouter.isKnownScheme` 同款）。
+    /// 是否为多宿主 scheme 之一（与 `AppRouter.isKnownScheme` 同款；
+    /// 生产者按 runningLC 改写 launch URL 的 scheme，见文件头）。
     private static func isKnownScheme(_ scheme: String) -> Bool {
-        scheme == "livestore"
+        scheme == "livestore" || scheme == "livestore2" || scheme == "livestore3"
     }
 
     /// 非 AppError 的异常统一转译为 `AppError.unknown`。
