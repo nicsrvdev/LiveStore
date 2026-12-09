@@ -5697,6 +5697,22 @@
         }
       }
     },
+    "health.detail.pairingApplyFailed": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pairing file imported but not applied: %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "配对文件已导入但未应用：%@"
+          }
+        }
+      }
+    },
     "health.detail.pairingLoadedReachable": {
       "localizations": {
         "en": {
@@ -5878,13 +5894,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Loopback endpoint %1$@:%2$lld is reachable"
+            "value": "Loopback endpoint %1$@:%2$@ is reachable"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "回环端点 %1$@:%2$lld 可达"
+            "value": "回环端点 %1$@:%2$@ 可达"
           }
         }
       }
@@ -5894,13 +5910,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Loopback endpoint %1$@:%2$lld refused the connection (daemon not listening)"
+            "value": "Loopback endpoint %1$@:%2$@ refused the connection (daemon not listening)"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "回环端点 %1$@:%2$lld 被拒绝（守护进程未监听）"
+            "value": "回环端点 %1$@:%2$@ 被拒绝（守护进程未监听）"
           }
         }
       }
@@ -5910,13 +5926,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Loopback endpoint %1$@:%2$lld is unreachable"
+            "value": "Loopback endpoint %1$@:%2$@ is unreachable"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "回环端点 %1$@:%2$lld 不可达"
+            "value": "回环端点 %1$@:%2$@ 不可达"
           }
         }
       }
@@ -8998,13 +9014,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Invalid loopback address: %1$@:%2$lld"
+            "value": "Invalid loopback address: %1$@:%2$@"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "回环地址无效：%1$@:%2$lld"
+            "value": "回环地址无效：%1$@:%2$@"
           }
         }
       }
@@ -9217,6 +9233,38 @@
         }
       }
     },
+    "loopback.pairing.applied": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Imported · Applied"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已导入 · 已应用"
+          }
+        }
+      }
+    },
+    "loopback.pairing.importedNotApplied": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Imported · Not Applied"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已导入 · 未应用"
+          }
+        }
+      }
+    },
     "loopback.pairing.import": {
       "localizations": {
         "en": {
@@ -9350,13 +9398,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Loopback connecting (%1$@:%2$lld)"
+            "value": "Loopback connecting (%1$@:%2$@)"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "回环连接中（%1$@:%2$lld）"
+            "value": "回环连接中（%1$@:%2$@）"
           }
         }
       }
@@ -9398,13 +9446,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Loopback ready (%1$@:%2$lld)"
+            "value": "Loopback ready (%1$@:%2$@)"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "回环就绪（%1$@:%2$lld）"
+            "value": "回环就绪（%1$@:%2$@）"
           }
         }
       }
@@ -9430,13 +9478,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Loopback unreachable (%1$@:%2$lld)"
+            "value": "Loopback unreachable (%1$@:%2$@)"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "回环不可达（%1$@:%2$lld）"
+            "value": "回环不可达（%1$@:%2$@）"
           }
         }
       }

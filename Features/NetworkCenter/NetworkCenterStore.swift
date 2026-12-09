@@ -42,6 +42,9 @@ public struct NetworkCenterSnapshot: Sendable, Equatable {
     public var deviceInfo: DeviceInfo?
     /// 是否已有已存配对文件（导入状态；与 core 是否已加载分开）。
     public var hasPairingFile: Bool
+    /// 配对文件是否已应用到 core（isPairingFileLoaded；P8-011
+    /// 区分已导入未应用 / 已导入已应用）。
+    public var isPairingFileApplied: Bool
 
     /// 创建一个网络中心状态快照。
     public init(
@@ -50,7 +53,8 @@ public struct NetworkCenterSnapshot: Sendable, Equatable {
         loopbackEndpoint: LoopbackEndpoint = .default,
         isLoopbackReady: Bool = false,
         deviceInfo: DeviceInfo? = nil,
-        hasPairingFile: Bool = false
+        hasPairingFile: Bool = false,
+        isPairingFileApplied: Bool = false
     ) {
         self.networkStatus = networkStatus
         self.pairingStatus = pairingStatus
@@ -58,6 +62,7 @@ public struct NetworkCenterSnapshot: Sendable, Equatable {
         self.isLoopbackReady = isLoopbackReady
         self.deviceInfo = deviceInfo
         self.hasPairingFile = hasPairingFile
+        self.isPairingFileApplied = isPairingFileApplied
     }
 }
 
@@ -88,8 +93,8 @@ public protocol NetworkCenterStore: AnyObject, ObservableObject {
     /// - Throws: 配置非法时抛出 Core 的 `AppError`。
     func updateEndpoint(_ endpoint: LoopbackEndpoint) async throws
 
-    /// 导入配对文件（校验落盘；core 已启动时立即重初始化，
-    /// 否则下次连接时启动），成功后刷新快照。
+    /// 导入配对文件（校验落盘后立即应用：已启动重初始化、
+    /// 未启动启动 core），成功后刷新快照。
     ///
     /// - Parameter url: 配对文件 URL（fileImporter / 深链 / 文件打开）。
     /// - Throws: 校验、落盘或 core 重初始化失败时抛出明确错误。

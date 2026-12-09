@@ -2,7 +2,7 @@
 //
 // 配对文件接缝测试：PairingFileStore 存取/校验拒绝/删除（临时目录
 // 注入）、connect 幂等启动 core（CoreOperations 计数替身，不真启动
-// minimuxer）、导入分流（已启动 reinitialize / 未启动下次 connect）、
+// minimuxer）、导入立即应用（已启动 reinitialize / 未启动 connect 启动）、
 // 深链 pairing 路由。
 
 import Foundation
@@ -192,15 +192,35 @@ final class PairingConnectTests: XCTestCase {
         XCTAssertEqual(configuration.lcDeviceUDID, recorder.udid)
     }
 
-    func testImportBeforeStartStartsOnNextConnect() async throws {
+    /// P8-011：core 未启动时导入也必须立即应用（走 connect 启动），
+    /// 不能只落盘等下次连接——启动时无配对文件没有任何路径再触发。
+    func testImportBeforeStartAppliesImmediately() async throws {
         let provider = makeProvider()
         let content = makeRPPairingContent()
         try await provider.importPairingFile(content: content)
         XCTAssertTrue(provider.hasStoredPairingFile)
-        XCTAssertTrue(recorder.startContents.isEmpty)
+        XCTAssertEqual(recorder.startContents, [content])
         XCTAssertTrue(recorder.reinitializeContents.isEmpty)
+        XCTAssertTrue(provider.isPairingFileLoaded)
 
+        // 已应用后再 connect 不重复启动。
         try await provider.connect()
+        XCTAssertEqual(recorder.startContents, [content])
+    }
+
+    /// P8-011 补充：重启后已存配对文件未加载时，ensure 自动
+    /// connect 应用，不用重新导入；重复调用不重复启动。
+    func testEnsurePairingFileAppliedStartsCoreFromStoredFile() async throws {
+        let content = makeRPPairingContent()
+        try store.save(content: content)
+        let provider = makeProvider()
+        XCTAssertFalse(provider.isPairingFileLoaded)
+
+        try await provider.ensurePairingFileApplied()
+        XCTAssertEqual(recorder.startContents, [content])
+        XCTAssertTrue(provider.isPairingFileLoaded)
+
+        try await provider.ensurePairingFileApplied()
         XCTAssertEqual(recorder.startContents, [content])
     }
 

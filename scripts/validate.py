@@ -1466,6 +1466,14 @@ _sa = (ROOT / "Services/SecureArchive.swift").read_text(encoding="utf-8")
 check("SecureArchive 基准先解析符号链接（P8-010）",
       "resolvingSymlinksInPath" in _sa and "resolvedBase" in _sa)
 
+# P8-011 防重犯：配对文件导入未启动时必须走 connect 立即应用，
+# 回环页状态必须区分已应用/未应用，端口不得走本地化数字格式。
+_prov = (ROOT / "Network/MinimuxerLoopbackProvider.swift").read_text(encoding="utf-8")
+check("配对导入立即应用 + 已应用状态（P8-011）",
+      "try await connect()" in _prov
+      and "isPairingFileApplied" in (ROOT / "Features/NetworkCenter/NetworkCenterStore.swift").read_text(encoding="utf-8")
+      and "loopback.pairing.applied" in (ROOT / "UI/Views/LoopbackConfigView.swift").read_text(encoding="utf-8"))
+
 # ---------------------------------------------------------------- 总结
 print(f"\n{len(PASS)} 通过，{len(FAIL)} 失败"
       + (f"，{len(SKIP)} 跳过" if SKIP else ""))

@@ -179,7 +179,7 @@ public final class MinimuxerHealthCheckService: HealthCheckService, @unchecked S
             isPassing: result.isReady,
             detail: String(
                 format: NSLocalizedString(detailKey, comment: ""),
-                endpoint.host, endpoint.port
+                endpoint.host, String(endpoint.port)
             )
         )
     }
@@ -187,7 +187,24 @@ public final class MinimuxerHealthCheckService: HealthCheckService, @unchecked S
     /// pairing：有配对文件时试 UDID 握手（5 秒上限），握手失败退到
     /// “配对文件已加载 + 对端 TCP 可达”；无配对文件时直接判失败。
     private func checkPairing(ping: HealthCheckItemResult) async -> HealthCheckItemResult {
-        guard Minimuxer.shared.core.isPairingFileLoaded else {
+        // P8-011 补充：有已存配对文件但 core 未启动（重启后典型态）
+        // 时先自动 connect 加载，不要求用户重新导入；失败如实报
+        // 未应用与原因，不静默。
+        if !provider.isPairingFileLoaded, provider.hasStoredPairingFile {
+            do {
+                try await provider.ensurePairingFileApplied()
+            } catch {
+                return HealthCheckItemResult(
+                    item: .pairing,
+                    isPassing: false,
+                    detail: LocalizedText.string(
+                        "health.detail.pairingApplyFailed",
+                        error.localizedDescription
+                    )
+                )
+            }
+        }
+        guard provider.isPairingFileLoaded else {
             return HealthCheckItemResult(
                 item: .pairing,
                 isPassing: false,

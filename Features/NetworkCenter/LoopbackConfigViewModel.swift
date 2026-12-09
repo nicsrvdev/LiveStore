@@ -33,6 +33,8 @@ public final class LoopbackConfigViewModel: ObservableObject {
     @Published public private(set) var isProbing = false
     /// 是否已有已存配对文件（读 Store 快照，导入/删除后同步）。
     @Published public private(set) var hasPairingFile: Bool
+    /// 配对文件是否已应用到 core（P8-011 三态展示）。
+    @Published public private(set) var isPairingFileApplied: Bool
     /// 是否显示配对文件导入选择器（视图 fileImporter 绑定）。
     @Published public var showPairingFileImporter = false
     /// 是否正在导入/删除配对文件。
@@ -46,6 +48,7 @@ public final class LoopbackConfigViewModel: ObservableObject {
         self.endpointHost = store.snapshot.loopbackEndpoint.host
         self.endpointPort = String(store.snapshot.loopbackEndpoint.port)
         self.hasPairingFile = store.snapshot.hasPairingFile
+        self.isPairingFileApplied = store.snapshot.isPairingFileApplied
     }
 
     /// 从 Store 快照同步可编辑字段（保存成功 / 外部改动后调用）。
@@ -53,6 +56,7 @@ public final class LoopbackConfigViewModel: ObservableObject {
         endpointHost = store.snapshot.loopbackEndpoint.host
         endpointPort = String(store.snapshot.loopbackEndpoint.port)
         hasPairingFile = store.snapshot.hasPairingFile
+        isPairingFileApplied = store.snapshot.isPairingFileApplied
     }
 
     /// 导入配对文件：委托 Store（校验落盘 + core 生效分流在下层），
@@ -68,6 +72,7 @@ public final class LoopbackConfigViewModel: ObservableObject {
             errorMessage = errorMessageText(error)
         }
         hasPairingFile = store.snapshot.hasPairingFile
+        isPairingFileApplied = store.snapshot.isPairingFileApplied
     }
 
     /// 删除已存配对文件：委托 Store，失败留错误文案。
@@ -82,6 +87,7 @@ public final class LoopbackConfigViewModel: ObservableObject {
             errorMessage = errorMessageText(error)
         }
         hasPairingFile = store.snapshot.hasPairingFile
+        isPairingFileApplied = store.snapshot.isPairingFileApplied
     }
 
     /// 探针一次：刷新 Store 快照，并把就绪结果写进本层展示字段。
@@ -97,6 +103,7 @@ public final class LoopbackConfigViewModel: ObservableObject {
         }
         let snapshot = store.snapshot
         hasPairingFile = snapshot.hasPairingFile
+        isPairingFileApplied = snapshot.isPairingFileApplied
         isLoopbackReady = snapshot.isLoopbackReady
         probeDetail = probeDetailText(snapshot: snapshot)
     }
@@ -136,11 +143,11 @@ public final class LoopbackConfigViewModel: ObservableObject {
     private func probeDetailText(snapshot: NetworkCenterSnapshot) -> String {
         switch snapshot.networkStatus {
         case .connected:
-            return LocalizedText.string("loopback.status.ready", snapshot.loopbackEndpoint.host, snapshot.loopbackEndpoint.port)
+            return LocalizedText.string("loopback.status.ready", snapshot.loopbackEndpoint.host, String(snapshot.loopbackEndpoint.port))
         case .connecting:
-            return LocalizedText.string("loopback.status.connecting", snapshot.loopbackEndpoint.host, snapshot.loopbackEndpoint.port)
+            return LocalizedText.string("loopback.status.connecting", snapshot.loopbackEndpoint.host, String(snapshot.loopbackEndpoint.port))
         case .unreachable:
-            return LocalizedText.string("loopback.status.unreachable", snapshot.loopbackEndpoint.host, snapshot.loopbackEndpoint.port)
+            return LocalizedText.string("loopback.status.unreachable", snapshot.loopbackEndpoint.host, String(snapshot.loopbackEndpoint.port))
         case .disconnected:
             return LocalizedText.string("loopback.status.notConnected")
         }

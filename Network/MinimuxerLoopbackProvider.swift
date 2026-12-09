@@ -359,16 +359,19 @@ public final class MinimuxerLoopbackProvider: LoopbackProvider, LoopbackEnvironm
         }
     }
 
-    /// 导入配对文件内容：校验落盘；core 已启动时
-    /// `reinitializePairingData` 立即生效，否则下次 `connect()` 启动。
+    /// 导入配对文件内容：校验落盘后立即应用（P8-011）——core 已
+    /// 启动时 `reinitializePairingData`，未启动时走 `connect()`
+    /// 启动 core。启动时无配对文件 core 不启动，若导入只落盘，
+    /// 没有任何路径会再触发启动，健康检查恒报未加载。
     ///
-    /// - Throws: 校验/落盘失败抛 `AppError`；reinitialize 失败抛
-    ///   `NetworkError` 且清启动标记（磁盘已是新文件、core 仍是旧
-    ///   数据，下次 connect 以新文件重启动，不假装已生效）。
+    /// - Throws: 校验/落盘失败抛 `AppError`；应用失败抛
+    ///   `NetworkError` 且不清已落盘文件（状态如实显示已导入
+    ///   未应用，不假装已生效）。
     public func importPairingFile(content: String) async throws {
         try pairingFileStore.save(content: content)
         guard lock.withLock({ _coreStarted }) else {
-            logger.info("配对文件已导入，core 未启动，下次连接时启动", category: .network)
+            try await connect()
+            logger.info("配对文件已导入并启动 core 应用", category: .network)
             return
         }
         do {
@@ -381,6 +384,15 @@ public final class MinimuxerLoopbackProvider: LoopbackProvider, LoopbackEnvironm
             throw NetworkError.connectionFailed(reason: error.localizedDescription)
         }
         logger.info("配对文件已导入并重初始化 core 配对数据", category: .network)
+    }
+
+    /// 确保已存配对文件已应用到 core（P8-011 补充）：有已存文件
+    /// 且 core 未启动时自动 connect 加载——启动路径不调 connect，
+    /// 重启后已导入文件否则永远不加载。无文件 / 已启动为无操作；
+    /// 加载失败抛错，调用方如实显示未应用与原因。
+    public func ensurePairingFileApplied() async throws {
+        guard hasStoredPairingFile, !lock.withLock({ _coreStarted }) else { return }
+        try await connect()
     }
 
     /// 从文件 URL 导入配对文件（深链 / 文件打开 / fileImporter 同路径）。

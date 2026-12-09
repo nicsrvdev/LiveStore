@@ -31,7 +31,8 @@ public final class NetworkCenterStoreImpl: NetworkCenterStore {
         self.provider = provider
         self.healthService = healthService
         self.snapshot = NetworkCenterSnapshot(
-            hasPairingFile: provider.hasStoredPairingFile
+            hasPairingFile: provider.hasStoredPairingFile,
+            isPairingFileApplied: provider.isPairingFileLoaded
         )
     }
 
@@ -69,7 +70,8 @@ public final class NetworkCenterStoreImpl: NetworkCenterStore {
             loopbackEndpoint: provider.loopbackEndpoint,
             isLoopbackReady: status == .connected,
             deviceInfo: deviceInfo,
-            hasPairingFile: provider.hasStoredPairingFile
+            hasPairingFile: provider.hasStoredPairingFile,
+            isPairingFileApplied: provider.isPairingFileLoaded
         )
     }
 

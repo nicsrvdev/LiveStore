@@ -48,9 +48,11 @@ struct LoopbackConfigView: View {
                     title: LS("loopback.pairing.title"),
                     style: .keyValue,
                     trailing: .value(
-                        viewModel.hasPairingFile
-                            ? LS("loopback.pairing.imported")
-                            : LS("loopback.pairing.notImported")
+                        !viewModel.hasPairingFile
+                            ? LS("loopback.pairing.notImported")
+                            : viewModel.isPairingFileApplied
+                                ? LS("loopback.pairing.applied")
+                                : LS("loopback.pairing.importedNotApplied")
                     ),
                     showsDivider: true
                 )
