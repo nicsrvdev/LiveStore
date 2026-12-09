@@ -3,6 +3,10 @@
 // 到期倒计时环（与 base Countdown 同款）：环内数字为剩余天数，
 // 环的弧长为剩余比例。到期日未知时整环隐藏（不显示假天数）；
 // 已过期显示 0。
+// 注：Widget 受时间线条目机制限制无法逐秒刷新（条目按天
+// 生成，见 AppsTimelineProvider），故保持剩余天数向上取整
+// 口径；主 App ID 签列表已改为逐秒倒计时
+// （RemainingCountdown），两处口径差异是平台限制所致。
 
 import SwiftUI
 import WidgetKit

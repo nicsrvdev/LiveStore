@@ -60,9 +60,11 @@ struct InstalledAppListItem: Sendable, Equatable, Identifiable {
     /// nil 时列表显示占位图标。
     var iconData: Data? = nil
 
-    /// 剩余天数（无过期日时为 nil；已过期时为 0）。
-    /// 向上取整口径见 `Date.remainingDays(asOf:)`：刷新后
-    /// 约 6.x 天显示 7，与 Widget / 横幅一致。
+    /// 剩余天数（无过期日时为 nil；已过期时为 0），仅供
+    /// 首页客人卡徽章。向上取整口径见
+    /// `Date.remainingDays(asOf:)`，与 Widget / 横幅一致；
+    /// ID 签列表不用本值，直接按 expirationDate 显示
+    /// 逐秒倒计时（RemainingCountdown，不取整）。
     var daysRemaining: Int? {
         expirationDate.map { max(0, $0.remainingDays(asOf: Date())) }
     }
