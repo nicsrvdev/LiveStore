@@ -3414,13 +3414,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "When the interval is reached, opening the app auto-renews once in the background (Wi-Fi only; cellular rounds are skipped)."
+            "value": "When the renewal interval is reached, opening the app checks first: it renews only if an app has no more than the set remaining days. On Wi-Fi it runs directly; on cellular the ID-sign pill turns yellow and shakes — tap it and confirm to run the jump renewal (two jumps). If every app has more than the set remaining days, the run is skipped and logged in refresh history."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "满间隔天数打开 App 时后台自动续签一次（仅 Wi-Fi；蜂窝时整轮跳过）。"
+            "value": "满续签间隔天数打开 App 时检查：有应用剩余不超过设定剩余天数才续签。Wi-Fi 直接执行；蜂窝时 ID签药丸黄色抖动提醒，点按确认后转跳续签（需两次跳转）。全部应用剩余均超过设定剩余天数时跳过，并记入刷新记录。"
           }
         }
       }
@@ -21133,6 +21133,102 @@
           "stringUnit": {
             "state": "translated",
             "value": "点按展开"
+          }
+        }
+      }
+    },
+    "cat.renew.remaining.threshold": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Renew when remaining is at most"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "应用剩余不超过"
+          }
+        }
+      }
+    },
+    "autoRenew.cellular.prompt.title": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Time to auto-renew"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已到自动续签时间"
+          }
+        }
+      }
+    },
+    "autoRenew.cellular.prompt.message": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "You're on cellular. Renewal needs two jumps to Shortcuts to toggle cellular data. Run it now?"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "当前为蜂窝网络，续签需两次跳转快捷指令开关蜂窝数据。是否现在执行？"
+          }
+        }
+      }
+    },
+    "autoRenew.cellular.prompt.confirm": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Run Jump Renewal"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "执行转跳续签"
+          }
+        }
+      }
+    },
+    "autoRenew.skipped.title": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Auto-renew skipped"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自动续签已跳过"
+          }
+        }
+      }
+    },
+    "autoRenew.skipped.detail": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The auto-renew interval has been reached, but every app expires later than the set remaining-days threshold, so this run was skipped."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已达应用内自动续签天数，但所有应用到期时间均大于设置剩余天数，已跳过本次执行"
           }
         }
       }
