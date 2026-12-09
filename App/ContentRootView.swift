@@ -110,7 +110,13 @@ public struct ContentRootView: View {
         target: InstallationTarget
     ) async {
         guard let installationService = container.installationService else {
-            pendingInstallError = LS("install.failed.title")
+            let message = LS("install.failed.title")
+            UnifiedLogger.shared.error(
+                presentedMessage: message,
+                context: "深链安装失败（安装服务未接线）",
+                category: .core
+            )
+            pendingInstallError = message
             return
         }
         let refreshCenter = container.refreshCenterViewModel
@@ -131,6 +137,8 @@ public struct ContentRootView: View {
         } catch is CancellationError {
             refreshCenter.finishDownloadCard(success: false)
         } catch {
+            // 安装管线失败已在 InstallationServiceImpl 记
+            // error 日志，此处只弹窗呈现（P8-023）。
             refreshCenter.finishDownloadCard(success: false)
             pendingInstallError = error.localizedDescription
         }

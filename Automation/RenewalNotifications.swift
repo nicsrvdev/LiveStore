@@ -128,16 +128,62 @@ public final class RenewalNotificationService: NSObject, @unchecked Sendable {
 
     // MARK: - 到期警告
 
-    /// 按最近证书过期日调度 24 h / 6 h 警告（先清旧的再排新的）。
-    public func scheduleExpiryWarnings(nextExpiry: Date?) async {
-        let pending = await center.pendingNotificationRequests()
-        let stale = pending
-            .map(\.identifier)
-            .filter { $0.hasPrefix(Self.expiryIdentifierPrefix) }
-        if !stale.isEmpty {
-            center.removePendingNotificationRequests(withIdentifiers: stale)
+    /// 是否应调度到期警告（纯决策，可单测）：开关开、有过期日，
+    /// 且通知已授权（authorized / provisional / ephemeral）。
+    /// 未授权 / 未决定 / 已拒绝时静默跳过——调度必然失败，
+    /// 记 warning 只会刷屏错误日志页（P8-023，真机
+    /// "Source is not authorized" ×6）。
+    public static func shouldScheduleExpiryWarnings(
+        authorizationStatus: UNAuthorizationStatus,
+        isEnabled: Bool,
+        hasExpiry: Bool
+    ) -> Bool {
+        guard isEnabled, hasExpiry else { return false }
+        return isAuthorized(authorizationStatus)
+    }
+
+    /// 通知是否已授权（可调度 / 可发送）。
+    public static func isAuthorized(
+        _ authorizationStatus: UNAuthorizationStatus
+    ) -> Bool {
+        switch authorizationStatus {
+        case .authorized, .provisional, .ephemeral:
+            return true
+        case .notDetermined, .denied:
+            return false
+        @unknown default:
+            return false
         }
-        guard configuration.isRenewalNotificationEnabled, let nextExpiry else { return }
+    }
+
+    /// 是否为「通知未授权」类错误（调度 / 发送时权限被撤的
+    /// 竞态兜底）：静默降噪，不记 warning（P8-023）。
+    public static func isNotAuthorizedError(_ error: Error) -> Bool {
+        let nsError = error as NSError
+        return nsError.domain == UNErrorDomain
+            && nsError.code == UNError.Code.notificationsNotAllowed.rawValue
+    }
+
+    /// 按最近证书过期日调度 24 h / 6 h 警告（先清旧的再排新的）。
+    /// 通知未授权时静默跳过（不调度、不记 warning，P8-023）。
+    public func scheduleExpiryWarnings(nextExpiry: Date?) async {
+        let settings = await center.notificationSettings()
+        guard Self.shouldScheduleExpiryWarnings(
+            authorizationStatus: settings.authorizationStatus,
+            isEnabled: configuration.isRenewalNotificationEnabled,
+            hasExpiry: nextExpiry != nil
+        ), let nextExpiry else {
+            if configuration.isRenewalNotificationEnabled, nextExpiry != nil {
+                logger.debug(
+                    "通知未授权（\(settings.authorizationStatus.rawValue)），到期警告调度静默跳过",
+                    category: .automation
+                )
+            }
+            // 未授权时也清掉旧的待发警告，避免授权恢复后误发过期警告。
+            await removePendingExpiryWarnings()
+            return
+        }
+        await removePendingExpiryWarnings()
         let milestones: [(id: String, before: TimeInterval, titleKey: String, bodyKey: String)] = [
             ("24h", 24 * 3600, "notification.expiry.24h.title", "notification.expiry.24h.body"),
             ("6h", 6 * 3600, "notification.expiry.6h.title", "notification.expiry.6h.body"),
@@ -164,12 +210,36 @@ public final class RenewalNotificationService: NSObject, @unchecked Sendable {
             do {
                 try await center.add(request)
             } catch {
+                // 权限在调度中途被撤：与未授权同口径静默跳过；
+                // 其余失败记 warning（相同文案由日志层去重限频）。
+                if Self.isNotAuthorizedError(error) {
+                    logger.debug("通知未授权，到期警告调度静默跳过", category: .automation)
+                    return
+                }
                 logger.warning("到期警告调度失败：\(error.localizedDescription)", category: .automation)
             }
         }
     }
 
+    /// 清掉已排的到期警告（重排 / 未授权跳过时共用）。
+    private func removePendingExpiryWarnings() async {
+        let pending = await center.pendingNotificationRequests()
+        let stale = pending
+            .map(\.identifier)
+            .filter { $0.hasPrefix(Self.expiryIdentifierPrefix) }
+        if !stale.isEmpty {
+            center.removePendingNotificationRequests(withIdentifiers: stale)
+        }
+    }
+
     private func post(identifier: String, title: String, body: String) async {
+        // 未授权时完成通知同样必然失败，静默跳过不刷 warning
+        // （与到期警告调度同口径，P8-023）。
+        let settings = await center.notificationSettings()
+        guard Self.isAuthorized(settings.authorizationStatus) else {
+            logger.debug("通知未授权，续签通知静默跳过", category: .automation)
+            return
+        }
         let content = UNMutableNotificationContent()
         content.title = title
         content.body = body
@@ -181,6 +251,10 @@ public final class RenewalNotificationService: NSObject, @unchecked Sendable {
         do {
             try await center.add(request)
         } catch {
+            if Self.isNotAuthorizedError(error) {
+                logger.debug("通知未授权，续签通知静默跳过", category: .automation)
+                return
+            }
             logger.warning("续签通知发送失败：\(error.localizedDescription)", category: .automation)
         }
     }

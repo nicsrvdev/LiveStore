@@ -129,7 +129,7 @@ public final class CertificateServiceImpl: CertificateService, @unchecked Sendab
                 session: portalSession.session
             )
         } catch {
-            logger.debug("生成证书失败：\(error.localizedDescription)", category: .signing)
+            logger.error(error, context: "生成证书失败", category: .signing)
             throw mapError(error)
         }
 
@@ -139,7 +139,7 @@ public final class CertificateServiceImpl: CertificateService, @unchecked Sendab
         do {
             p12Data = try keyStore.exportP12(password: password)
         } catch {
-            logger.debug("导出新证书失败：\(error.localizedDescription)", category: .signing)
+            logger.error(error, context: "导出新证书失败", category: .signing)
             throw AppError.signing(reason: LocalizedText.string("cert.error.exportAfterGenerateFailed"))
         }
         try await store.saveCertificate(p12Data: p12Data, password: password, identifier: serial)
@@ -206,7 +206,7 @@ public final class CertificateServiceImpl: CertificateService, @unchecked Sendab
             }
             try p12Data.write(to: outputURL, options: .atomic)
         } catch {
-            logger.debug("导出证书失败：\(error.localizedDescription)", category: .signing)
+            logger.error(error, context: "导出证书失败", category: .signing)
             throw AppError.storage(reason: LocalizedText.string("cert.error.exportFailed"))
         }
         return outputURL
@@ -246,7 +246,7 @@ public final class CertificateServiceImpl: CertificateService, @unchecked Sendab
                 session: portalSession.session
             )
         } catch {
-            logger.debug("吊销证书失败：\(error.localizedDescription)", category: .signing)
+            logger.error(error, context: "吊销证书失败", category: .signing)
             throw mapError(error)
         }
         guard revoked else {
@@ -277,7 +277,7 @@ public final class CertificateServiceImpl: CertificateService, @unchecked Sendab
         do {
             return try KeyStore(p12Data: p12Data, password: password)
         } catch {
-            logger.debug("解析已存证书失败：\(error.localizedDescription)", category: .signing)
+            logger.error(error, context: "解析已存证书失败", category: .signing)
             throw AppError.signing(reason: LocalizedText.string("cert.error.storedParseFailed"))
         }
     }

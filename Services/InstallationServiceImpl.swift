@@ -35,6 +35,7 @@ public actor InstallationServiceImpl: InstallationService {
     private let taskManager: TaskManager
     private let networkProvider: NetworkProvider?
     private let configuration: Configuration
+    private let logger: UnifiedLogger
     /// 设备主人认证器（覆盖隐藏 / 锁定客人应用前的验证门，
     /// 与三击显示同口径；可注入供测试）。
     private let authenticator: any DeviceOwnerAuthenticating
@@ -92,7 +93,8 @@ public actor InstallationServiceImpl: InstallationService {
         taskManager: TaskManager,
         networkProvider: NetworkProvider?,
         configuration: Configuration = Configuration(),
-        authenticator: any DeviceOwnerAuthenticating = LiveDeviceOwnerAuthenticator()
+        authenticator: any DeviceOwnerAuthenticating = LiveDeviceOwnerAuthenticator(),
+        logger: UnifiedLogger = .shared
     ) {
         self.ipaService = ipaService
         self.signingEngine = signingEngine
@@ -102,6 +104,7 @@ public actor InstallationServiceImpl: InstallationService {
         self.networkProvider = networkProvider
         self.configuration = configuration
         self.authenticator = authenticator
+        self.logger = logger
         self.appsDirectoryOverride = nil
         self.stagingRootOverride = nil
     }
@@ -117,7 +120,8 @@ public actor InstallationServiceImpl: InstallationService {
         networkProvider: NetworkProvider?,
         appsDirectory: URL,
         stagingRoot: URL,
-        authenticator: any DeviceOwnerAuthenticating = LiveDeviceOwnerAuthenticator()
+        authenticator: any DeviceOwnerAuthenticating = LiveDeviceOwnerAuthenticator(),
+        logger: UnifiedLogger = .shared
     ) {
         self.ipaService = ipaService
         self.signingEngine = signingEngine
@@ -127,6 +131,7 @@ public actor InstallationServiceImpl: InstallationService {
         self.networkProvider = networkProvider
         self.configuration = Configuration()
         self.authenticator = authenticator
+        self.logger = logger
         self.appsDirectoryOverride = appsDirectory
         self.stagingRootOverride = stagingRoot
     }
@@ -180,7 +185,13 @@ public actor InstallationServiceImpl: InstallationService {
         // 单飞守卫：标志位在第一次 await 之前同步置位，杜绝两个 install
         // 在 submit 的挂起点交错通过检查。
         guard !installInFlight else {
-            throw AppError.runtime(reason: LocalizedText.string("install.error.alreadyInProgress"))
+            let error = AppError.runtime(reason: LocalizedText.string("install.error.alreadyInProgress"))
+            logger.warning(
+                presentedMessage: error.message,
+                context: "安装失败",
+                category: .core
+            )
+            throw error
         }
         installInFlight = true
         // 禁用空闲超时（真开关）：安装管线期间阻止自动休眠。
@@ -259,6 +270,9 @@ public actor InstallationServiceImpl: InstallationService {
                 throw CancellationError()
             }
             let appError = asAppError(error)
+            // 安装失败统一出口：弹窗文案抛给 UI 的同时记 error
+            // 日志（含错误码，P8-023；此前安装失败不进日志页）。
+            logger.error(appError, context: "安装失败", category: .core)
             await taskManager.setFailure(id: task.id, errorCode: appError.code, message: appError.message)
             throw appError
         }
@@ -437,7 +451,7 @@ public actor InstallationServiceImpl: InstallationService {
             // 且只随安装记录存放、用于资料库展示，不改包内图标；因此无图
             // 标可用时保持原图标不变，不因此失败安装。后续若请求补上图标
             // 数据，在此处接线（把图标文件写入 .app 内对应位置后重打包）。
-            UnifiedLogger.shared.info("未携带替换图标，保持原应用图标。", category: .core)
+            logger.info("未携带替换图标，保持原应用图标。", category: .core)
         }
         let repackedURL: URL
         do {

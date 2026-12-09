@@ -196,11 +196,23 @@ final class HomeViewModel: ObservableObject {
             if unlocksHiddenApps { showHiddenApps = true }
             return true
         case .cancelled:
-            actionError = LS("home.auth.cancelled")
+            let message = LS("home.auth.cancelled")
+            UnifiedLogger.shared.warning(
+                presentedMessage: message,
+                context: "受保护应用验证取消",
+                category: .runtime
+            )
+            actionError = message
             return false
         case .failed(let detail):
-            actionError = LS("home.auth.failed")
+            let message = LS("home.auth.failed")
                 .replacingOccurrences(of: "%@", with: detail ?? "")
+            UnifiedLogger.shared.error(
+                presentedMessage: message,
+                context: "受保护应用验证失败",
+                category: .runtime
+            )
+            actionError = message
             return false
         }
     }
@@ -241,7 +253,13 @@ final class HomeViewModel: ObservableObject {
                     certBanner = CertBannerState.make(expiryDate: expiry)
                 }
             } catch {
-                // 证书查询失败不阻塞首页：横幅保持隐藏。
+                // 证书查询失败不阻塞首页：横幅保持隐藏，
+                // 但记 warning 日志供诊断（P8-023）。
+                UnifiedLogger.shared.warning(
+                    presentedMessage: error.localizedDescription,
+                    context: "首页证书到期查询失败",
+                    category: .signing
+                )
             }
         }
         guard let database else { return }
@@ -269,6 +287,7 @@ final class HomeViewModel: ObservableObject {
             apps = items
             appsLoadError = nil
         } catch {
+            UnifiedLogger.shared.error(error, context: "首页应用列表加载失败", category: .database)
             appsLoadError = error.localizedDescription
         }
     }
@@ -285,6 +304,8 @@ final class HomeViewModel: ObservableObject {
         do {
             try await runtimeService.launchGuest(bundleID: app.id)
         } catch {
+            // 启动失败已在 RuntimeServiceImpl 记 error 日志，
+            // 此处只弹窗呈现（P8-023）。
             actionError = error.localizedDescription
         }
     }
@@ -310,10 +331,17 @@ final class HomeViewModel: ObservableObject {
                 .compactMap { ContainerAssignment.dataFolderURL(container: $0) }
                 .first
             guard let url, await UIApplication.shared.open(url) else {
-                actionError = LS("home.menu.open.data.folder.unavailable")
+                let message = LS("home.menu.open.data.folder.unavailable")
+                UnifiedLogger.shared.warning(
+                    presentedMessage: message,
+                    context: "打开数据文件夹失败（\(app.id)）",
+                    category: .runtime
+                )
+                actionError = message
                 return
             }
         } catch {
+            UnifiedLogger.shared.error(error, context: "首页应用操作失败（\(app.id)）", category: .runtime)
             actionError = error.localizedDescription
         }
     }
@@ -335,7 +363,13 @@ final class HomeViewModel: ObservableObject {
                 }
         }.value
         guard let link else {
-            actionError = LS("home.menu.copy.launch.url.failed")
+            let message = LS("home.menu.copy.launch.url.failed")
+            UnifiedLogger.shared.warning(
+                presentedMessage: message,
+                context: "复制启动链接失败（\(app.id)）",
+                category: .runtime
+            )
+            actionError = message
             return
         }
         UIPasteboard.general.string = link
@@ -366,6 +400,7 @@ final class HomeViewModel: ObservableObject {
                 appStateExpiry: appStateExpiry
             )
         } catch {
+            UnifiedLogger.shared.error(error, context: "首页应用操作失败（\(app.id)）", category: .runtime)
             actionError = error.localizedDescription
         }
     }
@@ -389,6 +424,7 @@ final class HomeViewModel: ObservableObject {
                 appStateExpiry: appStateExpiry
             )
         } catch {
+            UnifiedLogger.shared.error(error, context: "首页应用操作失败（\(app.id)）", category: .runtime)
             actionError = error.localizedDescription
         }
     }

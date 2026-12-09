@@ -92,6 +92,15 @@ public final class LoopbackConfigViewModel: ObservableObject {
     private func report(
         _ id: LoopbackActionID, _ message: String, isError: Bool = false
     ) {
+        // 回环错误统一出口：呈现的同时记 error 日志（P8-023；
+        // 此前配对导入 / 探针 / 端点保存失败只进界面不进日志）。
+        if isError {
+            UnifiedLogger.shared.error(
+                presentedMessage: message,
+                context: "回环操作失败（\(id.rawValue)）",
+                category: .network
+            )
+        }
         actionFeedback = LoopbackActionFeedback(
             id: id, message: message, isError: isError
         )
@@ -189,6 +198,11 @@ public final class LoopbackConfigViewModel: ObservableObject {
                     report(.probe, LocalizedText.string("loopback.probe.done"))
                 }
             } else if let probeError {
+                UnifiedLogger.shared.warning(
+                    presentedMessage: probeError,
+                    context: "回环探针失败（自动检测）",
+                    category: .network
+                )
                 errorMessage = probeError
             }
             shouldAnnounce = pendingProbeAnnounces

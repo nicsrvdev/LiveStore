@@ -1360,6 +1360,9 @@ final class CertManagementViewModel: ObservableObject {
     }
 
     private func fail(with error: Error) {
+        // 证书管理弹窗错误统一出口：记 error 日志后呈现
+        // （P8-023；此前只弹窗不记日志）。
+        UnifiedLogger.shared.error(error, context: "证书管理操作失败", category: .signing)
         errorMessage = error.localizedDescription
         showError = true
     }
@@ -1461,6 +1464,7 @@ struct CertManagementSection: View {
                 viewModel.certPassword = ""
                 viewModel.passwordPromptURL = url
             case .failure(let error):
+                UnifiedLogger.shared.error(error, context: "证书文件选择失败", category: .signing)
                 viewModel.errorMessage = error.localizedDescription
                 viewModel.showError = true
             }

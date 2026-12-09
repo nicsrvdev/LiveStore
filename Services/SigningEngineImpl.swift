@@ -66,7 +66,7 @@ public final class SigningEngineImpl: SigningEngine, Sendable {
             do {
                 try fileManager.copyItem(at: input, to: appURL)
             } catch {
-                logger.debug("复制 .app 失败：\(error.localizedDescription)", category: .signing)
+                logger.error(error, context: "复制 .app 失败", category: .signing)
                 throw AppError.signing(reason: LocalizedText.string("signing.error.prepareAppBundleFailed"))
             }
         case "ipa":
@@ -74,7 +74,7 @@ public final class SigningEngineImpl: SigningEngine, Sendable {
             do {
                 appURL = try fileManager.unzipAppBundle(at: input, to: workDirectory)
             } catch {
-                logger.debug("解包 IPA 失败：\(error.localizedDescription)", category: .signing)
+                logger.error(error, context: "解包 IPA 失败", category: .signing)
                 throw AppError.signing(reason: LocalizedText.string("signing.error.unpackIPAFailed"))
             }
         default:
@@ -91,7 +91,7 @@ public final class SigningEngineImpl: SigningEngine, Sendable {
         do {
             packagedURL = try fileManager.zipAppBundle(at: appURL, compressionLevel: .none)
         } catch {
-            logger.debug("打包 IPA 失败：\(error.localizedDescription)", category: .signing)
+            logger.error(error, context: "打包 IPA 失败", category: .signing)
             throw AppError.signing(reason: LocalizedText.string("signing.error.packageAfterSigningFailed"))
         }
         let outputURL = fileManager.temporaryDirectory
@@ -102,7 +102,7 @@ public final class SigningEngineImpl: SigningEngine, Sendable {
             }
             try fileManager.moveItem(at: packagedURL, to: outputURL)
         } catch {
-            logger.debug("移动签名产物失败：\(error.localizedDescription)", category: .signing)
+            logger.error(error, context: "移动签名产物失败", category: .signing)
             throw AppError.signing(reason: LocalizedText.string("signing.error.saveAfterSigningFailed"))
         }
         logger.debug("签名完成：\(outputURL.lastPathComponent)", category: .signing)

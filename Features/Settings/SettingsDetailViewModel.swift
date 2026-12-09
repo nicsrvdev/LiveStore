@@ -295,6 +295,15 @@ public final class SettingsDetailViewModel: ObservableObject {
     private func report(
         _ id: SettingsActionID, _ message: String, isError: Bool = false
     ) {
+        // 设置动作错误统一出口：就近呈现的同时记 error 日志
+        // （P8-023；此前设置页失败只进界面不进日志页）。
+        if isError {
+            logger.error(
+                presentedMessage: message,
+                context: "设置操作失败（\(id.rawValue)）",
+                category: .ui
+            )
+        }
         actionFeedback = SettingsActionFeedback(
             id: id, message: message, isError: isError
         )
@@ -336,6 +345,7 @@ public final class SettingsDetailViewModel: ObservableObject {
             if let action {
                 report(action, error.localizedDescription, isError: true)
             } else {
+                logger.error(error, context: "设置操作失败", category: .ui)
                 errorMessage = error.localizedDescription
             }
         }

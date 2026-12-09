@@ -17,6 +17,7 @@ import Foundation
 public final class SourceManagerViewModel: ObservableObject {
 
     public let store: SourceManagerStoreImpl
+    private let logger: UnifiedLogger
     private var cancellables: Set<AnyCancellable> = []
 
     /// 进行中的动作标识（刷新/添加/安装），UI 禁用重复触发。
@@ -28,12 +29,14 @@ public final class SourceManagerViewModel: ObservableObject {
     /// 正在安装的应用 Bundle ID 集合（源行进度态）。
     @Published public private(set) var installingBundleIdentifiers: Set<String> = []
 
-    public init(store: SourceManagerStoreImpl) {
+    public init(store: SourceManagerStoreImpl, logger: UnifiedLogger = .shared) {
         self.store = store
+        self.logger = logger
         store.objectWillChange
             .sink { [weak self] _ in self?.objectWillChange.send() }
             .store(in: &cancellables)
         if let loadError = store.loadError {
+            // 已在 SourceManagerStoreImpl 记录，此处只呈现。
             errorMessage = loadError
         }
     }
@@ -91,7 +94,13 @@ public final class SourceManagerViewModel: ObservableObject {
     @discardableResult
     public func addSource(input: String) async -> Bool {
         guard let url = SourceIdentifier.parseUserInput(input) else {
-            errorMessage = LS("sources.add.invalid")
+            let message = LS("sources.add.invalid")
+            logger.warning(
+                presentedMessage: message,
+                context: "添加源失败",
+                category: .network
+            )
+            errorMessage = message
             return false
         }
         busyAction = "addSource"
@@ -100,7 +109,7 @@ public final class SourceManagerViewModel: ObservableObject {
             try await store.addSource(url: url)
             return true
         } catch {
-            errorMessage = Self.message(for: error)
+            present(error)
             return false
         }
     }
@@ -125,7 +134,7 @@ public final class SourceManagerViewModel: ObservableObject {
                     pendingInstallChoice = pending
                 }
             } catch {
-                errorMessage = Self.message(for: error)
+                present(error)
             }
         }
     }
@@ -137,7 +146,13 @@ public final class SourceManagerViewModel: ObservableObject {
                   $0.bundleIdentifier == update.bundleIdentifier
               })
         else {
-            errorMessage = LS("sources.update.sourceMissing")
+            let message = LS("sources.update.sourceMissing")
+            logger.warning(
+                presentedMessage: message,
+                context: "源内更新失败",
+                category: .network
+            )
+            errorMessage = message
             return
         }
         install(app: app, sourceID: update.sourceID)
@@ -153,7 +168,7 @@ public final class SourceManagerViewModel: ObservableObject {
             do {
                 try await store.install(pending, target: target)
             } catch {
-                errorMessage = Self.message(for: error)
+                present(error)
             }
         }
     }
@@ -175,9 +190,19 @@ public final class SourceManagerViewModel: ObservableObject {
             do {
                 try await work()
             } catch {
-                errorMessage = Self.message(for: error)
+                present(error)
             }
         }
+    }
+
+    /// 弹窗错误的统一出口：记 error 日志（含域/码）后呈现
+    /// （P8-023；源刷新 / 添加 / 安装此前只弹窗不记日志）。
+    /// 源内安装的管线失败已在 InstallationServiceImpl 记录，
+    /// 此处记录的是源层呈现的同一错误上下文——两条分别对应
+    /// 安装管线与源动作，不合并。
+    private func present(_ error: Error) {
+        logger.error(error, context: "源操作失败", category: .network)
+        errorMessage = Self.message(for: error)
     }
 
     private static func message(for error: Error) -> String {

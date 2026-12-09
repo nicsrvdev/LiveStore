@@ -76,6 +76,7 @@ final class MyAppsViewModel: ObservableObject {
                     signedApps = try await fetchInstalledApps(database: database, target: .sideloaded)
                     appsLoadError = nil
                 } catch {
+                    UnifiedLogger.shared.error(error, context: "应用列表加载失败", category: .database)
                     appsLoadError = error.localizedDescription
                 }
             }
@@ -103,6 +104,7 @@ final class MyAppsViewModel: ObservableObject {
             }
             await loadApps(database: database)
         } catch {
+            UnifiedLogger.shared.error(error, context: "刷新全部应用失败", category: .refresh)
             appState.refreshState = .failed
             appState.lastRefreshDate = Date()
             appState.lastRefreshErrorCode = (error as? AppError)?.code ?? AppError.unknown(reason: "").code
@@ -131,6 +133,7 @@ final class MyAppsViewModel: ObservableObject {
             }
             await loadApps(database: database)
         } catch {
+            UnifiedLogger.shared.error(error, context: "刷新应用失败（\(bundleID)）", category: .refresh)
             refreshError = error.localizedDescription
             showRefreshError = true
         }
@@ -208,6 +211,7 @@ final class MyAppsViewModel: ObservableObject {
             _ = try await database.setAppActive(bundleID: app.id, active: active)
             await loadApps(database: database)
         } catch {
+            UnifiedLogger.shared.error(error, context: "应用操作失败（\(app.id)）", category: .database)
             actionError = error.localizedDescription
             showActionError = true
         }
@@ -224,6 +228,7 @@ final class MyAppsViewModel: ObservableObject {
             _ = try await database.deleteInstalledApp(bundleID: app.id)
             await loadApps(database: database)
         } catch {
+            UnifiedLogger.shared.error(error, context: "应用操作失败（\(app.id)）", category: .database)
             actionError = error.localizedDescription
             showActionError = true
         }

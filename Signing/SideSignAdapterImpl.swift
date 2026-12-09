@@ -210,7 +210,7 @@ public final class SideSignAdapterImpl: SideSignServiceProvider, Sendable {
             // 不传 progress：用协议扩展提供的无进度重载，避免 `nil` 的上下文推断问题。
             try await signer.signApp(at: appURL, provisioningProfiles: profiles)
         } catch {
-            logger.debug("签名失败：\(error.localizedDescription)", category: .signing)
+            logger.error(error, context: "签名失败", category: .signing)
             throw mapError(error)
         }
         logger.debug("签名完成：\(appBundle.bundleIdentifier)", category: .signing)
@@ -243,7 +243,7 @@ public final class SideSignAdapterImpl: SideSignServiceProvider, Sendable {
         do {
             _ = try await store.loadCertificate(identifier: certificateIdentifier)
         } catch {
-            logger.debug("客人签名加载证书失败：\(error.localizedDescription)", category: .signing)
+            logger.error(error, context: "客人签名加载证书失败", category: .signing)
             throw AppError.signing(reason: LocalizedText.string("signing.error.certificateLoadFailed", certificateIdentifier))
         }
 
@@ -254,7 +254,12 @@ public final class SideSignAdapterImpl: SideSignServiceProvider, Sendable {
         let hostProfile = try resolveHostProvisioningProfile()
 
         if let guestBundleSignerOverride {
-            try await guestBundleSignerOverride(appURL, certificateIdentifier, hostProfile)
+            do {
+                try await guestBundleSignerOverride(appURL, certificateIdentifier, hostProfile)
+            } catch {
+                logger.error(error, context: "客人签名失败", category: .signing)
+                throw error
+            }
             logger.debug("客人签名完成（注入签名步）：\(appBundle.bundleIdentifier)", category: .signing)
             return
         }
@@ -276,10 +281,10 @@ public final class SideSignAdapterImpl: SideSignServiceProvider, Sendable {
         do {
             try signer.signGuestApp(at: appURL, hostProfile: hostProfile)
         } catch let error as GuestSigningError {
-            logger.debug("客人签名失败：\(error.localizedDescription)", category: .signing)
+            logger.error(error, context: "客人签名失败", category: .signing)
             throw mapGuestSigningError(error)
         } catch {
-            logger.debug("客人签名失败：\(error.localizedDescription)", category: .signing)
+            logger.error(error, context: "客人签名失败", category: .signing)
             throw mapError(error)
         }
         logger.debug("客人签名完成：\(appBundle.bundleIdentifier)", category: .signing)
@@ -353,7 +358,7 @@ public final class SideSignAdapterImpl: SideSignServiceProvider, Sendable {
         do {
             try signer.signFiles(at: fileURLs)
         } catch {
-            logger.debug("签名失败：\(error.localizedDescription)", category: .signing)
+            logger.error(error, context: "文件签名失败", category: .signing)
             throw mapError(error)
         }
         logger.debug("文件签名完成：\(fileURLs.count) 个文件", category: .signing)
@@ -381,7 +386,7 @@ public final class SideSignAdapterImpl: SideSignServiceProvider, Sendable {
         do {
             extracted = try PKCS12Parser.extract(p12Data, password: password ?? "")
         } catch {
-            logger.debug("解析 .p12 失败：\(error.localizedDescription)", category: .signing)
+            logger.error(error, context: "解析 .p12 失败", category: .signing)
             throw AppError.signing(reason: LocalizedText.string("signing.error.p12ParseFailed"))
         }
         guard let parsed = CertificateParser.parseCertificate(extracted.cert) else {
@@ -437,7 +442,7 @@ public final class SideSignAdapterImpl: SideSignServiceProvider, Sendable {
         } catch let error as AppError {
             throw error
         } catch {
-            logger.debug("加载证书密钥失败：\(error.localizedDescription)", category: .signing)
+            logger.error(error, context: "加载证书密钥失败", category: .signing)
             throw AppError.signing(reason: LocalizedText.string("signing.error.certificateLoadFailed", identifier))
         }
     }

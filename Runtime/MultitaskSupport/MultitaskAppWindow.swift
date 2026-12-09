@@ -386,6 +386,13 @@ struct MultitaskAppWindow: View {
                         if error == nil {
                             self.pid = Int(pid)
                         } else {
+                            if let error {
+                                UnifiedLogger.shared.error(
+                                    error,
+                                    context: "多任务客人启动失败",
+                                    category: .runtime
+                                )
+                            }
                             self.errorMessage = error?.localizedDescription
                         }
                         MultitaskWindowManager.consumePidCallback(dataUUID: appInfo.dataUUID)?(NSNumber(value: pid), error)

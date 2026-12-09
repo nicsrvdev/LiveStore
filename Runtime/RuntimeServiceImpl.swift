@@ -43,6 +43,7 @@ public final class RuntimeServiceImpl: RuntimeService, @unchecked Sendable {
     private let classicRelauncher: ClassicRelauncher
     private let guestSigner: GuestSigner?
     private let configuration: Configuration
+    private let logger: UnifiedLogger
     private let lock = NSLock()
     private var states: [String: ContainerState] = [:]
 
@@ -65,7 +66,8 @@ public final class RuntimeServiceImpl: RuntimeService, @unchecked Sendable {
         launchEntry: GuestLaunchEntry? = nil,
         classicRelauncher: ClassicRelauncher? = nil,
         guestSigner: GuestSigner? = nil,
-        configuration: Configuration = Configuration()
+        configuration: Configuration = Configuration(),
+        logger: UnifiedLogger = .shared
     ) {
         self.paths = paths
         self.signingEngine = signingEngine
@@ -77,11 +79,30 @@ public final class RuntimeServiceImpl: RuntimeService, @unchecked Sendable {
         }
         self.guestSigner = guestSigner
         self.configuration = configuration
+        self.logger = logger
     }
 
     // MARK: - RuntimeService
 
     public func launchGuest(bundleID: String) async throws {
+        do {
+            try await launchGuestImpl(bundleID: bundleID)
+        } catch {
+            // 客人启动失败统一出口（含 ObjC 启动核心经
+            // LCAppInfo completion 返回的签名 errorInfo、证书门、
+            // JIT / 多任务失败）：弹窗的同时记 error 日志
+            // （P8-023）。ObjC 侧不直接写日志——errorInfo 已有
+            // 现成桥接回 Swift，在此落日志是最小侵入方案。
+            logger.error(
+                error,
+                context: "客人启动失败（\(bundleID)）",
+                category: .runtime
+            )
+            throw error
+        }
+    }
+
+    private func launchGuestImpl(bundleID: String) async throws {
         try BundleIDValidator.validate(bundleID)
         guard var record = GuestAppRecord.scanAll(paths: paths).first(where: { $0.id == bundleID }) else {
             throw AppError.validation(reason: LocalizedText.string("runtime.error.appNotFound", bundleID))

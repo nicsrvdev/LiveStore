@@ -188,6 +188,11 @@ public final class RefreshCenterViewModel: ObservableObject {
                     appState.healthVerdict = HealthVerdict(bannerVerdict: verdict)
                 }
             } catch {
+                UnifiedLogger.shared.warning(
+                    presentedMessage: error.localizedDescription,
+                    context: "健康检查失败",
+                    category: .network
+                )
                 healthErrorMessage = error.localizedDescription
             }
         } while hasPendingHealthCheck

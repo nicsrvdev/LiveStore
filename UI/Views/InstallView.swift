@@ -130,6 +130,8 @@ final class InstallViewModel: ObservableObject {
             refreshCenter.finishDownloadCard(success: false)
             phase = .idle
         } catch {
+            // 安装管线失败已在 InstallationServiceImpl 记
+            // error 日志，此处只呈现失败态（P8-023）。
             refreshCenter.finishDownloadCard(success: false)
             phase = .failed(error.localizedDescription)
         }
@@ -160,6 +162,7 @@ final class InstallViewModel: ObservableObject {
                 message: LS("cert.import.success").replacingOccurrences(of: "%@", with: record.name ?? record.id)
             )
         } catch {
+            UnifiedLogger.shared.error(error, context: "证书导入失败", category: .signing)
             alertItem = .result(title: LS("cert.error.title"), message: error.localizedDescription)
         }
     }
@@ -268,6 +271,7 @@ struct InstallView: View {
                     )
                 }
             case .failure(let error):
+                UnifiedLogger.shared.error(error, context: "安装文件选择失败", category: .core)
                 viewModel.phase = .failed(error.localizedDescription)
             }
         }
@@ -282,6 +286,7 @@ struct InstallView: View {
                 viewModel.certPassword = ""
                 viewModel.alertItem = .passwordImport(url)
             case .failure(let error):
+                UnifiedLogger.shared.error(error, context: "证书文件选择失败", category: .signing)
                 viewModel.alertItem = .result(title: LS("cert.error.title"), message: error.localizedDescription)
             }
         }
@@ -320,7 +325,13 @@ struct InstallView: View {
                 Button(LS("install.url.alert.install")) {
                     guard let url = URL(string: viewModel.urlInput.trimmingCharacters(in: .whitespacesAndNewlines)),
                           url.scheme == "http" || url.scheme == "https" else {
-                        viewModel.phase = .failed(LS("install.url.alert.message"))
+                        let message = LS("install.url.alert.message")
+                        UnifiedLogger.shared.warning(
+                            presentedMessage: message,
+                            context: "安装链接无效",
+                            category: .core
+                        )
+                        viewModel.phase = .failed(message)
                         return
                     }
                     Task {

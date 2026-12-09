@@ -20,9 +20,11 @@ public final class AccountViewModel: ObservableObject {
     public let twoFactorBridge = TwoFactorBridge()
 
     private let store: any SigningCenterStore
+    private let logger: UnifiedLogger
 
-    public init(store: any SigningCenterStore) {
+    public init(store: any SigningCenterStore, logger: UnifiedLogger = .shared) {
         self.store = store
+        self.logger = logger
         self.snapshot = store.snapshot
     }
 
@@ -31,6 +33,7 @@ public final class AccountViewModel: ObservableObject {
         do {
             try await store.refreshAccountStatus()
         } catch {
+            logger.error(error, context: "账户状态刷新失败", category: .signing)
             errorMessage = error.localizedDescription
         }
         snapshot = store.snapshot
@@ -51,6 +54,8 @@ public final class AccountViewModel: ObservableObject {
             snapshot = store.snapshot
             return true
         } catch {
+            // 登录失败已在 AccountSessionService 记 error 日志，
+            // 此处只呈现，不重复记录（P8-023）。
             errorMessage = error.localizedDescription
             snapshot = store.snapshot
             return false
@@ -61,6 +66,7 @@ public final class AccountViewModel: ObservableObject {
         do {
             try await store.signOut()
         } catch {
+            logger.error(error, context: "退出登录失败", category: .signing)
             errorMessage = error.localizedDescription
         }
         snapshot = store.snapshot
@@ -70,6 +76,7 @@ public final class AccountViewModel: ObservableObject {
         do {
             try await store.switchTeam(teamIdentifier: teamIdentifier)
         } catch {
+            logger.error(error, context: "切换团队失败", category: .signing)
             errorMessage = error.localizedDescription
         }
         snapshot = store.snapshot

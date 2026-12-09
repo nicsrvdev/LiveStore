@@ -115,7 +115,13 @@ final class ContainerManagementViewModel: ObservableObject {
     @MainActor
     func load() async {
         guard let containerService else {
-            loadError = LS("container.sheet.unavailable")
+            let message = LS("container.sheet.unavailable")
+            UnifiedLogger.shared.error(
+                presentedMessage: message,
+                context: "容器管理不可用",
+                category: .runtime
+            )
+            loadError = message
             return
         }
         isLoading = true
@@ -133,6 +139,7 @@ final class ContainerManagementViewModel: ObservableObject {
             }
             storageSizes = sizes
         } catch {
+            UnifiedLogger.shared.error(error, context: "容器列表加载失败", category: .runtime)
             loadError = error.localizedDescription
         }
     }
@@ -152,6 +159,7 @@ final class ContainerManagementViewModel: ObservableObject {
                 .replacingOccurrences(of: "%@", with: container.name)
             await load()
         } catch {
+            UnifiedLogger.shared.error(error, context: "容器操作失败（\(app.id)）", category: .runtime)
             actionError = error.localizedDescription
         }
     }
@@ -180,6 +188,7 @@ final class ContainerManagementViewModel: ObservableObject {
                 .replacingOccurrences(of: "%@", with: created.name)
             await load()
         } catch {
+            UnifiedLogger.shared.error(error, context: "容器操作失败（\(app.id)）", category: .runtime)
             actionError = error.localizedDescription
             await load()
         }
@@ -205,6 +214,7 @@ final class ContainerManagementViewModel: ObservableObject {
             feedback = message
             await load()
         } catch {
+            UnifiedLogger.shared.error(error, context: "容器操作失败（\(app.id)）", category: .runtime)
             actionError = error.localizedDescription
         }
     }

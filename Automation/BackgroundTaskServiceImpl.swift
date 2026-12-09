@@ -140,6 +140,21 @@ public final class BackgroundTaskServiceImpl: BackgroundTaskService, @unchecked 
         }
     }
 
+    /// 是否为「后台任务未注册 / 不可用」类调度错误
+    /// （`BGTaskSchedulerErrorDomain` 错误 3 = notPermitted、
+    /// 错误 1 = unavailable）：当前环境本就不能调度（如未注册、
+    /// 系统不允许），重试无意义，静默降噪不记 warning
+    /// （P8-023，真机错误 3 ×3 刷屏）。其余错误（如待处理
+    /// 请求过多）仍记 warning，相同文案由日志层去重限频。
+    public static func isBenignSchedulingError(_ error: Error) -> Bool {
+        let nsError = error as NSError
+        guard nsError.domain == BGTaskSchedulerErrorDomain else {
+            return false
+        }
+        return nsError.code == BGTaskScheduler.ErrorCode.notPermitted.rawValue
+            || nsError.code == BGTaskScheduler.ErrorCode.unavailable.rawValue
+    }
+
     /// 调度下一次后台刷新（开关关时不调度）。实际时机由 iOS 决定。
     public func scheduleBackgroundRefresh() {
         guard configuration.isBackgroundRefreshEnabled else { return }
@@ -148,6 +163,13 @@ public final class BackgroundTaskServiceImpl: BackgroundTaskService, @unchecked 
         do {
             try BGTaskScheduler.shared.submit(request)
         } catch {
+            if Self.isBenignSchedulingError(error) {
+                logger.debug(
+                    "后台刷新不可调度（未注册/不可用），静默跳过：\(error.localizedDescription)",
+                    category: .automation
+                )
+                return
+            }
             logger.warning("后台刷新调度失败：\(error.localizedDescription)", category: .automation)
         }
     }

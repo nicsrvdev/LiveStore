@@ -146,10 +146,22 @@ public final class AccountSessionService: ObservableObject, SigningCenterStore, 
         // 正确密码也被 Apple 判错。内部字符一律不动。
         let trimmedPassword = Self.normalizedPassword(password)
         guard !trimmedID.isEmpty, !trimmedPassword.isEmpty else {
-            throw AppError.validation(reason: LocalizedText.string("account.error.emptyCredentials"))
+            let error = AppError.validation(reason: LocalizedText.string("account.error.emptyCredentials"))
+            logger.warning(
+                presentedMessage: error.message,
+                context: "Apple ID 登录失败",
+                category: .signing
+            )
+            throw error
         }
         guard !isSigningIn else {
-            throw AppError.validation(reason: LocalizedText.string("account.error.signInInProgress"))
+            let error = AppError.validation(reason: LocalizedText.string("account.error.signInInProgress"))
+            logger.warning(
+                presentedMessage: error.message,
+                context: "Apple ID 登录失败",
+                category: .signing
+            )
+            throw error
         }
         isSigningIn = true
         defer { isSigningIn = false }
@@ -213,6 +225,9 @@ public final class AccountSessionService: ObservableObject, SigningCenterStore, 
 
             await registerDeviceBestEffort(record: record, team: selectedTeam)
         } catch let error as AppError {
+            // 登录失败统一记 error 日志（弹窗同时可见，P8-023）；
+            // 非 AppError 经 mapError 记录，不重复。
+            logger.error(error, context: "Apple ID 登录失败", category: .signing)
             throw error
         } catch {
             throw mapError(error)
@@ -527,7 +542,7 @@ public final class AccountSessionService: ObservableObject, SigningCenterStore, 
     /// 只有主文案；其余 case 走 default，localizedDescription 本身
     /// 已含 cause 原文。accountRepairRequired 已带 Apple message。
     private func mapError(_ error: Error) -> AppError {
-        logger.debug("Apple ID 登录失败：\(error.localizedDescription)", category: .signing)
+        logger.error(error, context: "Apple ID 登录失败", category: .signing)
         if let portalError = error as? SideSign.DeveloperPortalError {
             switch portalError {
             case .incorrectCredentials(let cause):

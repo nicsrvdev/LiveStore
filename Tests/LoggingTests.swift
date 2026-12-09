@@ -1,0 +1,561 @@
+// LoggingTests.swift — P8-023 日志接线审计与修复测试
+//
+// 覆盖：最低级别过滤（默认 info / 注入配置 / UserDefaults 来源）、
+// warning 及以上去重限频、弹窗错误入日志（含签名失败真实路径与
+// ObjC 启动核心 defaults 中转路径）、脱敏（Apple ID / token /
+// 密码不落日志）、automation 降噪决策（通知未授权、BGTask
+// 错误 3）。日志出口经注入 sink 捕获，不读 OSLogStore。
+
+import BackgroundTasks
+import Foundation
+import UserNotifications
+import XCTest
+
+@testable import LiveStore
+
+final class LoggingTests: XCTestCase {
+
+    /// sink 捕获器（锁保护）。
+    private final class EntryRecorder: @unchecked Sendable {
+        private let lock = NSLock()
+        private(set) var entries: [LogEntry] = []
+
+        func record(_ entry: LogEntry) {
+            lock.withLock { entries.append(entry) }
+        }
+    }
+
+    /// 可推进的假时钟（去重窗口测试）。
+    private final class FakeClock: @unchecked Sendable {
+        private let lock = NSLock()
+        private var current = Date(timeIntervalSince1970: 1_700_000_000)
+
+        func now() -> Date { lock.withLock { current } }
+
+        func advance(_ seconds: TimeInterval) {
+            lock.withLock { current = current.addingTimeInterval(seconds) }
+        }
+    }
+
+    private func makeLogger(
+        configuration: LogConfiguration,
+        recorder: EntryRecorder
+    ) -> UnifiedLogger {
+        UnifiedLogger(configuration: configuration) { entry in
+            recorder.record(entry)
+        }
+    }
+
+    // MARK: - 分级过滤
+
+    func testMinimumLevelFiltersBelowThreshold() {
+        let recorder = EntryRecorder()
+        let logger = makeLogger(
+            configuration: .fixed(.warning), recorder: recorder
+        )
+        logger.debug("d", category: .core)
+        logger.info("i", category: .core)
+        logger.notice("n", category: .core)
+        logger.warning("w", category: .core)
+        logger.error("e", category: .core)
+        logger.fault("f", category: .core)
+        XCTAssertEqual(
+            recorder.entries.map(\.level), [.warning, .error, .fault]
+        )
+    }
+
+    func testDefaultConfigurationIsInfoAndDropsDebug() {
+        let recorder = EntryRecorder()
+        let logger = makeLogger(
+            configuration: LogConfiguration(), recorder: recorder
+        )
+        logger.debug("d", category: .core)
+        logger.info("i", category: .core)
+        XCTAssertEqual(recorder.entries.map(\.level), [.info])
+        XCTAssertEqual(
+            recorder.entries.first?.message, "[core] [info] i"
+        )
+    }
+
+    func testUserDefaultsConfigurationReadsLevelKey() throws {
+        let suiteName = "LoggingTests-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        // 未写键：回落 info。
+        XCTAssertEqual(
+            LogConfiguration.userDefaults(defaults).minimumLevel(), .info
+        )
+        // 写入合法级别：现读生效（设置 UI 接线口径）。
+        defaults.set(
+            LogLevel.error.rawValue,
+            forKey: UnifiedLogger.minimumLevelDefaultsKey
+        )
+        XCTAssertEqual(
+            LogConfiguration.userDefaults(defaults).minimumLevel(), .error
+        )
+        // 非法值：回落 info，不崩。
+        defaults.set(
+            "verbose", forKey: UnifiedLogger.minimumLevelDefaultsKey
+        )
+        XCTAssertEqual(
+            LogConfiguration.userDefaults(defaults).minimumLevel(), .info
+        )
+    }
+
+    func testLogLevelOrdering() {
+        XCTAssertLessThan(LogLevel.debug, .info)
+        XCTAssertLessThan(LogLevel.info, .notice)
+        XCTAssertLessThan(LogLevel.notice, .warning)
+        XCTAssertLessThan(LogLevel.warning, .error)
+        XCTAssertLessThan(LogLevel.error, .fault)
+    }
+
+    // MARK: - 去重限频
+
+    func testRepeatedWarningsDedupedWithinWindowAndMergedAfter() {
+        let recorder = EntryRecorder()
+        let clock = FakeClock()
+        let logger = makeLogger(
+            configuration: .fixed(.debug, dedupeWindow: 60) {
+                clock.now()
+            },
+            recorder: recorder
+        )
+        // 同一 warning 连记 3 次：窗口内只落第一条。
+        for _ in 0..<3 {
+            logger.warning("到期警告调度失败", category: .automation)
+        }
+        XCTAssertEqual(recorder.entries.count, 1)
+
+        // 不同文案不去重；info 不去重。
+        logger.warning("后台刷新调度失败", category: .automation)
+        logger.info("到期警告调度失败", category: .automation)
+        logger.info("到期警告调度失败", category: .automation)
+        XCTAssertEqual(recorder.entries.count, 4)
+
+        // 窗口过后同文案再来：放行并报告合并条数。
+        clock.advance(61)
+        logger.warning("到期警告调度失败", category: .automation)
+        XCTAssertEqual(recorder.entries.count, 5)
+        XCTAssertTrue(
+            recorder.entries.last?.message
+                .contains("(+2 duplicates suppressed)") ?? false
+        )
+    }
+
+    func testDedupeWindowZeroDisablesDedupe() {
+        let recorder = EntryRecorder()
+        let logger = makeLogger(
+            configuration: .fixed(.debug, dedupeWindow: 0),
+            recorder: recorder
+        )
+        logger.error("same", category: .core)
+        logger.error("same", category: .core)
+        XCTAssertEqual(recorder.entries.count, 2)
+    }
+
+    // MARK: - 弹窗错误入日志 + 脱敏
+
+    func testPresentedErrorLogsDomainCodeAndRedactsSecrets() {
+        let recorder = EntryRecorder()
+        let logger = makeLogger(
+            configuration: .fixed(.info), recorder: recorder
+        )
+        let error = NSError(
+            domain: "TestSigningDomain",
+            code: 9120,
+            userInfo: [
+                NSLocalizedDescriptionKey:
+                    "login failed for user@example.com "
+                    + "password=hunter2 token=abc123 "
+                    + "Bearer eyJhbGciOiJIUzI1NiJ9.payload"
+            ]
+        )
+        logger.error(error, context: "签名失败", category: .signing)
+
+        XCTAssertEqual(recorder.entries.count, 1)
+        let message = recorder.entries[0].message
+        XCTAssertEqual(recorder.entries[0].level, .error)
+        XCTAssertEqual(recorder.entries[0].category, .signing)
+        XCTAssertTrue(message.contains("[TestSigningDomain 9120]"))
+        XCTAssertTrue(message.contains("签名失败"))
+        // Apple ID 全文 / 密码 / token 一律不落日志。
+        XCTAssertFalse(message.contains("user@example.com"))
+        XCTAssertFalse(message.contains("hunter2"))
+        XCTAssertFalse(message.contains("abc123"))
+        XCTAssertFalse(message.contains("eyJhbGciOiJIUzI1NiJ9"))
+        XCTAssertTrue(message.contains("<redacted-email>"))
+    }
+
+    func testAppErrorLogsStableCode() {
+        let recorder = EntryRecorder()
+        let logger = makeLogger(
+            configuration: .fixed(.info), recorder: recorder
+        )
+        logger.error(
+            AppError.signing(reason: "certificate expired"),
+            context: "安装失败",
+            category: .core
+        )
+        XCTAssertEqual(recorder.entries.count, 1)
+        XCTAssertTrue(
+            recorder.entries[0].message.contains("[AppError/signing]")
+        )
+        XCTAssertTrue(
+            recorder.entries[0].message.contains("certificate expired")
+        )
+    }
+
+    func testPresentedMessageLogsAtErrorAndWarning() {
+        let recorder = EntryRecorder()
+        let logger = makeLogger(
+            configuration: .fixed(.info), recorder: recorder
+        )
+        logger.error(
+            presentedMessage: "App bundle not found",
+            context: "客人启动失败（启动核心）",
+            category: .runtime
+        )
+        logger.warning(
+            presentedMessage: "cancelled",
+            context: "受保护应用验证取消",
+            category: .runtime
+        )
+        XCTAssertEqual(
+            recorder.entries.map(\.level), [.error, .warning]
+        )
+        XCTAssertTrue(
+            recorder.entries[0].message.contains("App bundle not found")
+        )
+    }
+
+    // MARK: - 签名失败真实路径入日志
+
+    /// 内存证书存储替身（不碰 Keychain）。
+    private final class InMemoryCertificateStore: CertificateStore,
+        @unchecked Sendable
+    {
+        private let lock = NSLock()
+        private var certificates: [String: Data] = [:]
+
+        func saveCertificate(
+            p12Data: Data, password: String, identifier: String
+        ) async throws {
+            lock.withLock { certificates[identifier] = p12Data }
+        }
+
+        func loadCertificate(identifier: String) async throws -> Data {
+            guard let data = lock.withLock({ certificates[identifier] })
+            else {
+                throw AppError.storage(reason: "no such certificate")
+            }
+            return data
+        }
+
+        func loadCertificatePassword(identifier: String) async throws
+            -> String
+        {
+            ""
+        }
+
+        func deleteCertificate(identifier: String) async throws {
+            lock.withLock { certificates.removeValue(forKey: identifier) }
+        }
+
+        func listCertificateIdentifiers() async throws -> [String] {
+            lock.withLock { Array(certificates.keys) }
+        }
+    }
+
+    private func makeGuestApp() throws -> URL {
+        let appURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent(
+                "Guest-\(UUID().uuidString).app", isDirectory: true
+            )
+        try FileManager.default.createDirectory(
+            at: appURL, withIntermediateDirectories: true
+        )
+        addTeardownBlock {
+            try? FileManager.default.removeItem(at: appURL)
+        }
+        let info: [String: Any] = [
+            "CFBundleIdentifier": "com.example.guest",
+            "CFBundleName": "Guest",
+            "CFBundleExecutable": "Guest",
+            "CFBundleShortVersionString": "1.0",
+            "CFBundleVersion": "1",
+        ]
+        let data = try PropertyListSerialization.data(
+            fromPropertyList: info, format: .xml, options: 0
+        )
+        try data.write(to: appURL.appendingPathComponent("Info.plist"))
+        return appURL
+    }
+
+    private func makeHostProfile() throws -> URL {
+        let plist: [String: Any] = [
+            "Name": "Host Test Profile",
+            "UUID": "12345678-1234-1234-1234-1234567890AB",
+            "TeamIdentifier": ["TESTTEAM01"],
+            "TeamName": "Test Team",
+            "CreationDate": Date(timeIntervalSince1970: 1_700_000_000),
+            "ExpirationDate": Date().addingTimeInterval(7 * 24 * 3600),
+            "Entitlements": [
+                "application-identifier": "TESTTEAM01.com.example.host",
+                "com.apple.developer.team-identifier": "TESTTEAM01",
+                "get-task-allow": true,
+            ],
+        ]
+        let plistData = try PropertyListSerialization.data(
+            fromPropertyList: plist, format: .xml, options: 0
+        )
+        let data = Data([0x30, 0x82, 0x00, 0x00]) + plistData
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent(
+                "embedded-\(UUID().uuidString).mobileprovision"
+            )
+        try data.write(to: url)
+        addTeardownBlock { try? FileManager.default.removeItem(at: url) }
+        return url
+    }
+
+    /// 客人签名步抛错（弹窗呈现的签名失败）必须同时进 error
+    /// 日志，含错误域 / 码（P8-023，此前只记 debug、默认
+    /// info 过滤下错误日志页看不到）。
+    func testGuestSigningFailureIsLoggedAsError() async throws {
+        let recorder = EntryRecorder()
+        let logger = makeLogger(
+            configuration: .fixed(.info), recorder: recorder
+        )
+        let store = InMemoryCertificateStore()
+        try await store.saveCertificate(
+            p12Data: Data("imported-cert".utf8),
+            password: "",
+            identifier: "cert-1"
+        )
+        let guestURL = try makeGuestApp()
+        let hostProfileURL = try makeHostProfile()
+        let adapter = SideSignAdapterImpl(
+            store: store,
+            logger: logger,
+            hostProvisioningProfileURLProvider: { hostProfileURL },
+            guestBundleSignerOverride: { _, _, _ in
+                throw NSError(
+                    domain: "TestGuestSigningDomain",
+                    code: 42,
+                    userInfo: [
+                        NSLocalizedDescriptionKey: "signing blew up"
+                    ]
+                )
+            }
+        )
+
+        do {
+            try await adapter.signGuestAppBundle(
+                appURL: guestURL, certificateIdentifier: "cert-1"
+            )
+            XCTFail("应抛出错误，实际未抛出")
+        } catch {
+            XCTAssertEqual((error as NSError).code, 42)
+        }
+
+        let errors = recorder.entries.filter { $0.level == .error }
+        XCTAssertEqual(errors.count, 1)
+        XCTAssertEqual(errors.first?.category, .signing)
+        XCTAssertTrue(
+            errors.first?.message.contains("客人签名失败") ?? false
+        )
+        XCTAssertTrue(
+            errors.first?.message
+                .contains("[TestGuestSigningDomain 42]") ?? false
+        )
+    }
+
+    // MARK: - ObjC 启动核心错误经 defaults 中转入日志
+
+    private final class StubRuntimeService: RuntimeService,
+        @unchecked Sendable
+    {
+        func launchGuest(bundleID: String) async throws {}
+        func terminateGuest(bundleID: String) async throws {}
+        func guestState(bundleID: String) async throws -> ContainerState {
+            .notRunning
+        }
+        func listGuests() async throws -> [GuestApp] { [] }
+    }
+
+    private final class StubMultitaskService: MultitaskService,
+        @unchecked Sendable
+    {
+        var windowMode: MultitaskWindowMode { get async { .virtual } }
+        func setWindowMode(_ mode: MultitaskWindowMode) async throws {}
+        func isMultitasking() async -> Bool { false }
+        func shouldLaunchInMultitaskMode(bundleID: String) async -> Bool {
+            false
+        }
+        func openAppOnStage(bundleID: String) async throws {}
+        func closeAppOnStage(bundleID: String) async throws {}
+    }
+
+    private final class StubJITService: JITService, @unchecked Sendable {
+        func enableJIT(bundleID: String, tool: JITTool) async throws {}
+        func jitStatus(bundleID: String) async throws -> JITStatus {
+            JITStatus(isEnabled: false, tool: .disabled)
+        }
+        func disableJIT(bundleID: String) async throws {}
+    }
+
+    /// LCBootstrap 的 appError 经 UserDefaults `error` 键中转：
+    /// handleLaunchEntry 弹窗的同时必须落 error 日志。
+    @MainActor
+    func testBootstrapLaunchErrorIsLoggedAndPresented() async throws {
+        let suiteName = "LoggingTests-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        let tempRoot = FileManager.default.temporaryDirectory
+            .appendingPathComponent(
+                "LoggingTests-\(UUID().uuidString)", isDirectory: true
+            )
+        try FileManager.default.createDirectory(
+            at: tempRoot, withIntermediateDirectories: true
+        )
+        addTeardownBlock {
+            try? FileManager.default.removeItem(at: tempRoot)
+        }
+        let paths = RuntimePaths(
+            docRoot: tempRoot.appendingPathComponent(
+                "Documents", isDirectory: true
+            ),
+            groupRoot: tempRoot.appendingPathComponent(
+                "Group", isDirectory: true
+            )
+        )
+        let recorder = EntryRecorder()
+        let logger = makeLogger(
+            configuration: .fixed(.info), recorder: recorder
+        )
+        let appState = AppState()
+        let store = RuntimeManagerStoreImpl(
+            runtimeService: StubRuntimeService(),
+            multitaskService: StubMultitaskService(),
+            jitService: StubJITService(),
+            launchEntry: GuestLaunchEntry(defaults: defaults, paths: paths),
+            paths: paths,
+            appState: appState,
+            logger: logger
+        )
+        defaults.set(
+            "App bundle not found! Unable to read LCAppInfo.plist.",
+            forKey: GuestLaunchEntry.Keys.launchError
+        )
+
+        await store.handleLaunchEntry()
+
+        XCTAssertEqual(
+            appState.lastLaunchError,
+            "App bundle not found! Unable to read LCAppInfo.plist."
+        )
+        XCTAssertNil(
+            GuestLaunchEntry(defaults: defaults, paths: paths)
+                .readLaunchError()
+        )
+        let errors = recorder.entries.filter { $0.level == .error }
+        XCTAssertEqual(errors.count, 1)
+        XCTAssertEqual(errors.first?.category, .runtime)
+        XCTAssertTrue(
+            errors.first?.message.contains("LCAppInfo.plist") ?? false
+        )
+    }
+
+    // MARK: - Automation 降噪决策
+
+    func testExpiryWarningSchedulingSkippedWhenNotAuthorized() {
+        // 已授权 + 开关开 + 有过期日：调度。
+        XCTAssertTrue(
+            RenewalNotificationService.shouldScheduleExpiryWarnings(
+                authorizationStatus: .authorized,
+                isEnabled: true, hasExpiry: true
+            )
+        )
+        XCTAssertTrue(
+            RenewalNotificationService.shouldScheduleExpiryWarnings(
+                authorizationStatus: .provisional,
+                isEnabled: true, hasExpiry: true
+            )
+        )
+        // 未授权 / 未决定：静默跳过（不调度、不 warning）。
+        XCTAssertFalse(
+            RenewalNotificationService.shouldScheduleExpiryWarnings(
+                authorizationStatus: .denied,
+                isEnabled: true, hasExpiry: true
+            )
+        )
+        XCTAssertFalse(
+            RenewalNotificationService.shouldScheduleExpiryWarnings(
+                authorizationStatus: .notDetermined,
+                isEnabled: true, hasExpiry: true
+            )
+        )
+        // 开关关 / 无过期日：不调度。
+        XCTAssertFalse(
+            RenewalNotificationService.shouldScheduleExpiryWarnings(
+                authorizationStatus: .authorized,
+                isEnabled: false, hasExpiry: true
+            )
+        )
+        XCTAssertFalse(
+            RenewalNotificationService.shouldScheduleExpiryWarnings(
+                authorizationStatus: .authorized,
+                isEnabled: true, hasExpiry: false
+            )
+        )
+    }
+
+    func testNotAuthorizedNotificationErrorClassification() {
+        XCTAssertTrue(
+            RenewalNotificationService.isNotAuthorizedError(
+                NSError(
+                    domain: UNErrorDomain,
+                    code: UNError.Code.notificationsNotAllowed.rawValue
+                )
+            )
+        )
+        XCTAssertFalse(
+            RenewalNotificationService.isNotAuthorizedError(
+                NSError(domain: UNErrorDomain, code: 999)
+            )
+        )
+        XCTAssertFalse(
+            RenewalNotificationService.isNotAuthorizedError(
+                NSError(domain: "OtherDomain", code: 1)
+            )
+        )
+    }
+
+    func testBenignBackgroundSchedulingErrorClassification() {
+        // 错误 3（notPermitted，未注册/不允许）与错误 1
+        // （unavailable）：静默降噪。
+        XCTAssertTrue(
+            BackgroundTaskServiceImpl.isBenignSchedulingError(
+                NSError(domain: BGTaskSchedulerErrorDomain, code: 3)
+            )
+        )
+        XCTAssertTrue(
+            BackgroundTaskServiceImpl.isBenignSchedulingError(
+                NSError(domain: BGTaskSchedulerErrorDomain, code: 1)
+            )
+        )
+        // 错误 2（tooManyPendingTaskRequests）：仍记 warning。
+        XCTAssertFalse(
+            BackgroundTaskServiceImpl.isBenignSchedulingError(
+                NSError(domain: BGTaskSchedulerErrorDomain, code: 2)
+            )
+        )
+        XCTAssertFalse(
+            BackgroundTaskServiceImpl.isBenignSchedulingError(
+                NSError(domain: "OtherDomain", code: 3)
+            )
+        )
+    }
+}

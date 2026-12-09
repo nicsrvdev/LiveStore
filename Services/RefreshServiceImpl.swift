@@ -467,8 +467,21 @@ public actor RefreshServiceImpl: RefreshService {
 
     // MARK: - 结果与历史
 
-    private func failureResult(bundleID: String, method: RefreshMethod, message: String) -> RefreshResult {
-        RefreshResult(
+    private func failureResult(
+        bundleID: String, method: RefreshMethod, message: String,
+        logFailure: Bool = true
+    ) -> RefreshResult {
+        // 刷新失败的统一出口：结果进历史与弹窗的同时记 error
+        // 日志（P8-023；此前只有批次 info，失败原因进不了
+        // 错误日志页）。相同文案由日志层去重限频。
+        if logFailure {
+            logger.error(
+                presentedMessage: message,
+                context: "刷新失败（\(bundleID)）",
+                category: .refresh
+            )
+        }
+        return RefreshResult(
             bundleIdentifier: bundleID,
             isSuccess: false,
             method: method,
@@ -478,7 +491,12 @@ public actor RefreshServiceImpl: RefreshService {
     }
 
     private func cancelledResult(bundleID: String, method: RefreshMethod) -> RefreshResult {
-        failureResult(bundleID: bundleID, method: method, message: LocalizedText.string("refresh.message.cancelled"))
+        // 用户取消不是失败，不记 error 日志。
+        failureResult(
+            bundleID: bundleID, method: method,
+            message: LocalizedText.string("refresh.message.cancelled"),
+            logFailure: false
+        )
     }
 
     private func recordHistory(_ result: RefreshResult, expirationDate: Date?) async {

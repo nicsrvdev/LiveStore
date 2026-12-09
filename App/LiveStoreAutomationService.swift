@@ -306,7 +306,7 @@ public final class LiveStoreAutomationService: AutomationService, @unchecked Sen
                     _ = try await refreshSingleApp(bundleID: bundleID)
                     return true
                 } catch {
-                    logger.debug("refresh 深链失败（\(bundleID)）：\(error.localizedDescription)", category: .automation)
+                    logger.error(error, context: "refresh 深链失败（\(bundleID)）", category: .automation)
                     return false
                 }
             }
@@ -314,7 +314,7 @@ public final class LiveStoreAutomationService: AutomationService, @unchecked Sen
                 _ = try await refreshAllApps()
                 return true
             } catch {
-                logger.debug("refresh 深链失败：\(error.localizedDescription)", category: .automation)
+                logger.error(error, context: "refresh 深链失败", category: .automation)
                 return false
             }
         case "source":
@@ -347,7 +347,7 @@ public final class LiveStoreAutomationService: AutomationService, @unchecked Sen
             }
             let launched = guestLaunchHandler(url)
             if !launched {
-                logger.debug("livestore-launch 深链未启动客人应用：\(url.absoluteString)", category: .automation)
+                logger.warning("livestore-launch 深链未启动客人应用：\(url.absoluteString)", category: .automation)
             }
             return launched
         case "pairing":
@@ -434,7 +434,7 @@ public final class LiveStoreAutomationService: AutomationService, @unchecked Sen
     /// 把深链启动验证失败写进全局状态供根视图弹窗；无
     /// appState 接线时至少记日志，不静默吞掉。
     private func reportLaunchAuthFailure(_ message: String) async {
-        logger.debug("livestore-launch 验证未通过，未启动：\(message)", category: .automation)
+        logger.error(presentedMessage: message, context: "livestore-launch 验证未通过，未启动", category: .automation)
         guard let appState else { return }
         await MainActor.run {
             appState.lastLaunchError = message
@@ -453,7 +453,7 @@ public final class LiveStoreAutomationService: AutomationService, @unchecked Sen
             logger.debug("配对文件已导入：\(fileURL.lastPathComponent)", category: .automation)
             return true
         } catch {
-            logger.debug("配对文件导入失败：\(error.localizedDescription)", category: .automation)
+            logger.error(error, context: "配对文件导入失败", category: .automation)
             return false
         }
     }
@@ -490,7 +490,7 @@ public final class LiveStoreAutomationService: AutomationService, @unchecked Sen
                 logger.debug("深链安装完成：\(record.bundleIdentifier)", category: .automation)
                 return true
             } catch {
-                logger.debug("深链安装失败：\(error.localizedDescription)", category: .automation)
+                logger.error(error, context: "深链安装失败", category: .automation)
                 return false
             }
         }

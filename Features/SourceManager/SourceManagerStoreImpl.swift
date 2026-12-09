@@ -206,6 +206,7 @@ public final class SourceManagerStoreImpl: SourceManagerStore {
             }
             records = Self.sorted(loaded)
         } catch {
+            UnifiedLogger.shared.error(error, context: "源数据加载失败", category: .network)
             loadError = (error as? AppError)?.message ?? error.localizedDescription
             records = [SourceRecord.officialSeed()]
         }
@@ -348,6 +349,11 @@ public final class SourceManagerStoreImpl: SourceManagerStore {
             )
         } catch {
             updates = []
+            UnifiedLogger.shared.warning(
+                presentedMessage: error.localizedDescription,
+                context: "源更新重算失败",
+                category: .network
+            )
             loadError = LocalizedText.string(
                 "sources.error.loadInstalledVersionsFailed",
                 error.localizedDescription

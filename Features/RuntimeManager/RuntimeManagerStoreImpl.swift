@@ -33,6 +33,7 @@ public final class RuntimeManagerStoreImpl: RuntimeManagerStore {
     private let launchEntry: GuestLaunchEntry
     private let paths: RuntimePaths
     private let appState: AppState
+    private let logger: UnifiedLogger
 
     /// - Parameters:
     ///   - runtimeService: Guest 启动/退出/列表服务。
@@ -47,7 +48,8 @@ public final class RuntimeManagerStoreImpl: RuntimeManagerStore {
         jitService: any JITService,
         launchEntry: GuestLaunchEntry? = nil,
         paths: RuntimePaths = .standard,
-        appState: AppState
+        appState: AppState,
+        logger: UnifiedLogger = .shared
     ) {
         self.runtimeService = runtimeService
         self.multitaskService = multitaskService
@@ -55,6 +57,7 @@ public final class RuntimeManagerStoreImpl: RuntimeManagerStore {
         self.paths = paths
         self.launchEntry = launchEntry ?? GuestLaunchEntry(paths: paths)
         self.appState = appState
+        self.logger = logger
         self.snapshot = RuntimeManagerSnapshot()
     }
 
@@ -92,6 +95,16 @@ public final class RuntimeManagerStoreImpl: RuntimeManagerStore {
         // started (Wave L, L1): surface it and clear it, then continue
         // with the selection as usual.
         if let launchError = launchEntry.readLaunchError() {
+            // ObjC 启动核心（LCBootstrap invokeAppMain 的
+            // appError / 异常）经 UserDefaults `error` 键中转到
+            // 此处：弹窗的同时落 error 日志（P8-023 最小侵入
+            // 方案——ObjC 侧不改，Swift 侧在既有中转出口记录；
+            // 此前只弹窗、错误日志页看不到启动失败原因）。
+            logger.error(
+                presentedMessage: launchError,
+                context: "客人启动失败（启动核心）",
+                category: .runtime
+            )
             appState.lastLaunchError = launchError
             launchEntry.clearLaunchError()
         }
@@ -101,10 +114,16 @@ public final class RuntimeManagerStoreImpl: RuntimeManagerStore {
         guard let record = GuestAppRecord.scanAll(paths: paths)
             .first(where: { $0.relativeBundlePath == selectedPath })
         else {
-            appState.lastLaunchError = String(
+            let message = String(
                 format: NSLocalizedString("runtime.launchEntry.stale", comment: ""),
                 selectedPath
             )
+            logger.error(
+                presentedMessage: message,
+                context: "客人启动失败（启动记录过期）",
+                category: .runtime
+            )
+            appState.lastLaunchError = message
             launchEntry.clear()
             await refresh()
             return
@@ -112,6 +131,8 @@ public final class RuntimeManagerStoreImpl: RuntimeManagerStore {
         do {
             try await runtimeService.launchGuest(bundleID: record.id)
         } catch {
+            // launchGuest 已在 RuntimeServiceImpl 记 error 日志，
+            // 此处只呈现，不重复记录（P8-023）。
             appState.lastLaunchError = error.localizedDescription
             launchEntry.clear()
         }
