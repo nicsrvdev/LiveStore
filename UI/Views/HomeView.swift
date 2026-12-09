@@ -17,7 +17,8 @@ import SwiftUI
 // - 证书横幅：真实到期日，无数据隐藏；
 // - 应用列表：数据库 guest 记录 + bundle 图标 / plist 显隐
 //   合并（`GuestAppFiles`）；隐藏应用默认不显示，三击底部
-//   计数显隐；计数为总数（搜索不影响）+ 隐藏数；
+//   计数经设备主人验证后显示、再三击隐藏（P8-018）；
+//   计数为总数（搜索不影响）+ 隐藏数；
 // - 布局 / 排序 / 提示行关闭持久化（Configuration）；
 // - 卡片点按启动客人应用，长按菜单只放真动作
 //   （`AppMenuAvailability`）；
@@ -42,6 +43,9 @@ struct InstalledAppListItem: Sendable, Equatable, Identifiable {
     var target: String
     /// 是否隐藏（数据库 isHidden 与客人 plist 合并后的结果）。
     var isHidden: Bool = false
+    /// 是否锁定（客人 plist `isLocked`，P8-018）：锁定应用
+    /// 启动前需设备主人验证，与原版 banner / 网格一致。
+    var isLocked: Bool = false
     /// 真实图标数据（数据库 iconData 或客人 bundle 图标文件）；
     /// nil 时列表显示占位图标。
     var iconData: Data? = nil
@@ -89,8 +93,9 @@ final class HomeViewModel: ObservableObject {
     @Published var layout: AppCard.Layout
     @Published var sortAscending: Bool
     @Published var isHintVisible: Bool
-    /// 三击底部计数后显示隐藏应用；再三击隐藏（不持久化，
-    /// 每次进首页默认隐藏，与 base 行为一致）。
+    /// 三击底部计数经设备主人验证后显示隐藏应用；再三击
+    /// 隐藏（免验证）。不持久化，每次进首页默认隐藏；
+    /// 再次显示需重新验证（P8-018）。
     @Published var showHiddenApps: Bool = false
     /// 证书横幅状态；无数据时 .hidden（横幅不渲染）。
     @Published var certBanner: CertBannerState = .hidden
@@ -111,9 +116,17 @@ final class HomeViewModel: ObservableObject {
     private var reloadGate = ReloadGate()
 
     private let configuration: Configuration
+    /// 设备主人认证器（P8-018，可注入供测试）。
+    private let authenticator: any DeviceOwnerAuthenticating
+    /// 验证进行中门：弹窗未结束时重复三击不叠加验证。
+    private var isAuthenticating = false
 
-    init(configuration: Configuration) {
+    init(
+        configuration: Configuration,
+        authenticator: any DeviceOwnerAuthenticating = LiveDeviceOwnerAuthenticator()
+    ) {
         self.configuration = configuration
+        self.authenticator = authenticator
         self.layout = configuration.homeAppLayout == "grid" ? .grid : .list
         self.sortAscending = configuration.homeSortAscending
         self.isHintVisible = !configuration.homeHiddenAppsHintDismissed
@@ -146,6 +159,49 @@ final class HomeViewModel: ObservableObject {
     func dismissHint() {
         isHintVisible = false
         configuration.homeHiddenAppsHintDismissed = true
+    }
+
+    /// 三击底部计数（P8-018）：已显示时直接隐藏（免验证）；
+    /// 显示前走设备主人验证（面容 / 指纹 + 设备密码回退），
+    /// 失败 / 取消不显示并给可见反馈，不静默。
+    @MainActor
+    func toggleHiddenAppsVisibility() async {
+        if showHiddenApps {
+            withAnimation(.easeInOut(duration: 0.2)) {
+                showHiddenApps = false
+            }
+            return
+        }
+        guard await authenticateForHiddenAccess(unlocksHiddenApps: false)
+        else { return }
+        withAnimation(.easeInOut(duration: 0.2)) {
+            showHiddenApps = true
+        }
+    }
+
+    /// 受保护动作（显示隐藏应用 / 启动锁定应用 / 取消隐藏）
+    /// 的统一验证门。已解锁（隐藏应用已显示）时不再重复
+    /// 验证，与原版 `isHiddenAppUnlocked` 全局解锁一致；
+    /// 成功后置解锁态。失败 / 取消写 `actionError` 弹窗。
+    @MainActor
+    func authenticateForHiddenAccess(unlocksHiddenApps: Bool = true) async -> Bool {
+        if showHiddenApps { return true }
+        guard !isAuthenticating else { return false }
+        isAuthenticating = true
+        defer { isAuthenticating = false }
+        switch await authenticator.authenticate(reason: LS("home.auth.reason")) {
+        case .authenticated:
+            // 三击路径由调用方带动画置位，其余路径直接解锁。
+            if unlocksHiddenApps { showHiddenApps = true }
+            return true
+        case .cancelled:
+            actionError = LS("home.auth.cancelled")
+            return false
+        case .failed(let detail):
+            actionError = LS("home.auth.failed")
+                .replacingOccurrences(of: "%@", with: detail ?? "")
+            return false
+        }
     }
 
     /// 加载首页数据：证书横幅 + guest 应用列表（图标与 plist
@@ -191,7 +247,15 @@ final class HomeViewModel: ObservableObject {
         do {
             var items = try await fetchInstalledApps(database: database, target: .guest)
             let bundleInfo = await Task.detached(priority: .userInitiated) {
-                (icons: GuestAppFiles.guestIcons(), hidden: GuestAppFiles.guestHiddenStates())
+                // 一次扫描同时取显隐与锁定（P8-018），
+                // 与 GuestAppFiles.guestHiddenStates 同口径。
+                var hidden: [String: Bool] = [:]
+                var locked: [String: Bool] = [:]
+                for record in GuestAppRecord.scanAll(paths: .standard) {
+                    hidden[record.id] = (hidden[record.id] ?? false) || record.isHidden
+                    locked[record.id] = (locked[record.id] ?? false) || record.isLocked
+                }
+                return (icons: GuestAppFiles.guestIcons(), hidden: hidden, locked: locked)
             }.value
             for index in items.indices {
                 if items[index].iconData == nil {
@@ -199,6 +263,7 @@ final class HomeViewModel: ObservableObject {
                 }
                 items[index].isHidden = items[index].isHidden
                     || (bundleInfo.hidden[items[index].id] ?? false)
+                items[index].isLocked = bundleInfo.locked[items[index].id] ?? false
             }
             apps = items
             appsLoadError = nil
@@ -211,6 +276,11 @@ final class HomeViewModel: ObservableObject {
     @MainActor
     func launch(_ app: InstalledAppListItem, runtimeService: (any RuntimeService)?) async {
         guard let runtimeService else { return }
+        // P8-018：锁定应用启动前验证（原版 banner / 网格
+        // 同口径）；隐藏应用只在已验证显示后可达。
+        if app.isLocked {
+            guard await authenticateForHiddenAccess() else { return }
+        }
         do {
             try await runtimeService.launchGuest(bundleID: app.id)
         } catch {
@@ -228,6 +298,11 @@ final class HomeViewModel: ObservableObject {
         certificateService: (any CertificateService)?,
         appStateExpiry: Date?
     ) async {
+        // P8-018：取消隐藏前验证（原版取消锁定同口径）；
+        // 菜单仅在已验证显示后可达，此为纵深门。
+        if !hidden && app.isHidden {
+            guard await authenticateForHiddenAccess() else { return }
+        }
         guard let database else { return }
         do {
             _ = try await database.setAppHidden(bundleID: app.id, hidden: hidden)
@@ -352,9 +427,9 @@ struct HomeView: View {
                         .padding(.top, 8)
                         .contentShape(Rectangle())
                         .onTapGesture(count: 3) {
-                            withAnimation(.easeInOut(duration: 0.2)) {
-                                viewModel.showHiddenApps.toggle()
-                            }
+                            // P8-018：显示前设备主人验证，
+                            // 隐藏免验证（见 ViewModel）。
+                            Task { await viewModel.toggleHiddenAppsVisibility() }
                         }
                         .accessibilityLabel(LS("home.bottom.count.accessibility"))
                     }

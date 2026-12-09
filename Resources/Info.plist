@@ -219,7 +219,7 @@
 	<key>NSContactsUsageDescription</key>
 	<string>The guest app is requesting for this permission.</string>
 	<key>NSFaceIDUsageDescription</key>
-	<string>The guest app is requesting for this permission.</string>
+	<string>LiveStore uses Face ID to verify your identity before showing hidden apps or launching locked apps. Guest apps may also request this permission.</string>
 	<key>NSFallDetectionUsageDescription</key>
 	<string>The guest app is requesting for this permission.</string>
 	<key>NSGKFriendListUsageDescription</key>
