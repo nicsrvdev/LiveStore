@@ -169,11 +169,55 @@ public enum BackupValue: Codable, Equatable, Sendable {
     }
 }
 
+/// 设置动作标识（P8-013）：每个保存 / 确认动作一个 ID，
+/// 视图按 ID 把进行中 spinner 与完成 / 失败状态显示在
+/// 动作所在卡片旁，而不是只在页底脚注。
+public enum SettingsActionID: String, Equatable, Sendable {
+    case pairingImport
+    case pairingDelete
+    case anisetteSaveCustom
+    case anisetteRestoreDefault
+    case anisetteLoadServers
+    case anisetteSelectServer
+    case anisetteFetch
+    case anisetteSaveOverrides
+    case anisetteResetOverrides
+    case anisetteResetAdi
+    case profilesRefresh
+    case profileDelete
+    case portalLoad
+    case backupExport
+    case backupImport
+    case backupExportCert
+    case mdnsSearch
+    case clearCache
+    case guestDataDelete
+    case errorLogRefresh
+    case errorLogExport
+    case clearNotifications
+}
+
+/// 最近一次设置动作的完成 / 失败反馈（就近显示用）。
+public struct SettingsActionFeedback: Equatable, Sendable {
+    public var id: SettingsActionID
+    public var message: String
+    public var isError: Bool
+    public init(id: SettingsActionID, message: String, isError: Bool = false) {
+        self.id = id
+        self.message = message
+        self.isError = isError
+    }
+}
+
 @MainActor
 public final class SettingsDetailViewModel: ObservableObject {
 
     @Published public private(set) var errorMessage: String?
     @Published public private(set) var isBusy = false
+    /// 正在执行的动作（行内 spinner 用，P8-013）。
+    @Published public private(set) var busyActionID: SettingsActionID?
+    /// 最近一次动作的完成 / 失败反馈（卡片旁就近显示，P8-013）。
+    @Published public private(set) var actionFeedback: SettingsActionFeedback?
 
     // 配对文件
     @Published public private(set) var hasPairingFile: Bool
@@ -241,15 +285,59 @@ public final class SettingsDetailViewModel: ObservableObject {
 
     public func clearError() { errorMessage = nil }
 
-    private func run(_ work: () async throws -> Void) async {
+    /// 视图层失败（如文件选择器本身出错）的就近反馈入口（P8-013）。
+    public func reportActionFailure(_ id: SettingsActionID, message: String) {
+        report(id, message, isError: true)
+    }
+
+    /// 同步动作（保存自定义地址等）的完成 / 失败反馈（P8-013）：
+    /// 立即写入 actionFeedback，视图在该卡片旁显示，不等页底。
+    private func report(
+        _ id: SettingsActionID, _ message: String, isError: Bool = false
+    ) {
+        actionFeedback = SettingsActionFeedback(
+            id: id, message: message, isError: isError
+        )
+        if !isError { errorMessage = nil }
+        // Anisette 旧状态字段保持同步（既有读取方不回潮）。
+        switch id {
+        case .anisetteFetch, .anisetteSaveOverrides,
+             .anisetteResetOverrides, .anisetteResetAdi:
+            if !isError { anisetteStatusMessage = message }
+        default:
+            break
+        }
+    }
+
+    /// 异步动作统一入口（P8-013）：带 action 时记录进行中动作
+    /// （行内 spinner），成功写完成反馈、失败写失败反馈到
+    /// actionFeedback 就近显示；无 action 时维持旧 errorMessage。
+    /// successMessage 在 work 完成后求值（可读刚写入的结果）。
+    private func run(
+        action: SettingsActionID? = nil,
+        successMessage: (() -> String?)? = nil,
+        _ work: () async throws -> Void
+    ) async {
         guard !isBusy else { return }
         isBusy = true
-        defer { isBusy = false }
+        busyActionID = action
+        if action != nil { actionFeedback = nil }
+        defer {
+            isBusy = false
+            busyActionID = nil
+        }
         do {
             try await work()
             errorMessage = nil
+            if let action, let message = successMessage?() {
+                report(action, message)
+            }
         } catch {
-            errorMessage = error.localizedDescription
+            if let action {
+                report(action, error.localizedDescription, isError: true)
+            } else {
+                errorMessage = error.localizedDescription
+            }
         }
     }
 
@@ -265,14 +353,18 @@ public final class SettingsDetailViewModel: ObservableObject {
     }
 
     public func importPairingFile(from url: URL) async {
-        await run {
+        await run(action: .pairingImport, successMessage: {
+            NSLocalizedString("settings.pairing.import.done", comment: "")
+        }) {
             try await loopbackProvider.importPairingFile(from: url)
         }
         refreshPairingState()
     }
 
     public func deletePairingFile() async {
-        await run {
+        await run(action: .pairingDelete, successMessage: {
+            NSLocalizedString("settings.pairing.delete.done", comment: "")
+        }) {
             try await loopbackProvider.deletePairingFile()
         }
         refreshPairingState()
@@ -286,7 +378,13 @@ public final class SettingsDetailViewModel: ObservableObject {
 
     /// 拉取服务器列表（vendored AnisetteDataManager.fetchServerList）。
     public func loadAnisetteServers() async {
-        await run {
+        await run(action: .anisetteLoadServers, successMessage: {
+            NSLocalizedString(
+                "settings.anisette.servers.loaded", comment: ""
+            ).replacingOccurrences(
+                of: "%lld", with: "\(anisetteServers.count)"
+            )
+        }) {
             let data = try await AnisetteDataManager.shared.fetchServerList(
                 from: Self.anisetteServerListURL
             )
@@ -299,6 +397,7 @@ public final class SettingsDetailViewModel: ObservableObject {
         configuration.customAnisetteURL = server.address
         configuration.isAnisetteOfflineMode = false
         customAnisetteURLText = server.address
+        report(.anisetteSelectServer, NSLocalizedString("settings.anisette.server.selected", comment: ""))
         objectWillChange.send()
     }
 
@@ -307,16 +406,21 @@ public final class SettingsDetailViewModel: ObservableObject {
         let trimmed = customAnisetteURLText.trimmingCharacters(in: .whitespacesAndNewlines)
         if trimmed.isEmpty {
             configuration.customAnisetteURL = nil
+            report(.anisetteSaveCustom, NSLocalizedString("settings.anisette.custom.cleared", comment: ""))
             objectWillChange.send()
             return
         }
         guard let url = URL(string: trimmed), url.scheme != nil, url.host != nil else {
-            errorMessage = NSLocalizedString("settings.anisette.invalid.url", comment: "")
+            report(
+                .anisetteSaveCustom,
+                NSLocalizedString("settings.anisette.invalid.url", comment: ""),
+                isError: true
+            )
             return
         }
         configuration.customAnisetteURL = trimmed
         configuration.isAnisetteOfflineMode = false
-        errorMessage = nil
+        report(.anisetteSaveCustom, NSLocalizedString("settings.anisette.custom.saved", comment: ""))
         objectWillChange.send()
     }
 
@@ -330,7 +434,11 @@ public final class SettingsDetailViewModel: ObservableObject {
     /// Remote Server Sync · Fetch：对当前自定义/所选服务器
     /// GET v3/client_info。无服务器地址时明确报错，不静默回落。
     public func fetchAnisetteClientConfiguration() async {
-        await run {
+        await run(action: .anisetteFetch, successMessage: {
+            NSLocalizedString(
+                "settings.anisette.clientconfig.fetched", comment: ""
+            )
+        }) {
             guard let base = self.configuration.customAnisetteURL?
                 .trimmingCharacters(in: .whitespacesAndNewlines),
                 !base.isEmpty,
@@ -362,9 +470,6 @@ public final class SettingsDetailViewModel: ObservableObject {
                 )
             }
             self.fetchedAnisetteHeaders = json
-            self.anisetteStatusMessage = NSLocalizedString(
-                "settings.anisette.clientconfig.fetched", comment: ""
-            )
         }
     }
 
@@ -372,17 +477,21 @@ public final class SettingsDetailViewModel: ObservableObject {
     /// 按别名键映射保存为覆盖（未 Fetch 时明确报错）。
     public func saveFetchedAnisetteOverrides() {
         guard !fetchedAnisetteHeaders.isEmpty else {
-            errorMessage = NSLocalizedString(
-                "settings.anisette.clientconfig.nothing.fetched", comment: ""
+            report(
+                .anisetteSaveOverrides,
+                NSLocalizedString(
+                    "settings.anisette.clientconfig.nothing.fetched", comment: ""
+                ),
+                isError: true
             )
             return
         }
         anisetteClientConfiguration
             .merging(serverHeaders: fetchedAnisetteHeaders)
             .apply(to: configuration)
-        errorMessage = nil
-        anisetteStatusMessage = NSLocalizedString(
-            "settings.anisette.clientconfig.saved", comment: ""
+        report(
+            .anisetteSaveOverrides,
+            NSLocalizedString("settings.anisette.clientconfig.saved", comment: "")
         )
         objectWillChange.send()
     }
@@ -391,9 +500,11 @@ public final class SettingsDetailViewModel: ObservableObject {
     public func resetAnisetteClientConfiguration() {
         AnisetteClientConfiguration().apply(to: configuration)
         fetchedAnisetteHeaders = [:]
-        errorMessage = nil
-        anisetteStatusMessage = NSLocalizedString(
-            "settings.anisette.clientconfig.reset.done", comment: ""
+        report(
+            .anisetteResetOverrides,
+            NSLocalizedString(
+                "settings.anisette.clientconfig.reset.done", comment: ""
+            )
         )
         objectWillChange.send()
     }
@@ -401,14 +512,17 @@ public final class SettingsDetailViewModel: ObservableObject {
     /// Reset adi.pb：清 provisioning 数据并登出，保留证书。
     public func resetAdiPb() async {
         guard let accountSessionService else {
-            errorMessage = NSLocalizedString("settings.portal.not.wired", comment: "")
+            report(
+                .anisetteResetAdi,
+                NSLocalizedString("settings.portal.not.wired", comment: ""),
+                isError: true
+            )
             return
         }
-        await run {
+        await run(action: .anisetteResetAdi, successMessage: {
+            NSLocalizedString("settings.anisette.reset.adi.done", comment: "")
+        }) {
             try await accountSessionService.resetAnisetteProvisioning()
-            self.anisetteStatusMessage = NSLocalizedString(
-                "settings.anisette.reset.adi.done", comment: ""
-            )
         }
     }
 
@@ -418,13 +532,16 @@ public final class SettingsDetailViewModel: ObservableObject {
         configuration.isAnisetteOfflineMode = false
         configuration.useOnDeviceAnisette = true
         customAnisetteURLText = ""
+        report(.anisetteRestoreDefault, NSLocalizedString("settings.anisette.restore.done", comment: ""))
         objectWillChange.send()
     }
 
     // MARK: - 描述文件管理
 
     public func loadProfiles() async {
-        await run {
+        await run(action: .profilesRefresh, successMessage: {
+            NSLocalizedString("settings.profiles.refreshed", comment: "")
+        }) {
             profiles = try await loopbackProvider.listProvisioningProfiles()
             profilesLoaded = true
         }
@@ -432,7 +549,9 @@ public final class SettingsDetailViewModel: ObservableObject {
     }
 
     public func removeProfile(id: String) async {
-        await run {
+        await run(action: .profileDelete, successMessage: {
+            NSLocalizedString("settings.profiles.deleted", comment: "")
+        }) {
             try await loopbackProvider.removeProvisioningProfile(id: id)
             profiles.removeAll { $0.uuid == id }
         }
@@ -449,10 +568,16 @@ public final class SettingsDetailViewModel: ObservableObject {
 
     public func loadPortalOverview() async {
         guard let accountSessionService else {
-            errorMessage = NSLocalizedString("settings.portal.not.wired", comment: "")
+            report(
+                .portalLoad,
+                NSLocalizedString("settings.portal.not.wired", comment: ""),
+                isError: true
+            )
             return
         }
-        await run {
+        await run(action: .portalLoad, successMessage: {
+            NSLocalizedString("settings.portal.loaded", comment: "")
+        }) {
             portalOverview = try await accountSessionService.fetchPortalOverview()
         }
     }
@@ -513,7 +638,9 @@ public final class SettingsDetailViewModel: ObservableObject {
     /// 导出备份到临时文件（分享用）。
     public func exportBackupFile() async -> URL? {
         var result: URL?
-        await run {
+        await run(action: .backupExport, successMessage: {
+            NSLocalizedString("settings.backup.export.done", comment: "")
+        }) {
             let encoder = JSONEncoder()
             encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
             encoder.dateEncodingStrategy = .iso8601
@@ -529,7 +656,9 @@ public final class SettingsDetailViewModel: ObservableObject {
     /// 导入备份：只应用已知键（未知键忽略），配对文件经
     /// Provider 校验落盘 + core 生效。
     public func importBackup(from url: URL) async {
-        await run {
+        await run(action: .backupImport, successMessage: {
+            NSLocalizedString("settings.backup.import.done", comment: "")
+        }) {
             let didStart = url.startAccessingSecurityScopedResource()
             defer { if didStart { url.stopAccessingSecurityScopedResource() } }
             let data = try Data(contentsOf: url)
@@ -556,11 +685,17 @@ public final class SettingsDetailViewModel: ObservableObject {
     /// 导出活动证书 .p12（分享用；无活动证书明确报错）。
     public func exportActiveCertificateFile() async -> URL? {
         guard let certificateService else {
-            errorMessage = NSLocalizedString("settings.backup.cert.not.wired", comment: "")
+            report(
+                .backupExportCert,
+                NSLocalizedString("settings.backup.cert.not.wired", comment: ""),
+                isError: true
+            )
             return nil
         }
         var result: URL?
-        await run {
+        await run(action: .backupExportCert, successMessage: {
+            NSLocalizedString("settings.backup.export.cert.done", comment: "")
+        }) {
             let certificates = try await certificateService.listCertificates()
             guard let active = certificates.first(where: \.isActive) else {
                 throw AppError.signing(reason: LocalizedText.string("settings.dev.no.active.cert"))
@@ -583,7 +718,7 @@ public final class SettingsDetailViewModel: ObservableObject {
     ]
 
     public func searchMDNS(timeout: TimeInterval = 5) async {
-        await run {
+        await run(action: .mdnsSearch) {
             mdnsServices = await Self.browseMDNS(
                 types: Self.mdnsServiceTypes, timeout: timeout
             )
@@ -691,7 +826,16 @@ public final class SettingsDetailViewModel: ObservableObject {
     @discardableResult
     public func clearCache() async -> Int64 {
         var freed: Int64 = 0
-        await run {
+        await run(action: .clearCache, successMessage: {
+            guard let bytes = lastCacheClearedBytes else { return nil }
+            return NSLocalizedString(
+                "settings.storage.cleared", comment: ""
+            ).replacingOccurrences(
+                of: "%@", with: ByteCountFormatter.string(
+                    fromByteCount: bytes, countStyle: .file
+                )
+            )
+        }) {
             freed = try await Task.detached(priority: .utility) {
                 var total: Int64 = 0
                 let fm = FileManager.default
@@ -720,7 +864,9 @@ public final class SettingsDetailViewModel: ObservableObject {
 
     /// 删除一个客人应用的容器数据（bundle 本体保留）。
     public func deleteGuestContainerData(_ entry: GuestStorageEntry) async {
-        await run {
+        await run(action: .guestDataDelete, successMessage: {
+            NSLocalizedString("settings.storage.container.deleted", comment: "")
+        }) {
             for url in entry.containerURLs {
                 try FileManager.default.removeItem(at: url)
             }
@@ -765,7 +911,9 @@ public final class SettingsDetailViewModel: ObservableObject {
     /// 最多 500 条。日志只走 os_log、无落盘文件（核实
     /// Core/Logging.swift），故从 OSLogStore 读。
     public func loadErrorLog() async {
-        await run {
+        await run(action: .errorLogRefresh, successMessage: {
+            NSLocalizedString("settings.tech.log.refreshed", comment: "")
+        }) {
             errorLogText = try await Task.detached(priority: .utility) {
                 let store = try OSLogStore(scope: .currentProcessIdentifier)
                 let position = store.position(date: Date().addingTimeInterval(-24 * 3600))
@@ -795,9 +943,13 @@ public final class SettingsDetailViewModel: ObservableObject {
             .appendingPathComponent("LiveStore-ErrorLog.txt")
         do {
             try errorLogText.write(to: url, atomically: true, encoding: .utf8)
+            report(
+                .errorLogExport,
+                NSLocalizedString("settings.tech.log.export.done", comment: "")
+            )
             return url
         } catch {
-            errorMessage = error.localizedDescription
+            report(.errorLogExport, error.localizedDescription, isError: true)
             return nil
         }
     }
@@ -806,10 +958,14 @@ public final class SettingsDetailViewModel: ObservableObject {
 
     /// 清除全部已送达 + 待送达通知（真动作）。
     public func clearAllNotifications() async {
-        let center = UNUserNotificationCenter.current()
-        center.removeAllDeliveredNotifications()
-        center.removeAllPendingNotificationRequests()
-        logger.info("已清除全部通知", category: .ui)
+        await run(action: .clearNotifications, successMessage: {
+            NSLocalizedString("settings.notifications.cleared", comment: "")
+        }) {
+            let center = UNUserNotificationCenter.current()
+            center.removeAllDeliveredNotifications()
+            center.removeAllPendingNotificationRequests()
+            logger.info("已清除全部通知", category: .ui)
+        }
     }
 }
 

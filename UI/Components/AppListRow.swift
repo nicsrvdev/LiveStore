@@ -63,6 +63,9 @@ struct AppListRow: View {
     /// 死端行标注：行尾显示「即将推出」胶囊，chevron 必须为 false。
     let pending: Bool
     let isDisabled: Bool
+    /// 动作进行中（P8-013）：行尾显示 spinner 并禁用点按，
+    /// 让保存 / 确认类动作在行内就有进行中指示，不只变灰。
+    let isBusy: Bool
     let showsDivider: Bool
     let action: (() -> Void)?
 
@@ -74,6 +77,7 @@ struct AppListRow: View {
         icon: (systemImage: String, background: Color)? = nil,
         pending: Bool = false,
         isDisabled: Bool = false,
+        isBusy: Bool = false,
         showsDivider: Bool = false,
         action: (() -> Void)? = nil
     ) {
@@ -84,6 +88,7 @@ struct AppListRow: View {
         self.icon = icon
         self.pending = pending
         self.isDisabled = isDisabled
+        self.isBusy = isBusy
         self.showsDivider = showsDivider
         self.action = action
     }
@@ -103,7 +108,7 @@ struct AppListRow: View {
                     rowContent
                 }
                 .buttonStyle(.plain)
-                .disabled(isDisabled)
+                .disabled(isDisabled || isBusy)
             } else {
                 rowContent
             }
@@ -112,7 +117,8 @@ struct AppListRow: View {
                     .padding(.leading, icon == nil ? 14 : 53)
             }
         }
-        .opacity(isDisabled ? 0.6 : 1.0)
+        // 进行中不压暗：spinner 必须看得清（isDisabled 常与 isBusy 同传）。
+        .opacity(isDisabled && !isBusy ? 0.6 : 1.0)
     }
 
     private var rowContent: some View {
@@ -146,6 +152,10 @@ struct AppListRow: View {
                     .padding(.vertical, 2)
                     .background(AppColors.insetBackground)
                     .clipShape(Capsule())
+            }
+            if isBusy {
+                ProgressView()
+                    .controlSize(.small)
             }
             trailingView
         }
@@ -192,6 +202,52 @@ struct AppListRow: View {
             AppSegmentedControl(options: options, selection: selection)
         case .colorDot(let color):
             AppColorDot(color: color)
+        }
+    }
+}
+
+/// 动作状态行（P8-013）：紧贴动作所在卡片下方显示进行中 /
+/// 完成 / 失败，就近反馈，不再只把结果放在页底脚注。
+/// 进行中显示 spinner +「处理中…」，成功绿勾，失败红字。
+struct SettingsActionStatusRow: View {
+    let isBusy: Bool
+    let message: String?
+    let isError: Bool
+
+    init(isBusy: Bool = false, message: String? = nil, isError: Bool = false) {
+        self.isBusy = isBusy
+        self.message = message
+        self.isError = isError
+    }
+
+    var body: some View {
+        if isBusy {
+            HStack(spacing: 8) {
+                ProgressView()
+                    .controlSize(.small)
+                Text(LS("settings.action.working"))
+                    .font(AppFont.secondary())
+                    .foregroundStyle(AppColors.secondaryLabel)
+                Spacer()
+            }
+            .padding(.init(top: 8, leading: 14, bottom: 0, trailing: 14))
+        } else if let message {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Image(
+                    systemName: isError
+                        ? "exclamationmark.circle.fill"
+                        : "checkmark.circle.fill"
+                )
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(isError ? AppColors.danger : AppColors.success)
+                Text(message)
+                    .font(AppFont.secondary())
+                    .foregroundStyle(
+                        isError ? AppColors.danger : AppColors.secondaryLabel
+                    )
+                Spacer()
+            }
+            .padding(.init(top: 8, leading: 14, bottom: 0, trailing: 14))
         }
     }
 }

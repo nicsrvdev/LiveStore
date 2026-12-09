@@ -15,6 +15,27 @@
 import Combine
 import Foundation
 
+/// 回环页动作标识（P8-013）：行内 spinner 与就近状态按此区分
+/// 保存 / 检测 / 配对导入 / 配对删除，不再只有页底错误文案。
+public enum LoopbackActionID: String, Equatable, Sendable {
+    case saveEndpoint
+    case probe
+    case pairingImport
+    case pairingDelete
+}
+
+/// 回环页最近一次动作的完成 / 失败反馈（就近显示用）。
+public struct LoopbackActionFeedback: Equatable, Sendable {
+    public var id: LoopbackActionID
+    public var message: String
+    public var isError: Bool
+    public init(id: LoopbackActionID, message: String, isError: Bool = false) {
+        self.id = id
+        self.message = message
+        self.isError = isError
+    }
+}
+
 /// 回环配置页的 ViewModel。
 @MainActor
 public final class LoopbackConfigViewModel: ObservableObject {
@@ -39,6 +60,10 @@ public final class LoopbackConfigViewModel: ObservableObject {
     @Published public var showPairingFileImporter = false
     /// 是否正在导入/删除配对文件。
     @Published public private(set) var isPairingFileBusy = false
+    /// 正在执行的动作（行内 spinner 用，P8-013）。
+    @Published public private(set) var busyActionID: LoopbackActionID?
+    /// 最近一次动作的完成 / 失败反馈（卡片旁就近显示，P8-013）。
+    @Published public private(set) var actionFeedback: LoopbackActionFeedback?
 
     private let store: any NetworkCenterStore
 
@@ -59,17 +84,34 @@ public final class LoopbackConfigViewModel: ObservableObject {
         isPairingFileApplied = store.snapshot.isPairingFileApplied
     }
 
+    private func report(
+        _ id: LoopbackActionID, _ message: String, isError: Bool = false
+    ) {
+        actionFeedback = LoopbackActionFeedback(
+            id: id, message: message, isError: isError
+        )
+        errorMessage = isError ? message : nil
+    }
+
     /// 导入配对文件：委托 Store（校验落盘 + core 生效分流在下层），
     /// 失败把明确错误留在本层展示，不改已导入状态。
     public func importPairingFile(from url: URL) async {
         guard !isPairingFileBusy else { return }
         isPairingFileBusy = true
-        defer { isPairingFileBusy = false }
+        busyActionID = .pairingImport
+        actionFeedback = nil
+        defer {
+            isPairingFileBusy = false
+            if busyActionID == .pairingImport { busyActionID = nil }
+        }
         do {
             try await store.importPairingFile(from: url)
-            errorMessage = nil
+            report(
+                .pairingImport,
+                LocalizedText.string("loopback.pairing.import.done")
+            )
         } catch {
-            errorMessage = errorMessageText(error)
+            report(.pairingImport, errorMessageText(error), isError: true)
         }
         hasPairingFile = store.snapshot.hasPairingFile
         isPairingFileApplied = store.snapshot.isPairingFileApplied
@@ -79,12 +121,20 @@ public final class LoopbackConfigViewModel: ObservableObject {
     public func deletePairingFile() async {
         guard !isPairingFileBusy else { return }
         isPairingFileBusy = true
-        defer { isPairingFileBusy = false }
+        busyActionID = .pairingDelete
+        actionFeedback = nil
+        defer {
+            isPairingFileBusy = false
+            if busyActionID == .pairingDelete { busyActionID = nil }
+        }
         do {
             try await store.deletePairingFile()
-            errorMessage = nil
+            report(
+                .pairingDelete,
+                LocalizedText.string("loopback.pairing.delete.done")
+            )
         } catch {
-            errorMessage = errorMessageText(error)
+            report(.pairingDelete, errorMessageText(error), isError: true)
         }
         hasPairingFile = store.snapshot.hasPairingFile
         isPairingFileApplied = store.snapshot.isPairingFileApplied
@@ -94,42 +144,67 @@ public final class LoopbackConfigViewModel: ObservableObject {
     public func probe() async {
         guard !isProbing else { return }
         isProbing = true
-        defer { isProbing = false }
+        busyActionID = .probe
+        actionFeedback = nil
+        defer {
+            isProbing = false
+            if busyActionID == .probe { busyActionID = nil }
+        }
+        var probeError: String?
         do {
             try await store.refreshNetworkStatus()
-            errorMessage = nil
         } catch {
-            errorMessage = errorMessageText(error)
+            probeError = errorMessageText(error)
         }
         let snapshot = store.snapshot
         hasPairingFile = snapshot.hasPairingFile
         isPairingFileApplied = snapshot.isPairingFileApplied
         isLoopbackReady = snapshot.isLoopbackReady
         probeDetail = probeDetailText(snapshot: snapshot)
+        // 检测完成即就近报结果（就绪 / 不可达都算完成反馈），
+        // 抛错时报失败，不再点了没反应（P8-013）。
+        if let probeError {
+            report(.probe, probeError, isError: true)
+        } else {
+            report(.probe, LocalizedText.string("loopback.probe.done"))
+        }
     }
 
     /// 保存可编辑的端点：解析失败或 Store 校验失败时只留错误文案，
     /// 不改已生效的端点；成功后从快照同步字段。
     public func saveEndpoint() async {
+        guard busyActionID == nil else { return }
         let host = endpointHost.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let port = Int(endpointPort.trimmingCharacters(in: .whitespacesAndNewlines)) else {
-            errorMessage = LocalizedText.string("loopback.error.invalidPort")
+            report(
+                .saveEndpoint,
+                LocalizedText.string("loopback.error.invalidPort"),
+                isError: true
+            )
             return
+        }
+        busyActionID = .saveEndpoint
+        actionFeedback = nil
+        defer {
+            if busyActionID == .saveEndpoint { busyActionID = nil }
         }
         do {
             try await store.updateEndpoint(LoopbackEndpoint(host: host, port: port))
-            errorMessage = nil
             syncFromStore()
             isLoopbackReady = store.snapshot.isLoopbackReady
             probeDetail = probeDetailText(snapshot: store.snapshot)
+            report(
+                .saveEndpoint,
+                LocalizedText.string("loopback.save.done")
+            )
         } catch {
-            errorMessage = errorMessageText(error)
+            report(.saveEndpoint, errorMessageText(error), isError: true)
         }
     }
 
     /// 文件选择器本身失败时记录错误文案（视图回调转发）。
     public func reportPairingImportFailure(_ error: Error) {
-        errorMessage = errorMessageText(error)
+        report(.pairingImport, errorMessageText(error), isError: true)
     }
 
     /// 清掉错误文案（视图关闭 / 用户重新输入时调用）。

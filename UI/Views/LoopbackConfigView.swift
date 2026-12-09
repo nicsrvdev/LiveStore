@@ -27,14 +27,28 @@ struct LoopbackConfigView: View {
                 )
             }
             AppGroupCard {
-                AppListRow(title: LS("loopback.save"), style: .link, trailing: .none, showsDivider: true) {
+                AppListRow(
+                    title: LS("loopback.save"),
+                    style: .link,
+                    trailing: .none,
+                    isDisabled: viewModel.busyActionID != nil,
+                    isBusy: viewModel.busyActionID == .saveEndpoint,
+                    showsDivider: true
+                ) {
                     Task { await viewModel.saveEndpoint() }
                 }
-                AppListRow(title: LS("loopback.probe"), style: .link, trailing: .none) {
+                AppListRow(
+                    title: LS("loopback.probe"),
+                    style: .link,
+                    trailing: .none,
+                    isDisabled: viewModel.busyActionID != nil,
+                    isBusy: viewModel.busyActionID == .probe
+                ) {
                     Task { await viewModel.probe() }
                 }
             }
             .padding(.top, 12)
+            feedbackRow(actions: [.saveEndpoint, .probe])
             AppGroupCard {
                 AppListRow(
                     title: LS("loopback.status.title"),
@@ -61,6 +75,7 @@ struct LoopbackConfigView: View {
                     style: .link,
                     trailing: .none,
                     isDisabled: viewModel.isPairingFileBusy,
+                    isBusy: viewModel.busyActionID == .pairingImport,
                     showsDivider: viewModel.hasPairingFile
                 ) {
                     viewModel.showPairingFileImporter = true
@@ -70,20 +85,15 @@ struct LoopbackConfigView: View {
                         title: LS("loopback.pairing.delete"),
                         style: .danger,
                         trailing: .none,
-                        isDisabled: viewModel.isPairingFileBusy
+                        isDisabled: viewModel.isPairingFileBusy,
+                        isBusy: viewModel.busyActionID == .pairingDelete
                     ) {
                         Task { await viewModel.deletePairingFile() }
                     }
                 }
             }
             .padding(.top, 12)
-            if let errorMessage = viewModel.errorMessage {
-                Text(errorMessage)
-                    .font(AppFont.secondary())
-                    .foregroundStyle(AppColors.danger)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.top, 8)
-            }
+            feedbackRow(actions: [.pairingImport, .pairingDelete])
             AppFootnote(LS("loopback.footnote"))
         }
         .task {
@@ -102,6 +112,19 @@ struct LoopbackConfigView: View {
                 viewModel.reportPairingImportFailure(error)
             }
         }
+    }
+
+    /// 卡片旁就近反馈（P8-013）：只显示本卡片动作的
+    /// 进行中 / 完成 / 失败。
+    private func feedbackRow(actions: [LoopbackActionID]) -> some View {
+        let feedback = viewModel.actionFeedback.flatMap {
+            actions.contains($0.id) ? $0 : nil
+        }
+        return SettingsActionStatusRow(
+            isBusy: viewModel.busyActionID.map { actions.contains($0) } ?? false,
+            message: feedback?.message,
+            isError: feedback?.isError ?? false
+        )
     }
 
     /// 一行可编辑字段：标签 + 右对齐输入框（与 `AppListRow` 同款行距）。

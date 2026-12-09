@@ -134,6 +134,8 @@ final class CategoryDetailViewModel: ObservableObject {
     @Published var devMessage: String?
     @Published var devShareURL: URL?
     @Published var showModuleImporter = false
+    /// 导出活动证书进行中（行内 spinner，P8-013）。
+    @Published var isExportingCertificate = false
     /// 配置写入计数（驱动行重渲染读新值）。
     @Published private(set) var revision = 0
 
@@ -233,6 +235,9 @@ final class CategoryDetailViewModel: ObservableObject {
     func exportActiveCertificate(
         certificateService: (any CertificateService)?
     ) async {
+        guard !isExportingCertificate else { return }
+        isExportingCertificate = true
+        defer { isExportingCertificate = false }
         guard let certificateService else {
             devMessage = LS("settings.backup.cert.not.wired")
             return
@@ -381,6 +386,7 @@ struct CategoryDetailView: View {
 struct CategoryDetailContentView: View {
     let kind: CategoryDetailKind
     @StateObject private var viewModel: CategoryDetailViewModel
+    @State private var diagnosticsHidden = false
 
     private let certificateService: (any CertificateService)?
     private let accountViewModel: AccountViewModel?
@@ -530,11 +536,17 @@ struct CategoryDetailContentView: View {
                 AppListRow(
                     title: LS("cat.renew.clear.notifications"),
                     style: .link,
-                    trailing: .none
+                    trailing: .none,
+                    isDisabled: settingsViewModel.isBusy,
+                    isBusy: settingsViewModel.busyActionID
+                        == .clearNotifications
                 ) {
                     Task { await settingsViewModel.clearAllNotifications() }
                 }
             }
+            SettingsFeedbackRow(
+                viewModel: settingsViewModel, actions: [.clearNotifications]
+            )
             AppFootnote(LS("cat.renew.gate.note"))
             AppFootnote(LS("cat.renew.footnote"))
         }
@@ -854,6 +866,8 @@ struct CategoryDetailContentView: View {
                     title: LS("cat.dev.export.cert"),
                     style: .link,
                     trailing: .none,
+                    isDisabled: viewModel.isExportingCertificate,
+                    isBusy: viewModel.isExportingCertificate,
                     showsDivider: true
                 ) {
                     Task {
@@ -918,8 +932,15 @@ struct CategoryDetailContentView: View {
             allowedContentTypes: [.data],
             allowsMultipleSelection: false
         ) { result in
-            if case .success(let urls) = result, let url = urls.first {
-                viewModel.importModule(from: url)
+            switch result {
+            case .success(let urls):
+                if let url = urls.first {
+                    viewModel.importModule(from: url)
+                }
+            case .failure(let error):
+                if (error as? CocoaError)?.code != .userCancelled {
+                    viewModel.devMessage = error.localizedDescription
+                }
             }
         }
     }
@@ -1044,7 +1065,8 @@ struct CategoryDetailContentView: View {
                     title: LS("cat.tech.clear.cache"),
                     style: .link,
                     trailing: .none,
-                    isDisabled: settingsViewModel.isBusy
+                    isDisabled: settingsViewModel.isBusy,
+                    isBusy: settingsViewModel.busyActionID == .clearCache
                 ) {
                     Task {
                         let freed = await settingsViewModel.clearCache()
@@ -1170,12 +1192,18 @@ struct CategoryDetailContentView: View {
                 AppListRow(
                     title: LS("settings.diag.hide"),
                     style: .link,
-                    trailing: .none
+                    trailing: .none,
+                    isDisabled: diagnosticsHidden
                 ) {
                     configuration.diagnosticsUnlocked = false
+                    diagnosticsHidden = true
                     viewModel.objectWillChange.send()
                 }
             }
+            SettingsActionStatusRow(
+                message: diagnosticsHidden
+                    ? LS("settings.diag.hidden.done") : nil
+            )
             AppFootnote(LS("cat.diag.footnote"))
         }
     }
@@ -1199,6 +1227,12 @@ final class CertManagementViewModel: ObservableObject {
     @Published var certificates: [CertificateRecord] = []
     /// 是否正在加载列表。
     @Published var isLoading: Bool = false
+    /// 正在执行的动作（行内 spinner，P8-013）：
+    /// load / import / delete / setActive:<证书ID>。
+    @Published var busyAction: String? = nil
+    /// 最近一次动作的完成反馈（卡片旁就近显示，P8-013）；
+    /// 失败仍走既有 alert。
+    @Published var statusMessage: String? = nil
     /// 操作失败时的真实错误说明；nil 表示未失败。
     @Published var errorMessage: String? = nil
     /// 是否展示失败弹窗。
@@ -1220,14 +1254,29 @@ final class CertManagementViewModel: ObservableObject {
     /// 刷新证书列表。
     @MainActor
     func load(certificateService: (any CertificateService)?) async {
+        await load(
+            certificateService: certificateService,
+            action: "load",
+            successMessage: nil
+        )
+    }
+
+    private func load(
+        certificateService: (any CertificateService)?,
+        action: String,
+        successMessage: String?
+    ) async {
         guard let certificateService else { return }
         isLoading = true
+        busyAction = action
         do {
             certificates = try await certificateService.listCertificates()
+            if let successMessage { statusMessage = successMessage }
         } catch {
             fail(with: error)
         }
         isLoading = false
+        busyAction = nil
     }
 
     /// 把一张证书设为活动证书，成功后重读列表。
@@ -1237,10 +1286,19 @@ final class CertManagementViewModel: ObservableObject {
         certificateService: (any CertificateService)?
     ) async {
         guard let certificateService else { return }
+        isLoading = true
+        busyAction = "setActive:\(certificateID)"
+        statusMessage = nil
         do {
             try await certificateService.setActiveCertificate(certificateID: certificateID)
-            await load(certificateService: certificateService)
+            await load(
+                certificateService: certificateService,
+                action: "setActive:\(certificateID)",
+                successMessage: LS("cert.active.done")
+            )
         } catch {
+            isLoading = false
+            busyAction = nil
             fail(with: error)
         }
     }
@@ -1259,13 +1317,22 @@ final class CertManagementViewModel: ObservableObject {
         defer {
             if didStartAccessing { fileURL.stopAccessingSecurityScopedResource() }
         }
+        isLoading = true
+        busyAction = "import"
+        statusMessage = nil
         do {
             _ = try await certificateService.importCertificate(
                 from: fileURL,
                 password: password?.isEmpty == true ? nil : password
             )
-            await load(certificateService: certificateService)
+            await load(
+                certificateService: certificateService,
+                action: "import",
+                successMessage: LS("cert.import.done")
+            )
         } catch {
+            isLoading = false
+            busyAction = nil
             fail(with: error)
         }
     }
@@ -1274,11 +1341,20 @@ final class CertManagementViewModel: ObservableObject {
     @MainActor
     func deleteActive(certificateService: (any CertificateService)?) async {
         guard let certificateService, let active = activeCertificate else { return }
+        isLoading = true
+        busyAction = "delete"
+        statusMessage = nil
         do {
             try await certificateService.deleteCertificate(certificateID: active.id)
             certToDelete = nil
-            await load(certificateService: certificateService)
+            await load(
+                certificateService: certificateService,
+                action: "delete",
+                successMessage: LS("cert.delete.done")
+            )
         } catch {
+            isLoading = false
+            busyAction = nil
             fail(with: error)
         }
     }
@@ -1316,6 +1392,9 @@ struct CertManagementSection: View {
                             title: cert.name ?? cert.id,
                             subtitle: expiryText(for: cert),
                             trailing: .check(cert.isActive),
+                            isDisabled: viewModel.isLoading,
+                            isBusy: viewModel.busyAction
+                                == "setActive:\(cert.id)",
                             showsDivider: index < viewModel.certificates.count - 1
                         ) {
                             Task {
@@ -1329,10 +1408,24 @@ struct CertManagementSection: View {
                 }
             }
             AppGroupCard {
-                AppListRow(title: LS("cert.import.title"), style: .link, trailing: .none, showsDivider: true) {
+                AppListRow(
+                    title: LS("cert.import.title"),
+                    style: .link,
+                    trailing: .none,
+                    isDisabled: viewModel.isLoading,
+                    isBusy: viewModel.busyAction == "import",
+                    showsDivider: true
+                ) {
                     viewModel.showImporter = true
                 }
-                AppListRow(title: LS("cert.list.refresh"), style: .link, trailing: .none, showsDivider: true) {
+                AppListRow(
+                    title: LS("cert.list.refresh"),
+                    style: .link,
+                    trailing: .none,
+                    isDisabled: viewModel.isLoading,
+                    isBusy: viewModel.busyAction == "load",
+                    showsDivider: true
+                ) {
                     Task {
                         await viewModel.load(certificateService: certificateService)
                     }
@@ -1342,11 +1435,14 @@ struct CertManagementSection: View {
                     style: .danger,
                     trailing: .none,
                     isDisabled: viewModel.activeCertificate == nil
+                        || viewModel.isLoading,
+                    isBusy: viewModel.busyAction == "delete"
                 ) {
                     viewModel.certToDelete = viewModel.activeCertificate
                 }
             }
             .padding(.top, 12)
+            SettingsActionStatusRow(message: viewModel.statusMessage)
             AppFootnote(
                 LS("cert.list.count").replacingOccurrences(of: "%lld", with: "\(viewModel.certificates.count)")
             )

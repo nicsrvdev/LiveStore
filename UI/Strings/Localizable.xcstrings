@@ -3777,6 +3777,22 @@
         }
       }
     },
+    "cert.active.done": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Set as the active certificate."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已设为活动证书。"
+          }
+        }
+      }
+    },
     "cert.banner.expired": {
       "localizations": {
         "en": {
@@ -3853,6 +3869,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "删除证书"
+          }
+        }
+      }
+    },
+    "cert.delete.done": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Active certificate deleted."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "活动证书已删除。"
           }
         }
       }
@@ -4205,6 +4237,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "证书操作失败"
+          }
+        }
+      }
+    },
+    "cert.import.done": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Certificate imported and set as active."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "证书已导入并设为活动证书。"
           }
         }
       }
@@ -9233,6 +9281,22 @@
         }
       }
     },
+    "loopback.pairing.delete.done": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pairing file deleted."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "配对文件已删除。"
+          }
+        }
+      }
+    },
     "loopback.pairing.applied": {
       "localizations": {
         "en": {
@@ -9277,6 +9341,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "导入配对文件"
+          }
+        }
+      }
+    },
+    "loopback.pairing.import.done": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pairing file imported."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "配对文件已导入。"
           }
         }
       }
@@ -9361,6 +9441,22 @@
         }
       }
     },
+    "loopback.probe.done": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Probe finished — see the status below."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "检测完成，结果见下方状态。"
+          }
+        }
+      }
+    },
     "loopback.provider.displayName": {
       "localizations": {
         "en": {
@@ -9389,6 +9485,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "保存"
+          }
+        }
+      }
+    },
+    "loopback.save.done": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Loopback address saved and applied."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "回环地址已保存并生效。"
           }
         }
       }
@@ -10609,6 +10721,22 @@
         }
       }
     },
+    "settings.action.working": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Working…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "处理中…"
+          }
+        }
+      }
+    },
     "settings.anisette.clientconfig.title": {
       "localizations": {
         "en": {
@@ -10689,6 +10817,38 @@
         }
       }
     },
+    "settings.anisette.custom.cleared": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Custom address cleared."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自定义地址已清除。"
+          }
+        }
+      }
+    },
+    "settings.anisette.custom.saved": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Custom address saved and applied."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自定义地址已保存并生效。"
+          }
+        }
+      }
+    },
     "settings.anisette.clientconfig.fetch": {
       "localizations": {
         "en": {
@@ -10717,6 +10877,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "保存为覆盖（Save as Overrides）"
+          }
+        }
+      }
+    },
+    "settings.anisette.clientconfig.save.ready": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fetched — tap to save as overrides"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已拉取，点此保存为覆盖"
           }
         }
       }
@@ -11105,6 +11281,22 @@
         }
       }
     },
+    "settings.anisette.restore.done": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Default Anisette settings restored."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已恢复默认 Anisette 设置。"
+          }
+        }
+      }
+    },
     "settings.anisette.save.custom": {
       "localizations": {
         "en": {
@@ -11117,6 +11309,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "保存自定义地址"
+          }
+        }
+      }
+    },
+    "settings.anisette.server.selected": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Server selected and applied."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已选择该服务器并生效。"
           }
         }
       }
@@ -11149,6 +11357,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "尚未加载服务器，点按「加载服务器列表」。"
+          }
+        }
+      }
+    },
+    "settings.anisette.servers.loaded": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Loaded %lld servers."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已加载 %lld 台服务器。"
           }
         }
       }
@@ -11217,6 +11441,38 @@
         }
       }
     },
+    "settings.backup.export.cert.done": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Active certificate exported — tap Share below to save it."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "活动证书已导出，点下方「分享」保存。"
+          }
+        }
+      }
+    },
+    "settings.backup.export.done": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Backup exported — tap Share below to save it."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "备份已导出，点下方「分享」保存。"
+          }
+        }
+      }
+    },
     "settings.backup.footnote": {
       "localizations": {
         "en": {
@@ -11245,6 +11501,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "导入备份"
+          }
+        }
+      }
+    },
+    "settings.backup.import.done": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Backup imported and applied."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "备份已导入并生效。"
           }
         }
       }
@@ -11485,6 +11757,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "未知"
+          }
+        }
+      }
+    },
+    "settings.custom.autosaved": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Shortcut names save automatically as you type."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "快捷指令名修改后自动保存，无需另点保存。"
           }
         }
       }
@@ -11889,6 +12177,22 @@
         }
       }
     },
+    "settings.diag.hidden.done": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diagnostics hidden; it will no longer appear in Settings."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "诊断入口已隐藏，返回设置页后不再显示。"
+          }
+        }
+      }
+    },
     "settings.diag.hide": {
       "localizations": {
         "en": {
@@ -12145,6 +12449,22 @@
         }
       }
     },
+    "settings.multi.multiple.already.top": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Already the highest priority."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已是最高优先级。"
+          }
+        }
+      }
+    },
     "settings.multi.multiple.detected": {
       "localizations": {
         "en": {
@@ -12225,6 +12545,22 @@
         }
       }
     },
+    "settings.multi.multiple.priority.saved": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Priority saved."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "优先级已保存。"
+          }
+        }
+      }
+    },
     "settings.multi.multiple.status": {
       "localizations": {
         "en": {
@@ -12253,6 +12589,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "从客人应用菜单进入多任务，或开启「启动时进入多任务模式」。边缘 Dock 可切换运行中的应用；向中心滑动召唤扇形，滑动选择应用，松开打开；滑过扇形到弧线边缘松开则返回此处。"
+          }
+        }
+      }
+    },
+    "settings.notifications.cleared": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "All notifications cleared."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "全部通知已清除。"
           }
         }
       }
@@ -12305,6 +12657,22 @@
         }
       }
     },
+    "settings.pairing.delete.done": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pairing file deleted."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "配对文件已删除。"
+          }
+        }
+      }
+    },
     "settings.pairing.export": {
       "localizations": {
         "en": {
@@ -12349,6 +12717,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "导入配对文件"
+          }
+        }
+      }
+    },
+    "settings.pairing.import.done": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pairing file imported and applied."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "配对文件已导入并应用。"
           }
         }
       }
@@ -12497,6 +12881,22 @@
         }
       }
     },
+    "settings.portal.loaded": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Portal data loaded."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "门户数据已加载。"
+          }
+        }
+      }
+    },
     "settings.portal.not.wired": {
       "localizations": {
         "en": {
@@ -12593,6 +12993,22 @@
         }
       }
     },
+    "settings.profiles.deleted": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Provisioning profile deleted."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "描述文件已删除。"
+          }
+        }
+      }
+    },
     "settings.profiles.empty.detail": {
       "localizations": {
         "en": {
@@ -12673,6 +13089,22 @@
         }
       }
     },
+    "settings.profiles.refreshed": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Provisioning profiles refreshed."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "描述文件已刷新。"
+          }
+        }
+      }
+    },
     "settings.sidejit.address": {
       "localizations": {
         "en": {
@@ -12717,6 +13149,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "保存地址"
+          }
+        }
+      }
+    },
+    "settings.sidejit.saved": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Address saved."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "地址已保存。"
           }
         }
       }
@@ -12829,6 +13277,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "数据 %@"
+          }
+        }
+      }
+    },
+    "settings.storage.container.deleted": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Container data deleted."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "容器数据已删除。"
           }
         }
       }
@@ -12993,6 +13457,22 @@
         }
       }
     },
+    "settings.tech.log.export.done": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Log exported — tap Share below to save it."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "日志已导出，点下方「分享」保存。"
+          }
+        }
+      }
+    },
     "settings.tech.log.footnote": {
       "localizations": {
         "en": {
@@ -13005,6 +13485,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "日志从本进程系统日志读取（最近 24 小时，最新在前）。"
+          }
+        }
+      }
+    },
+    "settings.tech.log.refreshed": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Error log refreshed."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "错误日志已刷新。"
           }
         }
       }

@@ -1490,6 +1490,20 @@ check("路径包含判定走 PathContainment（P8-012）",
       and "standardizedFileURL.path" not in _inst
       and "standardizedFileURL.path" not in _ipa)
 
+# P8-013 防重犯：设置保存/确认动作必须有就近反馈——AppListRow
+# 行内 spinner（isBusy）+ 卡片旁状态行（SettingsActionStatusRow /
+# SettingsFeedbackRow），Anisette 状态不得只剩页底脚注。
+_row = (ROOT / "UI/Components/AppListRow.swift").read_text(encoding="utf-8")
+_sub = (ROOT / "UI/Views/SettingsSubpages.swift").read_text(encoding="utf-8")
+_lb = (ROOT / "UI/Views/LoopbackConfigView.swift").read_text(encoding="utf-8")
+check("设置动作就近反馈（P8-013）",
+      "isBusy" in _row and "SettingsActionStatusRow" in _row
+      and "SettingsFeedbackRow" in _sub
+      and "busyActionID == .anisetteFetch" in _sub
+      and "anisetteStatusMessage" not in _sub
+      and "busyActionID == .saveEndpoint" in _lb
+      and "busyActionID == .probe" in _lb)
+
 # ---------------------------------------------------------------- 总结
 print(f"\n{len(PASS)} 通过，{len(FAIL)} 失败"
       + (f"，{len(SKIP)} 跳过" if SKIP else ""))

@@ -275,6 +275,9 @@ struct AccountSectionView: View {
 
     @State private var showSignIn = false
     @State private var showSignOutConfirm = false
+    /// 进行中的账户动作（行内 spinner，P8-013）：
+    /// switch:<团队ID> / signOut。
+    @State private var busyAction: String?
 
     var body: some View {
         Group {
@@ -293,7 +296,11 @@ struct AccountSectionView: View {
             message: LS("cat.account.signout.confirm.message"),
             actions: [
                 AppAlertAction(title: LS("cat.account.signout"), role: .destructive) {
-                    Task { await viewModel.signOut() }
+                    Task {
+                        busyAction = "signOut"
+                        await viewModel.signOut()
+                        busyAction = nil
+                    }
                 },
                 AppAlertAction(title: LS("common.cancel"), role: .cancel),
             ]
@@ -353,15 +360,27 @@ struct AccountSectionView: View {
                                 ? "\(team.identifier) · \(LS("cat.account.team.free"))"
                                 : team.identifier,
                             trailing: .check(team.identifier == snapshot.teamIdentifier),
+                            isDisabled: busyAction != nil,
+                            isBusy: busyAction == "switch:\(team.identifier)",
                             showsDivider: index < snapshot.teams.count - 1
                         ) {
-                            Task { await viewModel.switchTeam(teamIdentifier: team.identifier) }
+                            Task {
+                                busyAction = "switch:\(team.identifier)"
+                                await viewModel.switchTeam(teamIdentifier: team.identifier)
+                                busyAction = nil
+                            }
                         }
                     }
                 }
             }
             AppGroupCard {
-                AppListRow(title: LS("cat.account.signout"), style: .danger, trailing: .none) {
+                AppListRow(
+                    title: LS("cat.account.signout"),
+                    style: .danger,
+                    trailing: .none,
+                    isDisabled: busyAction != nil,
+                    isBusy: busyAction == "signOut"
+                ) {
                     showSignOutConfirm = true
                 }
             }

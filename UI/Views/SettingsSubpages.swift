@@ -60,6 +60,28 @@ struct SettingsErrorRow: View {
     }
 }
 
+/// 卡片旁就近反馈行（P8-013）：只显示属于本卡片动作的
+/// 进行中 / 完成 / 失败，状态不再只沉在页底脚注。
+struct SettingsFeedbackRow: View {
+    @ObservedObject var viewModel: SettingsDetailViewModel
+    let actions: [SettingsActionID]
+
+    private var feedback: SettingsActionFeedback? {
+        viewModel.actionFeedback.flatMap {
+            actions.contains($0.id) ? $0 : nil
+        }
+    }
+
+    var body: some View {
+        SettingsActionStatusRow(
+            isBusy: viewModel.busyActionID.map { actions.contains($0) }
+                ?? false,
+            message: feedback?.message,
+            isError: feedback?.isError ?? false
+        )
+    }
+}
+
 /// 可编辑字段行（标签 + 右对齐输入框）。
 struct SettingsFieldRow: View {
     let label: String
@@ -109,6 +131,7 @@ struct PairingFileManagementView: View {
                     style: .link,
                     trailing: .none,
                     isDisabled: viewModel.isBusy,
+                    isBusy: viewModel.busyActionID == .pairingImport,
                     showsDivider: viewModel.hasPairingFile
                 ) {
                     showImporter = true
@@ -129,13 +152,16 @@ struct PairingFileManagementView: View {
                         title: LS("settings.pairing.delete"),
                         style: .danger,
                         trailing: .none,
-                        isDisabled: viewModel.isBusy
+                        isDisabled: viewModel.isBusy,
+                        isBusy: viewModel.busyActionID == .pairingDelete
                     ) {
                         showDeleteConfirm = true
                     }
                 }
             }
-            SettingsErrorRow(message: viewModel.errorMessage)
+            SettingsFeedbackRow(
+                viewModel: viewModel, actions: [.pairingImport, .pairingDelete]
+            )
             AppFootnote(LS("settings.pairing.footnote"))
         }
         .task { viewModel.refreshPairingState() }
@@ -144,8 +170,17 @@ struct PairingFileManagementView: View {
             allowedContentTypes: [.propertyList, .data],
             allowsMultipleSelection: false
         ) { result in
-            if case .success(let urls) = result, let url = urls.first {
-                Task { await viewModel.importPairingFile(from: url) }
+            switch result {
+            case .success(let urls):
+                if let url = urls.first {
+                    Task { await viewModel.importPairingFile(from: url) }
+                }
+            case .failure(let error):
+                if (error as? CocoaError)?.code != .userCancelled {
+                    viewModel.reportActionFailure(
+                        .pairingImport, message: error.localizedDescription
+                    )
+                }
             }
         }
         .appConfirmationDialog(
@@ -245,6 +280,10 @@ struct AnisetteServerView: View {
                 }
             }
             .padding(.top, 12)
+            SettingsFeedbackRow(
+                viewModel: viewModel,
+                actions: [.anisetteSaveCustom, .anisetteRestoreDefault]
+            )
             AppSectionTitle(LS("settings.anisette.servers"))
             AppGroupCard {
                 AppListRow(
@@ -252,6 +291,7 @@ struct AnisetteServerView: View {
                     style: .link,
                     trailing: .none,
                     isDisabled: viewModel.isBusy,
+                    isBusy: viewModel.busyActionID == .anisetteLoadServers,
                     showsDivider: !viewModel.anisetteServers.isEmpty
                 ) {
                     Task { await viewModel.loadAnisetteServers() }
@@ -272,6 +312,10 @@ struct AnisetteServerView: View {
                     }
                 }
             }
+            SettingsFeedbackRow(
+                viewModel: viewModel,
+                actions: [.anisetteLoadServers, .anisetteSelectServer]
+            )
             if viewModel.anisetteServers.isEmpty {
                 AppFootnote(LS("settings.anisette.servers.empty"))
             }
@@ -300,12 +344,16 @@ struct AnisetteServerView: View {
                     style: .link,
                     trailing: .none,
                     isDisabled: viewModel.isBusy,
+                    isBusy: viewModel.busyActionID == .anisetteFetch,
                     showsDivider: true
                 ) {
                     Task { await viewModel.fetchAnisetteClientConfiguration() }
                 }
                 AppListRow(
                     title: LS("settings.anisette.clientconfig.save"),
+                    subtitle: viewModel.fetchedAnisetteHeaders.isEmpty
+                        ? nil
+                        : LS("settings.anisette.clientconfig.save.ready"),
                     style: .link,
                     trailing: .none,
                     isDisabled: viewModel.fetchedAnisetteHeaders.isEmpty,
@@ -321,22 +369,29 @@ struct AnisetteServerView: View {
                     viewModel.resetAnisetteClientConfiguration()
                 }
             }
+            SettingsFeedbackRow(
+                viewModel: viewModel,
+                actions: [
+                    .anisetteFetch, .anisetteSaveOverrides,
+                    .anisetteResetOverrides,
+                ]
+            )
             AppFootnote(LS("settings.anisette.clientconfig.footnote"))
             AppGroupCard {
                 AppListRow(
                     title: LS("settings.anisette.reset.adi"),
                     style: .link,
                     trailing: .none,
-                    isDisabled: viewModel.isBusy
+                    isDisabled: viewModel.isBusy,
+                    isBusy: viewModel.busyActionID == .anisetteResetAdi
                 ) {
                     showResetAdiConfirm = true
                 }
             }
             .padding(.top, 12)
-            if let status = viewModel.anisetteStatusMessage {
-                AppFootnote(status)
-            }
-            SettingsErrorRow(message: viewModel.errorMessage)
+            SettingsFeedbackRow(
+                viewModel: viewModel, actions: [.anisetteResetAdi]
+            )
             AppFootnote(LS("settings.anisette.footnote"))
         }
         .appConfirmationDialog(
@@ -383,6 +438,7 @@ struct ProfilesManagementView: View {
                             title: profile.name,
                             subtitle: profileSubtitle(profile),
                             trailing: .none,
+                            isDisabled: viewModel.isBusy,
                             showsDivider: index < viewModel.profiles.count - 1
                         ) {
                             profileToDelete = profile
@@ -395,12 +451,18 @@ struct ProfilesManagementView: View {
                     title: LS("settings.common.refresh"),
                     style: .link,
                     trailing: .none,
-                    isDisabled: viewModel.isBusy
+                    isDisabled: viewModel.isBusy,
+                    isBusy: viewModel.busyActionID == .profilesRefresh
+                        || viewModel.busyActionID == .profileDelete
                 ) {
                     Task { await viewModel.loadProfiles() }
                 }
             }
             .padding(.top, 12)
+            SettingsFeedbackRow(
+                viewModel: viewModel,
+                actions: [.profilesRefresh, .profileDelete]
+            )
             AppSectionTitle(LS("settings.profiles.apps"))
             if viewModel.installedApps.isEmpty {
                 AppFootnote(LS("settings.profiles.apps.empty"))
@@ -419,7 +481,6 @@ struct ProfilesManagementView: View {
                     }
                 }
             }
-            SettingsErrorRow(message: viewModel.errorMessage)
             AppFootnote(LS("settings.profiles.footnote"))
         }
         .task { await viewModel.loadProfiles() }
@@ -513,12 +574,14 @@ struct DeveloperPortalView: View {
                     title: LS("settings.portal.load"),
                     style: .link,
                     trailing: .none,
-                    isDisabled: viewModel.isBusy
+                    isDisabled: viewModel.isBusy,
+                    isBusy: viewModel.busyActionID == .portalLoad
                 ) {
                     Task { await viewModel.loadPortalOverview() }
                 }
             }
             .padding(.top, 12)
+            SettingsFeedbackRow(viewModel: viewModel, actions: [.portalLoad])
             if let overview = viewModel.portalOverview {
                 AppSectionTitle(LS("settings.portal.appids"))
                 if overview.appIDs.isEmpty {
@@ -557,7 +620,6 @@ struct DeveloperPortalView: View {
                     }
                 }
             }
-            SettingsErrorRow(message: viewModel.errorMessage)
             AppFootnote(LS("settings.portal.footnote"))
         }
         .task {
@@ -596,6 +658,7 @@ struct BackupRestoreView: View {
                     style: .link,
                     trailing: .none,
                     isDisabled: viewModel.isBusy,
+                    isBusy: viewModel.busyActionID == .backupExport,
                     showsDivider: true
                 ) {
                     Task { backupURL = await viewModel.exportBackupFile() }
@@ -616,6 +679,7 @@ struct BackupRestoreView: View {
                     style: .link,
                     trailing: .none,
                     isDisabled: viewModel.isBusy,
+                    isBusy: viewModel.busyActionID == .backupImport,
                     showsDivider: true
                 ) {
                     showImporter = true
@@ -625,6 +689,7 @@ struct BackupRestoreView: View {
                     style: .link,
                     trailing: .none,
                     isDisabled: viewModel.isBusy,
+                    isBusy: viewModel.busyActionID == .backupExportCert,
                     showsDivider: certURL != nil
                 ) {
                     Task { certURL = await viewModel.exportActiveCertificateFile() }
@@ -640,7 +705,10 @@ struct BackupRestoreView: View {
                     .buttonStyle(.plain)
                 }
             }
-            SettingsErrorRow(message: viewModel.errorMessage)
+            SettingsFeedbackRow(
+                viewModel: viewModel,
+                actions: [.backupExport, .backupImport, .backupExportCert]
+            )
             AppFootnote(LS("settings.backup.footnote"))
         }
         .fileImporter(
@@ -648,8 +716,17 @@ struct BackupRestoreView: View {
             allowedContentTypes: [.json, .data],
             allowsMultipleSelection: false
         ) { result in
-            if case .success(let urls) = result, let url = urls.first {
-                Task { await viewModel.importBackup(from: url) }
+            switch result {
+            case .success(let urls):
+                if let url = urls.first {
+                    Task { await viewModel.importBackup(from: url) }
+                }
+            case .failure(let error):
+                if (error as? CocoaError)?.code != .userCancelled {
+                    viewModel.reportActionFailure(
+                        .backupImport, message: error.localizedDescription
+                    )
+                }
             }
         }
     }
@@ -667,7 +744,8 @@ struct MDNSDiscoveryView: View {
                     title: LS("settings.mdns.search"),
                     style: .link,
                     trailing: .none,
-                    isDisabled: viewModel.isBusy
+                    isDisabled: viewModel.isBusy,
+                    isBusy: viewModel.busyActionID == .mdnsSearch
                 ) {
                     Task { await viewModel.searchMDNS() }
                 }
@@ -699,7 +777,7 @@ struct MDNSDiscoveryView: View {
             } else {
                 AppFootnote(LS("settings.mdns.not.searched"))
             }
-            SettingsErrorRow(message: viewModel.errorMessage)
+            SettingsFeedbackRow(viewModel: viewModel, actions: [.mdnsSearch])
             AppFootnote(LS("settings.mdns.footnote"))
         }
     }
@@ -711,6 +789,7 @@ struct SideJITServerView: View {
     private let configuration: Configuration
     @State private var address: String
     @State private var udid: String
+    @State private var saved = false
 
     init(configuration: Configuration) {
         self.configuration = configuration
@@ -733,13 +812,19 @@ struct SideJITServerView: View {
                 )
                 SettingsFieldRow(
                     label: LS("settings.sidejit.address"),
-                    text: $address,
+                    text: Binding(
+                        get: { address },
+                        set: { address = $0; saved = false }
+                    ),
                     keyboard: .URL
                 )
                 Divider().padding(.leading, 14)
                 SettingsFieldRow(
                     label: LS("settings.sidejit.udid"),
-                    text: $udid
+                    text: Binding(
+                        get: { udid },
+                        set: { udid = $0; saved = false }
+                    )
                 )
             }
             AppGroupCard {
@@ -752,9 +837,13 @@ struct SideJITServerView: View {
                         .trimmingCharacters(in: .whitespacesAndNewlines)
                     configuration.lcDeviceUDID = udid
                         .trimmingCharacters(in: .whitespacesAndNewlines)
+                    saved = true
                 }
             }
             .padding(.top, 12)
+            SettingsActionStatusRow(
+                message: saved ? LS("settings.sidejit.saved") : nil
+            )
             AppFootnote(LS("settings.sidejit.footnote"))
         }
     }
@@ -945,6 +1034,7 @@ struct UserCustomizationsView: View {
                 )
             }
             .padding(.top, 12)
+            AppFootnote(LS("settings.custom.autosaved"))
             AppFootnote(LS("settings.custom.footnote"))
         }
     }
@@ -975,20 +1065,14 @@ struct StorageManagementView: View {
                     title: LS("settings.storage.clear.cache"),
                     style: .link,
                     trailing: .none,
-                    isDisabled: viewModel.isBusy
+                    isDisabled: viewModel.isBusy,
+                    isBusy: viewModel.busyActionID == .clearCache
                 ) {
                     Task { await viewModel.clearCache() }
                 }
             }
             .padding(.top, 12)
-            if let freed = viewModel.lastCacheClearedBytes {
-                AppFootnote(
-                    LS("settings.storage.cleared").replacingOccurrences(
-                        of: "%@", with: settingsByteText(freed)
-                    )
-                )
-            }
-            SettingsErrorRow(message: viewModel.errorMessage)
+            SettingsFeedbackRow(viewModel: viewModel, actions: [.clearCache])
             AppFootnote(LS("cat.storage.footnote"))
         }
         .task { await viewModel.loadStorageUsage() }
@@ -1014,6 +1098,7 @@ struct DataManagementView: View {
                             title: entry.name,
                             subtitle: subtitle(entry),
                             trailing: .none,
+                            isDisabled: viewModel.isBusy,
                             showsDivider: index < viewModel.guestStorage.count - 1
                         ) {
                             entryToDelete = entry
@@ -1021,7 +1106,9 @@ struct DataManagementView: View {
                     }
                 }
             }
-            SettingsErrorRow(message: viewModel.errorMessage)
+            SettingsFeedbackRow(
+                viewModel: viewModel, actions: [.guestDataDelete]
+            )
             AppFootnote(LS("cat.storage.footnote"))
         }
         .task { await viewModel.loadStorageUsage() }
@@ -1124,6 +1211,7 @@ struct ErrorLogView: View {
                     style: .link,
                     trailing: .none,
                     isDisabled: viewModel.isBusy,
+                    isBusy: viewModel.busyActionID == .errorLogRefresh,
                     showsDivider: true
                 ) {
                     Task { await viewModel.loadErrorLog() }
@@ -1157,7 +1245,10 @@ struct ErrorLogView: View {
                     .padding(.top, 12)
                     .textSelection(.enabled)
             }
-            SettingsErrorRow(message: viewModel.errorMessage)
+            SettingsFeedbackRow(
+                viewModel: viewModel,
+                actions: [.errorLogRefresh, .errorLogExport]
+            )
             AppFootnote(LS("settings.tech.log.footnote"))
         }
         .task { await viewModel.loadErrorLog() }
@@ -1168,10 +1259,15 @@ struct StorageBrowserView: View {
     let root: URL
     var title: String? = nil
     @State private var entries: [StorageBrowserEntry] = []
+    @State private var loaded = false
 
     var body: some View {
         SettingsSubpageScaffold(title: title ?? LS("cat.tech.storage.browser")) {
-            if entries.isEmpty {
+            if !loaded {
+                ProgressView()
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 20)
+            } else if entries.isEmpty {
                 AppFootnote(LS("settings.storage.browser.empty"))
             } else {
                 AppGroupCard {
@@ -1207,6 +1303,7 @@ struct StorageBrowserView: View {
             entries = await Task.detached(priority: .utility) {
                 SettingsDetailViewModel.listDirectory(at: root)
             }.value
+            loaded = true
         }
     }
 }
@@ -1217,6 +1314,7 @@ struct MultipleInstancesView: View {
     private let configuration: Configuration
     @State private var priority: [String]
     @State private var detected: [String: Bool] = [:]
+    @State private var statusMessage: String?
 
     init(configuration: Configuration) {
         self.configuration = configuration
@@ -1244,6 +1342,7 @@ struct MultipleInstancesView: View {
                     }
                 }
             }
+            SettingsActionStatusRow(message: statusMessage)
             AppFootnote(LS("settings.multi.multiple.priority"))
             AppFootnote(LS("settings.multi.multiple.footnote"))
         }
@@ -1257,9 +1356,13 @@ struct MultipleInstancesView: View {
     }
 
     private func moveUp(_ index: Int) {
-        guard index > 0 else { return }
+        guard index > 0 else {
+            statusMessage = LS("settings.multi.multiple.already.top")
+            return
+        }
         priority.swapAt(index, index - 1)
         configuration.lcMultiLaunchPriority = priority
+        statusMessage = LS("settings.multi.multiple.priority.saved")
     }
 }
 
