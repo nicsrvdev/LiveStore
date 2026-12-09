@@ -1478,6 +1478,16 @@ struct JITLessDiagnoseView: View {
                         configuration.isAppGroupSuiteAvailable
                             ? LS("settings.jitless.available")
                             : LS("settings.jitless.unavailable")
+                    ),
+                    showsDivider: true
+                )
+                AppListRow(
+                    title: LS("settings.jitless.password.item"),
+                    style: .keyValue,
+                    trailing: .value(
+                        LCSharedUtils.certificatePasswordItemReadable()
+                            ? LS("settings.jitless.available")
+                            : LS("settings.jitless.unavailable")
                     )
                 )
             }

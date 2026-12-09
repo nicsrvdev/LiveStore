@@ -16432,6 +16432,214 @@
           }
         }
       }
+    },
+    "automation.auth.launchReason": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verify your identity to open this app"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "验证身份以打开此应用"
+          }
+        }
+      }
+    },
+    "automation.auth.launchCancelled": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Authentication cancelled. The app was not opened."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "验证已取消，应用未打开。"
+          }
+        }
+      }
+    },
+    "automation.auth.launchFailed": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Authentication failed: %@. The app was not opened."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "验证失败：%@。应用未打开。"
+          }
+        }
+      }
+    },
+    "install.auth.overwriteReason": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verify your identity to replace this hidden or locked app"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "验证身份以覆盖此隐藏或锁定应用"
+          }
+        }
+      }
+    },
+    "install.auth.overwriteCancelled": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Authentication cancelled. The existing app was not replaced."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "验证已取消，现有应用未被覆盖。"
+          }
+        }
+      }
+    },
+    "install.auth.overwriteFailed": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Authentication failed: %@. The existing app was not replaced."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "验证失败：%@。现有应用未被覆盖。"
+          }
+        }
+      }
+    },
+    "account.signin.password.show": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show password"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "显示密码"
+          }
+        }
+      }
+    },
+    "account.signin.password.hide": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hide password"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "隐藏密码"
+          }
+        }
+      }
+    },
+    "account.signin.password.length": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Password length: %lld characters"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "密码长度：%lld 个字符"
+          }
+        }
+      }
+    },
+    "account.signin.error.passwordLength": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@\nSubmitted password length: %2$lld characters"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@\n本次提交的密码长度：%2$lld 个字符"
+          }
+        }
+      }
+    },
+    "runtime.error.jitlessRequired": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "JITLess mode is required since iOS 26. Please set it up in settings. \nPlease go to LiveStore settings -> tap \"Import Certificate\""
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "iOS 26 起必须启用免 JIT 模式。请在设置中完成设置。\n请前往 LiveStore 设置 -> 点按「导入证书」"
+          }
+        }
+      }
+    },
+    "runtime.error.jitNotEnabled": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "JIT was not enabled. If you want to use LiveStore without JIT, setup JITLess mode in settings."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未能启用 JIT。如想在没有 JIT 的情况下使用 LiveStore，请在设置中设置免 JIT 模式。"
+          }
+        }
+      }
+    },
+    "settings.jitless.password.item": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Certificate password item"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "证书密码条目"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

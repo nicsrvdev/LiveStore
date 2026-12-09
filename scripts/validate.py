@@ -96,12 +96,17 @@ try:
     base_ent_path = BASE / "entitlements.xml"
     if base_ent_path.is_file():
         base_ent = load_plist(base_ent_path)
-        check("entitlements 与 base 逐字一致", ent == base_ent)
+        _extra = dict(ent)
+        _extra["keychain-access-groups"] = [
+            g for g in ent.get("keychain-access-groups", [])
+            if g != "$(AppIdentifierPrefix)com.livestore.app"]
+        check("entitlements 与 base 一致（仅多证书规范组，P8-021）",
+              _extra == base_ent)
     else:
         # CI runner 上没有 base 工作树：跳过比对，不算失败。
         skip("entitlements 与 base 逐字一致（无 base 可比）")
     groups = ent.get("keychain-access-groups", [])
-    check("entitlements 钥匙串组 129 个", len(groups) == 129)
+    check("entitlements 钥匙串组 130 个", len(groups) == 130)
     check("entitlements App Group 一致",
           ent.get("com.apple.security.application-groups") ==
           ["$(APP_GROUP_LIVESTORE)"])
@@ -1547,6 +1552,34 @@ check("客人长按菜单无刷新（P8-019）",
       ".refresh" not in _guest_block)
 check("客人签名用宿主描述文件不依赖登录（P8-020）",
       "hostProfile" in _adapter or "embedded.mobileprovision" in _adapter)
+
+# P8-021 防重犯：证书规范组主 App/LiveProcess 均授权、宿主私有组仅主 App；
+# 密码提交完整性（trim+直读字段）；深链/覆盖验证门；客人刷新走客人入口。
+_lp_groups = load_plist(ROOT / "LiveProcess/LiveProcess.entitlements").get(
+    "keychain-access-groups", [])
+_main_groups = load_plist(ROOT / "Resources/LiveStore.entitlements").get(
+    "keychain-access-groups", [])
+check("证书规范组双授权、宿主私有组仅主 App（P8-021）",
+      "$(AppIdentifierPrefix)com.livestore.app" in _main_groups
+      and "$(AppIdentifierPrefix)com.livestore.app" in _lp_groups
+      and "$(AppIdentifierPrefix)com.nicsrvdev.livestore" in _main_groups
+      and "$(AppIdentifierPrefix)com.nicsrvdev.livestore" not in _lp_groups)
+_kc = (ROOT / "Core/KeychainAccessGroups.swift").read_text(encoding="utf-8")
+_secitem = (ROOT / "Runtime/LaunchCore/Tweaks/SecItem.m").read_text(encoding="utf-8")
+_lcsu = (ROOT / "Runtime/LaunchCore/LCSharedUtils.m").read_text(encoding="utf-8")
+check("钥匙串组后缀与客人封堵名单一致（P8-021）",
+      all(s in _kc for s in ("com.livestore.app", "com.nicsrvdev.livestore"))
+      and "com.livestore.certificate-passwords" in _secitem
+      and "certificatePassword" in _lcsu)
+_signin = (ROOT / "UI/Views/AccountSignInView.swift").read_text(encoding="utf-8")
+_acct = (ROOT / "Features/SigningCenter/AccountSessionService.swift").read_text(encoding="utf-8")
+check("登录密码 trim 与字段直读（P8-008）",
+      "normalizedPassword" in _acct and "PlainFieldHandle" in _signin)
+_auto = (ROOT / "App/LiveStoreAutomationService.swift").read_text(encoding="utf-8")
+_refresh = (ROOT / "Services/RefreshServiceImpl.swift").read_text(encoding="utf-8")
+check("深链受保护验证门 + 客人刷新客人入口（P8-018/020）",
+      "deviceOwnerAuthentication" in _auto
+      and "signGuestAppBundle" in _refresh)
 
 # ---------------------------------------------------------------- 总结
 print(f"\n{len(PASS)} 通过，{len(FAIL)} 失败"
