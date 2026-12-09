@@ -1610,6 +1610,19 @@ check("钥匙串迁移代码已去除（P8-021 后续）",
                   ("legacySharedGroup", "shouldMigrate", "migrateItemIfNeeded"))
           for f in _mig_files))
 
+
+# P8-023 防重犯：日志分级/去重/automation 降噪/弹窗错误入日志。
+_logging = (ROOT / "Core/Logging.swift").read_text(encoding="utf-8")
+_notif = (ROOT / "Automation/RenewalNotifications.swift").read_text(encoding="utf-8")
+_bgtask = (ROOT / "Automation/BackgroundTaskServiceImpl.swift").read_text(encoding="utf-8")
+check("日志分级过滤与去重（P8-023）",
+      "minimumLevelDefaultsKey" in _logging
+      and "duplicates suppressed" in _logging
+      and "logMinimumLevel" in (ROOT / "Core/Configuration.swift").read_text(encoding="utf-8"))
+check("automation 调度失败降噪（P8-023）",
+      "shouldScheduleExpiryWarnings" in _notif
+      and "isBenignSchedulingError" in _bgtask)
+
 # ---------------------------------------------------------------- 总结
 print(f"\n{len(PASS)} 通过，{len(FAIL)} 失败"
       + (f"，{len(SKIP)} 跳过" if SKIP else ""))

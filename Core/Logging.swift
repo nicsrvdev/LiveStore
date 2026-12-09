@@ -29,7 +29,7 @@ public struct UnifiedLogger: Sendable {
 
     /// 最低级别的 UserDefaults 键（设置 UI 写 `LogLevel.rawValue`，
     /// 记录侧每次落盘现读，改完即时生效、无需重启）。
-    public static let minimumLevelDefaultsKey = "livestore.log.minimumLevel"
+    public static let minimumLevelDefaultsKey = "logMinimumLevel"
 
     public static let shared = UnifiedLogger()
 
