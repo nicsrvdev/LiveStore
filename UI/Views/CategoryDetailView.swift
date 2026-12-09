@@ -968,11 +968,19 @@ struct CategoryDetailContentView: View {
             AppGroupCard {
                 AppListRow(
                     title: LS("cat.account.prompt.install.target"),
-                    trailing: .toggle(viewModel.boolBinding(\.promptInstallTarget))
+                    trailing: .toggle(viewModel.boolBinding(\.promptInstallTarget)),
+                    showsDivider: true
+                )
+                AppListRow(
+                    title: LS("cat.account.cert.banner"),
+                    trailing: .toggle(
+                        viewModel.boolBinding(\.showCertificateExpiryBanner)
+                    )
                 )
             }
             .padding(.top, 12)
             AppFootnote(LS("cat.account.prompt.install.target.footnote"))
+            AppFootnote(LS("cat.account.cert.banner.footnote"))
         }
     }
 

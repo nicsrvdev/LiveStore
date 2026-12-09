@@ -340,6 +340,8 @@ public final class Configuration: @unchecked Sendable {
         public static let homeAppLayout = "homeAppLayout"
         public static let homeSortAscending = "homeSortAscending"
         public static let homeHiddenAppsHintDismissed = "homeHiddenAppsHintDismissed"
+        /// 首页证书到期横幅开关（Phase 8 P8-007 新增）；默认开。
+        public static let showCertificateExpiryBanner = "showCertificateExpiryBanner"
 
         // MARK: - 标准 suite：设置真开关（Phase 7 Wave 4a 新增 / 补齐）
         /// 诊断分类解锁态（三指上滑三次切换，持久化）。
@@ -812,6 +814,13 @@ public final class Configuration: @unchecked Sendable {
     public var homeHiddenAppsHintDismissed: Bool {
         get { bool(Keys.homeHiddenAppsHintDismissed, in: standard, default: false) }
         set { standard.set(newValue, forKey: Keys.homeHiddenAppsHintDismissed) }
+    }
+
+    /// 首页证书到期横幅是否显示（P8-007）；默认开。关时首页不
+    /// 渲染证书到期 / 已过期横幅（到期通知不受影响）。
+    public var showCertificateExpiryBanner: Bool {
+        get { bool(Keys.showCertificateExpiryBanner, in: standard, default: true) }
+        set { standard.set(newValue, forKey: Keys.showCertificateExpiryBanner) }
     }
 
     // MARK: - 其他（App Group suite）

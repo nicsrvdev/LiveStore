@@ -14992,6 +14992,38 @@
           }
         }
       }
+    },
+    "cat.account.cert.banner": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Certificate expiry banner"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "证书到期横幅"
+          }
+        }
+      }
+    },
+    "cat.account.cert.banner.footnote": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "When off, the home screen does not show the certificate expiry banner. Expiry notifications are not affected."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "关闭时，首页不显示证书到期横幅。到期通知不受影响。"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

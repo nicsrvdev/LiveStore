@@ -189,12 +189,15 @@ final class Phase7Wave3Tests: XCTestCase {
         XCTAssertEqual(configuration.homeAppLayout, "list")
         XCTAssertTrue(configuration.homeSortAscending)
         XCTAssertFalse(configuration.homeHiddenAppsHintDismissed)
+        XCTAssertTrue(configuration.showCertificateExpiryBanner)
         configuration.homeAppLayout = "grid"
         configuration.homeSortAscending = false
         configuration.homeHiddenAppsHintDismissed = true
+        configuration.showCertificateExpiryBanner = false
         XCTAssertEqual(configuration.homeAppLayout, "grid")
         XCTAssertFalse(configuration.homeSortAscending)
         XCTAssertTrue(configuration.homeHiddenAppsHintDismissed)
+        XCTAssertFalse(configuration.showCertificateExpiryBanner)
     }
 
     // MARK: 待安装请求队列

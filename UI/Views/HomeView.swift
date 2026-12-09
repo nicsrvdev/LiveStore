@@ -149,7 +149,9 @@ final class HomeViewModel: ObservableObject {
         certificateService: (any CertificateService)?,
         appStateExpiry: Date?
     ) async {
-        if let expiry = appStateExpiry {
+        if !configuration.showCertificateExpiryBanner {
+            certBanner = .hidden
+        } else if let expiry = appStateExpiry {
             certBanner = CertBannerState.make(expiryDate: expiry)
         } else if let certificateService {
             do {
