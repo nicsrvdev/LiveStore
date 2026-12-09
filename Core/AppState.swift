@@ -15,6 +15,30 @@ public enum HealthVerdict: String, Sendable {
     case unhealthy
 }
 
+/// 自动续签蜂窝提醒状态（srv 2026-12-10）：满间隔且有应用
+/// 剩余 ≤ 设定天数、当前为蜂窝时，首页「ID签」药丸变黄色
+/// 抖动提醒，不自动转跳。`promptDismissed` 为本轮已取消过
+/// 确认弹窗：药丸保留黄色，但点按不再弹窗（直达 ID 签页），
+/// 网络切回 Wi-Fi 后按规则自动执行或恢复正常。状态只由
+/// `AutoRenewService` 状态机写入，本类型只承载呈现结论。
+public enum AutoRenewReminderState: Equatable, Sendable {
+    /// 无提醒：药丸按健康结论着色，点按进 ID 签页。
+    case none
+    /// 蜂窝待确认：药丸黄色抖动；未取消时点按先弹确认。
+    case cellularPending(promptDismissed: Bool)
+
+    /// 是否处于黄色提醒（取消后仍提醒，只是不再弹窗）。
+    public var isPending: Bool {
+        if case .cellularPending = self { return true }
+        return false
+    }
+
+    /// 点按药丸是否应先弹蜂窝转跳确认（优先于进 ID 签页）。
+    public var shouldPromptOnTap: Bool {
+        self == .cellularPending(promptDismissed: false)
+    }
+}
+
 /// 刷新状态：首页刷新卡与快捷指令共享的同一份状态。
 public enum RefreshState: String, Sendable {
     case idle
@@ -39,6 +63,10 @@ public final class AppState: ObservableObject {
     /// 药丸据此显示检查中指示；重检期间保留旧结论不闪烁，
     /// 首次检查（结论仍 .unknown）显示「检查中」而非「待检查」。
     @Published public var isHealthChecking = false
+
+    /// 自动续签蜂窝提醒（黄色抖动药丸）；由自动续签状态机
+    /// 在打开/回前台/网络变化复查后写入，首页药丸只读呈现。
+    @Published public var autoRenewReminder: AutoRenewReminderState = .none
 
     /// 当前签名证书的到期日；未导入证书时为 nil。
     @Published public var certificateExpiryDate: Date?

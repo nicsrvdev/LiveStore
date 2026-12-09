@@ -771,6 +771,17 @@ struct HomeView: View {
     /// 不破坏现有调用点。
     /// 接线：ContentRootView 传 container.containerService。
     private let containerService: (any ContainerService)?
+    /// 自动续签蜂窝确认动作（srv 2026-12-10）：黄色药丸点按
+    /// 弹确认后，「执行转跳续签」/「取消」回调到状态机；
+    /// 未注入时无操作（药丸仍按 AppState 提醒态呈现）。
+    /// 接线：ContentRootView 传 container.autoRenewService。
+    private let onAutoRenewConfirm: () -> Void
+    private let onAutoRenewCancel: () -> Void
+
+    /// 点按药丸进 ID 签页（无提醒/已取消确认时）。
+    @State private var showIDSignPage = false
+    /// 蜂窝转跳确认弹窗（提醒未取消时点按药丸优先弹出）。
+    @State private var showAutoRenewPrompt = false
 
     /// 创建首页视图。服务均为可选注入；未注入时各业务区显示
     /// 真实空态，对应菜单动作不出现，不填演示数据。
@@ -782,7 +793,9 @@ struct HomeView: View {
         configuration: Configuration = Configuration(),
         accountViewModel: AccountViewModel? = nil,
         settingsViewModel: SettingsDetailViewModel? = nil,
-        containerService: (any ContainerService)? = nil
+        containerService: (any ContainerService)? = nil,
+        onAutoRenewConfirm: @escaping () -> Void = {},
+        onAutoRenewCancel: @escaping () -> Void = {}
     ) {
         self.certificateService = certificateService
         self.installationService = installationService
@@ -792,6 +805,8 @@ struct HomeView: View {
         self.accountViewModel = accountViewModel
         self.settingsViewModel = settingsViewModel
         self.containerService = containerService
+        self.onAutoRenewConfirm = onAutoRenewConfirm
+        self.onAutoRenewCancel = onAutoRenewCancel
         _viewModel = StateObject(wrappedValue: HomeViewModel(configuration: configuration))
     }
 
@@ -1100,28 +1115,57 @@ struct HomeView: View {
             // 居中「ID签」状态药丸（原健康药丸位置）：整个
             // 药丸呼吸（背景 / 描边 / 光晕随健康结论四色，
             // srv 2026-12-10，不再只是圆点呼吸），点击进
-            // ID 签页（destination 与参数不变）；健康详情
-            // 在 ID 签页顶部药丸下拉半屏。
-            NavigationLink(destination: MyAppsView(
-                database: database,
-                installationService: installationService,
-                configuration: configuration,
-                accountViewModel: accountViewModel
-            )) {
+            // ID 签页；健康详情在 ID 签页顶部药丸下拉半屏。
+            // 自动续签蜂窝提醒时整丸黄色抖动，点按优先弹
+            // 转跳确认（本轮已取消则直达 ID 签页，药丸仍
+            // 黄色）；确认走现有蜂窝转跳 6 步。
+            Button {
+                if appState.autoRenewReminder.shouldPromptOnTap {
+                    showAutoRenewPrompt = true
+                } else {
+                    showIDSignPage = true
+                }
+            } label: {
                 HomeIDSignPill(
                     title: LS("home.topbar.idsign"),
                     verdict: appState.healthVerdict,
-                    isChecking: appState.isHealthChecking
+                    isChecking: appState.isHealthChecking,
+                    isRenewalReminder: appState.autoRenewReminder.isPending
                 )
             }
             .buttonStyle(.plain)
             .accessibilityLabel(
                 LS("home.topbar.idsign") + ", "
-                    + appState.healthVerdict.statusText(
-                        isChecking: appState.isHealthChecking
-                    )
+                    + (appState.autoRenewReminder.isPending
+                        ? LS("autoRenew.cellular.prompt.title")
+                        : appState.healthVerdict.statusText(
+                            isChecking: appState.isHealthChecking
+                        ))
             )
         }
+        .navigationDestination(isPresented: $showIDSignPage) {
+            MyAppsView(
+                database: database,
+                installationService: installationService,
+                configuration: configuration,
+                accountViewModel: accountViewModel
+            )
+        }
+        .appAlert(
+            title: LS("autoRenew.cellular.prompt.title"),
+            isPresented: $showAutoRenewPrompt,
+            message: LS("autoRenew.cellular.prompt.message"),
+            actions: [
+                AppAlertAction(title: LS("common.cancel"), role: .cancel) {
+                    onAutoRenewCancel()
+                },
+                AppAlertAction(
+                    title: LS("autoRenew.cellular.prompt.confirm")
+                ) {
+                    onAutoRenewConfirm()
+                },
+            ]
+        )
     }
 
     /// 布局与排序合并菜单（srv UI 清单 5）：顶栏只留一个
@@ -1519,24 +1563,37 @@ struct HomeView: View {
 /// （保留旧结论颜色不闪烁，P8-017）。系统「减弱动态效果」
 /// 开启时静止显示。ID 签页顶部健康药丸仍用
 /// HealthStatusPill，本药丸只用于首页。
+///
+/// 自动续签蜂窝提醒（同日双条件方案）：整丸改黄色（覆盖
+/// 健康色）并左右抖动，与整丸呼吸叠加（呼吸管缩放/明暗，
+/// 抖动管横向位移，互不抢属性）；减弱动态效果时不抖、
+/// 只变色。提醒解除即回健康色并停抖。
 struct HomeIDSignPill: View {
     let title: String
     let verdict: HealthVerdict
     let isChecking: Bool
+    /// 自动续签蜂窝待确认提醒（黄色抖动）。
+    var isRenewalReminder: Bool = false
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var isBreathing = false
+    @State private var isShaking = false
+
+    /// 整丸颜色：提醒时黄色，否则健康结论色。
+    private var pillColor: Color {
+        isRenewalReminder ? AppColors.renewalReminder : verdict.dotColor
+    }
 
     var body: some View {
         HStack(spacing: 6) {
             if isChecking {
                 ProgressView()
                     .controlSize(.mini)
-                    .tint(verdict.dotColor)
+                    .tint(pillColor)
                     .frame(width: 8, height: 8)
             } else {
                 Circle()
-                    .fill(verdict.dotColor)
+                    .fill(pillColor)
                     .frame(width: 8, height: 8)
             }
             Text(title)
@@ -1548,33 +1605,66 @@ struct HomeIDSignPill: View {
         .background {
             ZStack {
                 Capsule().fill(.ultraThinMaterial)
-                // 健康色晕随呼吸明暗：整丸一起亮 / 暗。
+                // 色晕随呼吸明暗：整丸一起亮 / 暗。提醒时
+                // 黄色更实，确保一眼可辨而非淡淡一层。
                 Capsule().fill(
-                    verdict.dotColor.opacity(isBreathing ? 0.28 : 0.10)
+                    pillColor.opacity(
+                        isBreathing
+                            ? (isRenewalReminder ? 0.55 : 0.28)
+                            : (isRenewalReminder ? 0.35 : 0.10)
+                    )
                 )
             }
         }
         .overlay(
             Capsule().stroke(
-                verdict.dotColor.opacity(isBreathing ? 0.9 : 0.35),
+                pillColor.opacity(isBreathing ? 0.9 : 0.35),
                 lineWidth: 1
             )
         )
         .shadow(
-            color: verdict.dotColor.opacity(isBreathing ? 0.45 : 0.15),
+            color: pillColor.opacity(isBreathing ? 0.45 : 0.15),
             radius: isBreathing ? 12 : 6,
             x: 0,
             y: 4
         )
         .scaleEffect(isBreathing ? 1.04 : 1)
+        // 抖动只动横向位移，与呼吸的缩放/明暗叠加不冲突。
+        .offset(x: isRenewalReminder ? (isShaking ? 2 : -2) : 0)
         .animation(.easeInOut(duration: 0.3), value: verdict)
+        .animation(.easeInOut(duration: 0.3), value: isRenewalReminder)
         .onAppear {
-            guard !reduceMotion else { return }
-            withAnimation(
-                .easeInOut(duration: 1.6).repeatForever(autoreverses: true)
-            ) {
-                isBreathing = true
+            if !reduceMotion {
+                withAnimation(
+                    .easeInOut(duration: 1.6).repeatForever(autoreverses: true)
+                ) {
+                    isBreathing = true
+                }
             }
+            updateShake(pending: isRenewalReminder)
+        }
+        .onChange(of: isRenewalReminder) { _, pending in
+            updateShake(pending: pending)
+        }
+        .onChange(of: reduceMotion) { _, _ in
+            updateShake(pending: isRenewalReminder)
+        }
+    }
+
+    /// 提醒抖动开关：提醒且未减弱动态时快速往复；否则
+    /// 平滑回中停抖（只保留黄色）。
+    private func updateShake(pending: Bool) {
+        guard pending, !reduceMotion else {
+            withAnimation(.easeOut(duration: 0.15)) {
+                isShaking = false
+            }
+            return
+        }
+        isShaking = false
+        withAnimation(
+            .easeInOut(duration: 0.07).repeatForever(autoreverses: true)
+        ) {
+            isShaking = true
         }
     }
 }

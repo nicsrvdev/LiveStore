@@ -537,6 +537,19 @@ struct CategoryDetailContentView: View {
                     ),
                     showsDivider: true
                 )
+                // 剩余天数阈值（独立于续签间隔，srv 2026-12-10）：
+                // 满间隔检查时，应用剩余不超过本值才续签。
+                AppListRow(
+                    title: LS("cat.renew.remaining.threshold"),
+                    trailing: .stepper(
+                        viewModel.intBinding(
+                            \.lcAutoRefreshRemainingThresholdDays
+                        ),
+                        1 ... 6,
+                        LS("common.unit.day")
+                    ),
+                    showsDivider: true
+                )
                 AppListRow(
                     title: LS("cat.renew.notification.enabled"),
                     trailing: .toggle(viewModel.notificationEnabledBinding),

@@ -73,6 +73,11 @@ enum AppColors {
     static let historySuccessBackground = success.opacity(0.15)
     /// 历史行失败图标底 rgba(255,59,48,.13)
     static let historyFailureBackground = danger.opacity(0.13)
+    /// 自动续签蜂窝提醒黄 #ffcc00（系统黄，srv 2026-12-10：
+    /// 药丸整丸变黄抖动；与警告橙 #ff9500 区分）。
+    static let renewalReminder = Color(red: 1.0, green: 0.8, blue: 0.0)
+    /// 提醒黄深色变体（浅底上图标/文字可读，#997a00）。
+    static let renewalReminderText = Color(red: 0.6, green: 0.478, blue: 0.0)
 }
 
 enum AppFont {

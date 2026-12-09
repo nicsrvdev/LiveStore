@@ -19,6 +19,7 @@ enum RefreshHistoryText {
         case .directLoopback: return LS("refresh.method.directLoopback")
         case .background: return LS("refresh.method.background")
         case .autoRefresh: return LS("refresh.method.autoRefresh")
+        case .autoRenewSkipped: return LS("autoRenew.skipped.title")
         case .none: return LS("refresh.method.unknown")
         }
     }
@@ -39,6 +40,15 @@ enum RefreshHistoryText {
             + entry.date.formatted(date: .abbreviated, time: .shortened)
         let title = LS("myapps.refresh.last.title")
             .replacingOccurrences(of: "%@", with: detail)
+        // 自动续签跳过不是刷新尝试：副标题显示跳过详情，
+        // 状态中性（橙点），不报成功/失败（srv 2026-12-10）。
+        if entry.method == RefreshMethod.autoRenewSkipped.rawValue {
+            return (
+                title,
+                entry.errorMessage ?? LS("autoRenew.skipped.title"),
+                .unknown
+            )
+        }
         if entry.succeeded {
             return (
                 title,

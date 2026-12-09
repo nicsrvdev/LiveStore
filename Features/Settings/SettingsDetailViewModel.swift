@@ -884,6 +884,7 @@ public final class SettingsDetailViewModel: ObservableObject {
         ("disableIdleTimeoutDuringRefresh", { .bool($0.disableIdleTimeoutDuringRefresh) }, { c, v in if case .bool(let b) = v { c.disableIdleTimeoutDuringRefresh = b } }),
         ("lcAutoRefreshEnabled", { .bool($0.lcAutoRefreshEnabled) }, { c, v in if case .bool(let b) = v { c.lcAutoRefreshEnabled = b } }),
         ("lcAutoRefreshIntervalDays", { .int($0.lcAutoRefreshIntervalDays) }, { c, v in if case .int(let i) = v { c.lcAutoRefreshIntervalDays = i } }),
+        ("lcAutoRefreshRemainingThresholdDays", { .int($0.lcAutoRefreshRemainingThresholdDays) }, { c, v in if case .int(let i) = v { c.lcAutoRefreshRemainingThresholdDays = i } }),
         ("lcJITEnablerType", { .int($0.lcJITEnablerType) }, { c, v in if case .int(let i) = v { c.lcJITEnablerType = i } }),
         ("lcSideJITServerAddress", { .string($0.lcSideJITServerAddress) }, { c, v in if case .string(let s) = v { c.lcSideJITServerAddress = s } }),
         ("lcMultitaskMode", { .int($0.lcMultitaskMode ?? 0) }, { c, v in if case .int(let i) = v { c.lcMultitaskMode = i } }),

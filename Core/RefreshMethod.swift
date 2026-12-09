@@ -24,4 +24,9 @@ public enum RefreshMethod: String, Sendable, Equatable, CaseIterable {
     case background
     /// 打开应用时自动刷新。
     case autoRefresh
+    /// 自动续签已跳过：满间隔检查时全部应用剩余均大于设定
+    /// 剩余天数，未执行续签（srv 2026-12-10）。不是一次刷新
+    /// 尝试：不推进任何应用的刷新/过期日，历史行以中性
+    /// 「跳过」形态呈现，不算成功也不算失败。
+    case autoRenewSkipped
 }

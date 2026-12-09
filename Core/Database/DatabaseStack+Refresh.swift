@@ -197,6 +197,42 @@ extension DatabaseStack {
         }
     }
 
+    /// 落盘一条「自动续签已跳过」记录（srv 2026-12-10）：满
+    /// 间隔检查时全部应用剩余均大于设定剩余天数，未执行
+    /// 续签。只写 RefreshAttempt 行（method =
+    /// `autoRenewSkipped`，详情存 errorMessage 字段供历史行
+    /// 展示），绝不推进任何应用的 refreshedDate /
+    /// expirationDate——跳过不是一次刷新尝试。succeeded 存
+    /// false 仅为避开成功推进语义，历史呈现按 method 识别
+    /// 为中性跳过，不显示失败。
+    public func recordAutoRenewSkip(
+        bundleID: String,
+        detail: String,
+        date: Date
+    ) async throws {
+        let context = newBackgroundContext()
+        try await context.perform {
+            let request = NSFetchRequest<NSManagedObject>(entityName: "InstalledApp")
+            request.predicate = NSPredicate(format: "%K == %@", "bundleIdentifier", bundleID)
+            request.fetchLimit = 1
+            let app = try context.fetch(request).first
+
+            let attempt = NSEntityDescription.insertNewObject(
+                forEntityName: "RefreshAttempt", into: context
+            )
+            attempt.setValue(UUID().uuidString, forKey: "identifier")
+            attempt.setValue(bundleID, forKey: "bundleIdentifier")
+            attempt.setValue(date, forKey: "date")
+            attempt.setValue(false, forKey: "succeeded")
+            attempt.setValue(detail, forKey: "errorMessage")
+            attempt.setValue(RefreshMethod.autoRenewSkipped.rawValue, forKey: "method")
+            if let app {
+                attempt.setValue(app, forKey: "installedApp")
+            }
+            try context.save()
+        }
+    }
+
     /// 刷新历史（新到旧），最多 `limit` 条。
     public func refreshHistory(limit: Int = 100) async throws -> [RefreshHistoryEntry] {
         let context = newBackgroundContext()

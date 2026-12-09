@@ -221,8 +221,12 @@ public final class RefreshCenterViewModel: ObservableObject {
     }
 
     /// 刷新全部应用（出步进卡，完成后历史头更新）。
-    public func refreshAll() async throws -> RefreshAllResult {
-        try await store.refreshAll()
+    /// `method` 默认应用内手动；自动续签蜂窝确认传
+    /// `.autoRefresh`（见 Store 同名方法）。
+    public func refreshAll(
+        method: RefreshMethod = .inAppManual
+    ) async throws -> RefreshAllResult {
+        try await store.refreshAll(method: method)
     }
 
     /// 下载/导入安装开始：出下载步进卡。

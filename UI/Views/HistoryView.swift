@@ -132,10 +132,21 @@ struct HistoryView: View {
     // MARK: - 单条记录行
 
     private func entryRow(_ entry: RefreshHistoryEntry) -> some View {
-        HStack(alignment: .top, spacing: 10) {
-            AppHistoryStatusIcon(status: entry.succeeded ? .success : .failure)
+        // 自动续签跳过行（srv 2026-12-10）：标题「自动续签
+        // 已跳过」，详情为跳过原因（次要色，非错误红），
+        // 图标中性跳过态；其余行与既有一致。
+        let isAutoRenewSkip = entry.method
+            == RefreshMethod.autoRenewSkipped.rawValue
+        return HStack(alignment: .top, spacing: 10) {
+            AppHistoryStatusIcon(
+                status: isAutoRenewSkip
+                    ? .skipped
+                    : (entry.succeeded ? .success : .failure)
+            )
             VStack(alignment: .leading, spacing: 2) {
-                Text(entry.bundleIdentifier)
+                Text(isAutoRenewSkip
+                    ? LS("autoRenew.skipped.title")
+                    : entry.bundleIdentifier)
                     .font(AppFont.bodySmallSemibold())
                     .foregroundStyle(AppColors.label)
                 Text(entrySubtitle(entry))
@@ -144,7 +155,9 @@ struct HistoryView: View {
                 if let errorMessage = entry.errorMessage, !errorMessage.isEmpty {
                     Text(errorMessage)
                         .font(AppFont.small())
-                        .foregroundStyle(AppColors.danger)
+                        .foregroundStyle(isAutoRenewSkip
+                            ? AppColors.secondaryLabel
+                            : AppColors.danger)
                 }
             }
             Spacer()
@@ -157,10 +170,14 @@ struct HistoryView: View {
         .frame(minHeight: 44)
     }
 
-    /// 行副标题：方式 · 时间 · 成败。
+    /// 行副标题：方式 · 时间 · 成败。跳过行无成败：自动
+    /// 刷新 · 时间（标题已是「自动续签已跳过」）。
     private func entrySubtitle(_ entry: RefreshHistoryEntry) -> String {
-        let method = RefreshHistoryText.methodLabel(rawValue: entry.method)
         let time = entry.date.formatted(date: .abbreviated, time: .shortened)
+        if entry.method == RefreshMethod.autoRenewSkipped.rawValue {
+            return "\(LS("refresh.method.autoRefresh")) · \(time)"
+        }
+        let method = RefreshHistoryText.methodLabel(rawValue: entry.method)
         let outcome = entry.succeeded
             ? LS("myapps.refresh.last.success")
             : LS("myapps.refresh.last.failed")
