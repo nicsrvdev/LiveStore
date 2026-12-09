@@ -94,14 +94,28 @@ final class ContainerAndReloadTests: XCTestCase {
     // MARK: 菜单可用性含容器动作（P8-016）
 
     func testMenuAvailabilityContainers() {
-        // 客人 + 容器服务接线：容器项在刷新后、隐藏前。
+        // 客人 + 容器服务接线：容器 / 打开数据文件夹在
+        // 启动后、隐藏前（P8-019：客人无刷新，canRefresh
+        // 传 true 也不出现）。
         XCTAssertEqual(
             AppMenuAvailability.actions(
                 target: .guest, isHidden: false, isActive: true,
                 canLaunch: true, canRefresh: true, canModify: true,
                 canManageContainers: true
             ),
-            [.launch, .refresh, .containers, .hide, .deleteGuest]
+            [.launch, .containers, .openDataFolder, .hide, .deleteGuest]
+        )
+        // 复制启动链接接线时在数据文件夹后、隐藏前。
+        XCTAssertEqual(
+            AppMenuAvailability.actions(
+                target: .guest, isHidden: false, isActive: true,
+                canLaunch: true, canRefresh: true, canModify: true,
+                canManageContainers: true, canCopyLaunchURL: true
+            ),
+            [
+                .launch, .containers, .openDataFolder,
+                .copyLaunchURL, .hide, .deleteGuest,
+            ]
         )
         // 无容器也能指定：只有容器服务时菜单仍有入口
         //（启动报无容器时正是需要它的时候）。
@@ -111,7 +125,7 @@ final class ContainerAndReloadTests: XCTestCase {
                 canLaunch: false, canRefresh: false, canModify: false,
                 canManageContainers: true
             ),
-            [.containers]
+            [.containers, .openDataFolder]
         )
         // 容器服务未接线：不出现假入口（旧矩阵不变）。
         XCTAssertEqual(
@@ -119,9 +133,18 @@ final class ContainerAndReloadTests: XCTestCase {
                 target: .guest, isHidden: false, isActive: true,
                 canLaunch: true, canRefresh: true, canModify: true
             ),
-            [.launch, .refresh, .hide, .deleteGuest]
+            [.launch, .hide, .deleteGuest]
         )
-        // 侧载无容器概念：即使传 true 也不出现。
+        // 侧载无容器 / 启动链接概念：即使传 true 也不出现，
+        // 刷新保留。
+        XCTAssertEqual(
+            AppMenuAvailability.actions(
+                target: .sideloaded, isHidden: false, isActive: true,
+                canLaunch: false, canRefresh: true, canModify: true,
+                canCopyLaunchURL: true
+            ),
+            [.refresh, .deactivate, .deleteRecord]
+        )
         XCTAssertEqual(
             AppMenuAvailability.actions(
                 target: .sideloaded, isHidden: false, isActive: true,
@@ -129,6 +152,43 @@ final class ContainerAndReloadTests: XCTestCase {
                 canManageContainers: true
             ),
             [.refresh, .deactivate, .deleteRecord]
+        )
+    }
+
+    // MARK: 复制启动链接拼接（P8-019）
+
+    func testGuestLaunchURL() {
+        // 带容器：与原版 copyLaunchUrl 同形态（scheme /
+        // host 换 livestore）。
+        XCTAssertEqual(
+            GuestLaunchURL.string(
+                relativeBundlePath: "Guest.app",
+                containerFolderName: "ABC-123"
+            ),
+            "livestore://livestore-launch?bundle-name=Guest.app"
+                + "&container-folder-name=ABC-123"
+        )
+        // 无容器：省略 container-folder-name。
+        XCTAssertEqual(
+            GuestLaunchURL.string(
+                relativeBundlePath: "Guest.app",
+                containerFolderName: nil
+            ),
+            "livestore://livestore-launch?bundle-name=Guest.app"
+        )
+        // bundle 名含空格 / &：百分号编码不拼坏查询。
+        XCTAssertEqual(
+            GuestLaunchURL.string(
+                relativeBundlePath: "My App&.app",
+                containerFolderName: ""
+            ),
+            "livestore://livestore-launch?bundle-name=My%20App%26.app"
+        )
+        // 空 bundle 名：不拼假链接。
+        XCTAssertNil(
+            GuestLaunchURL.string(
+                relativeBundlePath: "", containerFolderName: "ABC-123"
+            )
         )
     }
 

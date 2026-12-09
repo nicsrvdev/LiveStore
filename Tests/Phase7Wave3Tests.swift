@@ -404,13 +404,22 @@ final class Phase7Wave3Tests: XCTestCase {
     // MARK: 长按菜单动作可用性
 
     func testAppMenuAvailability() {
-        // 客人全接线：启动 / 刷新 / 隐藏 / 删除。
+        // 客人全接线：启动 / 隐藏 / 删除。客人无刷新
+        // （P8-019）：canRefresh 传 true 也不出现——刷新
+        // 是侧载续签链路，原版客人无此概念。
         XCTAssertEqual(
             AppMenuAvailability.actions(
                 target: .guest, isHidden: false, isActive: true,
                 canLaunch: true, canRefresh: true, canModify: true
             ),
-            [.launch, .refresh, .hide, .deleteGuest]
+            [.launch, .hide, .deleteGuest]
+        )
+        XCTAssertFalse(
+            AppMenuAvailability.actions(
+                target: .guest, isHidden: false, isActive: true,
+                canLaunch: true, canRefresh: true, canModify: true,
+                canManageContainers: true, canCopyLaunchURL: true
+            ).contains(.refresh)
         )
         // 客人已隐藏：取消隐藏。
         XCTAssertEqual(
@@ -435,6 +444,14 @@ final class Phase7Wave3Tests: XCTestCase {
                 canLaunch: false, canRefresh: true, canModify: true
             ),
             [.refresh, .deactivate, .deleteRecord]
+        )
+        // 侧载刷新保留（P8-019 只去客人刷新）。
+        XCTAssertTrue(
+            AppMenuAvailability.actions(
+                target: .sideloaded, isHidden: false, isActive: true,
+                canLaunch: false, canRefresh: true, canModify: true,
+                canManageContainers: true, canCopyLaunchURL: true
+            ).contains(.refresh)
         )
         // 侧载停用：启用。
         XCTAssertEqual(

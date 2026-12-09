@@ -1,5 +1,6 @@
 import CoreData
 import SwiftUI
+import UIKit
 
 // MARK: - HomeView（首页 / Dashboard）
 //
@@ -288,6 +289,58 @@ final class HomeViewModel: ObservableObject {
         }
     }
 
+    /// 打开数据文件夹（P8-019，原版 openDataFolder）：
+    /// 当前指定私有容器经 shareddocuments:// 跳 Files。
+    /// 共享容器 / 无当前指定 / 打开失败如实弹窗，不假装
+    /// 已打开（原版共享或无容器时不出现该项；本菜单同步
+    /// 构建拿不到容器状态，点击时判定）。
+    @MainActor
+    func openDataFolder(
+        _ app: InstalledAppListItem,
+        containerService: (any ContainerService)?
+    ) async {
+        guard let containerService else { return }
+        do {
+            let containers = try await containerService.listContainers()
+            let currentIDs = ContainerAssignment.currentContainerIDs(
+                bundleID: app.id, containers: containers
+            )
+            let url = containers
+                .filter { currentIDs.contains($0.id) }
+                .compactMap { ContainerAssignment.dataFolderURL(container: $0) }
+                .first
+            guard let url, await UIApplication.shared.open(url) else {
+                actionError = LS("home.menu.open.data.folder.unavailable")
+                return
+            }
+        } catch {
+            actionError = error.localizedDescription
+        }
+    }
+
+    /// 复制启动链接（P8-019，原版 copyLaunchUrl）：客人
+    /// 记录扫描取 bundle 文件夹名与当前容器，拼
+    /// livestore://livestore-launch 深链写剪贴板；记录
+    /// 不存在如实弹窗。成功静默（与原版一致）。
+    @MainActor
+    func copyLaunchURL(_ app: InstalledAppListItem) async {
+        let link = await Task.detached(priority: .userInitiated) {
+            GuestAppRecord.scanAll(paths: .standard)
+                .first { $0.id == app.id }
+                .flatMap {
+                    GuestLaunchURL.string(
+                        relativeBundlePath: $0.relativeBundlePath,
+                        containerFolderName: $0.currentContainer?.folderName
+                    )
+                }
+        }.value
+        guard let link else {
+            actionError = LS("home.menu.copy.launch.url.failed")
+            return
+        }
+        UIPasteboard.general.string = link
+    }
+
     /// 隐藏 / 取消隐藏：数据库与客人 plist 同步写，任一失败
     /// 都如实报错并重读列表，不假装已切换。
     @MainActor
@@ -343,7 +396,6 @@ final class HomeViewModel: ObservableObject {
 
 struct HomeView: View {
     @EnvironmentObject private var appState: AppState
-    @EnvironmentObject private var refreshCenter: RefreshCenterViewModel
     @StateObject private var viewModel: HomeViewModel
 
     private let certificateService: (any CertificateService)?
@@ -747,9 +799,12 @@ struct HomeView: View {
             isHidden: app.isHidden,
             isActive: app.isActive,
             canLaunch: runtimeService != nil,
-            canRefresh: refreshCenter.canRefresh,
+            // 客人无刷新（P8-019）：canRefresh 对客人恒忽略，
+            // 传 false 明示本菜单不接刷新中心。
+            canRefresh: false,
             canModify: database != nil,
-            canManageContainers: containerService != nil
+            canManageContainers: containerService != nil,
+            canCopyLaunchURL: true
         )
     }
 
@@ -762,26 +817,24 @@ struct HomeView: View {
             }) {
                 Label(LS("home.menu.launch"), systemImage: "play.fill")
             }
-        case .refresh:
+        case .openDataFolder:
             Button(action: {
                 Task {
-                    do {
-                        let result = try await refreshCenter.refresh(bundleID: app.id)
-                        if !result.isSuccess {
-                            viewModel.actionError = result.errorDescription
-                                ?? LS("myapps.refresh.partial.failed")
-                        }
-                    } catch {
-                        viewModel.actionError = error.localizedDescription
-                    }
-                    await viewModel.load(
-                        database: database,
-                        certificateService: certificateService,
-                        appStateExpiry: await appState.certificateExpiryDate
+                    await viewModel.openDataFolder(
+                        app, containerService: containerService
                     )
                 }
             }) {
-                Label(LS("home.menu.refresh"), systemImage: "arrow.clockwise")
+                Label(
+                    LS("container.sheet.open.data.folder"),
+                    systemImage: "folder"
+                )
+            }
+        case .copyLaunchURL:
+            Button(action: {
+                Task { await viewModel.copyLaunchURL(app) }
+            }) {
+                Label(LS("home.menu.copy.launch.url"), systemImage: "link")
             }
         case .containers:
             Button(action: {
@@ -812,8 +865,9 @@ struct HomeView: View {
             }) {
                 Label(LS("home.menu.delete"), systemImage: "trash")
             }
-        case .deactivate, .activate, .deleteRecord:
-            // 侧载动作不在客人菜单出现（判定函数保证）。
+        case .refresh, .deactivate, .activate, .deleteRecord:
+            // 侧载动作不在客人菜单出现（判定函数保证；
+            // 客人无刷新，P8-019）。
             EmptyView()
         }
     }
