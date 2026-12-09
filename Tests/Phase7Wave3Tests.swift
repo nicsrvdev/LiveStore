@@ -184,6 +184,85 @@ final class Phase7Wave3Tests: XCTestCase {
         XCTAssertEqual(decision, .needsChoice)
     }
 
+    /// srv 2026-12-10 入口分类：只有我的应用导入直达侧载，
+    /// 且不受询问开关与活动侧载计数影响；源内 / 文件 / 链接 /
+    /// 深链等其他入口与原 D-11 矩阵逐格一致（开关语义不变）。
+    func testInstallEntryClassification() {
+        let counts: [Int?] = [nil, 0, 1, 2, 3, 10]
+        for promptEnabled in [true, false] {
+            for count in counts {
+                XCTAssertEqual(
+                    InstallTargetPolicy.decide(
+                        entry: .myAppsImport,
+                        promptEnabled: promptEnabled,
+                        activeSideloadedCount: count
+                    ),
+                    .direct(.sideloaded),
+                    "myAppsImport prompt=\(promptEnabled) count=\(String(describing: count))"
+                )
+                for entry in InstallEntry.allCases where entry != .myAppsImport {
+                    XCTAssertEqual(
+                        InstallTargetPolicy.decide(
+                            entry: entry,
+                            promptEnabled: promptEnabled,
+                            activeSideloadedCount: count
+                        ),
+                        InstallTargetPolicy.decide(
+                            promptEnabled: promptEnabled,
+                            activeSideloadedCount: count
+                        ),
+                        "\(entry) prompt=\(promptEnabled) count=\(String(describing: count))"
+                    )
+                }
+            }
+        }
+        // 分类完备性：新增入口必须显式归类，不能漏进直达侧载。
+        XCTAssertEqual(
+            Set(InstallEntry.allCases),
+            [.myAppsImport, .installFile, .installLink, .sourceInstall, .deepLink]
+        )
+    }
+
+    /// 解析器按入口分类：我的应用导入在开关开/关、计数
+    /// 未知（无数据库）/已满时都直达侧载；其他入口仍走
+    /// 原判定（开关开 + 0 侧载弹选择，关开关直达容器）。
+    func testInstallTargetResolverEntryClassification() async throws {
+        let configuration = makeConfiguration()
+        let database = try DatabaseStack(inMemory: true)
+        let resolver = InstallTargetResolver(
+            configuration: configuration, database: database
+        )
+        let noDatabaseResolver = InstallTargetResolver(
+            configuration: configuration, database: nil
+        )
+        // 默认开关开 + 0 侧载：我的应用直达侧载，其他入口弹选择。
+        XCTAssertTrue(configuration.promptInstallTarget)
+        var decision = await resolver.decision(for: .myAppsImport)
+        XCTAssertEqual(decision, .direct(.sideloaded))
+        decision = await noDatabaseResolver.decision(for: .myAppsImport)
+        XCTAssertEqual(decision, .direct(.sideloaded))
+        for entry in InstallEntry.allCases where entry != .myAppsImport {
+            decision = await resolver.decision(for: entry)
+            XCTAssertEqual(decision, .needsChoice, "\(entry)")
+        }
+        // 侧载已满（≥3）：我的应用仍直达侧载，其他入口直达容器。
+        try await seedSideloaded(database, count: 3)
+        decision = await resolver.decision(for: .myAppsImport)
+        XCTAssertEqual(decision, .direct(.sideloaded))
+        for entry in InstallEntry.allCases where entry != .myAppsImport {
+            decision = await resolver.decision(for: entry)
+            XCTAssertEqual(decision, .direct(.guest), "\(entry)")
+        }
+        // 开关关：我的应用仍直达侧载，其他入口直达容器。
+        configuration.promptInstallTarget = false
+        decision = await resolver.decision(for: .myAppsImport)
+        XCTAssertEqual(decision, .direct(.sideloaded))
+        for entry in InstallEntry.allCases where entry != .myAppsImport {
+            decision = await resolver.decision(for: entry)
+            XCTAssertEqual(decision, .direct(.guest), "\(entry)")
+        }
+    }
+
     func testHomePreferencesPersist() {
         let configuration = makeConfiguration()
         XCTAssertEqual(configuration.homeAppLayout, "list")

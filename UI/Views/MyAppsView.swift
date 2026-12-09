@@ -18,9 +18,11 @@ import UniformTypeIdentifiers
 // - 全部刷新 / 单刷：经刷新中心 ViewModel（出步进卡、管线阶段
 //   推进、完成清卡并更新历史头），失败时弹窗显示真实错误说明；
 //   刷新后重读列表（证书到期日可能变化）。
-// - 导入：文件选择器选 .ipa，先经 D-11 判定（询问关或活动
-//   侧载 ≥3 直达容器，开且 <3 弹目标选择），再经安装管线
-//   安装；进行中出下载步进卡，失败弹窗显示真实错误说明。
+// - 导入：文件选择器选 .ipa，该入口必定是侧载（srv
+//   2026-12-10），不弹容器/侧载二选一、不受询问开关与活动
+//   侧载计数影响，直接经安装管线侧载安装；进行中出下载
+//   步进卡，失败弹窗显示真实错误说明。D-11 二选一仅适用于
+//   源内（含本页更新区）/ 文件 / 链接 / 深链等其他入口。
 // - 长按行菜单：刷新 / 停用·启用 / 删除记录（无设备卸载
 //   命令，只删记录，确认文案如实说明）。
 // - 更新区（Wave 4b）：源管理更新检测真数据（已装版本 vs 源
@@ -50,8 +52,6 @@ final class MyAppsViewModel: ObservableObject {
     @Published var showImportError: Bool = false
     /// 是否展示文件选择器（导入 .ipa）。
     @Published var showImporter: Bool = false
-    /// 待用户选择安装目标的来源（D-11）；nil 表示无选择 sheet。
-    @Published var pendingChoice: PendingTargetChoice? = nil
     /// 待确认删除记录的应用；nil 表示无确认框。
     @Published var pendingDeleteRecord: InstalledAppListItem? = nil
     /// 菜单动作（停用 / 删除记录）失败说明；nil 表示未失败。
@@ -140,7 +140,8 @@ final class MyAppsViewModel: ObservableObject {
         refreshingBundleIDs.remove(bundleID)
     }
 
-    /// 导入入口汇合点：D-11 判定后直达安装或弹目标选择。
+    /// 导入入口汇合点：我的应用入口必定侧载，经入口分类
+    /// 判定恒直达侧载（不弹二选一，见 `InstallEntry`）。
     @MainActor
     func requestImport(
         fileURL: URL,
@@ -149,19 +150,19 @@ final class MyAppsViewModel: ObservableObject {
         database: DatabaseStack?,
         resolver: InstallTargetResolver
     ) async {
-        switch await resolver.decision() {
-        case .direct(let target):
-            await importIPA(
-                fileURL: fileURL, target: target,
-                installationService: installationService,
-                refreshCenter: refreshCenter, database: database
-            )
-        case .needsChoice:
-            pendingChoice = PendingTargetChoice(sourceURL: fileURL)
+        guard case .direct(let target) = await resolver.decision(for: .myAppsImport) else {
+            // 入口分类保证直达；needsChoice 不应发生，不静默改目标。
+            return
         }
+        await importIPA(
+            fileURL: fileURL, target: target,
+            installationService: installationService,
+            refreshCenter: refreshCenter, database: database
+        )
     }
 
-    /// 导入一个 .ipa 文件并按选定目标安装，完成后重读列表。
+    /// 导入一个 .ipa 文件并按入口分类判定目标（侧载）安装，
+    /// 完成后重读列表。
     /// 进行中出下载步进卡（管线阶段推进），结束清卡；用户
     /// 经下载圆圈取消时静默回到空闲，不弹窗报失败。
     @MainActor
@@ -186,8 +187,7 @@ final class MyAppsViewModel: ObservableObject {
                 InstallationRequest(sourceURL: fileURL, target: target)
             )
             refreshCenter.finishDownloadCard(success: true)
-            // P8-015：广播安装完成，首页列表同步重载
-            //（客人目标时本页列表不变、首页出现新应用）。
+            // P8-015：广播安装完成，首页列表同步重载。
             InstalledAppsReload.notifyChanged()
             await loadApps(database: database)
         } catch is CancellationError {
@@ -248,8 +248,8 @@ struct MyAppsView: View {
 
     /// 创建我的应用视图。刷新经刷新中心 ViewModel
     ///（environmentObject）；安装服务可选注入，未注入时对应按钮
-    /// 禁用并配门控说明，不做假刷新。`configuration` 供
-    /// D-11 判定（询问开关）。
+    /// 禁用并配门控说明，不做假刷新。`configuration` 供入口
+    /// 分类判定解析器（本页导入恒直达侧载，不读询问开关）。
     init(
         database: DatabaseStack? = nil,
         installationService: (any InstallationService)? = nil,
@@ -396,25 +396,6 @@ struct MyAppsView: View {
             isPresented: $viewModel.showRefreshError,
             message: viewModel.refreshError
         )
-        .sheet(item: $viewModel.pendingChoice) { choice in
-            InstallTargetChoiceView(
-                sourceDescription: choice.sourceDescription,
-                onChoose: { target in
-                    viewModel.pendingChoice = nil
-                    Task {
-                        await viewModel.importIPA(
-                            fileURL: choice.sourceURL, target: target,
-                            installationService: installationService,
-                            refreshCenter: refreshCenter,
-                            database: database
-                        )
-                    }
-                },
-                onCancel: { viewModel.pendingChoice = nil }
-            )
-            .presentationDetents([.medium])
-            .presentationDragIndicator(.visible)
-        }
         .confirmationDialog(
             LS("myapps.delete.record.confirm.title"),
             isPresented: Binding(

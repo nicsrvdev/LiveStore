@@ -1,12 +1,20 @@
 // InstallTargetDecision.swift — LiveStore Phase 7 Wave 3（D-11）
 //
-// 安装目标判定助手 + 待安装请求队列。文件导入 / 链接导入 / 深链
-// 导入（本波）与源内安装（Wave 4）共用同一套判断：
+// 安装目标判定助手 + 待安装请求队列。先按入口分类
+// （`InstallEntry`），再判定：
 //
-// - 设置「安装时询问目标」关 → 直达容器（.guest），不弹选择；
-// - 开且活动侧载应用 < 3 → 弹选择（侧载 / 装进容器）；
-// - 开且活动侧载应用 ≥ 3 → 直达容器（免费账号侧载名额已满，
-//   不再让用户选一个注定失败的侧载）。
+// - 我的应用（ID 签页面）导入（srv 2026-12-10）：该入口导入
+//   必定是侧载，恒直达侧载（.sideloaded），不弹选择、不受
+//   询问开关与活动侧载计数影响；
+// - 其余入口（安装页文件导入 / 链接导入、源内安装含更新、
+//   深链导入）沿用 D-11 同一套判断：
+//   - 设置「安装时询问目标」关 → 直达容器（.guest），不弹选择；
+//   - 开且活动侧载应用 < 3 → 弹选择（侧载 / 装进容器）；
+//   - 开且活动侧载应用 ≥ 3 → 直达容器（免费账号侧载名额已满，
+//     不再让用户选一个注定失败的侧载）。
+//
+// 快捷指令「安装 IPA」不在此分类内：它自始即显式侧载意图
+// （后台运行、无 UI 可弹选择），行为不变。
 //
 // 判定本身是纯函数（`InstallTargetPolicy.decide`），可单测钉死
 // 矩阵；`InstallTargetResolver` 负责读 Configuration 开关与
@@ -30,6 +38,22 @@ public enum InstallTargetDecision: Sendable, Equatable {
     case needsChoice
 }
 
+/// IPA 安装入口分类。D-11 二选一仅适用于除
+/// `myAppsImport` 外的入口（srv 2026-12-10）。
+public enum InstallEntry: Sendable, Equatable, CaseIterable {
+    /// 我的应用（ID 签页面）文件导入：必定侧载，直达侧载。
+    case myAppsImport
+    /// 安装页「导入安装文件」。
+    case installFile
+    /// 安装页「从网络链接安装」。
+    case installLink
+    /// 源内安装（含我的应用更新区的源更新——入口是源，
+    /// 不是我的应用导入，仍走 D-11）。
+    case sourceInstall
+    /// 深链安装（install?url= / .ipa 文件打开）。
+    case deepLink
+}
+
 /// D-11 判定纯函数。
 public enum InstallTargetPolicy {
 
@@ -50,13 +74,28 @@ public enum InstallTargetPolicy {
             ? .needsChoice
             : .direct(.guest)
     }
+
+    /// 按入口分类判定：我的应用导入恒直达侧载（不看询问
+    /// 开关与计数）；其余入口与无入口参数的 D-11 判定一致。
+    public static func decide(
+        entry: InstallEntry,
+        promptEnabled: Bool,
+        activeSideloadedCount: Int?
+    ) -> InstallTargetDecision {
+        guard entry != .myAppsImport else { return .direct(.sideloaded) }
+        return decide(
+            promptEnabled: promptEnabled,
+            activeSideloadedCount: activeSideloadedCount
+        )
+    }
 }
 
 /// 判定解析器：读开关 + 活动侧载计数，产出判定结果。
 ///
 /// UI 入口（文件 / 链接）与深链共用；Wave 4 源内安装接同一
 /// 解析器，不另写判断。`database` 为 nil 或计数查询失败时
-/// 计数按未知处理（见 `InstallTargetPolicy`）。
+/// 计数按未知处理（见 `InstallTargetPolicy`）。我的应用导入
+/// 经 `decision(for:)` 分类恒直达侧载，不读开关与计数。
 public struct InstallTargetResolver: Sendable {
 
     private let configuration: Configuration
@@ -80,6 +119,13 @@ public struct InstallTargetResolver: Sendable {
             promptEnabled: true,
             activeSideloadedCount: count
         )
+    }
+
+    /// 按入口分类的判定：我的应用导入恒直达侧载（不读询问
+    /// 开关、不查计数）；其余入口与 `decision()` 一致。
+    public func decision(for entry: InstallEntry) async -> InstallTargetDecision {
+        guard entry != .myAppsImport else { return .direct(.sideloaded) }
+        return await decision()
     }
 }
 
