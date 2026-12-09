@@ -357,6 +357,9 @@ public final class Configuration: @unchecked Sendable {
 
         // MARK: - 标准 suite：首页偏好（Phase 7 Wave 3 新增）
         public static let homeAppLayout = "homeAppLayout"
+        /// 首页客人应用图标尺寸档位（"small" / "medium" /
+        /// "large"）；默认中档（原有尺寸）。
+        public static let homeIconSize = "homeIconSize"
         public static let homeSortAscending = "homeSortAscending"
         public static let homeHiddenAppsHintDismissed = "homeHiddenAppsHintDismissed"
         /// 首页证书到期横幅开关（Phase 8 P8-007 新增）；默认开。
@@ -914,6 +917,13 @@ public final class Configuration: @unchecked Sendable {
     public var homeAppLayout: String {
         get { string(Keys.homeAppLayout, in: standard, default: "list") }
         set { standard.set(newValue, forKey: Keys.homeAppLayout) }
+    }
+
+    /// 首页客人应用图标尺寸档位（"small" / "medium" /
+    /// "large"）；默认中档，未知值由消费方回退中档。
+    public var homeIconSize: String {
+        get { string(Keys.homeIconSize, in: standard, default: "medium") }
+        set { standard.set(newValue, forKey: Keys.homeIconSize) }
     }
 
     /// 首页按名称升序排序；默认升序。

@@ -313,6 +313,59 @@ final class Phase7Wave3Tests: XCTestCase {
         )
     }
 
+    /// srv 2026-12-10：客人应用图标尺寸大 / 中 / 小三档
+    /// 经布局菜单设置后持久化；默认中档即原有尺寸
+    /// （52pt / 卡片两列 / 图标五列），大档图标更大列更少、
+    /// 小档反之，未知值回退中档。
+    func testHomeIconSizeTiersPersistAndAdaptGrid() {
+        let configuration = makeConfiguration()
+        XCTAssertEqual(configuration.homeIconSize, "medium")
+        var viewModel = HomeViewModel(configuration: configuration)
+        XCTAssertEqual(viewModel.iconSize, .medium)
+        // 中档度量与改版前一致，默认视觉不变。
+        XCTAssertEqual(AppCard.IconSize.medium.fixedIconSide, 52)
+        XCTAssertEqual(AppCard.IconSize.medium.cardColumnCount, 2)
+        XCTAssertEqual(AppCard.IconSize.medium.iconsColumnCount, 5)
+        // 大 / 小档选择落盘，重进首页仍为所选档位。
+        viewModel.setIconSize(.large)
+        XCTAssertEqual(configuration.homeIconSize, "large")
+        viewModel = HomeViewModel(configuration: configuration)
+        XCTAssertEqual(viewModel.iconSize, .large)
+        viewModel.setIconSize(.small)
+        XCTAssertEqual(configuration.homeIconSize, "small")
+        XCTAssertEqual(
+            HomeViewModel(configuration: configuration).iconSize, .small
+        )
+        // 未知值回退中档，不崩。
+        configuration.homeIconSize = "bogus"
+        XCTAssertEqual(
+            HomeViewModel(configuration: configuration).iconSize, .medium
+        )
+        // 图标边长与字号随档位单调缩放，网格列数反向适配：
+        // 大档列最少、小档列最多（卡片与图标网格同口径）。
+        let tiers: [AppCard.IconSize] = [.small, .medium, .large]
+        for (smaller, bigger) in zip(tiers, tiers.dropFirst()) {
+            XCTAssertLessThan(
+                smaller.fixedIconSide, bigger.fixedIconSide
+            )
+            XCTAssertLessThan(
+                smaller.nameFontSize, bigger.nameFontSize
+            )
+            XCTAssertGreaterThan(
+                smaller.cardColumnCount, bigger.cardColumnCount
+            )
+            XCTAssertGreaterThan(
+                smaller.iconsColumnCount, bigger.iconsColumnCount
+            )
+        }
+        // 持久化值往返一致。
+        for tier in AppCard.IconSize.allCases {
+            XCTAssertEqual(
+                AppCard.IconSize(storageValue: tier.storageValue), tier
+            )
+        }
+    }
+
     // MARK: 待安装请求队列
 
     @MainActor
