@@ -265,6 +265,15 @@ public enum BackupValue: Codable, Equatable, Sendable {
     }
 }
 
+/// Anisette 服务器延迟（打开服务器页时测一次，见
+/// `measureAnisetteLatencies`）：测量中 / 毫秒 / 超时 / 不可达。
+public enum AnisetteServerLatency: Equatable, Sendable {
+    case measuring
+    case milliseconds(Int)
+    case timeout
+    case unreachable
+}
+
 /// 设置动作标识（P8-013）：每个保存 / 确认动作一个 ID，
 /// 视图按 ID 把进行中 spinner 与完成 / 失败状态显示在
 /// 动作所在卡片旁，而不是只在页底脚注。
@@ -324,6 +333,11 @@ public final class SettingsDetailViewModel: ObservableObject {
 
     // Anisette
     @Published public private(set) var anisetteServers: [AnisetteServerItem] = []
+    /// 各服务器延迟（键为 address）；打开服务器页时测一次，
+    /// 不轮询。静默刷新后新出现的服务器无条目（显示占位），
+    /// 不在本页生命周期内补测。
+    @Published public private(set) var anisetteLatencies:
+        [String: AnisetteServerLatency] = [:]
     @Published public var customAnisetteURLText: String
     /// Remote Server Sync 最近一次 Fetch 到的服务器配置（未保存为覆盖）。
     @Published public private(set) var fetchedAnisetteHeaders: [String: String] = [:]
@@ -362,12 +376,48 @@ public final class SettingsDetailViewModel: ObservableObject {
     private let accountSessionService: AccountSessionService?
     private let certificateService: (any CertificateService)?
     private let paths: RuntimePaths
+    private let anisetteServerListDefaults: UserDefaults
+    private var isSilentlyRefreshingAnisetteServers = false
     private let logger = UnifiedLogger.shared
 
     /// Anisette 服务器列表源（与登录侧 remoteODA 同源）。
     public static let anisetteServerListURL = URL(
         string: "https://servers.sidestore.io/servers.json"
     )!
+
+    /// 服务器列表缓存键（UserDefaults，JSON 信封含拉取时间）。
+    public static let anisetteServerListCacheKey =
+        "anisetteServerListCache.v1"
+
+    private struct CachedAnisetteServerList: Codable {
+        var servers: [AnisetteServerItem]
+        var fetchedAt: Date
+    }
+
+    /// 读缓存列表（无缓存 / 损坏返回空，不抛错阻塞显示）。
+    public static func cachedAnisetteServers(
+        defaults: UserDefaults = .standard
+    ) -> [AnisetteServerItem] {
+        guard let data = defaults.data(
+            forKey: anisetteServerListCacheKey
+        ), let cached = try? JSONDecoder().decode(
+            CachedAnisetteServerList.self, from: data
+        ) else { return [] }
+        return cached.servers.filter {
+            !$0.isHidden && !$0.address.isEmpty
+        }
+    }
+
+    private func cacheAnisetteServers(_ servers: [AnisetteServerItem]) {
+        let cached = CachedAnisetteServerList(
+            servers: servers, fetchedAt: Date()
+        )
+        if let data = try? JSONEncoder().encode(cached) {
+            anisetteServerListDefaults.set(
+                data, forKey: Self.anisetteServerListCacheKey
+            )
+        }
+    }
 
     public init(
         configuration: Configuration,
@@ -376,7 +426,8 @@ public final class SettingsDetailViewModel: ObservableObject {
         database: DatabaseStack? = nil,
         accountSessionService: AccountSessionService? = nil,
         certificateService: (any CertificateService)? = nil,
-        paths: RuntimePaths = .standard
+        paths: RuntimePaths = .standard,
+        anisetteServerListDefaults: UserDefaults = .standard
     ) {
         self.configuration = configuration
         self.pairingFileStore = pairingFileStore
@@ -385,6 +436,12 @@ public final class SettingsDetailViewModel: ObservableObject {
         self.accountSessionService = accountSessionService
         self.certificateService = certificateService
         self.paths = paths
+        self.anisetteServerListDefaults = anisetteServerListDefaults
+        // 打开页面直接显示缓存列表，不等网络、不需手动加载；
+        // 无缓存时为空，由 prepareAnisetteServers 首次自动拉取。
+        self.anisetteServers = Self.cachedAnisetteServers(
+            defaults: anisetteServerListDefaults
+        )
         self.hasPairingFile = pairingFileStore.hasPairingFile
         self.isPairingFileApplied = loopbackProvider.isPairingFileLoaded
         self.customAnisetteURLText = configuration.customAnisetteURL ?? ""
@@ -508,6 +565,98 @@ public final class SettingsDetailViewModel: ObservableObject {
                 from: Self.anisetteServerListURL
             )
             anisetteServers = data.servers.filter { !$0.isHidden && !$0.address.isEmpty }
+            cacheAnisetteServers(anisetteServers)
+        }
+    }
+
+    /// 打开 Anisette 服务器页时调用（页面生命周期内一次）：
+    /// 有缓存直接显示并后台静默更新（不阻塞显示、失败保留
+    /// 缓存且不弹错误）；无缓存自动加载一次并落缓存。
+    /// 随后对当前列表测一次延迟。
+    public func prepareAnisetteServers() async {
+        if anisetteServers.isEmpty {
+            await loadAnisetteServers()
+        } else {
+            Task { await self.refreshAnisetteServersSilently() }
+        }
+        await measureAnisetteLatencies()
+    }
+
+    /// 后台静默更新列表：成功且非空才替换并落缓存；
+    /// 失败 / 空结果保留缓存，只记日志不打扰用户。
+    private func refreshAnisetteServersSilently() async {
+        guard !isSilentlyRefreshingAnisetteServers else { return }
+        isSilentlyRefreshingAnisetteServers = true
+        defer { isSilentlyRefreshingAnisetteServers = false }
+        do {
+            let data = try await AnisetteDataManager.shared
+                .fetchServerList(from: Self.anisetteServerListURL)
+            let servers = data.servers.filter {
+                !$0.isHidden && !$0.address.isEmpty
+            }
+            guard !servers.isEmpty else { return }
+            anisetteServers = servers
+            cacheAnisetteServers(servers)
+        } catch {
+            logger.warning(
+                "Anisette 服务器列表静默更新失败，保留缓存："
+                    + error.localizedDescription,
+                category: .network
+            )
+        }
+    }
+
+    /// 对当前列表每台服务器测一次延迟（并发 HEAD，5 秒超时；
+    /// 任何 HTTP 响应都算可达）。只由页面首次打开（及首次
+    /// 加载失败后手动重试成功）触发，不轮询、不重复测。
+    public func measureAnisetteLatencies() async {
+        let addresses = Array(Set(anisetteServers.map(\.address)))
+        guard !addresses.isEmpty else { return }
+        anisetteLatencies = Dictionary(
+            addresses.map { ($0, AnisetteServerLatency.measuring) },
+            uniquingKeysWith: { first, _ in first }
+        )
+        await withTaskGroup(
+            of: (String, AnisetteServerLatency).self
+        ) { group in
+            for address in addresses {
+                group.addTask {
+                    (address, await Self.pingAnisetteServer(address))
+                }
+            }
+            for await (address, latency) in group {
+                anisetteLatencies[address] = latency
+            }
+        }
+    }
+
+    private static func pingAnisetteServer(
+        _ address: String
+    ) async -> AnisetteServerLatency {
+        guard let url = URL(string: address),
+              url.scheme != nil, url.host != nil
+        else { return .unreachable }
+        var request = URLRequest(url: url)
+        request.httpMethod = "HEAD"
+        request.timeoutInterval = 5
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.timeoutIntervalForRequest = 5
+        configuration.timeoutIntervalForResource = 5
+        let session = URLSession(configuration: configuration)
+        defer { session.invalidateAndCancel() }
+        let start = ContinuousClock.now
+        do {
+            _ = try await session.data(for: request)
+            let elapsed = ContinuousClock.now - start
+            let milliseconds = Int(
+                elapsed.components.seconds * 1000
+                    + elapsed.components.attoseconds / 1_000_000_000_000_000
+            )
+            return .milliseconds(max(0, milliseconds))
+        } catch let error as URLError where error.code == .timedOut {
+            return .timeout
+        } catch {
+            return .unreachable
         }
     }
 
