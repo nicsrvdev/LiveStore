@@ -41,6 +41,10 @@ private final class FakePortal: AccountPortalOperations, @unchecked Sendable {
     /// 响应 .cancel 时抛 userCancelled（与 SideSign 行为一致）。
     var twoFactorRequest: SideSign.TwoFactorRequest?
     private(set) var registeredDeviceIDs: [String] = []
+    /// 最近一次 authenticate 收到的凭据（替身假数据，P8-008
+    /// 验证 trim 语义；绝不放真实密码）。
+    private(set) var lastAppleID: String?
+    private(set) var lastPassword: String?
     private(set) var receivedVerificationResponses: [SideSign.TwoFactorResponse] = []
 
     func authenticate(
@@ -52,6 +56,8 @@ private final class FakePortal: AccountPortalOperations, @unchecked Sendable {
         accountRepairHandler: DeveloperPortal.AccountRepairHandler,
         verificationHandler: DeveloperPortal.VerificationHandler?
     ) async throws -> SideSign.AuthSession {
+        lastAppleID = appleID
+        lastPassword = password
         if let authenticateError { throw authenticateError }
         if let twoFactorRequest, let verificationHandler {
             let response = try await verificationHandler(twoFactorRequest)
@@ -163,6 +169,22 @@ final class AccountSessionTests: XCTestCase {
     }
 
     // MARK: - 登录与会话存取
+
+    /// P8-008：密码与 Apple ID 同样去首尾空白后才进
+    /// authenticate（SideStore validate() 语义），内部字符不动。
+    @MainActor
+    func testSignInTrimsPasswordAndAppleIDLikeSideStore() async throws {
+        portal.teams = [
+            SideSign.Team(identifier: "FREE1", name: "Free", type: .free)
+        ]
+        let service = makeService()
+        try await service.signIn(
+            appleID: "  user@example.com \n",
+            password: "\u{3000}se cret \n"
+        ) { _ in .verificationCode("123456") }
+        XCTAssertEqual(portal.lastAppleID, "user@example.com")
+        XCTAssertEqual(portal.lastPassword, "se cret")
+    }
 
     @MainActor
     func testSignInPersistsSessionAndSelectsFreeTeam() async throws {
@@ -577,5 +599,219 @@ final class AccountSessionTests: XCTestCase {
         } catch {
             // 预期：明确报错。
         }
+    }
+}
+
+// MARK: - P8-008 登录凭据字符完整性
+//
+// 深查结论的回归钉：密码与 Apple ID 同样去首尾空白（SideStore
+// validate() 语义）、字段/binding 同步不回写旧值截断、组合
+// 输入期间不碰字段、显示/隐藏切换保全文本、长度提示口径。
+// 全部使用假数据，绝不出现真实密码。
+
+final class SignInCredentialIntegrityTests: XCTestCase {
+
+    // MARK: - 密码规范化（与 SideStore validate() 同语义）
+
+    func testNormalizedPasswordTrimsEdgeWhitespaceOnly() {
+        XCTAssertEqual(
+            AccountSessionService.normalizedPassword("  Ab c! \n"),
+            "Ab c!"
+        )
+        // 全角空格（中文键盘/粘贴常见）与不换行空格也在
+        // .whitespacesAndNewlines 内，一并去掉。
+        XCTAssertEqual(
+            AccountSessionService.normalizedPassword("\u{3000}Ab1\u{00A0}"),
+            "Ab1"
+        )
+        // 内部空格、大小写、符号原样，不做任何改写。
+        XCTAssertEqual(
+            AccountSessionService.normalizedPassword("a B\tC'--\""),
+            "a B\tC'--\""
+        )
+        XCTAssertEqual(AccountSessionService.normalizedPassword("   "), "")
+    }
+
+    // MARK: - 字段/binding 同步方向（不重复、不截断）
+
+    func testPlainFieldSyncNoActionWhenEqual() {
+        XCTAssertEqual(
+            PlainFieldSync.action(
+                fieldText: "abc", bindingText: "abc",
+                lastSyncedText: "abc", hasMarkedText: false
+            ),
+            .none
+        )
+    }
+
+    func testPlainFieldSyncPullsWhenFieldAhead() {
+        // 自动填充漏发 editingChanged：字段已是全串、binding
+        // 还是上次同步值 ⇒ 拉回 binding，绝不把字段回写截断。
+        XCTAssertEqual(
+            PlainFieldSync.action(
+                fieldText: "abcdef", bindingText: "abc",
+                lastSyncedText: "abc", hasMarkedText: false
+            ),
+            .pullFromField
+        )
+        // 字段侧删除同理：字段更短也是字段领先。
+        XCTAssertEqual(
+            PlainFieldSync.action(
+                fieldText: "ab", bindingText: "abc",
+                lastSyncedText: "abc", hasMarkedText: false
+            ),
+            .pullFromField
+        )
+        // 字段被自动填充整串替换（与旧值无前缀关系）也拉回。
+        XCTAssertEqual(
+            PlainFieldSync.action(
+                fieldText: "xyz", bindingText: "abc",
+                lastSyncedText: "abc", hasMarkedText: false
+            ),
+            .pullFromField
+        )
+    }
+
+    func testPlainFieldSyncPushesOnExternalChange() {
+        // 提交后外部清空密码：binding 偏离上次同步值 ⇒ 推入。
+        XCTAssertEqual(
+            PlainFieldSync.action(
+                fieldText: "abc", bindingText: "",
+                lastSyncedText: "abc", hasMarkedText: false
+            ),
+            .pushToField
+        )
+        // 外部预填（Apple ID 回填）同理。
+        XCTAssertEqual(
+            PlainFieldSync.action(
+                fieldText: "", bindingText: "user@example.com",
+                lastSyncedText: "", hasMarkedText: false
+            ),
+            .pushToField
+        )
+    }
+
+    func testPlainFieldSyncNeverTouchesMarkedText() {
+        // 组合输入（拼音未上屏）期间无论哪边领先都不碰字段，
+        // 否则取消组合、吞掉未定稿字符。
+        XCTAssertEqual(
+            PlainFieldSync.action(
+                fieldText: "abcni", bindingText: "abc",
+                lastSyncedText: "abc", hasMarkedText: true
+            ),
+            .none
+        )
+        XCTAssertEqual(
+            PlainFieldSync.action(
+                fieldText: "abcni", bindingText: "",
+                lastSyncedText: "abc", hasMarkedText: true
+            ),
+            .none
+        )
+    }
+
+    // MARK: - 显示/隐藏切换
+
+    func testSecureEntryFollowsVisibilityToggle() {
+        XCTAssertTrue(
+            SignInFieldLogic.isSecureEntry(isPasswordVisible: false)
+        )
+        XCTAssertFalse(
+            SignInFieldLogic.isSecureEntry(isPasswordVisible: true)
+        )
+    }
+
+    func testSecureToggleRestoresClearedTextOnly() {
+        // 系统切换密文呈现清掉文本 ⇒ 恢复原文，一字符不少。
+        XCTAssertEqual(
+            SignInFieldLogic.textToRestoreAfterSecureToggle(
+                before: "Ab c!", after: ""
+            ),
+            "Ab c!"
+        )
+        // 文本未被改动 ⇒ 不回写（不动光标/选择）。
+        XCTAssertNil(
+            SignInFieldLogic.textToRestoreAfterSecureToggle(
+                before: "Ab c!", after: "Ab c!"
+            )
+        )
+    }
+
+    // MARK: - 长度提示口径
+
+    func testCharacterCountUsesGraphemeClusters() {
+        XCTAssertEqual(SignInFieldLogic.characterCount(of: ""), 0)
+        XCTAssertEqual(SignInFieldLogic.characterCount(of: "Ab c!"), 5)
+        // 组合字符 e + U+0301 按用户感知算 1 个字符。
+        XCTAssertEqual(
+            SignInFieldLogic.characterCount(of: "e\u{0301}x"), 2
+        )
+        // 首尾空白计入字段提示长度（提交长度则已 trim，
+        // 两者不一致即暴露混入空白）。
+        XCTAssertEqual(
+            SignInFieldLogic.characterCount(of: " Ab1 "), 5
+        )
+        XCTAssertEqual(
+            SignInFieldLogic.characterCount(
+                of: AccountSessionService.normalizedPassword(" Ab1 ")
+            ),
+            3
+        )
+    }
+
+    func testPasswordLengthHintTemplateAndFallback() {
+        XCTAssertEqual(
+            SignInFieldLogic.passwordLengthHint(
+                characterCount: 12,
+                template: "Password length: %lld characters"
+            ),
+            "Password length: 12 characters"
+        )
+        // 缺键时模板即 key（无占位符）⇒ 英文兜底，不显示 key。
+        XCTAssertEqual(
+            SignInFieldLogic.passwordLengthHint(
+                characterCount: 3,
+                template: "account.signin.password.length"
+            ),
+            "Password length: 3 characters"
+        )
+    }
+
+    func testErrorMessageAppendsSubmittedLengthOnly() {
+        XCTAssertEqual(
+            SignInFieldLogic.errorMessage(
+                "Wrong credentials",
+                submittedPasswordLength: 12,
+                template: "%1$@\nSubmitted password length: %2$lld characters"
+            ),
+            "Wrong credentials\nSubmitted password length: 12 characters"
+        )
+        XCTAssertEqual(
+            SignInFieldLogic.errorMessage(
+                "Wrong credentials",
+                submittedPasswordLength: 3,
+                template: "account.signin.error.passwordLength"
+            ),
+            "Wrong credentials\nSubmitted password length: 3 characters"
+        )
+    }
+
+    func testLocalizedOrFallback() {
+        XCTAssertEqual(
+            SignInFieldLogic.localizedOrFallback(
+                key: "account.signin.password.show",
+                localized: "account.signin.password.show",
+                fallback: "Show password"
+            ),
+            "Show password"
+        )
+        XCTAssertEqual(
+            SignInFieldLogic.localizedOrFallback(
+                key: "account.signin.password.show",
+                localized: "Show",
+                fallback: "Show password"
+            ),
+            "Show"
+        )
     }
 }

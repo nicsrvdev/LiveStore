@@ -138,7 +138,14 @@ public final class AccountSessionService: ObservableObject, SigningCenterStore, 
         verificationHandler: @escaping AccountVerificationHandler
     ) async throws {
         let trimmedID = appleID.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmedID.isEmpty, !password.isEmpty else {
+        // 密码同样去首尾空白（P8-008 深查）：SideStore
+        // AuthenticationViewController.validate() 对 Apple ID 与
+        // 密码都 trimmingCharacters(.whitespacesAndNewlines) 后才
+        // 提交；此前本服务只 trim Apple ID、密码原样进 SRP，粘贴 /
+        // 自动填充 / 中文键盘带入的首尾空格（含全角空格）会让
+        // 正确密码也被 Apple 判错。内部字符一律不动。
+        let trimmedPassword = Self.normalizedPassword(password)
+        guard !trimmedID.isEmpty, !trimmedPassword.isEmpty else {
             throw AppError.validation(reason: LocalizedText.string("account.error.emptyCredentials"))
         }
         guard !isSigningIn else {
@@ -168,7 +175,7 @@ public final class AccountSessionService: ObservableObject, SigningCenterStore, 
 
             let authSession = try await portal.authenticate(
                 appleID: trimmedID,
-                password: password,
+                password: trimmedPassword,
                 anisetteData: anisetteData,
                 xcodeVersion: clientConfiguration.resolvedXcodeVersion,
                 machinePassword: nil,
@@ -210,6 +217,14 @@ public final class AccountSessionService: ObservableObject, SigningCenterStore, 
         } catch {
             throw mapError(error)
         }
+    }
+
+    /// 提交前密码规范化（P8-008）：只去首尾空白/换行，与
+    /// SideStore validate() 同语义；大小写、内部空格、Unicode
+    /// 组合形式一律原样。UI 用同一函数算「本次提交密码长度」，
+    /// 保证提示长度与真正进 SRP 的一致。只算长度、绝不记录内容。
+    nonisolated static func normalizedPassword(_ password: String) -> String {
+        password.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     public func refreshAccountStatus() async throws {
