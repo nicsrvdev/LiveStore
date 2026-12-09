@@ -284,19 +284,19 @@ private struct PlainPasswordField: UIViewRepresentable {
     let isEnabled: Bool
 
     final class Coordinator: NSObject, UITextFieldDelegate {
-        @Binding var text: String
+        var textBinding: Binding<String>
 
         init(text: Binding<String>) {
-            _text = text
+            textBinding = text
         }
 
         @objc func editingChanged(_ field: UITextField) {
-            text = field.text ?? ""
+            textBinding.wrappedValue = field.text ?? ""
         }
 
         func textFieldDidEndEditing(_ field: UITextField) {
             // 自动填充等路径可能不发 editingChanged，失焦时再同步一次。
-            text = field.text ?? ""
+            textBinding.wrappedValue = field.text ?? ""
         }
 
         func textFieldShouldReturn(_ field: UITextField) -> Bool {
@@ -333,7 +333,7 @@ private struct PlainPasswordField: UIViewRepresentable {
     }
 
     func updateUIView(_ field: UITextField, context: Context) {
-        context.coordinator.$text = $text
+        context.coordinator.textBinding = $text
         if field.text != text {
             field.text = text
         }
