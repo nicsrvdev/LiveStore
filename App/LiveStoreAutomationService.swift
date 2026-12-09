@@ -399,7 +399,7 @@ public final class LiveStoreAutomationService: AutomationService, @unchecked Sen
         guard let database else { return false }
         for match in matches {
             if let record = try? await database.installedAppRecord(bundleID: match.id),
-               record?.isHidden == true {
+               record.isHidden {
                 return true
             }
         }
