@@ -1597,8 +1597,10 @@ check("客人专用签名器与校验详情（P8-022）",
 # P8-022 裸签防回潮：客人签名必须保持 ZSign 已验证语义——
 # identifier=宿主 bundle ID 原值、无 entitlements/DER 槽、不写
 # 描述文件进客人包、不封存资源目录、execSegFlags=0、特殊槽
-# 只有 requirements。带 app entitlements 的 MH_DYLIB 客人是
-# 1.0 (14) AMFI EPERM 现场形态，任何一项回潮都拦下。
+# 只有 requirements 与 __info_plist section 哈希（槽 1，ZSign
+# 原地签名封存 section 字节，深查对齐项）。带 app
+# entitlements 的 MH_DYLIB 客人是 1.0 (14) AMFI EPERM 现场
+# 形态，任何一项回潮都拦下。
 _guest_signer_text = _guest_signer.read_text(encoding="utf-8") \
     if _guest_signer.exists() else ""
 _adapter_text = (ROOT / "Signing/SideSignAdapterImpl.swift").read_text(
@@ -1610,7 +1612,7 @@ _settings_subpages_text = (ROOT / "UI/Views/SettingsSubpages.swift").read_text(
 check("客人裸签形态防回潮（P8-022）",
       all(token not in _guest_signer_text for token in (
           "MAIN_BINARY", "CSSLOT_ENTITLEMENTS", "CSSLOT_DER_ENTITLEMENTS",
-          "CSSLOT_INFOSLOT", "CSSLOT_RESOURCEDIR", "CodeResourcesBuilder",
+          "CSSLOT_RESOURCEDIR", "CodeResourcesBuilder",
           "GuestEntitlementsBuilder"))
       and "execSegFlags: 0" in _guest_signer_text
       and "execSegBase: 0" in _guest_signer_text
@@ -1618,7 +1620,20 @@ check("客人裸签形态防回潮（P8-022）",
       and "Bundle.main.bundleIdentifier" in _adapter_text
       and "resolvingSymlinksInPath" in _guest_signer_text
       and "removeStaleSigningArtifacts" in _guest_signer_text
-      and "_CodeSignature" in _guest_signer_text)
+      and "_CodeSignature" in _guest_signer_text
+      # 深查对齐：__info_plist 槽 1、原签名分配/LINKEDIT 保留、
+      # CN/OU 取证书 DER、requirements 反编译进诊断。
+      and "__info_plist" in _guest_signer_text
+      and "CSSLOT_INFOSLOT" in _guest_signer_text
+      and "signatureSizeFloor" in _guest_signer_text
+      and "subjectOrganizationalUnit" in _guest_signer_text
+      and "requirementsText" in _guest_signer_text
+      and "requirementsText" in _adapter_text
+      and "certificateCommonName" in _adapter_text
+      and "settings.jitless.guest.structure.requirements"
+      in _settings_subpages_text
+      and "settings.jitless.guest.structure.cms.chain"
+      in _settings_subpages_text)
 check("活动证书团队取证书本体 OU（P8-022）",
       "certificate.organizationalUnit" in _cert_service_text
       and "teamIdentifier: configuration.lcCertificateTeamId"
@@ -1653,7 +1668,15 @@ _bgtask = (ROOT / "Automation/BackgroundTaskServiceImpl.swift").read_text(encodi
 check("日志分级过滤与去重（P8-023）",
       "minimumLevelDefaultsKey" in _logging
       and "duplicates suppressed" in _logging
-      and "logMinimumLevel" in (ROOT / "Core/Configuration.swift").read_text(encoding="utf-8"))
+      and "logMinimumLevel" in (ROOT / "Core/Configuration.swift").read_text(encoding="utf-8")
+      # P8-022：os_log debug/info 不持久化，出口抬到 notice
+      # 落盘；客人签名结构自检必须 warning（默认级别可见），
+      # 不得回潮 info/debug。
+      and "persistedLevel" in _logging
+      and "客人签名结构自检" in _adapter_text
+      and "logger.warning(\n            \"客人签名结构自检" in _adapter_text
+      and "logger.info(\n            \"客人签名结构自检" not in _adapter_text
+      and "logger.debug(\n                \"客人签名结构自检" not in _adapter_text)
 check("automation 调度失败降噪（P8-023）",
       "shouldScheduleExpiryWarnings" in _notif
       and "isBenignSchedulingError" in _bgtask

@@ -14,6 +14,12 @@ import os
 ///   错误日志页。级别来源可注入（见 `LogConfiguration`），
 ///   设置 UI 只需写 `UnifiedLogger.minimumLevelDefaultsKey`
 ///   对应的 UserDefaults 键（值为 `LogLevel.rawValue`）。
+/// - 落盘下限：os_log 的 debug / info 只进内存、不持久化，
+///   `OSLogStore` 读不到——最低级别选到调试也看不到 info
+///   条目（P8-022 客人签名结构自检 info 条目真机缺失即此因，
+///   记录侧过滤与现读均无误）。故出口把 debug / info 以
+///   notice 型落盘，真实级别保留在消息 `[级别]` 前缀里，
+///   日志页解析优先取前缀，筛选语义不变。
 /// - 去重限频：`.warning` 及以上同分类 / 同级别 / 同文案在
 ///   去重窗口（默认 60 s）内只记第一条，其余计数合并，窗口
 ///   过后再次出现时在文案后附合并条数。info 以下不去重。
@@ -60,12 +66,8 @@ public struct UnifiedLogger: Sendable {
             self.sink = { entry in
                 guard let logger = loggers[entry.category] else { return }
                 let formatted = entry.message
-                switch entry.level {
-                case .debug:
-                    logger.debug("\(formatted, privacy: .public)")
-                case .info:
-                    logger.info("\(formatted, privacy: .public)")
-                case .notice:
+                switch Self.persistedLevel(for: entry.level) {
+                case .debug, .info, .notice:
                     logger.notice("\(formatted, privacy: .public)")
                 case .warning:
                     logger.warning("\(formatted, privacy: .public)")
@@ -76,6 +78,13 @@ public struct UnifiedLogger: Sendable {
                 }
             }
         }
+    }
+
+    /// 条目实际写入 os_log 的类型级别：debug / info 抬到
+    /// notice 落盘（见文件头「落盘下限」），其余原样。真实
+    /// 级别在消息前缀中，读取侧以此为准。
+    static func persistedLevel(for level: LogLevel) -> LogLevel {
+        level < .notice ? .notice : level
     }
 
     public func log(_ message: String, category: LogCategory, level: LogLevel = .info) {

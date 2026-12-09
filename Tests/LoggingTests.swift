@@ -111,6 +111,53 @@ final class LoggingTests: XCTestCase {
         XCTAssertLessThan(LogLevel.error, .fault)
     }
 
+    /// os_log 的 debug / info 不持久化、OSLogStore 读不到：
+    /// 出口必须把两者抬到 notice 落盘（真实级别在消息
+    /// 前缀），否则最低级别选到调试也看不到 info 条目
+    /// （P8-022 客人签名结构自检真机缺失）。
+    func testPersistedLevelFloorsDebugAndInfoToNotice() {
+        XCTAssertEqual(UnifiedLogger.persistedLevel(for: .debug), .notice)
+        XCTAssertEqual(UnifiedLogger.persistedLevel(for: .info), .notice)
+        XCTAssertEqual(UnifiedLogger.persistedLevel(for: .notice), .notice)
+        XCTAssertEqual(UnifiedLogger.persistedLevel(for: .warning), .warning)
+        XCTAssertEqual(UnifiedLogger.persistedLevel(for: .error), .error)
+        XCTAssertEqual(UnifiedLogger.persistedLevel(for: .fault), .fault)
+    }
+
+    /// 客人签名结构自检是关键诊断：默认最低级别（info）
+    /// 下必须以 warning 记录（此前 info/debug，错误日志页
+    /// 看不到）。注入签名步成功但主可执行无可解析签名时
+    /// 同样要留下 warning，而不是静默。
+    func testGuestSignatureStructureDiagnosticLoggedAsWarning() async throws {
+        let recorder = EntryRecorder()
+        let logger = makeLogger(
+            configuration: .fixed(.info), recorder: recorder
+        )
+        let store = InMemoryCertificateStore()
+        try await store.saveCertificate(
+            p12Data: Data("imported-cert".utf8),
+password: <redacted>
+            identifier: "cert-1"
+        )
+        let guestURL = try makeGuestApp()
+        let hostProfileURL = try makeHostProfile()
+        let adapter = SideSignAdapterImpl(
+            store: store,
+            logger: logger,
+            hostProvisioningProfileURLProvider: { hostProfileURL },
+            guestBundleSignerOverride: { _, _, _, _ in }
+        )
+        try await adapter.signGuestAppBundle(
+            appURL: guestURL, certificateIdentifier: "cert-1"
+        )
+        let diagnostics = recorder.entries.filter {
+            $0.message.contains("客人签名结构自检")
+        }
+        XCTAssertEqual(diagnostics.count, 1)
+        XCTAssertEqual(diagnostics.first?.level, .warning)
+        XCTAssertEqual(diagnostics.first?.category, .signing)
+    }
+
     // MARK: - 去重限频
 
     func testRepeatedWarningsDedupedWithinWindowAndMergedAfter() {
