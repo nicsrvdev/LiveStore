@@ -1472,7 +1472,10 @@ _prov = (ROOT / "Network/MinimuxerLoopbackProvider.swift").read_text(encoding="u
 check("配对导入立即应用 + 已应用状态（P8-011）",
       "try await connect()" in _prov
       and "isPairingFileApplied" in (ROOT / "Features/NetworkCenter/NetworkCenterStore.swift").read_text(encoding="utf-8")
-      and "loopback.pairing.applied" in (ROOT / "UI/Views/LoopbackConfigView.swift").read_text(encoding="utf-8"))
+      and "loopback.pairing.applied" in (ROOT / "UI/Views/LoopbackConfigView.swift").read_text(encoding="utf-8")
+      # 端口模板已改 %2$@（避千分位），调用处必须传 String(port)，
+      # 传 Int 给 %@ 会 segv（Build 48245724512 三测试崩溃）。
+      and 'LocalizedText.string("loopback.error.invalidEndpoint", endpoint.host, String(endpoint.port))' in _prov)
 
 # ---------------------------------------------------------------- 总结
 print(f"\n{len(PASS)} 通过，{len(FAIL)} 失败"

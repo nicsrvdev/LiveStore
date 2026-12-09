@@ -615,7 +615,7 @@ public final class MinimuxerLoopbackProvider: LoopbackProvider, LoopbackEnvironm
     public func updateEndpoint(_ endpoint: LoopbackEndpoint) async throws {
         guard Self.isValidEndpoint(endpoint) else {
             throw AppError.validation(
-                reason: LocalizedText.string("loopback.error.invalidEndpoint", endpoint.host, endpoint.port))
+                reason: LocalizedText.string("loopback.error.invalidEndpoint", endpoint.host, String(endpoint.port)))
         }
         lock.withLock { _endpoint = endpoint }
         configuration.remoteServerIp = endpoint.host
