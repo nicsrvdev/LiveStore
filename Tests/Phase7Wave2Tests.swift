@@ -334,20 +334,56 @@ final class Phase7Wave2Tests: XCTestCase {
     }
 
     func testCertBannerState() {
-        let now = Date()
+        // 固定基准时刻（年中正午，避开夏令时切换日），保证整天数
+        // 截断结果与运行日期/时区无关。
+        var components = DateComponents()
+        components.year = 2026
+        components.month = 6
+        components.day = 15
+        components.hour = 12
+        let now = Calendar.current.date(from: components) ?? Date()
+        let day: TimeInterval = 24 * 3600
+
+        // 无数据：隐藏。
         XCTAssertEqual(CertBannerState.make(expiryDate: nil, now: now), .hidden)
+        // 刚过期 / 到期时刻正好等于现在：已过期（红色）。
         XCTAssertEqual(
             CertBannerState.make(expiryDate: now.addingTimeInterval(-60), now: now),
             .expired
         )
-        // 今天内到期：至少显示 1 天，不误报已过期。
+        XCTAssertEqual(CertBannerState.make(expiryDate: now, now: now), .expired)
+        // 今天内到期（24 小时内）：至少显示 1 天，不误报已过期。
         XCTAssertEqual(
             CertBannerState.make(expiryDate: now.addingTimeInterval(3600), now: now),
             .warning(daysRemaining: 1)
         )
         XCTAssertEqual(
-            CertBannerState.make(expiryDate: now.addingTimeInterval(3 * 24 * 3600 + 60), now: now),
+            CertBannerState.make(expiryDate: now.addingTimeInterval(2 * day), now: now),
+            .warning(daysRemaining: 2)
+        )
+        // 正好 3 天 / 3 天多 1 分钟（整天数截断为 3）：警告，阈值含边界。
+        XCTAssertEqual(
+            CertBannerState.make(expiryDate: now.addingTimeInterval(3 * day), now: now),
             .warning(daysRemaining: 3)
+        )
+        XCTAssertEqual(
+            CertBannerState.make(expiryDate: now.addingTimeInterval(3 * day + 60), now: now),
+            .warning(daysRemaining: 3)
+        )
+        // 不到 4 天（3 天 23 小时 59 分，整天数仍为 3）：警告。
+        XCTAssertEqual(
+            CertBannerState.make(expiryDate: now.addingTimeInterval(4 * day - 60), now: now),
+            .warning(daysRemaining: 3)
+        )
+        // 正好 4 天起：超过阈值，隐藏。
+        XCTAssertEqual(
+            CertBannerState.make(expiryDate: now.addingTimeInterval(4 * day), now: now),
+            .hidden
+        )
+        // P8-004 回归：剩余 349 天不得再警告「请及时续签」。
+        XCTAssertEqual(
+            CertBannerState.make(expiryDate: now.addingTimeInterval(349 * day), now: now),
+            .hidden
         )
     }
 
