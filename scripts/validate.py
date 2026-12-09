@@ -1407,6 +1407,14 @@ _pkg = (ROOT / "scripts/ci/package_ipa.sh").read_text(encoding="utf-8")
 check("package_ipa 给所有 appex 打版本/构建号",
       "PlugIns" in _pkg and "*.appex" in _pkg and "stamp_version" in _pkg)
 
+# P8-001 根因防重犯：IPA 必须 ad-hoc 签名并把 entitlements 嵌进
+# Mach-O，SideStore 重签时从代码签名读 entitlements 决定注册哪些
+# capability/App Group；无签名 IPA 读出空 entitlements，profile 不带
+# App Group，真机 entitled=[none]、共享容器不可用。
+check("package_ipa ad-hoc 签名嵌入 entitlements",
+      "codesign --force --sign - --entitlements" in _pkg
+      and "group.com.nicsrvdev.livestore" in _pkg)
+
 # App Group 解析防重犯（P8-001）：Configuration 与 Widget 副本都必须
 # 先读 entitlements application-groups（SecTask）+ 容器可写探活，
 # 不得退回「裸值 containerURL 非 nil 就用」的旧探活；数据库错误

@@ -1,11 +1,17 @@
 #!/usr/bin/env bash
-# Package the unsigned device archive as a self-signing IPA.
+# Package the device archive as a self-signing IPA.
 #
-# This follows the project's existing distribution model: xcodebuild archive
-# with signing disabled, then Payload/LiveStore.app zipped as the IPA.  The
-# user's signing flow (SideStore/AltStore-style re-signing) applies the real
-# certificate and provisioning profile at install time; no signing identity,
-# certificate, or password is present in CI.
+# xcodebuild archives with signing disabled, then this script ad-hoc signs
+# the bundle inside-out with the project's entitlements embedded.  The
+# ad-hoc signature carries no identity; it exists so the entitlements are
+# readable from the Mach-O at install time.  SideStore/AltStore-style
+# re-signing reads the app's entitlements from the code signature to decide
+# which capabilities and App Groups to register on the portal -- an IPA
+# with no signature at all reads as "no entitlements", the provisioning
+# profile comes back without an App Group, and the shared container is
+# unavailable at runtime (Phase 8 P8-001).  The user's signing flow applies
+# the real certificate and provisioning profile at install time; no signing
+# identity, certificate, or password is present in CI.
 set -euo pipefail
 
 ARCHIVE_PATH="${1:-build/LiveStore.xcarchive}"
@@ -55,6 +61,64 @@ for appex in "$STAGE_DIR/Payload/LiveStore.app/PlugIns"/*.appex; do
   stamp_version "$appex/Info.plist"
 done
 
+# Ad-hoc sign inside-out with entitlements embedded (see header).  The
+# .entitlements files contain Xcode build variables; expand them the same
+# way Xcode would for the placeholder team in xcconfigs/Global.xcconfig.
+REPO_ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+APP_BUNDLE="$STAGE_DIR/Payload/LiveStore.app"
+
+expand_entitlements() {
+  local source="$1" bundle_id="$2" dest="$3"
+  sed \
+    -e 's/$(APP_GROUP_LIVESTORE)/group.com.nicsrvdev.livestore/g' \
+    -e 's/$(AppIdentifierPrefix)/AAAAA11111./g' \
+    -e 's/$(DEVELOPMENT_TEAM)/AAAAA11111/g' \
+    -e "s/\$(PRODUCT_BUNDLE_IDENTIFIER)/$bundle_id/g" \
+    "$source" > "$dest"
+  if grep -q '\$(' "$dest"; then
+    echo "error: unexpanded build variable in entitlements from $source" >&2
+    grep '\$(' "$dest" >&2
+    exit 1
+  fi
+}
+
+adhoc_sign() {
+  local bundle="$1" entitlements_source="$2" bundle_id="$3"
+  local expanded="$STAGE_DIR/$(basename "$bundle").entitlements"
+  expand_entitlements "$entitlements_source" "$bundle_id" "$expanded"
+  codesign --force --sign - --entitlements "$expanded" "$bundle"
+  # Fail loudly if the App Group did not make it into the signature --
+  # that is exactly the P8-001 failure mode this signing exists to prevent.
+  if ! codesign -d --entitlements :- "$bundle" 2>/dev/null \
+       | grep -a -q 'group.com.nicsrvdev.livestore'; then
+    echo "error: App Group entitlement not embedded in $bundle" >&2
+    exit 1
+  fi
+}
+
+for nested in "$APP_BUNDLE"/Frameworks/*.dylib "$APP_BUNDLE"/Frameworks/*.framework; do
+  [[ -e "$nested" ]] || continue
+  codesign --force --sign - "$nested"
+done
+
+for appex in "$APP_BUNDLE"/PlugIns/*.appex; do
+  [[ -d "$appex" ]] || continue
+  case "$(basename "$appex")" in
+    LiveProcess.appex)
+      adhoc_sign "$appex" "$REPO_ROOT/LiveProcess/LiveProcess.entitlements" \
+        "com.livestore.app.LiveProcess" ;;
+    LiveStoreWidget.appex)
+      adhoc_sign "$appex" "$REPO_ROOT/Widget/LiveStoreWidget.entitlements" \
+        "com.livestore.app.LiveStoreWidget" ;;
+    *)
+      echo "error: no entitlements mapping for extension $appex" >&2
+      exit 1 ;;
+  esac
+done
+
+adhoc_sign "$APP_BUNDLE" "$REPO_ROOT/Resources/LiveStore.entitlements" \
+  "com.livestore.app"
+
 rm -f "$IPA_PATH"
 # ditto preserves symlinks and bundle structure; --keepParent keeps the
 # Payload directory as the single top-level entry an IPA requires.
@@ -83,6 +147,6 @@ if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
     echo "| Version | ${MARKETING_VERSION} (${BUILD_NUMBER}) |"
     echo "| Size | ${IPA_SIZE} bytes |"
     echo "| SHA-256 | \`${IPA_SHA256}\` |"
-    echo "| Signing | unsigned; re-sign at install time |"
+    echo "| Signing | ad-hoc with entitlements; re-sign at install time |"
   } >> "$GITHUB_STEP_SUMMARY"
 fi
