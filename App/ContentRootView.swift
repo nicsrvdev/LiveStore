@@ -12,6 +12,7 @@ public struct ContentRootView: View {
     @EnvironmentObject private var container: DependencyContainer
     @EnvironmentObject private var router: AppRouter
     @EnvironmentObject private var pendingInstallCenter: PendingInstallCenter
+    @Environment(\.scenePhase) private var scenePhase
     /// 深链安装失败说明（弹窗）；nil 表示未失败。
     @State private var pendingInstallError: String? = nil
 
@@ -36,6 +37,16 @@ public struct ContentRootView: View {
             // 源管理 ViewModel：源页 / 源详情 / My Apps 更新分区
             // 读取（Wave 4b）。
             .environmentObject(container.sourceManagerViewModel)
+        }
+        // P8-017 健康药丸自动检测：启动立即检一次并监听网络
+        // 路径变化；回前台补检（后台错过的路径变化在此兜底）。
+        .task {
+            container.refreshCenterViewModel.startAutoHealthChecks()
+        }
+        .onChange(of: scenePhase) { _, newPhase in
+            if newPhase == .active {
+                container.refreshCenterViewModel.handleAppForeground()
+            }
         }
         // D-11 深链待安装：队首请求呈现选择 sheet，选定 / 取消
         // 后出队，下一条自动呈现。sheet 不可下滑误关——误关等同

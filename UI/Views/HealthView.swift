@@ -135,12 +135,15 @@ struct HealthView: View {
         }
     }
 
-    /// 行状态：检查中灰色；未检查 unknown；有结果按通过/失败/未知。
+    /// 行状态：尚无结果且检查中显示检查中；未检查 unknown；
+    /// 有结果按通过/失败/未知。P8-017 自动重检期间保留旧
+    /// 行状态（横幅副文案 + 顶栏转圈指示检查中），不整页
+    /// 闪回灰色；与药丸同源同语义。
     private func status(for item: HealthCheckItem) -> (AppHealthStatusText.Status, String) {
-        if viewModel.isCheckingHealth {
-            return (.checking, LS("health.status.checking"))
-        }
         guard let result = result(for: item) else {
+            if viewModel.isCheckingHealth {
+                return (.checking, LS("health.status.checking"))
+            }
             return (.unknown, LS("health.status.unknown"))
         }
         if result.isUnknown || !result.isApplicable {

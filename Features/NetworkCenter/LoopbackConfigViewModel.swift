@@ -66,6 +66,11 @@ public final class LoopbackConfigViewModel: ObservableObject {
     @Published public private(set) var actionFeedback: LoopbackActionFeedback?
 
     private let store: any NetworkCenterStore
+    /// 探针进行中又来请求（P8-017 自动重检/手动连点）：
+    /// 合并为一次补跑，不并发、不丢最后一次。
+    private var hasPendingProbe = false
+    /// 待补跑是否需要就近反馈（手动请求才报，自动静默）。
+    private var pendingProbeAnnounces = false
 
     /// - Parameter store: 网络中心 Store（快照与端点更新由此走）。
     public init(store: any NetworkCenterStore) {
@@ -140,34 +145,55 @@ public final class LoopbackConfigViewModel: ObservableObject {
         isPairingFileApplied = store.snapshot.isPairingFileApplied
     }
 
-    /// 探针一次：刷新 Store 快照，并把就绪结果写进本层展示字段。
-    public func probe() async {
-        guard !isProbing else { return }
+    /// 探针：刷新 Store 快照，并把就绪结果写进本层展示字段。
+    /// 进行中再来的请求合并为一次补跑（P8-017：网络变化时
+    /// 自动重检与手动检测共用同一探针，不各搞一套）。
+    /// - Parameter announce: 手动检测就近报完成/失败
+    ///   （P8-013）；自动重检静默刷新状态，不冒充用户动作
+    ///   弹反馈、不抢行内 spinner。
+    public func probe(announce: Bool = true) async {
+        if isProbing {
+            hasPendingProbe = true
+            pendingProbeAnnounces = pendingProbeAnnounces || announce
+            return
+        }
         isProbing = true
-        busyActionID = .probe
-        actionFeedback = nil
         defer {
             isProbing = false
             if busyActionID == .probe { busyActionID = nil }
         }
-        var probeError: String?
-        do {
-            try await store.refreshNetworkStatus()
-        } catch {
-            probeError = errorMessageText(error)
-        }
-        let snapshot = store.snapshot
-        hasPairingFile = snapshot.hasPairingFile
-        isPairingFileApplied = snapshot.isPairingFileApplied
-        isLoopbackReady = snapshot.isLoopbackReady
-        probeDetail = probeDetailText(snapshot: snapshot)
-        // 检测完成即就近报结果（就绪 / 不可达都算完成反馈），
-        // 抛错时报失败，不再点了没反应（P8-013）。
-        if let probeError {
-            report(.probe, probeError, isError: true)
-        } else {
-            report(.probe, LocalizedText.string("loopback.probe.done"))
-        }
+        var shouldAnnounce = announce
+        repeat {
+            hasPendingProbe = false
+            if shouldAnnounce {
+                busyActionID = .probe
+                actionFeedback = nil
+            }
+            var probeError: String?
+            do {
+                try await store.refreshNetworkStatus()
+            } catch {
+                probeError = errorMessageText(error)
+            }
+            let snapshot = store.snapshot
+            hasPairingFile = snapshot.hasPairingFile
+            isPairingFileApplied = snapshot.isPairingFileApplied
+            isLoopbackReady = snapshot.isLoopbackReady
+            probeDetail = probeDetailText(snapshot: snapshot)
+            if shouldAnnounce {
+                // 检测完成即就近报结果（就绪 / 不可达都算完成
+                // 反馈），抛错时报失败，不再点了没反应（P8-013）。
+                if let probeError {
+                    report(.probe, probeError, isError: true)
+                } else {
+                    report(.probe, LocalizedText.string("loopback.probe.done"))
+                }
+            } else if let probeError {
+                errorMessage = probeError
+            }
+            shouldAnnounce = pendingProbeAnnounces
+            pendingProbeAnnounces = false
+        } while hasPendingProbe
     }
 
     /// 保存可编辑的端点：解析失败或 Store 校验失败时只留错误文案，

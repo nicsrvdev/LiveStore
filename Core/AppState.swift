@@ -35,6 +35,11 @@ public final class AppState: ObservableObject {
     /// 健康 verdict，初始 `.unknown`（未评估），不得默认为绿灯。
     @Published public var healthVerdict: HealthVerdict = .unknown
 
+    /// 健康检查是否进行中（自动/手动同源，由刷新中心写入）。
+    /// 药丸据此显示检查中指示；重检期间保留旧结论不闪烁，
+    /// 首次检查（结论仍 .unknown）显示「检查中」而非「待检查」。
+    @Published public var isHealthChecking = false
+
     /// 当前签名证书的到期日；未导入证书时为 nil。
     @Published public var certificateExpiryDate: Date?
 

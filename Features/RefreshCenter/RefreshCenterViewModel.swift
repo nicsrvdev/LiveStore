@@ -6,7 +6,10 @@
 // AppState，把健康结论 / 历史 / 步进卡发布给健康页、历史页与
 // My Apps；健康检查完成后把结论写入 AppState.healthVerdict，
 // 首页健康药丸与健康页同源（首次未检查保持 .unknown 灰色，
-// 不假绿）。
+// 不假绿）。P8-017：自动检测由 HealthAutoCheckCoordinator
+// 触发（启动/回前台立即检、网络路径变化防抖重检），
+// 结论仍只经 runHealthCheck() 这一条路写入，药丸/健康页/
+// 回环页（additionalAutoRecheck 静默探针）同源同语义。
 
 import Combine
 import Foundation
@@ -91,10 +94,35 @@ public final class RefreshCenterViewModel: ObservableObject {
     private let store: RefreshCenterStoreImpl
     private let appState: AppState
     private var cancellables: Set<AnyCancellable> = []
+    /// 自动检测协调器（启动/前台/路径变化触发，见文件头）；
+    /// 首次 startAutoHealthChecks() 时才创建，构造无副作用。
+    private var autoCheckCoordinator: HealthAutoCheckCoordinator?
+    private let pathObserver: (any NetworkPathObserving)?
+    private let additionalAutoRecheck: (@MainActor () async -> Void)?
+    private let autoCheckDebounceSeconds: TimeInterval
+    /// 检查进行中又来请求（手动/自动/路径连变）：合并为
+    /// 一次补跑，不并发、不丢最后一次（ReloadGate 同语义）。
+    private var hasPendingHealthCheck = false
 
-    public init(store: RefreshCenterStoreImpl, appState: AppState) {
+    /// - Parameters:
+    ///   - pathObserver: 网络路径观察接缝；nil 用 NWPathMonitor
+    ///     生产实现。仅 startAutoHealthChecks() 后才监听，
+    ///     构造本身不触发检测（测试构造不产生副作用）。
+    ///   - additionalAutoRecheck: 自动重检时附带刷新的同源
+    ///     状态（如回环页静默探针）；手动检查不触发它。
+    ///   - autoCheckDebounceSeconds: 路径变化防抖秒数。
+    public init(
+        store: RefreshCenterStoreImpl,
+        appState: AppState,
+        pathObserver: (any NetworkPathObserving)? = nil,
+        additionalAutoRecheck: (@MainActor () async -> Void)? = nil,
+        autoCheckDebounceSeconds: TimeInterval = 1.5
+    ) {
         self.store = store
         self.appState = appState
+        self.pathObserver = pathObserver
+        self.additionalAutoRecheck = additionalAutoRecheck
+        self.autoCheckDebounceSeconds = autoCheckDebounceSeconds
         self.healthResult = store.snapshot.healthResult
         // Store 的 @Published 变更（历史 / 历史头 / 步进卡）转发为
         // 本 ViewModel 的 objectWillChange，视图直读计算属性，
@@ -105,22 +133,64 @@ public final class RefreshCenterViewModel: ObservableObject {
             .store(in: &cancellables)
     }
 
-    /// 执行一次完整健康检查；结论同步写入 AppState 供首页药丸读取。
-    /// 检查抛错时保留上次结论并发布错误，不把失败伪装成未检查。
-    public func runHealthCheck() async {
-        guard !isCheckingHealth else { return }
-        isCheckingHealth = true
-        defer { isCheckingHealth = false }
-        do {
-            try await store.runHealthCheck()
-            healthResult = store.snapshot.healthResult
-            healthErrorMessage = nil
-            if let verdict = healthResult?.verdict {
-                appState.healthVerdict = HealthVerdict(bannerVerdict: verdict)
-            }
-        } catch {
-            healthErrorMessage = error.localizedDescription
+    /// 启动自动健康检测：立即检一次 + 监听网络路径变化
+    /// 防抖重检（P8-017）。App 启动时由根视图调用，幂等。
+    public func startAutoHealthChecks() {
+        makeAutoCheckCoordinatorIfNeeded().start()
+    }
+
+    private func makeAutoCheckCoordinatorIfNeeded() -> HealthAutoCheckCoordinator {
+        if let autoCheckCoordinator { return autoCheckCoordinator }
+        let additionalAutoRecheck = self.additionalAutoRecheck
+        let coordinator = HealthAutoCheckCoordinator(
+            observer: pathObserver ?? NWPathMonitorObserver(),
+            debounceSeconds: autoCheckDebounceSeconds
+        ) { [weak self] in
+            guard let self else { return }
+            await self.runHealthCheck()
+            await additionalAutoRecheck?()
         }
+        autoCheckCoordinator = coordinator
+        return coordinator
+    }
+
+    /// 回前台重检（P8-017）：后台期间路径变化可能被挂起
+    /// 错过，回前台立即补检；与进行中的检查合并。
+    public func handleAppForeground() {
+        // 未启动过（根视图 task 未跑）时协调器 start 语义
+        // 等同启动检测，不漏检。
+        makeAutoCheckCoordinatorIfNeeded().handleForeground()
+    }
+
+    /// 执行完整健康检查；结论同步写入 AppState 供首页药丸读取。
+    /// 检查抛错时保留上次结论并发布错误，不把失败伪装成未检查。
+    /// 进行中再来的请求合并为一次补跑（路径连变只补跑一次，
+    /// 不并发起多份）；重检期间保留旧结论，药丸/健康页只
+    /// 叠加检查中指示，不闪烁、不假绿。
+    public func runHealthCheck() async {
+        if isCheckingHealth {
+            hasPendingHealthCheck = true
+            return
+        }
+        isCheckingHealth = true
+        appState.isHealthChecking = true
+        defer {
+            isCheckingHealth = false
+            appState.isHealthChecking = false
+        }
+        repeat {
+            hasPendingHealthCheck = false
+            do {
+                try await store.runHealthCheck()
+                healthResult = store.snapshot.healthResult
+                healthErrorMessage = nil
+                if let verdict = healthResult?.verdict {
+                    appState.healthVerdict = HealthVerdict(bannerVerdict: verdict)
+                }
+            } catch {
+                healthErrorMessage = error.localizedDescription
+            }
+        } while hasPendingHealthCheck
     }
 
     /// 重载刷新历史与历史头（进历史页 / My Apps 时调用）。

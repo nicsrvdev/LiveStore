@@ -12,6 +12,8 @@ import SwiftUI
 //
 // 真实接线（Phase 7 Wave 2 + Wave 3）：
 // - 健康药丸：`AppState.healthVerdict`，顶栏固定置顶；
+//   P8-017 自动检测（启动/前台/网络变化）更新结论，
+//   检查中转圈指示、保留旧结论不闪烁；
 // - 证书横幅：真实到期日，无数据隐藏；
 // - 应用列表：数据库 guest 记录 + bundle 图标 / plist 显隐
 //   合并（`GuestAppFiles`）；隐藏应用默认不显示，三击底部
@@ -500,9 +502,19 @@ struct HomeView: View {
             }
             NavigationLink(destination: HealthView()) {
                 HStack(spacing: 6) {
-                    Circle()
-                        .fill(healthDotColor)
-                        .frame(width: 8, height: 8)
+                    // P8-017：检查中以转圈替代圆点（颜色仍按
+                    // 当前结论）；有旧结论时文字保留旧结论，
+                    // 只叠加检查中指示，不闪烁、不假绿。
+                    if appState.isHealthChecking {
+                        ProgressView()
+                            .controlSize(.mini)
+                            .tint(healthDotColor)
+                            .frame(width: 8, height: 8)
+                    } else {
+                        Circle()
+                            .fill(healthDotColor)
+                            .frame(width: 8, height: 8)
+                    }
                     Text(healthPillText)
                         .font(AppFont.pill())
                         .foregroundStyle(AppColors.label)
@@ -527,12 +539,18 @@ struct HomeView: View {
     }
 
     /// 健康药丸文字：按 `AppState.healthVerdict` 的真实结论。
+    /// 首次检查中（尚无结论）显示「检查中」而非「待检查」；
+    /// 已有结论时重检保留旧文字，检查中由转圈指示（P8-017，
+    /// 复用健康页既有检查中文案，不新增 i18n 键）。
     private var healthPillText: String {
         switch appState.healthVerdict {
         case .healthy: return LS("home.health.pill")
         case .degraded: return LS("home.health.pill.degraded")
         case .unhealthy: return LS("home.health.pill.unhealthy")
-        case .unknown: return LS("home.health.pill.unknown")
+        case .unknown:
+            return appState.isHealthChecking
+                ? LS("health.status.checking")
+                : LS("home.health.pill.unknown")
         }
     }
 

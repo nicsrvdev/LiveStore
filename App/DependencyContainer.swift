@@ -402,9 +402,15 @@ public final class DependencyContainer: ObservableObject {
             database: databaseStack,
             toggler: cellularToggleManager
         )
+        // P8-017：自动健康检测（启动/前台/网络路径变化）与
+        // 回环页状态同源刷新——自动重检附带回环静默探针，
+        // 药丸/健康页/回环页不各搞一套触发。
         let refreshCenterViewModel = RefreshCenterViewModel(
             store: refreshCenterStore,
-            appState: appState
+            appState: appState,
+            additionalAutoRecheck: {
+                await loopbackConfigViewModel.probe(announce: false)
+            }
         )
         // 步进卡阶段接线（Phase 7 Wave 2）：刷新与下载管线报阶段名，
         // Store 按 StepProgressState.advance(stage:) 推进当前卡。

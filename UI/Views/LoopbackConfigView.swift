@@ -53,7 +53,14 @@ struct LoopbackConfigView: View {
                 AppListRow(
                     title: LS("loopback.status.title"),
                     style: .keyValue,
-                    trailing: .value(viewModel.probeDetail ?? LS("loopback.status.notChecked"))
+                    // P8-017：自动探针刷新此状态；首次探针中
+                    // 显示检查中，已有结果时保留旧文案不闪烁。
+                    trailing: .value(
+                        viewModel.probeDetail
+                            ?? (viewModel.isProbing
+                                ? LS("health.status.checking")
+                                : LS("loopback.status.notChecked"))
+                    )
                 )
             }
             .padding(.top, 12)
