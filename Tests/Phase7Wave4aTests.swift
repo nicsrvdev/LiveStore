@@ -59,7 +59,7 @@ final class Phase7Wave4aTests: XCTestCase {
         XCTAssertEqual(configuration.lcSelected32BitEmulator, "")
         // 假状态曾显示开、真实默认关的两项（自动续签 / Beta）。
         XCTAssertFalse(configuration.lcAutoRefreshEnabled)
-        XCTAssertEqual(configuration.lcAutoRefreshIntervalDays, 6)
+        XCTAssertEqual(configuration.lcAutoRefreshRemainingThresholdDays, 3)
         XCTAssertFalse(configuration.isBetaUpdatesEnabled)
         XCTAssertEqual(configuration.betaUdpatesTrack, "nightly")
         XCTAssertEqual(configuration.lcJITEnablerType, 0)
@@ -154,7 +154,7 @@ final class Phase7Wave4aTests: XCTestCase {
         configuration.lcJITEnablerType = 5
         configuration.betaUdpatesTrack = "stable"
         configuration.renewalNotificationMode = "failuresOnly"
-        configuration.lcAutoRefreshIntervalDays = 3
+        configuration.lcAutoRefreshRemainingThresholdDays = 2
 
         let reread = Configuration(standard: standard, appGroup: appGroup)
         XCTAssertEqual(reread.lcBreathingLightColor, "gold")
@@ -163,7 +163,7 @@ final class Phase7Wave4aTests: XCTestCase {
         XCTAssertEqual(reread.lcJITEnablerType, 5)
         XCTAssertEqual(reread.betaUdpatesTrack, "stable")
         XCTAssertEqual(reread.renewalNotificationMode, "failuresOnly")
-        XCTAssertEqual(reread.lcAutoRefreshIntervalDays, 3)
+        XCTAssertEqual(reread.lcAutoRefreshRemainingThresholdDays, 2)
     }
 
     // MARK: - 诊断解锁状态机
