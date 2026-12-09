@@ -247,6 +247,14 @@ public struct GuestAppRecord: Sendable, Equatable, Identifiable {
         bundlePath.lastPathComponent
     }
 
+    /// The container launch uses: the first `LCContainers` entry.
+    /// Nil only for a bundle with no container at all (imported
+    /// before P8-016 provisioning); launch provisions a default
+    /// container for those instead of failing.
+    public var currentContainer: GuestContainerRecord? {
+        containers.first
+    }
+
     /// Classic launch mode for `LCSharedUtils.launchToGuestAppWithClassicMode`
     /// (base `LCAppInfo.defaultClassicMode`): 0 unless the app is
     /// classic-only, then the cached `LCClassicModeCache.defaultClassicMode`
@@ -277,20 +285,22 @@ public struct GuestAppRecord: Sendable, Equatable, Identifiable {
         let dataUUID = appInfo["LCDataUUID"] as? String
         let containerDicts = appInfo["LCContainers"] as? [[String: Any]]
         var containers: [GuestContainerRecord] = []
-        if let containerDicts {
-            for dict in containerDicts {
-                guard let folderName = dict["folderName"] as? String else { continue }
-                containers.append(GuestContainerRecord.load(
-                    folderName: folderName,
-                    name: dict["name"] as? String ?? folderName,
-                    isShared: isShared,
-                    bookmarkData: dict["bookmarkData"] as? Data,
-                    paths: paths
-                ))
-            }
-        } else if let dataUUID {
+        for dict in containerDicts ?? [] {
+            guard let folderName = dict["folderName"] as? String,
+                  !folderName.isEmpty else { continue }
+            containers.append(GuestContainerRecord.load(
+                folderName: folderName,
+                name: dict["name"] as? String ?? folderName,
+                isShared: isShared,
+                bookmarkData: dict["bookmarkData"] as? Data,
+                paths: paths
+            ))
+        }
+        if containers.isEmpty, let dataUUID, !dataUUID.isEmpty {
             // Legacy upgrade (base `LCAppInfo.containers` getter): synthesize
-            // one container from the data UUID. In memory only.
+            // one container from the data UUID. In memory only. Also
+            // covers an empty/invalid `LCContainers` array, which the
+            // base getter's nil check alone would leave containerless.
             containers.append(GuestContainerRecord.load(
                 folderName: dataUUID,
                 name: dataUUID,

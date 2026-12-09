@@ -46,6 +46,84 @@ final class InstallationTests: XCTestCase {
         XCTAssertEqual(record.taskIdentifier, tasks.first?.id.uuidString)
     }
 
+    // MARK: - P8-016：Guest 导入自动指定默认容器
+
+    func testGuestInstallAssignsDefaultContainer() async throws {
+        let root = try makeTempDir()
+        let appsDir = root.appendingPathComponent("Applications", isDirectory: true)
+        let stagingRoot = root.appendingPathComponent("Staging", isDirectory: true)
+        let taskManager = PersistentTaskManager(directory: root.appendingPathComponent("Tasks", isDirectory: true))
+        let service = try makeService(appsDir: appsDir, stagingRoot: stagingRoot, taskManager: taskManager)
+
+        let ipaURL = try makeTestIPA(bundleID: "com.example.testguest")
+        _ = try await service.install(InstallationRequest(sourceURL: ipaURL, target: .guest))
+
+        // LCAppInfo.plist 已写入且指定了容器（引导层靠它定位
+        // bundle 与数据目录）。
+        let installedApp = appsDir.appendingPathComponent("com.example.testguest.app", isDirectory: true)
+        let appInfo = try readPlist(at: installedApp.appendingPathComponent("LCAppInfo.plist"))
+        let entries = try XCTUnwrap(appInfo["LCContainers"] as? [[String: Any]])
+        XCTAssertEqual(entries.count, 1)
+        let folderName = try XCTUnwrap(entries.first?["folderName"] as? String)
+        XCTAssertEqual(entries.first?["name"] as? String, "TestApp")
+        XCTAssertEqual(appInfo["LCDataUUID"] as? String, folderName)
+        XCTAssertNotNil(appInfo["installationDate"] as? Date)
+        // 容器目录在应用目录同级 Data/Application/<uuid>，带
+        // LCContainerInfo.plist（appIdentifier 提示 + 真实钥匙串组）。
+        let containerDir = root.appendingPathComponent("Data/Application/\(folderName)", isDirectory: true)
+        let containerInfo = try readPlist(at: containerDir.appendingPathComponent("LCContainerInfo.plist"))
+        XCTAssertEqual(containerInfo["appIdentifier"] as? String, "com.example.testguest")
+        XCTAssertEqual(containerInfo["name"] as? String, "TestApp")
+        let groupId = try XCTUnwrap(containerInfo["keychainGroupId"] as? Int)
+        XCTAssertTrue((0..<GuestContainerProvisioner.keychainAccessGroupCount).contains(groupId))
+        XCTAssertEqual(containerInfo["isolateAppGroup"] as? Bool, false)
+        XCTAssertEqual(containerInfo["spoofIdentifierForVendor"] as? Bool, false)
+    }
+
+    func testGuestReinstallKeepsExistingContainerAndData() async throws {
+        let root = try makeTempDir()
+        let appsDir = root.appendingPathComponent("Applications", isDirectory: true)
+        let stagingRoot = root.appendingPathComponent("Staging", isDirectory: true)
+        let taskManager = PersistentTaskManager(directory: root.appendingPathComponent("Tasks", isDirectory: true))
+        let service = try makeService(appsDir: appsDir, stagingRoot: stagingRoot, taskManager: taskManager)
+
+        let ipaURL = try makeTestIPA(bundleID: "com.example.testguest")
+        _ = try await service.install(InstallationRequest(sourceURL: ipaURL, target: .guest))
+        let installedApp = appsDir.appendingPathComponent("com.example.testguest.app", isDirectory: true)
+        let firstAppInfo = try readPlist(at: installedApp.appendingPathComponent("LCAppInfo.plist"))
+        let firstEntries = try XCTUnwrap(firstAppInfo["LCContainers"] as? [[String: Any]])
+        let folderName = try XCTUnwrap(firstEntries.first?["folderName"] as? String)
+        // 容器里放一份用户数据，并给应用一个每应用设置。
+        let containerDir = root.appendingPathComponent("Data/Application/\(folderName)", isDirectory: true)
+        try "user-data".write(
+            to: containerDir.appendingPathComponent("data.txt"),
+            atomically: true, encoding: .utf8
+        )
+        var editedAppInfo = firstAppInfo
+        editedAppInfo["isHidden"] = true
+        let editedData = try PropertyListSerialization.data(
+            fromPropertyList: editedAppInfo, format: .binary, options: 0
+        )
+        try editedData.write(to: installedApp.appendingPathComponent("LCAppInfo.plist"), options: [.atomic])
+
+        // 覆盖安装同一应用：不重复建容器、不丢数据与设置。
+        _ = try await service.install(InstallationRequest(sourceURL: ipaURL, target: .guest))
+        let secondAppInfo = try readPlist(at: installedApp.appendingPathComponent("LCAppInfo.plist"))
+        let secondEntries = try XCTUnwrap(secondAppInfo["LCContainers"] as? [[String: Any]])
+        XCTAssertEqual(secondEntries.count, 1)
+        XCTAssertEqual(secondEntries.first?["folderName"] as? String, folderName)
+        XCTAssertEqual(secondAppInfo["LCDataUUID"] as? String, folderName)
+        XCTAssertEqual(secondAppInfo["isHidden"] as? Bool, true)
+        XCTAssertEqual(
+            try String(contentsOf: containerDir.appendingPathComponent("data.txt"), encoding: .utf8),
+            "user-data"
+        )
+        let containerFolders = try FileManager.default.contentsOfDirectory(
+            atPath: root.appendingPathComponent("Data/Application").path
+        )
+        XCTAssertEqual(containerFolders, [folderName])
+    }
+
     // MARK: - 非法 Bundle ID 拒绝
 
     func testInstallRejectsHostileBundleID() async throws {

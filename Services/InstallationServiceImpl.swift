@@ -619,7 +619,10 @@ public actor InstallationServiceImpl: InstallationService {
     }
 
     /// Guest 安装（完全本地）：经 `SecureArchive` 解压到临时目录，
-    /// 校验解包出的 .app，再原子移动到应用目录。
+    /// 校验解包出的 .app，再原子移动到应用目录。落盘后指定默认
+    /// 容器（P8-016，见 `provisionGuestContainer`）：所有 guest
+    /// 入口（文件 / 源 / 链接 / 深链）最终都经 `install(_:)` →
+    /// `installSignedIPA` 到这里，没有旁路。
     private func installGuest(signedIPAURL: URL, bundleID: String) async throws -> String {
         let extractDir = try makeStagingDirectory()
         defer { removeStagingDirectoryIfOurs(extractDir) }
@@ -652,8 +655,85 @@ public actor InstallationServiceImpl: InstallationService {
         let component = try BundleIDValidator.sanitizedPathComponent(for: bundleID)
         let destination = appsDir.appendingPathComponent(component + ".app", isDirectory: true)
         try assertPath(destination, isUnder: appsDir)
+        // 覆盖安装 / 更新：先读旧版的 LCAppInfo.plist。原子替换会
+        // 删掉旧 bundle，若不带过来，旧版的容器指定与每应用设置
+        // （隐藏 / 锁定 / dontSign 等）会随更新丢失——原版替换时
+        // 经 `LCAppModel.copy(fromApp:toAppInfo:)` 带过来。
+        let previousAppInfo = NSDictionary(
+            contentsOf: destination.appendingPathComponent("LCAppInfo.plist")
+        ) as? [String: Any]
         try atomicallyReplaceApp(at: appURL, destination: destination)
+        try provisionGuestContainer(
+            at: destination,
+            appsDir: appsDir,
+            bundleID: bundleID,
+            displayName: installedMetadata.displayName,
+            previousAppInfo: previousAppInfo
+        )
         return bundleID
+    }
+
+    /// Guest 落盘后指定容器（P8-016）。
+    ///
+    /// 此前导入只移动 .app，不写 `LCAppInfo.plist`、不建容器，
+    /// 启动时 `launchGuest` 因无容器报错（引导层同样读不到
+    /// `LCAppInfo.plist`）。现在：
+    /// - 新包自带 `LCAppInfo.plist` 时以它为准；没有时把覆盖
+    ///   安装的旧版配置带过来（容器指定与设置不丢、数据不动）；
+    ///   两者都没有时从空配置开始。
+    /// - `installationDate` 更新为本次安装时间（原版导入行为）。
+    /// - 经 `GuestContainerProvisioner` 保证至少一个容器：已有
+    ///   容器原样保留（不重复建），无容器时在应用目录同级的
+    ///   `Data/Application/<uuid>` 建默认容器并写入
+    ///   `LCContainers` / `LCDataUUID`。Guest 装在 App Group
+    ///   `LiveStore/Applications`，容器根即同级
+    ///   `LiveStore/Data/Application`（与 `RuntimePaths`
+    ///   `lcGroupDataPath`、引导层 shared home 一致）。
+    /// 指定失败即安装失败（抛错、不写安装记录）：装上却启动不了
+    /// 的应用正是本问题本身，不能静默成功；bundle 已落盘，
+    /// 重新导入覆盖即可自愈。
+    private func provisionGuestContainer(
+        at destination: URL,
+        appsDir: URL,
+        bundleID: String,
+        displayName: String?,
+        previousAppInfo: [String: Any]?
+    ) throws {
+        let appInfoURL = destination.appendingPathComponent("LCAppInfo.plist")
+        var appInfo = (NSDictionary(contentsOf: appInfoURL) as? [String: Any])
+            ?? previousAppInfo
+            ?? [:]
+        // 新包自带配置但没带容器指定、旧版有：带旧版的容器指定
+        // 过来，避免更新把应用打回无容器（数据还在旧容器里）。
+        let hasContainers = (appInfo["LCContainers"] as? [[String: Any]])?
+            .contains { ($0["folderName"] as? String)?.isEmpty == false } == true
+        if !hasContainers, let previousAppInfo {
+            if let containers = previousAppInfo["LCContainers"] {
+                appInfo["LCContainers"] = containers
+            }
+            if appInfo["LCDataUUID"] == nil, let dataUUID = previousAppInfo["LCDataUUID"] {
+                appInfo["LCDataUUID"] = dataUUID
+            }
+        }
+        appInfo["installationDate"] = Date()
+        do {
+            let data = try PropertyListSerialization.data(
+                fromPropertyList: appInfo, format: .binary, options: 0
+            )
+            try data.write(to: appInfoURL, options: [.atomic])
+        } catch {
+            throw AppError.storage(reason: LocalizedText.string("container.error.writeInfoFailed", error.localizedDescription))
+        }
+        let dataRoot = appsDir.deletingLastPathComponent()
+            .appendingPathComponent("Data", isDirectory: true)
+            .appendingPathComponent("Application", isDirectory: true)
+        _ = try GuestContainerProvisioner.ensureDefaultContainer(
+            bundlePath: destination,
+            bundleID: bundleID,
+            displayName: displayName,
+            isShared: true,
+            dataRoot: dataRoot
+        )
     }
 
     /// ID 签名安装：已签名 IPA 先暂存到 tmp，再经 `NetworkProvider.execute`

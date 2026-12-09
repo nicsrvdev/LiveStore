@@ -83,7 +83,7 @@ public final class RuntimeServiceImpl: RuntimeService, @unchecked Sendable {
 
     public func launchGuest(bundleID: String) async throws {
         try BundleIDValidator.validate(bundleID)
-        guard let record = GuestAppRecord.scanAll(paths: paths).first(where: { $0.id == bundleID }) else {
+        guard var record = GuestAppRecord.scanAll(paths: paths).first(where: { $0.id == bundleID }) else {
             throw AppError.validation(reason: LocalizedText.string("runtime.error.appNotFound", bundleID))
         }
         lock.lock()
@@ -93,7 +93,46 @@ public final class RuntimeServiceImpl: RuntimeService, @unchecked Sendable {
         if current == .launching || current == .running {
             return
         }
-        guard let container = record.containers.first else {
+        // P8-016 self-healing: a guest imported before install-time
+        // provisioning has no container (no `LCAppInfo.plist` at
+        // all, which the bootstrap also cannot read). Base `runApp`
+        // creates and assigns a default container in exactly this
+        // state instead of failing; do the same, then re-read the
+        // record so signing/selection see the assigned container.
+        // Also heal a container that exists only on paper — legacy
+        // `LCDataUUID` synthesis, or a folder/info plist deleted
+        // out from under the app — by materializing it (data in
+        // the folder is preserved). Bookmark containers live
+        // outside the data root and are never shadow-created.
+        // The no-container error below remains for the true-failure
+        // case where provisioning produced nothing launchable.
+        let appInfo = NSDictionary(
+            contentsOf: record.bundlePath.appendingPathComponent("LCAppInfo.plist")
+        ) as? [String: Any]
+        let hasAssignedContainer = (appInfo?["LCContainers"] as? [[String: Any]])?
+            .contains { ($0["folderName"] as? String)?.isEmpty == false } == true
+        let needsProvisioning = !hasAssignedContainer || (record.currentContainer.map { container in
+            container.bookmarkData == nil && !FileManager.default.fileExists(
+                atPath: container.containerURL
+                    .appendingPathComponent("LCContainerInfo.plist").path
+            )
+        } ?? true)
+        if needsProvisioning {
+            _ = try GuestContainerProvisioner.ensureDefaultContainer(
+                bundlePath: record.bundlePath,
+                bundleID: bundleID,
+                displayName: record.displayName,
+                isShared: record.isShared,
+                dataRoot: record.isShared ? paths.lcGroupDataPath : paths.dataPath,
+                additionalDataRoots: [record.isShared ? paths.dataPath : paths.lcGroupDataPath]
+            )
+            if let healed = GuestAppRecord.load(
+                bundlePath: record.bundlePath, isShared: record.isShared, paths: paths
+            ) {
+                record = healed
+            }
+        }
+        guard let container = record.currentContainer else {
             throw AppError.validation(reason: LocalizedText.string("runtime.error.appNoContainer"))
         }
         setState(.launching, for: bundleID)
@@ -188,7 +227,7 @@ public final class RuntimeServiceImpl: RuntimeService, @unchecked Sendable {
                 isSigned: hasCodeSignature(record.bundlePath),
                 isHidden: record.isHidden,
                 isLocked: record.isLocked,
-                containerIdentifier: record.containers.first?.folderName,
+                containerIdentifier: record.currentContainer?.folderName,
                 defaultClassicMode: record.defaultClassicMode
             )
         }
