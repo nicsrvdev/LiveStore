@@ -103,6 +103,8 @@ func fetchInstalledApps(database: DatabaseStack, target: InstallationTarget) asy
 final class HomeViewModel: ObservableObject {
     @Published var searchText: String = ""
     @Published var layout: AppCard.Layout
+    /// 客人应用图标尺寸档位（大 / 中 / 小，布局菜单选择）。
+    @Published var iconSize: AppCard.IconSize
     @Published var sortAscending: Bool
     @Published var isHintVisible: Bool
     /// 三击底部计数经设备主人验证后显示隐藏应用；再三击
@@ -184,6 +186,9 @@ final class HomeViewModel: ObservableObject {
         case "icons": self.layout = .icons
         default: self.layout = .list
         }
+        self.iconSize = AppCard.IconSize(
+            storageValue: configuration.homeIconSize
+        )
         self.sortAscending = configuration.homeSortAscending
         self.isHintVisible = !configuration.homeHiddenAppsHintDismissed
         refreshRunningContainers()
@@ -251,6 +256,13 @@ final class HomeViewModel: ObservableObject {
         case .grid: configuration.homeAppLayout = "grid"
         case .icons: configuration.homeAppLayout = "icons"
         }
+    }
+
+    /// 设置客人应用图标尺寸档位并持久化（homeIconSize 键，
+    /// 值 "small" / "medium" / "large"，未知值读回退中档）。
+    func setIconSize(_ newSize: AppCard.IconSize) {
+        iconSize = newSize
+        configuration.homeIconSize = newSize.storageValue
     }
 
     /// 设置名称排序方向并持久化（既有 homeSortAscending 键）。
@@ -820,6 +832,10 @@ struct HomeView: View {
                             }
                         }
                         appsList
+                            .animation(
+                                .easeInOut(duration: 0.2),
+                                value: viewModel.iconSize
+                            )
                         // 底部计数：只显示总数（清单 7）；
                         // 三击显隐隐藏应用手势保留。
                         AppBottomCount(visibleCount: viewModel.totalCount)
@@ -1110,9 +1126,10 @@ struct HomeView: View {
 
     /// 布局与排序合并菜单（srv UI 清单 5）：顶栏只留一个
     /// 图标（随当前布局变化），菜单内布局三选（列表 /
-    /// 卡片网格 / 图标网格，清单 6）与排序二选（名称升序 /
-    /// 降序——核实既有排序能力仅此维度，全部保留），
-    /// 当前项带勾选，选择即持久化。
+    /// 卡片网格 / 图标网格，清单 6）、客人应用图标尺寸
+    /// 三选（大 / 中 / 小，srv 2026-12-10）与排序二选
+    /// （名称升序 / 降序——核实既有排序能力仅此维度，
+    /// 全部保留），当前项带勾选，选择即持久化。
     private var arrangeMenu: some View {
         Menu {
             Picker(selection: layoutBinding) {
@@ -1124,6 +1141,17 @@ struct HomeView: View {
                     .tag(AppCard.Layout.icons)
             } label: {
                 Text(LS("home.arrange.layout"))
+            }
+            .pickerStyle(.inline)
+            Picker(selection: iconSizeBinding) {
+                Text(LS("home.arrange.icon.size.large"))
+                    .tag(AppCard.IconSize.large)
+                Text(LS("home.arrange.icon.size.medium"))
+                    .tag(AppCard.IconSize.medium)
+                Text(LS("home.arrange.icon.size.small"))
+                    .tag(AppCard.IconSize.small)
+            } label: {
+                Text(LS("home.arrange.icon.size"))
             }
             .pickerStyle(.inline)
             Picker(selection: sortBinding) {
@@ -1155,6 +1183,13 @@ struct HomeView: View {
         Binding(
             get: { viewModel.layout },
             set: { viewModel.setLayout($0) }
+        )
+    }
+
+    private var iconSizeBinding: Binding<AppCard.IconSize> {
+        Binding(
+            get: { viewModel.iconSize },
+            set: { viewModel.setIconSize($0) }
         )
     }
 
@@ -1194,24 +1229,37 @@ struct HomeView: View {
                 appCard(app, layout: .list)
             }
         } else if viewModel.layout == .grid {
+            // 卡片网格列数随图标档位适配：大一列、中两列、
+            // 小三列（度量见 AppCard.IconSize）。
             LazyVGrid(
-                columns: [GridItem(.flexible()), GridItem(.flexible())],
-                spacing: 12
+                columns: Array(
+                    repeating: GridItem(
+                        .flexible(),
+                        spacing: viewModel.iconSize.cardGridSpacing
+                    ),
+                    count: viewModel.iconSize.cardColumnCount
+                ),
+                spacing: viewModel.iconSize.cardGridSpacing
             ) {
                 ForEach(viewModel.filteredApps) { app in
                     appCard(app, layout: .grid)
                 }
             }
         } else {
-            // LC 式图标网格（清单 6）：五列、列距 16、行距 12，
-            // 与 LC 默认网格观感一致；点按启动 / 长按菜单 /
+            // LC 式图标网格（清单 6）：中档五列、列距 16、
+            // 行距 12，与 LC 默认网格观感一致；大档四列、
+            // 小档六列，列 / 行距随档位缩放（度量见
+            // AppCard.IconSize）。点按启动 / 长按菜单 /
             // 隐藏半透明与列表、卡片网格共用 appCard 外层。
             LazyVGrid(
                 columns: Array(
-                    repeating: GridItem(.flexible(), spacing: 16),
-                    count: 5
+                    repeating: GridItem(
+                        .flexible(),
+                        spacing: viewModel.iconSize.iconsColumnSpacing
+                    ),
+                    count: viewModel.iconSize.iconsColumnCount
                 ),
-                spacing: 12
+                spacing: viewModel.iconSize.iconsRowSpacing
             ) {
                 ForEach(viewModel.filteredApps) { app in
                     appCard(app, layout: .icons)
@@ -1229,7 +1277,8 @@ struct HomeView: View {
                 for: app.name, dynamicColors: configuration.dynamicColors
             ),
             iconData: app.iconData,
-            layout: layout
+            layout: layout,
+            iconSize: viewModel.iconSize
         )
         .opacity(app.isHidden ? 0.55 : 1)
         // 运行中指示（原版图标运行状态）：最小化后仍可见，
@@ -1238,7 +1287,10 @@ struct HomeView: View {
             if viewModel.isRunning(app) {
                 Circle()
                     .fill(Color.green)
-                    .frame(width: 10, height: 10)
+                    .frame(
+                        width: viewModel.iconSize.runningDotSize,
+                        height: viewModel.iconSize.runningDotSize
+                    )
                     .overlay(
                         Circle().stroke(Color.white, lineWidth: 1.5)
                     )
