@@ -205,6 +205,11 @@ struct AnisetteServerView: View {
     @State private var offline: Bool
     @State private var onDevice: Bool
     @State private var showResetAdiConfirm = false
+    /// 服务器列表默认展开直接显示；点标题行手动收起 / 展开。
+    @State private var isServerListExpanded = true
+    /// 页面生命周期内只自动加载 + 测延迟一次（不频繁 ping）；
+    /// 从子页返回时 .task 重跑也靠此标记跳过。
+    @State private var didPrepareServers = false
 
     init(viewModel: SettingsDetailViewModel, configuration: Configuration) {
         self.viewModel = viewModel
@@ -219,6 +224,27 @@ struct AnisetteServerView: View {
         case .custom(let url): return url.absoluteString
         case .onDevice: return LS("settings.anisette.mode.ondevice")
         case .defaultRemote: return LS("settings.anisette.mode.default")
+        }
+    }
+
+    /// 当前选中服务器在列表中的序号与名称（收起时显示）。
+    private var selectedServerLabel: String? {
+        guard let index = viewModel.anisetteServers.firstIndex(
+            where: { $0.address == configuration.customAnisetteURL }
+        ) else { return nil }
+        let server = viewModel.anisetteServers[index]
+        let name = server.name.isEmpty ? server.address : server.name
+        return "\(index + 1). \(name)"
+    }
+
+    private func latencyText(forAddress address: String) -> String {
+        switch viewModel.anisetteLatencies[address] {
+        case .milliseconds(let value): return "\(value) ms"
+        case .timeout: return LS("settings.anisette.latency.timeout")
+        case .unreachable:
+            return LS("settings.anisette.latency.unreachable")
+        case .measuring: return "\u{2026}"
+        case nil: return "\u{2014}"
         }
     }
 
@@ -286,29 +312,63 @@ struct AnisetteServerView: View {
             )
             AppSectionTitle(LS("settings.anisette.servers"), centered: true)
             AppGroupCard {
+                // 标题行：有列表时点按收起 / 展开（收起显示当前
+                // 选中）；无列表（首次加载失败）时点按重试加载。
                 AppListRow(
-                    title: LS("settings.anisette.load.servers"),
+                    title: isServerListExpanded
+                        || viewModel.anisetteServers.isEmpty
+                        ? LS("settings.anisette.load.servers")
+                        : selectedServerLabel.map {
+                            LS(
+                                "settings.anisette.servers.current.selected"
+                            ).replacingOccurrences(of: "%@", with: $0)
+                        } ?? LS("settings.anisette.servers.current.none"),
+                    subtitle: viewModel.anisetteServers.isEmpty
+                        ? nil
+                        : LS(isServerListExpanded
+                            ? "settings.anisette.servers.tap.to.collapse"
+                            : "settings.anisette.servers.tap.to.expand"),
                     style: .link,
                     trailing: .none,
-                    isDisabled: viewModel.isBusy,
+                    isDisabled: viewModel.isBusy
+                        && viewModel.anisetteServers.isEmpty,
                     isBusy: viewModel.busyActionID == .anisetteLoadServers,
-                    showsDivider: !viewModel.anisetteServers.isEmpty
+                    showsDivider: isServerListExpanded
+                        && !viewModel.anisetteServers.isEmpty
                 ) {
-                    Task { await viewModel.loadAnisetteServers() }
+                    if viewModel.anisetteServers.isEmpty {
+                        Task {
+                            await viewModel.loadAnisetteServers()
+                            await viewModel.measureAnisetteLatencies()
+                        }
+                    } else {
+                        withAnimation(.easeInOut(duration: 0.2)) {
+                            isServerListExpanded.toggle()
+                        }
+                    }
                 }
-                ForEach(
-                    Array(viewModel.anisetteServers.enumerated()), id: \.element.id
-                ) { index, server in
-                    AppListRow(
-                        title: server.name.isEmpty ? server.address : server.name,
-                        subtitle: server.name.isEmpty ? nil : server.address,
-                        trailing: .check(
-                            configuration.customAnisetteURL == server.address
-                        ),
-                        showsDivider: index < viewModel.anisetteServers.count - 1
-                    ) {
-                        viewModel.selectAnisetteServer(server)
-                        offline = configuration.isAnisetteOfflineMode
+                if isServerListExpanded {
+                    ForEach(
+                        Array(viewModel.anisetteServers.enumerated()),
+                        id: \.element.id
+                    ) { index, server in
+                        AppListRow(
+                            title: "\(index + 1). "
+                                + (server.name.isEmpty
+                                    ? server.address : server.name)
+                                + "  \(latencyText(forAddress: server.address))",
+                            subtitle: server.name.isEmpty
+                                ? nil : server.address,
+                            trailing: .check(
+                                configuration.customAnisetteURL
+                                    == server.address
+                            ),
+                            showsDivider: index
+                                < viewModel.anisetteServers.count - 1
+                        ) {
+                            viewModel.selectAnisetteServer(server)
+                            offline = configuration.isAnisetteOfflineMode
+                        }
                     }
                 }
             }
@@ -316,7 +376,7 @@ struct AnisetteServerView: View {
                 viewModel: viewModel,
                 actions: [.anisetteLoadServers, .anisetteSelectServer]
             )
-            if viewModel.anisetteServers.isEmpty {
+            if viewModel.anisetteServers.isEmpty && !viewModel.isBusy {
                 AppFootnote(LS("settings.anisette.servers.empty"))
             }
             AppSectionTitle(LS("settings.anisette.clientconfig.title"), centered: true)
@@ -393,6 +453,13 @@ struct AnisetteServerView: View {
                 viewModel: viewModel, actions: [.anisetteResetAdi]
             )
             AppFootnote(LS("settings.anisette.footnote"))
+        }
+        .task {
+            // 首次打开：缓存直接显示 + 后台静默更新（或无缓存
+            // 自动加载一次），并测一次延迟；本页生命周期内不重复。
+            guard !didPrepareServers else { return }
+            didPrepareServers = true
+            await viewModel.prepareAnisetteServers()
         }
         .appConfirmationDialog(
             title: LS("settings.anisette.reset.adi"),
