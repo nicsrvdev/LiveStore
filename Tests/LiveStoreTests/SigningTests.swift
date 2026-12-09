@@ -702,7 +702,13 @@ final class SigningTests: XCTestCase {
             binaryData: makeGuestMachO(),
             hostBundleIdentifier: "com.example.host.MPM5N98R49",
             teamIdentifier: "TESTTEAM01",
-            cmsSign: { _ in Data(repeating: 0xAB, count: 64) }
+            cmsSign: { _ in
+                // Realistic CMS blob wrapper: magic + length + payload,
+                // so the structure inspector can parse its length.
+                var blob = Data([0xFA, 0xDE, 0x0B, 0x01, 0, 0, 0, 72])
+                blob += Data(repeating: 0xAB, count: 64)
+                return blob
+            }
         )
 
         let structure = try XCTUnwrap(
