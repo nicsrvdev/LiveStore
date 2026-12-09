@@ -35,6 +35,12 @@ public struct LiveDeviceOwnerAuthenticator: DeviceOwnerAuthenticating {
     public init() {}
 
     public func authenticate(reason: String) async -> DeviceOwnerAuthResult {
+        // 与权限中心共用同一触发记录：隐藏 / 锁定应用验证
+        // 触发过系统 Face ID 授权后，权限状态不再报「未请求」。
+        // 本路径含密码回退，成功不证明 Face ID 已授权，
+        // 故只记触发不记成功（成功证据只来自权限中心的
+        // 纯生物识别验证）。
+        PermissionRecordStore.shared.recordFaceIDAttempt(succeeded: false)
         let context = LAContext()
         var policyError: NSError?
         guard context.canEvaluatePolicy(

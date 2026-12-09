@@ -923,6 +923,7 @@ struct SideJITServerView: View {
 // MARK: - 用户自定义
 
 struct UserCustomizationsView: View {
+    @Environment(\.permissionCenter) private var permissionCenter
     private let configuration: Configuration
     @State private var backgroundService: Bool
     @State private var localVPN: Bool
@@ -1036,15 +1037,22 @@ struct UserCustomizationsView: View {
                         set: {
                             notificationEnabled = $0
                             configuration.isRenewalNotificationEnabled = $0
-                            // 打开时按需请求系统权限（未决定才
-                            // 弹窗，已拒绝不反复弹；临时实例
-                            // 只做请求，代理仍是 DI 单例）。
+                            // 打开时经统一权限服务请求系统权限
+                            //（未决定才弹窗，已拒绝不反复弹；
+                            // 与首启引导 / 设置「权限」区同一
+                            // 服务）。未注入时回落临时实例。
                             if $0 {
                                 let configuration = configuration
-                                Task {
-                                    await RenewalNotificationService(
-                                        configuration: configuration
-                                    ).requestAuthorizationIfNeeded()
+                                let permissionCenter = permissionCenter
+                                Task { @MainActor in
+                                    if let permissionCenter {
+                                        await permissionCenter
+                                            .request(.notifications)
+                                    } else {
+                                        await RenewalNotificationService(
+                                            configuration: configuration
+                                        ).requestAuthorizationIfNeeded()
+                                    }
                                 }
                             }
                         }

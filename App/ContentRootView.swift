@@ -16,6 +16,9 @@ public struct ContentRootView: View {
     @Environment(\.scenePhase) private var scenePhase
     /// 深链安装失败说明（弹窗）；nil 表示未失败。
     @State private var pendingInstallError: String? = nil
+    /// 首启权限引导 sheet 是否呈现（判定见
+    /// PermissionDecision.shouldShowOnboarding）。
+    @State private var showPermissionOnboarding = false
 
     public init() {}
 
@@ -38,10 +41,33 @@ public struct ContentRootView: View {
             // 源管理 ViewModel：源页 / 源详情 / My Apps 更新分区
             // 读取（Wave 4b）。
             .environmentObject(container.sourceManagerViewModel)
+            // 统一权限服务：设置「权限」区经环境读取。
+            .environment(\.permissionCenter, container.permissionCenter)
+            // 首启权限引导（与深链安装 sheet 挂不同视图节点，
+            // 且判定延后到无待安装请求时，避免双 sheet 冲突）。
+            // 下滑关闭等同跳过：落完成标记不每次弹。
+            .sheet(
+                isPresented: $showPermissionOnboarding,
+                onDismiss: {
+                    if !PermissionRecordStore.shared.onboardingCompleted {
+                        container.completePermissionOnboarding()
+                    }
+                }
+            ) {
+                PermissionOnboardingView(
+                    center: container.permissionCenter
+                ) {
+                    showPermissionOnboarding = false
+                    container.completePermissionOnboarding()
+                }
+                .presentationDetents([.large])
+                .presentationDragIndicator(.visible)
+            }
         }
         // P8-017 健康药丸自动检测：启动立即检一次并监听网络
         // 路径变化；回前台补检（后台错过的路径变化在此兜底）。
         .task {
+            await evaluatePermissionOnboarding()
             container.refreshCenterViewModel.startAutoHealthChecks()
             // 启动 / 登录态恢复后：已登录但无可用活动证书
             // 时自动获取（P8-027），不靠用户去设置手动获取。
@@ -53,6 +79,13 @@ public struct ContentRootView: View {
         .onChange(of: scenePhase) { _, newPhase in
             if newPhase == .active {
                 container.refreshCenterViewModel.handleAppForeground()
+            }
+        }
+        // 深链安装 sheet 处理完后补判首启引导（此前因双
+        // sheet 冲突延后）。
+        .onChange(of: pendingInstallCenter.pending.count) { _, count in
+            if count == 0 {
+                Task { await evaluatePermissionOnboarding() }
             }
         }
         // D-11 深链待安装：队首请求呈现选择 sheet，选定 / 取消
@@ -93,6 +126,28 @@ public struct ContentRootView: View {
             ),
             message: pendingInstallError
         )
+    }
+
+    /// 首启权限引导判定：未完成且通知未决定（真首次启动）
+    /// 才呈现；存量用户通知已决定则静默落完成标记不补弹；
+    /// 有待安装请求时延后（队列清空后 onChange 补判）。
+    @MainActor
+    private func evaluatePermissionOnboarding() async {
+        guard !PermissionRecordStore.shared.onboardingCompleted,
+              !showPermissionOnboarding
+        else { return }
+        await container.permissionCenter.refresh()
+        let shouldShow = PermissionDecision.shouldShowOnboarding(
+            completed: false,
+            notificationStatus: container.permissionCenter
+                .status(for: .notifications)
+        )
+        guard shouldShow else {
+            container.completePermissionOnboarding()
+            return
+        }
+        guard pendingInstallCenter.presented == nil else { return }
+        showPermissionOnboarding = true
     }
 
     /// 待安装队首的 sheet 绑定：下滑关闭即取消该请求。

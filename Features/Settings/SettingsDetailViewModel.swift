@@ -993,6 +993,11 @@ public final class SettingsDetailViewModel: ObservableObject {
                 types: Self.mdnsServiceTypes, timeout: timeout
             )
             mdnsSearched = true
+            // 与权限中心共用同一本地网络触发记录：此处浏览
+            // 已触发系统本地网络授权，权限状态据此更新。
+            PermissionRecordStore.shared.recordLocalNetworkTrigger(
+                discoveredCount: mdnsServices.count
+            )
         }
     }
 
