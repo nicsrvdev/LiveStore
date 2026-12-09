@@ -8086,13 +8086,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Install apps from files or links; module import is coming in a later version."
+            "value": "Install apps from files or links."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "可通过文件与链接安装应用；模块导入将在后续版本提供。"
+            "value": "可通过文件与链接安装应用。"
           }
         }
       }
@@ -9734,13 +9734,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "The loopback address is the endpoint used to reach the device; saving applies immediately."
+            "value": "Auto discovery is on by default. Saving a custom address switches to manual override and turns auto discovery off."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "回环地址为设备连接的回环端点；保存后立即生效。"
+            "value": "自动发现默认开启；保存自定义地址将切换为手动覆盖并关闭自动发现。"
           }
         }
       }
@@ -17645,6 +17645,294 @@
           "stringUnit": {
             "state": "translated",
             "value": "Apple 返回会话已过期，可能是 Anisette 头瞬时失效。请先重试一次；若仍失败，再重新登录 Apple ID。"
+          }
+        }
+      }
+    },
+    "cat.account.certificates.reload": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reload Certificate"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重新加载证书"
+          }
+        }
+      }
+    },
+    "cat.account.certificates.none": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No certificate on this device yet. Portal certificates cannot be loaded directly because their private key is not on this device; tap Reload Certificate after signing in to request a new certificate for the current team and make it active."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "本机暂无证书。门户已有证书的私钥不在本机，无法直接加载；登录后点「重新加载证书」将为当前团队申请新证书并设为活动。"
+          }
+        }
+      }
+    },
+    "cat.account.certificates.noActive": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Certificates exist on this device but none is active. Tap Reload Certificate to activate a usable certificate or request a new one."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "本机有证书但无活动证书。点「重新加载证书」将激活一张可用证书或申请新证书。"
+          }
+        }
+      }
+    },
+    "cert.sync.alreadyAvailable": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A usable certificate is already on this device and is now active."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "本机已有可用证书，已设为活动证书。"
+          }
+        }
+      }
+    },
+    "cert.sync.failedAfterSignIn": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Signed in, but certificate sync failed: %1$@ You can tap Reload Certificate on the account page to try again."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "登录成功，但证书同步失败：%1$@ 可在账户页点「重新加载证书」重试。"
+          }
+        }
+      }
+    },
+    "cert.error.tooManyCertificates": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apple certificate limit reached. Portal certificates cannot be loaded directly because their private key is not on this device; revoke an unused certificate and try again.\nApple: %1$@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已达 Apple 证书数量上限。门户已有证书的私钥不在本机，无法直接加载；请吊销一张不再使用的证书后重试。\nApple: %1$@"
+          }
+        }
+      }
+    },
+    "loopback.auto.title": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Auto discovery"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自动发现"
+          }
+        }
+      }
+    },
+    "loopback.auto.subtitle": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automatically find the loopback endpoint"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "开启后自动发现回环端点"
+          }
+        }
+      }
+    },
+    "loopback.auto.rediscover": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rediscover"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重新发现"
+          }
+        }
+      }
+    },
+    "loopback.auto.discovering": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Discovering…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在发现…"
+          }
+        }
+      }
+    },
+    "loopback.auto.idle": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not discovered yet"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "尚未发现"
+          }
+        }
+      }
+    },
+    "loopback.auto.disabled": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Off — using the custom address below"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已关闭，使用下方自定义地址"
+          }
+        }
+      }
+    },
+    "loopback.auto.notFound": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No loopback endpoint found"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未发现回环端点"
+          }
+        }
+      }
+    },
+    "loopback.auto.failed": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Auto discovery failed: %1$@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自动发现失败：%1$@"
+          }
+        }
+      }
+    },
+    "loopback.auto.found.ready": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Found %1$@:%2$@ — loopback ready"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已发现 %1$@:%2$@，回环就绪"
+          }
+        }
+      }
+    },
+    "loopback.auto.found.notListening": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Found %1$@:%2$@, but the daemon is not listening"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已发现 %1$@:%2$@，但守护进程未监听"
+          }
+        }
+      }
+    },
+    "loopback.auto.found.unreachable": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Found %1$@:%2$@, but it is unreachable"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已发现 %1$@:%2$@，但不可达"
+          }
+        }
+      }
+    },
+    "loopback.custom.title": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Custom loopback address"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自定义回环地址"
           }
         }
       }
