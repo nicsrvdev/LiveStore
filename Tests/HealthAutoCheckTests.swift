@@ -239,6 +239,9 @@ final class HealthAutoCheckTests: XCTestCase {
 
         // 路径变化待防抖时回前台：立即检一次，防抖不再补检。
         observer.emit(cellular)
+        // 路径变化经 MainActor 异步投递，先等它落账（防抖
+        // 0.2s 未到期）再回前台，验证前台取消待防抖。
+        try? await Task.sleep(nanoseconds: 50_000_000)
         viewModel.handleAppForeground()
         await waitUntil { health.callCount == 2 }
         try? await Task.sleep(nanoseconds: 350_000_000)
@@ -328,6 +331,8 @@ final class HealthAutoCheckTests: XCTestCase {
         coordinator.handlePathChange(wifiNoVPN)
         clock.advance(2)
         coordinator.handlePathChange(cellular)
+        // sleep 在防抖 Task 内记录，等三段都落账再断言。
+        await waitUntil { sleeps.delays.count == 3 }
         XCTAssertEqual(sleeps.delays, [5, 1, 0])
         coordinator.stop()
     }

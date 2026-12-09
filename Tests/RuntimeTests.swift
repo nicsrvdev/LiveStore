@@ -593,7 +593,12 @@ final class RuntimeTests: XCTestCase {
             shared: true, jitNeeded: false, dontSign: true, omitAppInfo: true
         )
         let recorder = RelaunchRecorder()
-        let (service, _) = makeRuntimeService(classicRelauncher: recorder.relaunch)
+        // 无 LCAppInfo 时 dontSign 读不到，启动会走签名；
+        // 注入空签名器只验容器自愈，不碰真实签名文件。
+        let (service, _) = makeRuntimeService(
+            classicRelauncher: recorder.relaunch,
+            guestSigner: { _ in }
+        )
         try await service.launchGuest(bundleID: "com.example.guest")
         XCTAssertEqual(recorder.snapshot(), [0])
 

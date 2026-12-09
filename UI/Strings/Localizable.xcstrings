@@ -6646,13 +6646,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Authentication failed. Hidden apps remain hidden."
+            "value": "Authentication failed: %@. Hidden apps remain hidden."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "验证失败，隐藏应用仍保持隐藏。"
+            "value": "验证失败：%@。隐藏应用仍保持隐藏。"
           }
         }
       }
