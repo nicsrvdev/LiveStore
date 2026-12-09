@@ -25,6 +25,24 @@ private final class GuestLaunchRecorder: @unchecked Sendable {
     }
 }
 
+/// 假设备主人认证器（深链启动验证门；不触真 LAContext）。
+private final class FakeDeepLinkAuthenticator: DeviceOwnerAuthenticating, @unchecked Sendable {
+    private let lock = NSLock()
+    private var results: [DeviceOwnerAuthResult]
+    private(set) var callCount = 0
+
+    init(_ results: [DeviceOwnerAuthResult]) {
+        self.results = results
+    }
+
+    func authenticate(reason: String) async -> DeviceOwnerAuthResult {
+        lock.withLock {
+            callCount += 1
+            return results.isEmpty ? .cancelled : results.removeFirst()
+        }
+    }
+}
+
 /// 记录深链分发的自动化服务替身（测 AppRouter scheme 门）。
 private final class RecordingAutomationService: AutomationService, @unchecked Sendable {
     private let lock = NSLock()
@@ -110,6 +128,93 @@ final class DeepLinkLaunchTests: XCTestCase {
 
         XCTAssertFalse(handled)
         XCTAssertTrue(recorder.urls.isEmpty)
+    }
+
+    // MARK: - 受保护应用深链启动验证门（P8-018 缺口）
+
+    private func makeProtectedService(
+        recorder: GuestLaunchRecorder,
+        authenticator: FakeDeepLinkAuthenticator,
+        appState: AppState,
+        isProtected: Bool
+    ) -> LiveStoreAutomationService {
+        LiveStoreAutomationService(
+            appState: appState,
+            guestLaunchHandler: { url in recorder.handle(url) },
+            authenticator: authenticator,
+            guestProtectionLookup: { _ in isProtected }
+        )
+    }
+
+    func testProtectedLaunchAfterSuccessfulAuthentication() async {
+        let recorder = GuestLaunchRecorder()
+        let authenticator = FakeDeepLinkAuthenticator([.authenticated])
+        let appState = await MainActor.run { AppState() }
+        let service = makeProtectedService(
+            recorder: recorder, authenticator: authenticator,
+            appState: appState, isProtected: true
+        )
+        let url = URL(string: "livestore://livestore-launch?bundle-name=Hidden.app")!
+
+        let handled = await service.handleDeepLink(url)
+
+        XCTAssertTrue(handled)
+        XCTAssertEqual(authenticator.callCount, 1)
+        XCTAssertEqual(recorder.urls, [url])
+    }
+
+    func testProtectedLaunchCancelledDoesNotLaunchAndReports() async {
+        let recorder = GuestLaunchRecorder()
+        let authenticator = FakeDeepLinkAuthenticator([.cancelled])
+        let appState = await MainActor.run { AppState() }
+        let service = makeProtectedService(
+            recorder: recorder, authenticator: authenticator,
+            appState: appState, isProtected: true
+        )
+        let url = URL(string: "livestore://livestore-launch?bundle-name=Hidden.app")!
+
+        let handled = await service.handleDeepLink(url)
+
+        XCTAssertFalse(handled)
+        XCTAssertEqual(authenticator.callCount, 1)
+        XCTAssertTrue(recorder.urls.isEmpty)
+        let launchError = await MainActor.run { appState.lastLaunchError }
+        XCTAssertNotNil(launchError)
+    }
+
+    func testProtectedLaunchFailedDoesNotLaunchAndReports() async {
+        let recorder = GuestLaunchRecorder()
+        let authenticator = FakeDeepLinkAuthenticator([.failed("no match")])
+        let appState = await MainActor.run { AppState() }
+        let service = makeProtectedService(
+            recorder: recorder, authenticator: authenticator,
+            appState: appState, isProtected: true
+        )
+        let url = URL(string: "livestore://livestore-launch?bundle-name=Locked.app")!
+
+        let handled = await service.handleDeepLink(url)
+
+        XCTAssertFalse(handled)
+        XCTAssertTrue(recorder.urls.isEmpty)
+        let launchError = await MainActor.run { appState.lastLaunchError }
+        XCTAssertNotNil(launchError)
+    }
+
+    func testUnprotectedLaunchSkipsAuthentication() async {
+        let recorder = GuestLaunchRecorder()
+        let authenticator = FakeDeepLinkAuthenticator([])
+        let appState = await MainActor.run { AppState() }
+        let service = makeProtectedService(
+            recorder: recorder, authenticator: authenticator,
+            appState: appState, isProtected: false
+        )
+        let url = URL(string: "livestore://livestore-launch?bundle-name=Foo.app")!
+
+        let handled = await service.handleDeepLink(url)
+
+        XCTAssertTrue(handled)
+        XCTAssertEqual(authenticator.callCount, 0)
+        XCTAssertEqual(recorder.urls, [url])
     }
 
     @MainActor

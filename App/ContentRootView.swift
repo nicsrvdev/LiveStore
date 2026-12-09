@@ -12,6 +12,7 @@ public struct ContentRootView: View {
     @EnvironmentObject private var container: DependencyContainer
     @EnvironmentObject private var router: AppRouter
     @EnvironmentObject private var pendingInstallCenter: PendingInstallCenter
+    @EnvironmentObject private var appState: AppState
     @Environment(\.scenePhase) private var scenePhase
     /// 深链安装失败说明（弹窗）；nil 表示未失败。
     @State private var pendingInstallError: String? = nil
@@ -67,6 +68,17 @@ public struct ContentRootView: View {
             .presentationDetents([.medium])
             .presentationDragIndicator(.visible)
         }
+        // 启动错误弹窗：深链启动隐藏 / 锁定应用验证失败、启动
+        // 入口分支失败都写 AppState.lastLaunchError，在此可见
+        // 呈现（此前只写不呈现）；关闭即清除。
+        .appAlert(
+            title: LS("home.action.failed.title"),
+            isPresented: Binding(
+                get: { appState.lastLaunchError != nil },
+                set: { if !$0 { appState.lastLaunchError = nil } }
+            ),
+            message: appState.lastLaunchError
+        )
         .appAlert(
             title: LS("install.failed.title"),
             isPresented: Binding(

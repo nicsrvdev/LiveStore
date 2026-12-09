@@ -386,10 +386,13 @@ public actor RefreshServiceImpl: RefreshService {
                 throw AppError.signing(reason: LocalizedText.string("cert.error.noActive"))
             }
             await emitStage("signing")
-            try await adapter.signAppBundle(
+            // 客人重签走客人签名入口（宿主描述文件 / 不依赖门户
+            // 登录，P8-020 同根因）：侧载入口 signAppBundle 收到
+            // 外部 entitlements 即抛错、且要求门户会话，客人误走
+            // 会在未登录时刷新失败。
+            try await adapter.signGuestAppBundle(
                 appURL: guest.bundleURL,
-                certificateIdentifier: active.id,
-                entitlements: nil
+                certificateIdentifier: active.id
             )
             if let tweakFolder = guest.tweakFolder {
                 for root in tweakRoots {

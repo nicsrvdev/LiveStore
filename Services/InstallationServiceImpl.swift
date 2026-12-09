@@ -35,6 +35,9 @@ public actor InstallationServiceImpl: InstallationService {
     private let taskManager: TaskManager
     private let networkProvider: NetworkProvider?
     private let configuration: Configuration
+    /// 设备主人认证器（覆盖隐藏 / 锁定客人应用前的验证门，
+    /// 与三击显示同口径；可注入供测试）。
+    private let authenticator: any DeviceOwnerAuthenticating
 
     /// 测试注入：Guest 应用落盘目录（生产用 App Group 容器内目录，见 `appsDirectory()`）。
     private let appsDirectoryOverride: URL?
@@ -88,7 +91,8 @@ public actor InstallationServiceImpl: InstallationService {
         database: DatabaseStack,
         taskManager: TaskManager,
         networkProvider: NetworkProvider?,
-        configuration: Configuration = Configuration()
+        configuration: Configuration = Configuration(),
+        authenticator: any DeviceOwnerAuthenticating = LiveDeviceOwnerAuthenticator()
     ) {
         self.ipaService = ipaService
         self.signingEngine = signingEngine
@@ -97,6 +101,7 @@ public actor InstallationServiceImpl: InstallationService {
         self.taskManager = taskManager
         self.networkProvider = networkProvider
         self.configuration = configuration
+        self.authenticator = authenticator
         self.appsDirectoryOverride = nil
         self.stagingRootOverride = nil
     }
@@ -111,7 +116,8 @@ public actor InstallationServiceImpl: InstallationService {
         taskManager: TaskManager,
         networkProvider: NetworkProvider?,
         appsDirectory: URL,
-        stagingRoot: URL
+        stagingRoot: URL,
+        authenticator: any DeviceOwnerAuthenticating = LiveDeviceOwnerAuthenticator()
     ) {
         self.ipaService = ipaService
         self.signingEngine = signingEngine
@@ -120,6 +126,7 @@ public actor InstallationServiceImpl: InstallationService {
         self.taskManager = taskManager
         self.networkProvider = networkProvider
         self.configuration = Configuration()
+        self.authenticator = authenticator
         self.appsDirectoryOverride = appsDirectory
         self.stagingRootOverride = stagingRoot
     }
@@ -662,6 +669,33 @@ public actor InstallationServiceImpl: InstallationService {
         let previousAppInfo = NSDictionary(
             contentsOf: destination.appendingPathComponent("LCAppInfo.plist")
         ) as? [String: Any]
+        // 覆盖隐藏 / 锁定客人应用前验证（与三击显示 / 深链启动
+        // 同一设备主人验证门）：否则任何安装入口（文件 / 源 /
+        // 深链）都能无验证替换受保护应用、甚至借新包配置取消
+        // 隐藏。失败 / 取消抛错中止，旧 bundle 原样保留。
+        // 判定合并 plist isHidden / isLocked 与数据库 isHidden，
+        // 与首页口径一致；全新安装与普通应用覆盖不受影响。
+        let previousProtected = (previousAppInfo?["isHidden"] as? Bool ?? false)
+            || (previousAppInfo?["isLocked"] as? Bool ?? false)
+        let databaseHidden = (try? await database.installedAppRecord(bundleID: bundleID))??.isHidden ?? false
+        if previousProtected || databaseHidden {
+            switch await authenticator.authenticate(
+                reason: LocalizedText.string("install.auth.overwriteReason")
+            ) {
+            case .authenticated:
+                break
+            case .cancelled:
+                throw AppError.validation(
+                    reason: LocalizedText.string("install.auth.overwriteCancelled")
+                )
+            case .failed(let detail):
+                throw AppError.validation(
+                    reason: LocalizedText.string(
+                        "install.auth.overwriteFailed", detail ?? ""
+                    )
+                )
+            }
+        }
         try atomicallyReplaceApp(at: appURL, destination: destination)
         try provisionGuestContainer(
             at: destination,
@@ -707,6 +741,16 @@ public actor InstallationServiceImpl: InstallationService {
         // 过来，避免更新把应用打回无容器（数据还在旧容器里）。
         let hasContainers = (appInfo["LCContainers"] as? [[String: Any]])?
             .contains { ($0["folderName"] as? String)?.isEmpty == false } == true
+        // 新包自带配置但没带隐藏 / 锁定标记、旧版有：带旧版
+        // 标记过来，覆盖安装不借缺键取消隐藏 / 解锁（显式写
+        // false 时以新包为准，覆盖前已过验证门）。
+        if let previousAppInfo {
+            for key in ["isHidden", "isLocked"] where appInfo[key] == nil {
+                if let value = previousAppInfo[key] {
+                    appInfo[key] = value
+                }
+            }
+        }
         if !hasContainers, let previousAppInfo {
             if let containers = previousAppInfo["LCContainers"] {
                 appInfo["LCContainers"] = containers

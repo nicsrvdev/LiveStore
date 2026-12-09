@@ -17,13 +17,23 @@ private final class FakeAdapter: SideSignServiceProvider, @unchecked Sendable {
     var expiration = Date().addingTimeInterval(7 * 24 * 3600)
     private(set) var fetchedIdentifiers: [[String]] = []
     private(set) var signedBundles: [URL] = []
+    /// 侧载入口与客人入口分开记录：客人刷新误走侧载入口
+    /// （P8-020 同根因）时断言能抓住。
+    private(set) var sideloadedSignedBundles: [URL] = []
+    private(set) var guestSignedBundles: [URL] = []
     private let lock = NSLock()
 
     func signAppBundle(appURL: URL, certificateIdentifier: String, entitlements: Data?) async throws {
-        lock.withLock { signedBundles.append(appURL) }
+        lock.withLock {
+            signedBundles.append(appURL)
+            sideloadedSignedBundles.append(appURL)
+        }
     }
     func signGuestAppBundle(appURL: URL, certificateIdentifier: String) async throws {
-        lock.withLock { signedBundles.append(appURL) }
+        lock.withLock {
+            signedBundles.append(appURL)
+            guestSignedBundles.append(appURL)
+        }
     }
     func signFiles(fileURLs: [URL], certificateIdentifier: String) async throws {}
     func validateCertificate(certificateIdentifier: String) async throws -> Bool { true }
@@ -265,6 +275,9 @@ final class RefreshTests: XCTestCase {
         let result = try await service.refresh(bundleID: "com.example.guest")
         XCTAssertTrue(result.isSuccess)
         XCTAssertEqual(adapter.signedBundles, [appURL])
+        // 客人刷新必须走客人签名入口，不走侧载入口。
+        XCTAssertEqual(adapter.guestSignedBundles, [appURL])
+        XCTAssertTrue(adapter.sideloadedSignedBundles.isEmpty)
         let history = try await database.refreshHistory()
         XCTAssertEqual(history.first?.bundleIdentifier, "com.example.guest")
         XCTAssertEqual(history.first?.succeeded, true)

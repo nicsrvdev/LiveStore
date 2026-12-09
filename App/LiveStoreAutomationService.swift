@@ -25,7 +25,10 @@
 //   - `livestore-launch?bundle-name=…[&container-folder-name=…]`：
 //     桌面图标 / 跨宿主切换启动客人应用，转调
 //     `LCSharedUtils.launchToGuestAppWithURL:`（写 selected 并经典
-//     重启动），返回其结果。
+//     重启动），返回其结果。目标应用隐藏 / 锁定时先走与三击显示
+//     相同的设备主人验证门（P8-018 范围外缺口补齐），失败 / 取消
+//     不启动并写 `AppState.lastLaunchError` 弹窗反馈；普通应用
+//     深链不受影响。
 //   - `pairing?url=<file URL>`：导入配对文件（校验落盘 + core
 //     生效分流，同一导入路径）；`.plist` 文件 URL 同样导入。
 //   - `certificate` / `appbackupresponse` / `enable-jit`：
@@ -103,6 +106,14 @@ public final class LiveStoreAutomationService: AutomationService, @unchecked Sen
     /// `LCSharedUtils.launchToGuestAppWithURL:`，会写 defaults 并可能
     /// 触发经典重启动；可注入供测试记录调用、不真重启动）。
     private let guestLaunchHandler: @Sendable (URL) -> Bool
+    /// 设备主人认证器（深链启动隐藏 / 锁定应用的验证门，
+    /// 与三击显示同口径 `.deviceOwnerAuthentication`；可注入供测试）。
+    private let authenticator: any DeviceOwnerAuthenticating
+    /// 深链目标是否受保护（隐藏 / 锁定）判定：入参为
+    /// `bundle-name`（bundle 文件夹名即 relativeBundlePath）。
+    /// 默认扫客人记录（plist isHidden / isLocked）并合并数据库
+    /// isHidden，与首页合并口径一致；可注入供测试。
+    private let guestProtectionLookup: @Sendable (String) async -> Bool
     /// 配对文件导入钩子（DI 接回环 Provider 的导入路径）；为 nil 时
     /// pairing 深链 / .plist 文件返回 false 并记日志，不假装已导入。
     private let pairingImportHandler: (@Sendable (URL) async throws -> Void)?
@@ -138,6 +149,8 @@ public final class LiveStoreAutomationService: AutomationService, @unchecked Sen
         appState: AppState? = nil,
         workflowCoordinator: CellularWorkflowCoordinator? = nil,
         guestLaunchHandler: (@Sendable (URL) -> Bool)? = nil,
+        authenticator: any DeviceOwnerAuthenticating = LiveDeviceOwnerAuthenticator(),
+        guestProtectionLookup: (@Sendable (String) async -> Bool)? = nil,
         pairingImportHandler: (@Sendable (URL) async throws -> Void)? = nil,
         configuration: Configuration? = nil,
         pendingInstallCenter: PendingInstallCenter? = nil,
@@ -152,6 +165,10 @@ public final class LiveStoreAutomationService: AutomationService, @unchecked Sen
         self.workflowCoordinator = workflowCoordinator
         self.guestLaunchHandler = guestLaunchHandler ?? { url in
             LCSharedUtils.launchToGuestApp(with: url)
+        }
+        self.authenticator = authenticator
+        self.guestProtectionLookup = guestProtectionLookup ?? { bundleName in
+            await Self.isProtectedGuest(bundleName: bundleName, database: database)
         }
         self.pairingImportHandler = pairingImportHandler
         self.configuration = configuration
@@ -317,9 +334,17 @@ public final class LiveStoreAutomationService: AutomationService, @unchecked Sen
             }
             return navigate(to: .settings)
         case "livestore-launch":
-            // 桌面图标 / 跨宿主切换：转调启动核心（解析 bundle-name /
-            // container-folder-name、写 selected、经典重启动），
-            // 其返回值即处理结果，失败不假装成功。
+            // 桌面图标 / 跨宿主切换：目标隐藏 / 锁定时先过设备
+            // 主人验证门（与三击显示相同），失败 / 取消不启动
+            // 并给可见反馈；普通应用直达启动核心（解析
+            // bundle-name / container-folder-name、写 selected、
+            // 经典重启动），其返回值即处理结果，失败不假装成功。
+            if let bundleName = query["bundle-name"], !bundleName.isEmpty,
+               await guestProtectionLookup(bundleName) {
+                guard await authenticateForProtectedLaunch() else {
+                    return false
+                }
+            }
             let launched = guestLaunchHandler(url)
             if !launched {
                 logger.debug("livestore-launch 深链未启动客人应用：\(url.absoluteString)", category: .automation)
@@ -355,6 +380,64 @@ public final class LiveStoreAutomationService: AutomationService, @unchecked Sen
         default:
             logger.debug("不支持的文件深链：\(url.lastPathComponent)", category: .automation)
             return false
+        }
+    }
+
+    /// 受保护客人判定（默认实现）：同名 bundle 任一根下隐藏 /
+    /// 锁定即受保护（保守取或）；plist 未标记时再合并数据库
+    /// isHidden。找不到目标返回 false——启动核心会如实失败，
+    /// 不在此假装拦截或放行受保护应用。
+    private static func isProtectedGuest(
+        bundleName: String,
+        database: DatabaseStack?
+    ) async -> Bool {
+        let matches = GuestAppRecord.scanAll(paths: .standard)
+            .filter { $0.relativeBundlePath == bundleName }
+        if matches.contains(where: { $0.isHidden || $0.isLocked }) {
+            return true
+        }
+        guard let database else { return false }
+        for match in matches {
+            if let record = try? await database.installedAppRecord(bundleID: match.id),
+               record?.isHidden == true {
+                return true
+            }
+        }
+        return false
+    }
+
+    /// 深链启动受保护应用的验证门：与三击显示相同的
+    /// `.deviceOwnerAuthentication`（面容 / 指纹 + 设备密码
+    /// 回退，未设密码视为通过）。失败 / 取消写
+    /// `AppState.lastLaunchError`（根视图弹窗呈现），不静默。
+    private func authenticateForProtectedLaunch() async -> Bool {
+        switch await authenticator.authenticate(
+            reason: LocalizedText.string("automation.auth.launchReason")
+        ) {
+        case .authenticated:
+            return true
+        case .cancelled:
+            await reportLaunchAuthFailure(
+                LocalizedText.string("automation.auth.launchCancelled")
+            )
+            return false
+        case .failed(let detail):
+            await reportLaunchAuthFailure(
+                LocalizedText.string(
+                    "automation.auth.launchFailed", detail ?? ""
+                )
+            )
+            return false
+        }
+    }
+
+    /// 把深链启动验证失败写进全局状态供根视图弹窗；无
+    /// appState 接线时至少记日志，不静默吞掉。
+    private func reportLaunchAuthFailure(_ message: String) async {
+        logger.debug("livestore-launch 验证未通过，未启动：\(message)", category: .automation)
+        guard let appState else { return }
+        await MainActor.run {
+            appState.lastLaunchError = message
         }
     }
 

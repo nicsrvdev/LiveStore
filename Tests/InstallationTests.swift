@@ -124,6 +124,110 @@ final class InstallationTests: XCTestCase {
         XCTAssertEqual(containerFolders, [folderName])
     }
 
+    // MARK: - 覆盖隐藏 / 锁定应用验证门（P8-018 缺口）
+
+    /// 先装一版并标记隐藏，再以给定验证结果覆盖安装；
+    /// 返回 (服务, 已装 bundle, IPA)。
+    private func installHiddenGuest(
+        authenticator: FakeInstallAuthenticator
+    ) async throws -> (InstallationServiceImpl, URL, URL) {
+        let root = try makeTempDir()
+        let appsDir = root.appendingPathComponent("Applications", isDirectory: true)
+        let stagingRoot = root.appendingPathComponent("Staging", isDirectory: true)
+        let taskManager = PersistentTaskManager(directory: root.appendingPathComponent("Tasks", isDirectory: true))
+        let service = try makeService(
+            appsDir: appsDir, stagingRoot: stagingRoot,
+            taskManager: taskManager, authenticator: authenticator
+        )
+        let ipaURL = try makeTestIPA(bundleID: "com.example.testguest")
+        _ = try await service.install(InstallationRequest(sourceURL: ipaURL, target: .guest))
+        let installedApp = appsDir.appendingPathComponent("com.example.testguest.app", isDirectory: true)
+        var appInfo = try readPlist(at: installedApp.appendingPathComponent("LCAppInfo.plist"))
+        appInfo["isHidden"] = true
+        appInfo["isLocked"] = true
+        let data = try PropertyListSerialization.data(
+            fromPropertyList: appInfo, format: .binary, options: 0
+        )
+        try data.write(to: installedApp.appendingPathComponent("LCAppInfo.plist"), options: [.atomic])
+        // 旧版标记文件：覆盖被拒时必须原样保留。
+        try "old-version".write(
+            to: installedApp.appendingPathComponent("marker.txt"),
+            atomically: true, encoding: .utf8
+        )
+        return (service, installedApp, ipaURL)
+    }
+
+    func testOverwriteHiddenGuestCancelledKeepsOldBundle() async throws {
+        let authenticator = FakeInstallAuthenticator([.cancelled])
+        let (service, installedApp, ipaURL) = try await installHiddenGuest(
+            authenticator: authenticator
+        )
+
+        do {
+            _ = try await service.install(InstallationRequest(sourceURL: ipaURL, target: .guest))
+            XCTFail("验证取消应拒绝覆盖隐藏应用")
+        } catch is AppError {
+            // 期望路径。
+        }
+        XCTAssertEqual(authenticator.callCount, 1)
+        XCTAssertEqual(
+            try String(contentsOf: installedApp.appendingPathComponent("marker.txt"), encoding: .utf8),
+            "old-version"
+        )
+        let appInfo = try readPlist(at: installedApp.appendingPathComponent("LCAppInfo.plist"))
+        XCTAssertEqual(appInfo["isHidden"] as? Bool, true)
+    }
+
+    func testOverwriteHiddenGuestFailedKeepsOldBundle() async throws {
+        let authenticator = FakeInstallAuthenticator([.failed("no match")])
+        let (service, installedApp, ipaURL) = try await installHiddenGuest(
+            authenticator: authenticator
+        )
+
+        do {
+            _ = try await service.install(InstallationRequest(sourceURL: ipaURL, target: .guest))
+            XCTFail("验证失败应拒绝覆盖隐藏应用")
+        } catch is AppError {
+            // 期望路径。
+        }
+        XCTAssertEqual(authenticator.callCount, 1)
+        XCTAssertTrue(FileManager.default.fileExists(
+            atPath: installedApp.appendingPathComponent("marker.txt").path
+        ))
+    }
+
+    func testOverwriteHiddenGuestAuthenticatedKeepsHiddenAndLocked() async throws {
+        let authenticator = FakeInstallAuthenticator([.authenticated])
+        let (service, installedApp, ipaURL) = try await installHiddenGuest(
+            authenticator: authenticator
+        )
+
+        _ = try await service.install(InstallationRequest(sourceURL: ipaURL, target: .guest))
+
+        XCTAssertEqual(authenticator.callCount, 1)
+        // 新包不带标记时旧版隐藏 / 锁定不因覆盖丢失。
+        let appInfo = try readPlist(at: installedApp.appendingPathComponent("LCAppInfo.plist"))
+        XCTAssertEqual(appInfo["isHidden"] as? Bool, true)
+        XCTAssertEqual(appInfo["isLocked"] as? Bool, true)
+    }
+
+    func testFreshGuestInstallSkipsAuthentication() async throws {
+        let root = try makeTempDir()
+        let appsDir = root.appendingPathComponent("Applications", isDirectory: true)
+        let stagingRoot = root.appendingPathComponent("Staging", isDirectory: true)
+        let taskManager = PersistentTaskManager(directory: root.appendingPathComponent("Tasks", isDirectory: true))
+        let authenticator = FakeInstallAuthenticator([])
+        let service = try makeService(
+            appsDir: appsDir, stagingRoot: stagingRoot,
+            taskManager: taskManager, authenticator: authenticator
+        )
+
+        let ipaURL = try makeTestIPA(bundleID: "com.example.testguest")
+        _ = try await service.install(InstallationRequest(sourceURL: ipaURL, target: .guest))
+
+        XCTAssertEqual(authenticator.callCount, 0)
+    }
+
     // MARK: - 非法 Bundle ID 拒绝
 
     func testInstallRejectsHostileBundleID() async throws {
@@ -491,7 +595,8 @@ final class InstallationTests: XCTestCase {
         stagingRoot: URL,
         taskManager: TaskManager,
         certificateService: CertificateService = StubCertificateService(),
-        networkProvider: NetworkProvider? = nil
+        networkProvider: NetworkProvider? = nil,
+        authenticator: any DeviceOwnerAuthenticating = FakeInstallAuthenticator([.authenticated])
     ) throws -> InstallationServiceImpl {
         let stack = try DatabaseStack(inMemory: true)
         return InstallationServiceImpl(
@@ -502,7 +607,8 @@ final class InstallationTests: XCTestCase {
             taskManager: taskManager,
             networkProvider: networkProvider,
             appsDirectory: appsDir,
-            stagingRoot: stagingRoot
+            stagingRoot: stagingRoot,
+            authenticator: authenticator
         )
     }
 
@@ -552,6 +658,24 @@ final class InstallationTests: XCTestCase {
             throw AppError.validation(reason: "测试辅助：Info.plist 不是字典")
         }
         return plist
+    }
+}
+
+/// 假设备主人认证器（覆盖隐藏 / 锁定应用验证门；不触真 LAContext）。
+private final class FakeInstallAuthenticator: DeviceOwnerAuthenticating, @unchecked Sendable {
+    private let lock = NSLock()
+    private var results: [DeviceOwnerAuthResult]
+    private(set) var callCount = 0
+
+    init(_ results: [DeviceOwnerAuthResult]) {
+        self.results = results
+    }
+
+    func authenticate(reason: String) async -> DeviceOwnerAuthResult {
+        lock.withLock {
+            callCount += 1
+            return results.isEmpty ? .cancelled : results.removeFirst()
+        }
     }
 }
 
