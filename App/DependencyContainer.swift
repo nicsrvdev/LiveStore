@@ -2,7 +2,7 @@ import Foundation
 
 /// 依赖注入容器：协议 → 实现的唯一组装点。
 ///
-/// 规则（见 `docs/ARCHITECTURE.md` §依赖方向）：
+/// 规则：
 /// - App 只依赖 Core + 各模块协议，通过本容器解析具体实现；
 /// - Core 不引用任何 Features / Services / Network / Runtime / Signing /
 ///   Automation 类型；

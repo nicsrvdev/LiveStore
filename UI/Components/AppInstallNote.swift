@@ -7,7 +7,7 @@ import SwiftUI
 // 点按对应安装入口行后显示（inline 展开）。
 // ⚠️ 说明条是原型演示用的 inline 展开，不是真实文件选择器 / 输入框 / 登录页；
 // Phase 1 保留 inline 展开的呈现方式，真实流程（文件选择、链接输入、
-// 登录）待 Phase 2+ 按 iOS 规范以 sheet / 导航页实现，见 docs/UI_SKELETON.md。
+// 登录）待 Phase 2+ 按 iOS 规范以 sheet / 导航页实现。
 
 struct AppInstallNote: View {
     let title: String

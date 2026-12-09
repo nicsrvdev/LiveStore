@@ -8,7 +8,7 @@ import SwiftUI
 /// 注意：`DependencyContainer` 是 `@MainActor` 隔离的；本 struct 的属性初
 /// 始化器与 `init` 运行在 SwiftUI 的主 actor 上（`App` 协议在当前 SDK 中
 /// 是 `@MainActor` 隔离的）。若首个真实编译在此处报隔离错误，在 `init`
-/// 上显式加 `@MainActor` 注解即可——见 `docs/ARCHITECTURE.md` §本地验证。
+/// 上显式加 `@MainActor` 注解即可。
 ///
 /// 入口不在此处：`App/main.swift`（顶层代码）先跑访客启动检查
 ///（`LiveStoreRunGuestIfSelected`），再调用 `LiveStoreApp.main()`；

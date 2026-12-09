@@ -19,7 +19,7 @@
 //   registry is the source of truth for `isMultitasking()`.
 // - `postRunningAppsChangedNotification` does NOT call
 //   `CZFHostKeepAlive.shared.refresh()` yet — the keeper lands in Wave 6,
-//   which restores that line (see `docs/PHASE3_PLAN.md` Wave 6).
+//   which restores that line.
 // - Notification names come from base `Shared.swift:315-316`.
 
 import Foundation

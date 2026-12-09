@@ -5,7 +5,7 @@ import SwiftUI
 // 原型：COMPONENT_GUIDELINES §6.3，类名 `.hic`。
 // 34pt 圆；成功绿底 rgba(52,199,89,.15) + 绿 ✓（17pt 图标）；
 // 失败红底 rgba(255,59,48,.13) + 红 ✕。仅刷新记录行首。
-// 只有成功 / 失败两种行态；无「进行中」行（缺失，见 docs/UI_SKELETON.md）。
+// 只有成功 / 失败两种行态；无「进行中」行。
 
 struct AppHistoryStatusIcon: View {
     enum Status {

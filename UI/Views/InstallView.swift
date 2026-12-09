@@ -20,7 +20,7 @@ import UniformTypeIdentifiers
 // 安装进行中显示真实进度态，成功显示真实安装记录，失败显示真实
 // 错误说明。服务经 init 注入（可选，默认为 nil）；Wave 7 在
 // ContentRootView 接线依赖注入容器的真实服务。
-// 「模块」管理页在原型中不存在（缺失，见 docs/UI_SKELETON.md）。
+// 「模块」管理页在原型中不存在。
 
 /// 安装流程状态（真实管线结果）。
 enum InstallPhase: Equatable {

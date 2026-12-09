@@ -4,7 +4,7 @@ import SwiftUI
 ///
 /// 根为 `HomeView`（服务由 `DependencyContainer` 注入）；10 个逻辑屏的
 /// 路由目标均为 Phase 2 落地的真实视图，不再有 Pending 占位。
-/// 数据库不可用时顶部显性提示（不得静默降级，见 `docs/ARCHITECTURE.md` §5）。
+/// 数据库不可用时顶部显性提示（不得静默降级）。
 /// 深链暂存的待安装请求（D-11）在此呈现目标选择 sheet：
 /// 用户选定后经安装管线安装（出下载步进卡），取消即放弃。
 public struct ContentRootView: View {

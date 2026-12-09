@@ -3,7 +3,7 @@ import SwiftUI
 
 /// 导航路由：`NavigationStack` 的唯一路由表。
 ///
-/// 10 个逻辑屏（与 `NAVIGATION_MAP.md` 对应）：
+/// 10 个逻辑屏：
 /// home / apps / settings / cat-detail / about / health / sources / install /
 /// history / account。视图本身由 Phase 2 的各 Features 模块提供；
 /// 本文件只定义路由与 URL 分发，不持有任何视图。

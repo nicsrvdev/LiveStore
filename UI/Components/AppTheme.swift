@@ -2,9 +2,8 @@ import SwiftUI
 
 // MARK: - LiveStore UI 骨架 · 设计 token
 //
-// 依据：UI_SPECIFICATION.md §3–§5。
 // 规则：背景 / 分组 / 文字优先用系统语义色；原型色板中与系统语义色
-// 冲突处以系统语义色为准，冲突登记见 docs/UI_SKELETON.md。
+// 冲突处以系统语义色为准。
 // 深浅模式跟随系统，应用内无切换入口。
 
 /// 本地字符串：key 与 UI/Strings/Localizable.xcstrings 中的 key 一一对应。

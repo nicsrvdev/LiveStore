@@ -3,7 +3,7 @@ import Foundation
 
 /// Core Data 栈：`NSPersistentContainer` 的薄包装。
 ///
-/// 选型（见 `docs/ARCHITECTURE.md` §6）：Core Data——SS 已用 Core Data
+/// 选型：Core Data——SS 已用 Core Data
 ///（`AltStore.xcdatamodeld`，19 个实体），沿用同一套模型设计与演进路线。
 ///
 /// 存储位置：App Group 容器内 `Database/LiveStore.sqlite`，与 base 的

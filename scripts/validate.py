@@ -875,6 +875,11 @@ demo_hits = [(str(p.relative_to(ROOT)), i + 1)
              if re.search(r"\bReloc\b|\bRoam\b|\bGnoix\b|boxtools@icloud|8KX2M4PQ7T|Self Sign",
                           line)]
 check("UI 无原型演示数据", not demo_hits, str(demo_hits[:3]))
+docs_hits = [(str(p.relative_to(ROOT)), i + 1)
+             for p in files
+             for i, line in enumerate(p.read_text().splitlines())
+             if "docs/" in line]
+check("代码无已移除 docs/ 引用", not docs_hits, str(docs_hits[:3]))
 
 # NSLocalizedString key 均在 xcstrings 中
 xc_keys = set(json.loads((ROOT / "UI/Strings/Localizable.xcstrings")

@@ -1,6 +1,6 @@
 // RefreshServiceImpl.swift — LiveStore Phase 5
 //
-// 统一刷新管线（计划见 docs/PHASE5_PLAN.md §1–§3）：
+// 统一刷新管线：
 // - 侧载应用：取新描述文件（门户）→ 数据开关判定 → 回环探针 →
 //   注入描述文件 → 恢复数据 → 落盘 + 历史。不重装、不本地重签冒充。
 // - 客人应用：就地重签 bundle + tweaks（Phase 2 SPI），不注入、
