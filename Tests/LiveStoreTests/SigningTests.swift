@@ -623,4 +623,119 @@ final class SigningTests: XCTestCase {
         await fulfillment(of: [failed], timeout: 5)
         XCTAssertEqual(adapter.guestCalls, [guestURL], "无活动证书时不得再调用适配器")
     }
+
+    // MARK: - P8-022 客人签名 identity 一致性
+
+    /// 客人 entitlements 的 application-identifier 必须与客人
+    /// CodeDirectory identifier（客人 bundle ID）一致，而不是
+    /// 宿主描述文件里的宿主 application-identifier——后者是
+    /// 1.0 (13) 客人签名回调成功却过不了 F_CHECK_LV 的形态。
+    func testGuestEntitlementsRewriteApplicationIdentifierToGuest() {
+        let hostEntitlements: [String: any Sendable] = [
+            "application-identifier": "TESTTEAM01.com.example.host",
+            "com.apple.developer.team-identifier": "TESTTEAM01",
+            "get-task-allow": true,
+            "keychain-access-groups": ["TESTTEAM01.com.example.host"],
+            "com.apple.security.application-groups": ["group.com.example.host"],
+        ]
+        let guestEntitlements = GuestSigningEntitlements.make(
+            bundleIdentifier: "com.example.guest",
+            teamIdentifier: "TESTTEAM01",
+            hostProfileEntitlements: hostEntitlements,
+            existingEntitlements: [
+                "application-identifier": "OLDTEAM999.com.example.guest",
+                "keychain-access-groups": ["OLDTEAM999.com.example.guest"],
+            ]
+        )
+
+        XCTAssertEqual(
+            guestEntitlements["application-identifier"] as? String,
+            "TESTTEAM01.com.example.guest"
+        )
+        XCTAssertEqual(
+            guestEntitlements["com.apple.developer.team-identifier"] as? String,
+            "TESTTEAM01"
+        )
+        XCTAssertEqual(guestEntitlements["get-task-allow"] as? Bool, true)
+        XCTAssertEqual(
+            guestEntitlements["keychain-access-groups"] as? [String],
+            ["TESTTEAM01.com.example.guest"],
+            "钥匙串组保留客人原有组、只换团队前缀"
+        )
+        XCTAssertNil(
+            guestEntitlements["com.apple.security.application-groups"],
+            "客人原本没有的宿主专属 entitlement 不带入"
+        )
+    }
+
+    /// 扩展 bundle 同理：每个 bundle 的 application-identifier
+    /// 按自己的 bundle ID 构造；从未签过的客人（无既有
+    /// entitlements）也得到完整的 identity 三件套。
+    func testGuestEntitlementsForExtensionAndUnsignedGuest() {
+        let hostEntitlements: [String: any Sendable] = [
+            "application-identifier": "TESTTEAM01.com.example.host",
+            "com.apple.developer.team-identifier": "TESTTEAM01",
+            "get-task-allow": true,
+        ]
+        let extensionEntitlements = GuestSigningEntitlements.make(
+            bundleIdentifier: "com.example.guest.ShareExtension",
+            teamIdentifier: "TESTTEAM01",
+            hostProfileEntitlements: hostEntitlements,
+            existingEntitlements: [:]
+        )
+        XCTAssertEqual(
+            extensionEntitlements["application-identifier"] as? String,
+            "TESTTEAM01.com.example.guest.ShareExtension"
+        )
+        XCTAssertEqual(
+            extensionEntitlements["com.apple.developer.team-identifier"] as? String,
+            "TESTTEAM01"
+        )
+        XCTAssertNil(extensionEntitlements["keychain-access-groups"])
+    }
+
+    /// 指定要求 superblob 的条目类型必须是 3
+    /// （kSecDesignatedRequirementType），不是 CodeSignKit 的 1
+    /// （kSecHostRequirementType——会拿客人 identifier 去要求
+    /// 宿主进程，必然不满足）；表达式含客人 identifier 与团队。
+    func testDesignatedRequirementsBlobUsesDesignatedType() {
+        let blob = GuestSigningEntitlements.designatedRequirementsBlob(
+            identifier: "com.example.guest",
+            teamIdentifier: "TESTTEAM01"
+        )
+        func bigEndianUInt32(at offset: Int) -> UInt32 {
+            blob.withUnsafeBytes {
+                UInt32(bigEndian: $0.loadUnaligned(fromByteOffset: offset, as: UInt32.self))
+            }
+        }
+        XCTAssertEqual(bigEndianUInt32(at: 0), 0xfade_0c01, "CSMAGIC_REQUIREMENTS")
+        XCTAssertEqual(Int(bigEndianUInt32(at: 4)), blob.count)
+        XCTAssertEqual(bigEndianUInt32(at: 8), 1, "一条 requirement")
+        XCTAssertEqual(bigEndianUInt32(at: 12), 3, "kSecDesignatedRequirementType")
+        XCTAssertEqual(bigEndianUInt32(at: 16), 20, "requirement 偏移")
+        XCTAssertEqual(bigEndianUInt32(at: 20), 0xfade_0c00, "CSMAGIC_REQUIREMENT")
+        let text = String(decoding: blob, as: UTF8.self)
+        XCTAssertTrue(text.contains("com.example.guest"))
+        XCTAssertTrue(text.contains("subject.OU"))
+        XCTAssertTrue(text.contains("TESTTEAM01"))
+    }
+
+    /// DER entitlements 里布尔 true 必须是规范 DER 的
+    /// `01 01 FF`，不是 CodeSignKit 的 `01 01 01`。
+    func testDEREntitlementsEncodeBooleanCanonically() throws {
+        let der = try XCTUnwrap(GuestSigningEntitlements.derEntitlements([
+            "application-identifier": "TESTTEAM01.com.example.guest",
+            "get-task-allow": true,
+        ]))
+        let bytes = [UInt8](der)
+        XCTAssertEqual(bytes.first, 0x31, "外层为 SET")
+        var foundCanonicalTrue = false
+        var foundNonCanonicalTrue = false
+        for index in 0..<(bytes.count - 2) where bytes[index] == 0x01 && bytes[index + 1] == 0x01 {
+            if bytes[index + 2] == 0xFF { foundCanonicalTrue = true }
+            if bytes[index + 2] == 0x01 { foundNonCanonicalTrue = true }
+        }
+        XCTAssertTrue(foundCanonicalTrue, "get-task-allow 应编码为 01 01 FF")
+        XCTAssertFalse(foundNonCanonicalTrue, "不得出现 01 01 01")
+    }
 }

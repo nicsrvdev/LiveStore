@@ -35,6 +35,81 @@ public protocol PortalSessionProvider: AnyObject, Sendable {
     func currentPortalSession() async throws -> PortalSession?
 }
 
+/// 客人签名诊断：签名校验（`F_CHECK_LV`）失败时定位真实原因所需
+/// 的身份信息。只含团队 / 标识等非敏感元数据，不含证书字节。
+public struct GuestSigningDiagnostics: Sendable, Equatable {
+    /// 活动证书的团队（subject OU）；证书无 OU 时为 nil。
+    public let certificateTeamIdentifier: String?
+    /// 宿主描述文件的团队（宿主进程的团队，LV 的比对基准）。
+    public let hostProfileTeamIdentifier: String
+    /// 宿主描述文件的 application-identifier。
+    public let hostProfileApplicationIdentifier: String?
+    /// 客人包的 bundle ID（其主可执行 CodeDirectory identifier）。
+    public let guestBundleIdentifier: String
+    /// 客人主可执行将被签入的 application-identifier
+    /// （`<证书团队>.<客人 bundle ID>`；无证书团队时为 nil）。
+    public let guestApplicationIdentifier: String?
+    /// 证书团队与宿主团队是否一致；不一致时 LV 必然失败，
+    /// 签名会直接以团队不一致报错，不会签出不可加载的客人。
+    public let teamsMatch: Bool
+
+    public init(
+        certificateTeamIdentifier: String?,
+        hostProfileTeamIdentifier: String,
+        hostProfileApplicationIdentifier: String?,
+        guestBundleIdentifier: String,
+        guestApplicationIdentifier: String?,
+        teamsMatch: Bool
+    ) {
+        self.certificateTeamIdentifier = certificateTeamIdentifier
+        self.hostProfileTeamIdentifier = hostProfileTeamIdentifier
+        self.hostProfileApplicationIdentifier = hostProfileApplicationIdentifier
+        self.guestBundleIdentifier = guestBundleIdentifier
+        self.guestApplicationIdentifier = guestApplicationIdentifier
+        self.teamsMatch = teamsMatch
+    }
+}
+
+/// 客人签名 entitlements / 签名 blob 构造的转发入口（实现在
+/// SideSign 的 `GuestEntitlementsBuilder` / `GuestSignatureBlobs`，
+/// 客人签名器与此处共用同一份逻辑；本层转发使诊断与单测不必
+/// 直链 SideSign 静态库）。
+public enum GuestSigningEntitlements {
+    /// 为一个客人 bundle 构造 entitlements：application-identifier
+    /// 与 team-identifier 按客人 bundle ID 与证书团队改写，其余
+    /// 按宿主描述文件过滤（规则见 SideSign 侧文档）。
+    public static func make(
+        bundleIdentifier: String,
+        teamIdentifier: String,
+        hostProfileEntitlements: [String: any Sendable],
+        existingEntitlements: [String: any Sendable]
+    ) -> [String: any Sendable] {
+        GuestEntitlementsBuilder.entitlements(
+            bundleIdentifier: bundleIdentifier,
+            teamIdentifier: teamIdentifier,
+            hostProfileEntitlements: hostProfileEntitlements,
+            existingEntitlements: existingEntitlements
+        )
+    }
+
+    /// 指定要求（designated requirement）superblob，条目类型 3。
+    public static func designatedRequirementsBlob(
+        identifier: String,
+        teamIdentifier: String
+    ) -> Data {
+        GuestSignatureBlobs.designatedRequirements(
+            identifier: identifier, teamIdentifier: teamIdentifier
+        )
+    }
+
+    /// DER entitlements 编码（布尔为规范 DER `01 01 FF`）。
+    public static func derEntitlements(
+        _ entitlements: [String: any Sendable]
+    ) -> Data? {
+        GuestSignatureBlobs.derEntitlements(entitlements)
+    }
+}
+
 /// 底层签名 SPI 的 SideSign 实现。
 public final class SideSignAdapterImpl: SideSignServiceProvider, Sendable {
 
@@ -151,6 +226,15 @@ public final class SideSignAdapterImpl: SideSignServiceProvider, Sendable {
     /// 描述文件不参与判定；底层签名器会把宿主描述文件写入客人包
     /// （主包与扩展），下次签名仍以宿主现读的为准。
     ///
+    /// 签名走客人专用入口 `signGuestApp`，不走侧载的 `signApp`
+    /// （P8-022）：客人启动以 `F_CHECK_LV` 做库验证，要求签名
+    /// identifier、entitlements 的 application-identifier 与团队
+    /// 三者一致且团队等于宿主团队。侧载入口按客人 Info.plist
+    /// 取 identifier、却保留宿主描述文件的
+    /// application-identifier，签出的客人过不了 LV。客人入口
+    /// 按客人 bundle ID 构造 entitlements，并先核证书团队与
+    /// 宿主团队一致，不一致直接报真实原因。
+    ///
     /// 失败顺序如实区分：无证书先报无证书，宿主描述文件缺失 /
     /// 不可解析 / 已过期各报各的，绝不回落门户下载。
     public func signGuestAppBundle(appURL: URL, certificateIdentifier: String) async throws {
@@ -190,12 +274,64 @@ public final class SideSignAdapterImpl: SideSignServiceProvider, Sendable {
         )
         let signer = AppBundleSigner(team: team, keyStore: keyStore)
         do {
-            try await signer.signApp(at: appURL, provisioningProfiles: [hostProfile])
+            try signer.signGuestApp(at: appURL, hostProfile: hostProfile)
+        } catch let error as GuestSigningError {
+            logger.debug("客人签名失败：\(error.localizedDescription)", category: .signing)
+            throw mapGuestSigningError(error)
         } catch {
             logger.debug("客人签名失败：\(error.localizedDescription)", category: .signing)
             throw mapError(error)
         }
         logger.debug("客人签名完成：\(appBundle.bundleIdentifier)", category: .signing)
+    }
+
+    /// 客人签名诊断信息（供诊断页展示）：证书团队、宿主描述文件
+    /// 团队 / application-identifier、客人将被签入的
+    /// application-identifier，以及团队是否一致。不签名、
+    /// 不改动客人包；证书字节不离开本层。
+    public func guestSigningDiagnostics(
+        appURL: URL,
+        certificateIdentifier: String
+    ) async throws -> GuestSigningDiagnostics {
+        guard let appBundle = AppBundle(fileURL: appURL) else {
+            throw AppError.signing(reason: LocalizedText.string("signing.error.appBundleParseFailed", appURL.lastPathComponent))
+        }
+        let hostProfile = try resolveHostProvisioningProfile()
+        let keyStore = try await loadKeyStore(identifier: certificateIdentifier)
+        let certificateTeam = keyStore.certificate.organizationalUnit
+        return GuestSigningDiagnostics(
+            certificateTeamIdentifier: certificateTeam,
+            hostProfileTeamIdentifier: hostProfile.teamIdentifier,
+            hostProfileApplicationIdentifier:
+                hostProfile.entitlements["application-identifier"] as? String,
+            guestBundleIdentifier: appBundle.bundleIdentifier,
+            guestApplicationIdentifier: certificateTeam.map {
+                "\($0).\(appBundle.bundleIdentifier)"
+            },
+            teamsMatch: certificateTeam == hostProfile.teamIdentifier
+        )
+    }
+
+    /// 客人签名专有失败的本地化映射：团队不一致等真实原因
+    /// 直接呈现，不再笼统报“证书无效”。
+    private func mapGuestSigningError(_ error: GuestSigningError) -> AppError {
+        switch error {
+        case .certificateTeamMissing:
+            return AppError.signing(
+                reason: LocalizedText.string("signing.error.guestCertificateTeamMissing")
+            )
+        case .teamMismatch(let certificateTeam, let profileTeam):
+            return AppError.signing(
+                reason: LocalizedText.string(
+                    "signing.error.guestTeamMismatch", certificateTeam, profileTeam
+                )
+            )
+        case .invalidGuestBundle(let cause):
+            logger.debug("客人包无效：\(cause)", category: .signing)
+            return AppError.signing(
+                reason: LocalizedText.string("signing.error.guestBundleInvalid")
+            )
+        }
     }
 
     /// 对单个 Mach-O 文件签名（tweak `.dylib` / `.framework` 可执行文件）。
