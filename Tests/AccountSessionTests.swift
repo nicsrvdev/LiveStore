@@ -110,10 +110,10 @@ private final class FakePortal: AccountPortalOperations, @unchecked Sendable {
     }
 }
 
-private func makeAnisetteData() -> SideSign.AnisetteData {
+private func makeAnisetteData(oneTimePassword: String = "otp") -> SideSign.AnisetteData {
     SideSign.AnisetteData(
         machineID: "machine",
-        oneTimePassword: "otp",
+        oneTimePassword: oneTimePassword,
         localUserID: "lu",
         routingInfo: "17106176",
         deviceID: "device",
@@ -241,6 +241,109 @@ final class AccountSessionTests: XCTestCase {
         let portalSession = try await service.currentPortalSession()
         XCTAssertNil(portalSession)
         XCTAssertFalse(service.snapshot.isSignedIn)
+    }
+
+    // MARK: - P8-024 登录后导入 session expired
+
+    /// 根因回归：currentPortalSession 必须现拉 Anisette 头覆盖
+    /// 登录时持久化的旧头（one-time password 时效性，回放旧头
+    /// 被 Apple 报 session expired）。替身以 ADI blob 是否已存
+    /// 区分登录拉取（nil）与会话拉取（非 nil）。
+    @MainActor
+    func testCurrentPortalSessionFetchesFreshAnisetteData() async throws {
+        portal.teams = [SideSign.Team(identifier: "FREE1", name: "Free", type: .free)]
+        let service = makeService(anisetteFetcher: { _, _, existingBlob, _ in
+            if existingBlob == nil {
+                return (data: makeAnisetteData(oneTimePassword: "login-otp"),
+                        newAdiBlob: Data([0x01, 0x02]))
+            }
+            return (data: makeAnisetteData(oneTimePassword: "fresh-otp"),
+                    newAdiBlob: Data([0x03]))
+        })
+        try await signIn(service)
+        XCTAssertEqual(
+            try storage.loadRecord()?.authSession.session.anisetteData.oneTimePassword,
+            "login-otp"
+        )
+
+        let portalSession = try await service.currentPortalSession()
+        XCTAssertEqual(portalSession?.session.anisetteData.oneTimePassword, "fresh-otp")
+        XCTAssertEqual(portalSession?.session.authToken, "token")
+        // 现拉产生的新 blob / 头已持久化供下次复用。
+        XCTAssertEqual(try storage.loadAdiBlob(), Data([0x03]))
+        XCTAssertEqual(try storage.loadAnisetteHeaders()?.oneTimePassword, "fresh-otp")
+    }
+
+    /// 现拉 Anisette 失败是瞬时失败：抛 network 错误提示重试，
+    /// 不返回 nil 冒充未登录 / 会话过期误导重新登录。
+    @MainActor
+    func testCurrentPortalSessionAnisetteFailureThrowsTransientError() async throws {
+        portal.teams = [SideSign.Team(identifier: "FREE1", name: "Free", type: .free)]
+        let service = makeService(anisetteFetcher: { _, _, existingBlob, _ in
+            guard existingBlob == nil else {
+                throw SideSign.AnisetteError.allServersFailed
+            }
+            return (data: makeAnisetteData(), newAdiBlob: Data([0x01]))
+        })
+        try await signIn(service)
+
+        do {
+            _ = try await service.currentPortalSession()
+            XCTFail("应抛错")
+        } catch let error as AppError {
+            XCTAssertEqual(error.code, "network")
+            XCTAssertTrue(error.message.contains("Anisette"), "实际：\(error.message)")
+        } catch {
+            XCTFail("应为 AppError，实际 \(error)")
+        }
+        // 登录状态不受瞬时失败影响。
+        XCTAssertTrue(service.snapshot.isSignedIn)
+    }
+
+    /// 会话真过期时先返回 nil，不现拉 Anisette（替身在会话
+    /// 拉取时会抛错，能返回 nil 即证明未现拉）。
+    @MainActor
+    func testExpiredSessionReturnsNilWithoutFetchingAnisette() async throws {
+        portal.teams = [SideSign.Team(identifier: "FREE1", name: "Free", type: .free)]
+        portal.sessionExpiration = Date().addingTimeInterval(-60)
+        let service = makeService(anisetteFetcher: { _, _, existingBlob, _ in
+            guard existingBlob == nil else {
+                throw SideSign.AnisetteError.allServersFailed
+            }
+            return (data: makeAnisetteData(), newAdiBlob: Data([0x01]))
+        })
+        try await signIn(service)
+
+        let portalSession = try await service.currentPortalSession()
+        XCTAssertNil(portalSession)
+    }
+
+    /// Apple session expired 原文映射为重试优先文案并附原文，
+    /// 不直接断言真过期；其它 underlying 原文保持透传。
+    func testSessionExpiredMappingSuggestsRetryFirst() {
+        let expired = DeveloperPortalErrorMapping.appError(
+            for: .underlyingError(
+                code: -1,
+                message: "Your session has expired. Please log in."
+            )
+        )
+        XCTAssertEqual(expired.code, "network")
+        XCTAssertTrue(
+            expired.message.contains("重试") || expired.message.contains("try again"),
+            "实际：\(expired.message)"
+        )
+        XCTAssertTrue(
+            expired.message.contains("Your session has expired. Please log in."),
+            "应附 Apple 原文，实际：\(expired.message)"
+        )
+
+        let other = DeveloperPortalErrorMapping.appError(
+            for: .underlyingError(code: 37, message: "Maximum App ID limit reached")
+        )
+        XCTAssertTrue(other.message.contains("Maximum App ID limit reached"))
+        XCTAssertFalse(DeveloperPortalErrorMapping.isSessionExpiredMessage(
+            "Maximum App ID limit reached"
+        ))
     }
 
     @MainActor

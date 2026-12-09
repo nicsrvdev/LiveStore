@@ -35,6 +35,62 @@ public protocol PortalSessionProvider: AnyObject, Sendable {
     func currentPortalSession() async throws -> PortalSession?
 }
 
+/// DeveloperPortal `ServerError` → `AppError` 的共享映射
+/// （适配器与证书服务共用，避免两份 switch 漂移）。
+///
+/// session expired 区分（P8-024）：Apple 的
+/// "Your session has expired. Please log in." 既可能是令牌真
+/// 失效，也可能是 Anisette 头（one-time password）瞬时失效被
+/// 包装成的误报（旧 fork 教训）。文案先提示重试一次、仍失败
+/// 再重新登录，并附 Apple 原文，不直接断言真过期误导重登。
+public enum DeveloperPortalErrorMapping {
+
+    /// Apple 原文是否为 session expired 类拒绝。
+    public static func isSessionExpiredMessage(_ message: String) -> Bool {
+        let lowered = message.lowercased()
+        return lowered.contains("session") && lowered.contains("expired")
+    }
+
+    /// session expired 的用户文案：重试优先，Apple 原文附注。
+    public static func sessionExpiredAppError(appleMessage: String) -> AppError {
+        let main = LocalizedText.string("account.error.sessionExpiredRetry")
+        // 新键补进 xcstrings 前 LocalizedText 回退为 key 本身，
+        // 此时用英文源文案兜底（与 withAppleDetail 同惯例），
+        // 保证重试提示不丢；补键后走本地化模板。
+        let resolvedMain = main == "account.error.sessionExpiredRetry"
+            ? "Apple reported that the session has expired, which can also be a transient Anisette failure. Please try again once; if it still fails, sign in to your Apple ID again."
+            : main
+        let detail = appleMessage.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !detail.isEmpty, detail != resolvedMain else {
+            return .network(reason: resolvedMain)
+        }
+        let composed = LocalizedText.string(
+            "account.error.appleDetail", resolvedMain, detail
+        )
+        return .network(reason: composed == "account.error.appleDetail"
+            ? "\(resolvedMain)\nApple: \(detail)"
+            : composed)
+    }
+
+    /// `ServerError` 全量映射；underlying 的 session expired
+    /// 走重试优先文案，其余保持原有透传语义。
+    public static func appError(for serverError: ServerError) -> AppError {
+        switch serverError {
+        case .badServerResponse(let reason, _):
+            return AppError.network(reason: LocalizedText.string("cert.error.portalResponseInvalid", reason))
+        case .invalidResponseFormat:
+            return AppError.network(reason: LocalizedText.string("cert.error.portalResponseUnparseable"))
+        case .missingKey(let key, _):
+            return AppError.network(reason: LocalizedText.string("cert.error.portalResponseMissingField", key))
+        case .underlyingError(_, let message):
+            if isSessionExpiredMessage(message) {
+                return sessionExpiredAppError(appleMessage: message)
+            }
+            return AppError.network(reason: message)
+        }
+    }
+}
+
 /// 客人签名诊断：签名校验（`F_CHECK_LV`）失败时定位真实原因所需
 /// 的身份信息。只含团队 / 标识等非敏感元数据，不含证书字节。
 public struct GuestSigningDiagnostics: Sendable, Equatable {
@@ -240,8 +296,11 @@ public final class SideSignAdapterImpl: SideSignServiceProvider, Sendable {
             throw AppError.signing(reason: LocalizedText.string("signing.error.appBundleParseFailed", appURL.lastPathComponent))
         }
 
-        let portalSession = await currentPortalSession()
-        let profiles = try await resolveProfiles(for: appBundle, portalSession: portalSession)
+        let outcome = await portalSessionOutcome()
+        let portalSession = outcome.session
+        let profiles = try await resolveProfiles(
+            for: appBundle, portalSession: portalSession, portalError: outcome.error
+        )
         let team = resolveTeam(profiles: profiles, portalSession: portalSession)
 
         let signer = AppBundleSigner(team: team, keyStore: keyStore)
@@ -487,7 +546,8 @@ public final class SideSignAdapterImpl: SideSignServiceProvider, Sendable {
             throw AppError.signing(reason: LocalizedText.string("signing.error.certificateExpired", certificateIdentifier))
         }
 
-        let portalSession = await currentPortalSession()
+        // 文件签名门户可选：瞬时失败忽略，团队走兜底顺序。
+        let portalSession = await portalSessionOutcome().session
         let team = resolveTeam(profiles: [], portalSession: portalSession)
 
         let signer = AppBundleSigner(team: team, keyStore: keyStore)
@@ -540,7 +600,13 @@ public final class SideSignAdapterImpl: SideSignServiceProvider, Sendable {
     /// 从门户取回新描述文件（刷新注入用）。未登录明确失败，不回落
     /// 内置旧描述文件。
     public func fetchProvisioningProfiles(bundleIdentifiers: [String]) async throws -> [FetchedProvisioningProfile] {
-        guard let portalSession = await currentPortalSession() else {
+        let outcome = await portalSessionOutcome()
+        // 瞬时失败（现拉 Anisette 头失败等）原样抛出提示重试，
+        // 不冒充未登录（P8-024）。
+        if let portalError = outcome.error {
+            throw portalError
+        }
+        guard let portalSession = outcome.session else {
             throw AppError.signing(reason: LocalizedText.string("signing.error.portalSignInRequired"))
         }
         var fetched: [FetchedProvisioningProfile] = []
@@ -611,7 +677,13 @@ public final class SideSignAdapterImpl: SideSignServiceProvider, Sendable {
     }
 
     /// 解析侧载签名所需的描述文件：先用应用内置的，不足时走门户下载。
-    private func resolveProfiles(for appBundle: AppBundle, portalSession: PortalSession?) async throws -> [ProvisioningProfile] {
+    /// 无内置描述文件且取会话瞬时失败时抛真实错误（重试），
+    /// 只有真未登录才报 missingProfileAndNotSignedIn（P8-024）。
+    private func resolveProfiles(
+        for appBundle: AppBundle,
+        portalSession: PortalSession?,
+        portalError: AppError?
+    ) async throws -> [ProvisioningProfile] {
         var profiles: [ProvisioningProfile] = []
         if let main = appBundle.provisioningProfile {
             profiles.append(main)
@@ -625,6 +697,9 @@ public final class SideSignAdapterImpl: SideSignServiceProvider, Sendable {
             return profiles
         }
 
+        if let portalError {
+            throw portalError
+        }
         guard let portalSession else {
             throw AppError.signing(reason: LocalizedText.string("signing.error.missingProfileAndNotSignedIn"))
         }
@@ -676,14 +751,23 @@ public final class SideSignAdapterImpl: SideSignServiceProvider, Sendable {
 
     // MARK: - 团队与会话
 
-    /// 尽力取回门户会话；未登录或取回失败时返回 nil（由调用方决定是否必需）。
-    private func currentPortalSession() async -> PortalSession? {
-        guard let provider = portalSessionProvider else { return nil }
+    /// 取回门户会话的结果：会话与失败原因分开上报（P8-024）。
+    ///
+    /// 未登录 / 会话真过期是 `(nil, nil)`；现拉 Anisette 头等
+    /// 瞬时失败是 `(nil, error)`。此前一律吞成 nil，需要门户的
+    /// 调用方只能报「未登录」，把瞬时失败误导成重新登录。
+    /// 门户可选的调用方（有内置描述文件 / 文件签名）可忽略
+    /// error 继续；必需的调用方必须把 error 原样抛出。
+    private func portalSessionOutcome() async -> (session: PortalSession?, error: AppError?) {
+        guard let provider = portalSessionProvider else { return (nil, nil) }
         do {
-            return try await provider.currentPortalSession()
+            return (try await provider.currentPortalSession(), nil)
+        } catch let error as AppError {
+            logger.debug("取回门户会话失败：\(error.message)", category: .signing)
+            return (nil, error)
         } catch {
             logger.debug("取回门户会话失败：\(error.localizedDescription)", category: .signing)
-            return nil
+            return (nil, AppError.network(reason: error.localizedDescription))
         }
     }
 
@@ -751,16 +835,7 @@ public final class SideSignAdapterImpl: SideSignServiceProvider, Sendable {
             return appError
         }
         if let serverError = error as? ServerError {
-            switch serverError {
-            case .badServerResponse(let reason, _):
-                return AppError.network(reason: LocalizedText.string("cert.error.portalResponseInvalid", reason))
-            case .invalidResponseFormat:
-                return AppError.network(reason: LocalizedText.string("cert.error.portalResponseUnparseable"))
-            case .missingKey(let key, _):
-                return AppError.network(reason: LocalizedText.string("cert.error.portalResponseMissingField", key))
-            case .underlyingError(_, let message):
-                return AppError.network(reason: message)
-            }
+            return DeveloperPortalErrorMapping.appError(for: serverError)
         }
         if let localized = error as? LocalizedError, let description = localized.errorDescription {
             return AppError.signing(reason: description)

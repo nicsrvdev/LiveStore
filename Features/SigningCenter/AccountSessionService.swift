@@ -20,7 +20,9 @@
 //
 // 密码只用于本次 authenticate 调用，绝不落盘。会话过期时
 // currentPortalSession() 返回 nil 触发重登，snapshot 标
-// needsVerification。登录后顺带 registerDevice（UDID 来自配对接缝
+// needsVerification；未过期时每次现拉 Anisette 头覆盖持久化
+// 记录里的登录时旧头（P8-024，旧头回放会被 Apple 报 session
+// expired）。登录后顺带 registerDevice（UDID 来自配对接缝
 // Configuration.lcDeviceUDID），失败只记日志不阻断登录（未真机验证）。
 
 import Combine
@@ -119,6 +121,19 @@ public final class AccountSessionService: ObservableObject, SigningCenterStore, 
     // MARK: - PortalSessionProvider
 
     /// 当前门户会话；未登录或会话过期返回 nil（触发重登，不伪造）。
+    ///
+    /// Anisette 头必须每次现拉（P8-024，真机 2026-12-10 导入报
+    /// 「Your session has expired. Please log in.」根因）：持久化
+    /// 记录里的 `session.anisetteData` 是登录那一刻的头，其
+    /// one-time password / clientTime 是时效性的，回放旧头会被
+    /// Apple 以 session expired 拒绝——登录后紧接着的 fetchTeams
+    /// 因头还新鲜而成功，稍后导入必失败。SideStore
+    /// `getAuthenticatedSession()` 同理每次现拉（注释 "one time
+    /// pass"），只持久化 dsid + token；SideSign CLI 每次门户操作
+    /// 前也现拉并覆盖 `session.anisetteData`。
+    ///
+    /// 现拉失败是瞬时网络问题，抛 `AppError.network` 提示重试，
+    /// 绝不返回 nil 冒充未登录 / 会话过期误导重新登录。
     public nonisolated func currentPortalSession() async throws -> PortalSession? {
         guard let record = try storage.loadRecord() else { return nil }
         guard !record.authSession.session.isExpired else { return nil }
@@ -127,7 +142,58 @@ public final class AccountSessionService: ObservableObject, SigningCenterStore, 
         else { return nil }
         // Team 的 Codable 不带 account，读回时重新组装。
         team.account = record.authSession.account
-        return PortalSession(session: record.authSession.session, team: team)
+
+        let mode = try Self.resolveAnisetteMode(configuration: configuration)
+        let identifier = try Self.resolveAnisetteIdentifier(storage: storage)
+        let existingBlob = try storage.loadAdiBlob()
+        let clientConfiguration = AnisetteClientConfiguration(
+            configuration: configuration
+        )
+        let fresh: (data: SideSign.AnisetteData, newAdiBlob: Data?)
+        do {
+            fresh = try await anisetteFetcher(
+                mode, identifier, existingBlob,
+                clientConfiguration.makeRequestHeaders()
+            )
+        } catch let error as AppError {
+            throw error
+        } catch {
+            logger.error(
+                error,
+                context: "取门户会话时获取 Anisette 数据失败（瞬时失败，提示重试而非重新登录）",
+                category: .signing
+            )
+            throw AppError.network(reason: LocalizedText.string(
+                "account.error.anisetteFetchFailed",
+                error.localizedDescription
+            ))
+        }
+        // provisioning 产生的新 blob / 头尽力持久化（与登录一致）；
+        // 保存失败只记日志不阻断本次门户操作——令牌本身有效，
+        // 下次现拉会重新 provisioning。
+        if let newAdiBlob = fresh.newAdiBlob {
+            do {
+                try storage.saveAdiBlob(newAdiBlob)
+            } catch {
+                logger.warning(
+                    "保存新 ADI blob 失败（不阻断本次操作）：\(error.localizedDescription)",
+                    category: .signing
+                )
+            }
+        }
+        do {
+            try storage.saveAnisetteHeaders(fresh.data)
+        } catch {
+            logger.warning(
+                "保存 Anisette 头失败（不阻断本次操作）：\(error.localizedDescription)",
+                category: .signing
+            )
+        }
+
+        var session = record.authSession.session
+        session.anisetteData = fresh.data
+        session.xcodeVersion = clientConfiguration.resolvedXcodeVersion
+        return PortalSession(session: session, team: team)
     }
 
     // MARK: - SigningCenterStore
@@ -372,6 +438,13 @@ public final class AccountSessionService: ObservableObject, SigningCenterStore, 
 
     /// 稳定的 Anisette 设备标识：已存则复用，否则生成并持久化。
     private func resolveAnisetteIdentifier() throws -> UUID {
+        try Self.resolveAnisetteIdentifier(storage: storage)
+    }
+
+    /// 同上，nonisolated 版供 `currentPortalSession()` 现拉共用。
+    nonisolated static func resolveAnisetteIdentifier(
+        storage: any AccountSessionStorage
+    ) throws -> UUID {
         if let stored = try storage.loadAnisetteIdentifier(),
            let uuid = UUID(uuidString: stored)
         {
@@ -583,6 +656,16 @@ public final class AccountSessionService: ObservableObject, SigningCenterStore, 
             }
         }
         if let serverError = error as? SideSign.ServerError {
+            // Apple 报 session expired 多为 Anisette 头瞬时失效的
+            // 误报（旧 fork 教训 / P8-024），先提示重试、仍失败
+            // 再重新登录，不直接断言真过期。
+            if case .underlyingError(_, let message) = serverError,
+               DeveloperPortalErrorMapping.isSessionExpiredMessage(message)
+            {
+                return DeveloperPortalErrorMapping.sessionExpiredAppError(
+                    appleMessage: message
+                )
+            }
             // Apple 503 返回整页 HTML，不要把原文甩给用户（P8-008）。
             let raw = serverError.localizedDescription
             if raw.contains("503") || raw.contains("<html") {

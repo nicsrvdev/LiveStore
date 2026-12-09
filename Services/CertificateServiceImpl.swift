@@ -332,16 +332,9 @@ public final class CertificateServiceImpl: CertificateService, @unchecked Sendab
             return appError
         }
         if let serverError = error as? ServerError {
-            switch serverError {
-            case .badServerResponse(let reason, _):
-                return AppError.network(reason: LocalizedText.string("cert.error.portalResponseInvalid", reason))
-            case .invalidResponseFormat:
-                return AppError.network(reason: LocalizedText.string("cert.error.portalResponseUnparseable"))
-            case .missingKey(let key, _):
-                return AppError.network(reason: LocalizedText.string("cert.error.portalResponseMissingField", key))
-            case .underlyingError(_, let message):
-                return AppError.network(reason: message)
-            }
+            // 与适配器共享映射：session expired 先提示重试
+            // （P8-024），不直接断言真过期。
+            return DeveloperPortalErrorMapping.appError(for: serverError)
         }
         if let localized = error as? LocalizedError, let description = localized.errorDescription {
             return AppError.signing(reason: description)
