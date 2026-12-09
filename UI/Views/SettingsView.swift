@@ -136,6 +136,9 @@ struct SettingsView: View {
         }
         .background(AppColors.pageBackground)
         .toolbar(.hidden, for: .navigationBar)
+        // P8-014：主设置页禁用边缘右划返回，只能点左上角；
+        // 其下各级子页右划回上一级（判定见 InteractivePopGesture）。
+        .interactivePopGestureDisabled()
         .background(
             ThreeFingerSwipeUpView {
                 if unlockMachine.registerSwipe() {

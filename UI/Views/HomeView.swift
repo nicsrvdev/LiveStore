@@ -344,6 +344,9 @@ struct HomeView: View {
         }
         .background(AppColors.pageBackground)
         .toolbar(.hidden, for: .navigationBar)
+        // P8-014：根页为主导航栈安装边缘右划返回判定
+        //（主设置页除外，见 SettingsView）。
+        .interactivePopGestureInstalled()
         .sheet(isPresented: $viewModel.showInstallSheet) {
             NavigationStack {
                 InstallView(
