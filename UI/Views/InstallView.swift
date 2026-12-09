@@ -4,8 +4,8 @@ import UniformTypeIdentifiers
 // MARK: - InstallView（安装）
 //
 // 原型：SCREEN_INVENTORY Screen 8（install）。
-// 结构：圆形返回按钮 + 标题「安装」；分组列表（5 个安装入口行）；
-// 说明条（点按对应行后 inline 展开）；安装结果区。
+// 结构：圆形返回按钮 + 标题「安装」；分组列表（3 个安装入口行）；
+// 安装结果区。
 // 导航（NAVIGATION_MAP #1–#2/#30–#31）：首页 ＋ 按钮与「模块 ›」进入；
 // 「从源内安装」→ 源屏；返回按真实导航栈回哪去。
 //
@@ -13,10 +13,11 @@ import UniformTypeIdentifiers
 // - 导入安装文件 / 从网络链接安装：先经 D-11 判定
 //   （`InstallTargetResolver`）——询问关或活动侧载 ≥3 直达
 //   容器，开且 <3 弹目标选择 sheet，再经安装管线安装；
-// - ID 签名安装：展开说明条，内含导入证书入口（选 .p12 + 密码提示，
-//   密码只在本次导入调用期间持有，不做任何持久化）；
-// - 从源内安装：跳转源屏（源内安装本身待源服务接线）；
-// - 导入模块：模块导入服务尚未落地，只展开说明条，不做假导入。
+// - 从源内安装：跳转源屏（源内安装本身待源服务接线）。
+// 「ID 签名安装」「导入模块」入口已按 srv 2026-12-10 要求从本
+// sheet 移除，只删入口：ID 签名安装仍经上方 D-11 目标选择到达，
+// 证书导入在「设置 → 签名设置」，模块（.dylib）导入在开发者
+// 设置，底层服务均保留。
 // 安装进行中显示真实进度态，成功显示真实安装记录，失败显示真实
 // 错误说明。服务经 init 注入（可选，默认为 nil）；Wave 7 在
 // ContentRootView 接线依赖注入容器的真实服务。
@@ -38,35 +39,23 @@ enum InstallPhase: Equatable {
 enum InstallAlert: Identifiable {
     /// 输入下载链接。
     case urlInput
-    /// 输入 .p12 密码（关联值为待导入的证书文件）。
-    case passwordImport(URL)
-    /// 结果提示（标题 + 说明）。
-    case result(title: String, message: String)
 
     var id: String {
         switch self {
         case .urlInput: return "urlInput"
-        case .passwordImport(let url): return "passwordImport-\(url.absoluteString)"
-        case .result(let title, _): return "result-\(title)"
         }
     }
 }
 
 final class InstallViewModel: ObservableObject {
-    /// 当前展开说明条的入口下标；nil = 全部收起。
-    @Published var expandedNoteIndex: Int? = nil
     /// 安装流程状态。
     @Published var phase: InstallPhase = .idle
     /// 当前弹窗；nil = 无弹窗。
     @Published var alertItem: InstallAlert? = nil
     /// 用户输入的下载链接。
     @Published var urlInput: String = ""
-    /// 用户输入的 .p12 密码（仅本次导入调用期间持有，不持久化）。
-    @Published var certPassword: String = ""
     /// 是否展示文件选择器（导入 .ipa）。
     @Published var showFileImporter: Bool = false
-    /// 是否展示文件选择器（导入 .p12）。
-    @Published var showCertImporter: Bool = false
     /// 待用户选择安装目标的来源（D-11）；nil 表示无选择 sheet。
     @Published var pendingChoice: PendingTargetChoice? = nil
 
@@ -94,8 +83,6 @@ final class InstallViewModel: ObservableObject {
     var alertTitle: String {
         switch alertItem {
         case .urlInput: return LS("install.url.alert.title")
-        case .passwordImport: return LS("cert.import.password.title")
-        case .result(let title, _): return title
         case .none: return ""
         }
     }
@@ -136,36 +123,6 @@ final class InstallViewModel: ObservableObject {
             phase = .failed(error.localizedDescription)
         }
     }
-
-    /// 导入一张证书（.p12 解析 / 保存 / 设为活动证书）。
-    ///
-    /// `password` 为空串时传 nil（只尝试空密码，与旧行为一致）；
-    /// 密码只在本次导入调用期间持有，不做任何持久化。
-    @MainActor
-    func importCertificate(
-        fileURL: URL,
-        password: String?,
-        certificateService: (any CertificateService)?
-    ) async {
-        guard let certificateService else { return }
-        let didStartAccessing = fileURL.startAccessingSecurityScopedResource()
-        defer {
-            if didStartAccessing { fileURL.stopAccessingSecurityScopedResource() }
-        }
-        do {
-            let record = try await certificateService.importCertificate(
-                from: fileURL,
-                password: password?.isEmpty == true ? nil : password
-            )
-            alertItem = .result(
-                title: LS("cert.import.title"),
-                message: LS("cert.import.success").replacingOccurrences(of: "%@", with: record.name ?? record.id)
-            )
-        } catch {
-            UnifiedLogger.shared.error(error, context: "证书导入失败", category: .signing)
-            alertItem = .result(title: LS("cert.error.title"), message: error.localizedDescription)
-        }
-    }
 }
 
 struct InstallView: View {
@@ -174,13 +131,15 @@ struct InstallView: View {
     @Environment(\.dismiss) private var dismiss
 
     private let installationService: (any InstallationService)?
-    private let certificateService: (any CertificateService)?
     private let database: DatabaseStack?
     private let configuration: Configuration
 
     /// 创建安装视图。服务均为可选注入；未注入时对应入口不
     /// 执行真实安装。`database` + `configuration` 供 D-11
     /// 判定（询问开关 + 活动侧载计数）。
+    /// `certificateService` 本 sheet 已不再使用（证书导入入口
+    /// 随「ID 签名安装」行移除，导入在「设置 → 签名设置」），
+    /// 参数暂留以兼容现有调用点，后续可连同调用点一并删除。
     init(
         installationService: (any InstallationService)? = nil,
         certificateService: (any CertificateService)? = nil,
@@ -188,7 +147,6 @@ struct InstallView: View {
         configuration: Configuration = Configuration()
     ) {
         self.installationService = installationService
-        self.certificateService = certificateService
         self.database = database
         self.configuration = configuration
     }
@@ -197,14 +155,12 @@ struct InstallView: View {
         InstallTargetResolver(configuration: configuration, database: database)
     }
 
-    /// 5 个安装入口（图标色按 UI_SPECIFICATION §3.5 行顺序）。
-    private var entries: [(icon: String, color: Color, titleKey: String, noteTitleKey: String, noteBodyKey: String)] {
+    /// 3 个安装入口（图标色按 UI_SPECIFICATION §3.5 行顺序）。
+    private var entries: [(icon: String, color: Color, titleKey: String)] {
         [
-            ("doc.badge.plus", Color(red: 0.039, green: 0.518, blue: 1.0), "install.entry.file", "install.note.file.title", "install.note.file.body"),
-            ("globe", Color(red: 0.188, green: 0.690, blue: 0.776), "install.entry.source", "install.note.source.title", "install.note.source.body"),
-            ("link", Color(red: 0.369, green: 0.361, blue: 0.902), "install.entry.url", "install.note.url.title", "install.note.url.body"),
-            ("person.crop.circle.badge.checkmark", Color(red: 1.0, green: 0.584, blue: 0.0), "install.entry.idsign", "install.note.idsign.title", "install.note.idsign.body"),
-            ("puzzlepiece.extension", Color(red: 0.749, green: 0.353, blue: 0.949), "install.entry.module", "install.note.module.title", "install.note.module.body"),
+            ("doc.badge.plus", Color(red: 0.039, green: 0.518, blue: 1.0), "install.entry.file"),
+            ("globe", Color(red: 0.188, green: 0.690, blue: 0.776), "install.entry.source"),
+            ("link", Color(red: 0.369, green: 0.361, blue: 0.902), "install.entry.url"),
         ]
     }
 
@@ -227,20 +183,6 @@ struct InstallView: View {
                         if index < entries.count - 1 {
                             Divider().padding(.leading, 53)
                         }
-                    }
-                }
-                if let expanded = viewModel.expandedNoteIndex {
-                    AppInstallNote(
-                        title: LS(entries[expanded].noteTitleKey),
-                        text: LS(entries[expanded].noteBodyKey)
-                    )
-                    .padding(.top, 12)
-                    // ID 签名安装说明条内：导入证书入口（证书服务已接线时）。
-                    if expanded == 3, certificateService != nil {
-                        AppPillButton(title: LS("install.cert.import.title")) {
-                            viewModel.showCertImporter = true
-                        }
-                        .padding(.top, 12)
                     }
                 }
                 if let stepCard = refreshCenter.stepCard, stepCard.kind == .download {
@@ -273,21 +215,6 @@ struct InstallView: View {
             case .failure(let error):
                 UnifiedLogger.shared.error(error, context: "安装文件选择失败", category: .core)
                 viewModel.phase = .failed(error.localizedDescription)
-            }
-        }
-        .fileImporter(
-            isPresented: $viewModel.showCertImporter,
-            allowedContentTypes: [UTType(filenameExtension: "p12") ?? .data],
-            allowsMultipleSelection: false
-        ) { result in
-            switch result {
-            case .success(let urls):
-                guard let url = urls.first else { return }
-                viewModel.certPassword = ""
-                viewModel.alertItem = .passwordImport(url)
-            case .failure(let error):
-                UnifiedLogger.shared.error(error, context: "证书文件选择失败", category: .signing)
-                viewModel.alertItem = .result(title: LS("cert.error.title"), message: error.localizedDescription)
             }
         }
         .sheet(item: $viewModel.pendingChoice) { choice in
@@ -344,33 +271,11 @@ struct InstallView: View {
                     }
                 }
                 Button(LS("common.cancel"), role: .cancel) {}
-            case .passwordImport(let fileURL):
-                SecureField(LS("cert.import.password.placeholder"), text: $viewModel.certPassword)
-                Button(LS("cert.import.password.import")) {
-                    let password = viewModel.certPassword
-                    viewModel.certPassword = ""
-                    Task {
-                        await viewModel.importCertificate(
-                            fileURL: fileURL,
-                            password: password,
-                            certificateService: certificateService
-                        )
-                    }
-                }
-                Button(LS("common.cancel"), role: .cancel) {
-                    viewModel.certPassword = ""
-                }
-            case .result:
-                Button(LS("common.done")) {}
             }
         } message: { item in
             switch item {
             case .urlInput:
                 Text(LS("install.url.alert.message"))
-            case .passwordImport:
-                Text(LS("cert.import.password.message"))
-            case .result(_, let message):
-                Text(message)
             }
         }
     }
@@ -413,7 +318,7 @@ struct InstallView: View {
     @ViewBuilder
     private func entryRow(
         index: Int,
-        entry: (icon: String, color: Color, titleKey: String, noteTitleKey: String, noteBodyKey: String)
+        entry: (icon: String, color: Color, titleKey: String)
     ) -> some View {
         if index == 1 {
             // 「从源内安装」是唯一跳转行 → 源屏。
@@ -438,19 +343,11 @@ struct InstallView: View {
                 installRowContent(entry: entry, showsChevron: false)
             }
             .buttonStyle(.plain)
-        } else {
-            // 「ID 签名安装」「导入模块」：点按展开/收起说明条。
-            Button(action: {
-                viewModel.expandedNoteIndex = viewModel.expandedNoteIndex == index ? nil : index
-            }) {
-                installRowContent(entry: entry, showsChevron: false)
-            }
-            .buttonStyle(.plain)
         }
     }
 
     private func installRowContent(
-        entry: (icon: String, color: Color, titleKey: String, noteTitleKey: String, noteBodyKey: String),
+        entry: (icon: String, color: Color, titleKey: String),
         showsChevron: Bool
     ) -> some View {
         HStack(spacing: 10) {
