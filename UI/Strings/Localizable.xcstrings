@@ -3414,13 +3414,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "When the renewal interval is reached, opening the app checks first: it renews only if an app has no more than the set remaining days. On Wi-Fi it runs directly; on cellular the ID-sign pill turns yellow and shakes — tap it and confirm to run the jump renewal (two jumps). If every app has more than the set remaining days, the run is skipped and logged in refresh history."
+            "value": "Opening the app checks first: it renews only if an app has less than the set remaining days. On Wi-Fi it runs directly; on cellular the ID-sign pill turns yellow and shakes — tap it and confirm to run the jump renewal (two jumps). If every app has at least the set remaining days, nothing runs."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "满续签间隔天数打开 App 时检查：有应用剩余不超过设定剩余天数才续签。Wi-Fi 直接执行；蜂窝时 ID签药丸黄色抖动提醒，点按确认后转跳续签（需两次跳转）。全部应用剩余均超过设定剩余天数时跳过，并记入刷新记录。"
+            "value": "打开 App 时检查：有应用剩余小于设定天数才续签。Wi-Fi 直接执行；蜂窝时 ID签药丸黄色抖动提醒，点按确认后转跳续签（需两次跳转）。全部应用剩余均不小于设定天数时不执行。"
           }
         }
       }
@@ -21142,13 +21142,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Renew when remaining is at most"
+            "value": "Renew when remaining is less than"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "应用剩余不超过"
+            "value": "应用剩余小于"
           }
         }
       }
@@ -21229,6 +21229,390 @@
           "stringUnit": {
             "state": "translated",
             "value": "已达应用内自动续签天数，但所有应用到期时间均大于设置剩余天数，已跳过本次执行"
+          }
+        }
+      }
+    },
+    "permission.section.title": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Permissions"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "权限"
+          }
+        }
+      }
+    },
+    "permission.section.footnote": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Only permissions LiveStore itself needs are listed. Guest apps ask for their own permissions (camera, photos, location, etc.) when they run."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这里只列 LiveStore 自身需要的权限。客应用的相机、相册、定位等权限会在其运行时由系统按需询问。"
+          }
+        }
+      }
+    },
+    "permission.notifications.title": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Notifications"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "通知"
+          }
+        }
+      }
+    },
+    "permission.notifications.purpose": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Renewal completion and certificate expiry alerts"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "续签完成与证书到期提醒"
+          }
+        }
+      }
+    },
+    "permission.faceID.title": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Face ID"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "面容 ID"
+          }
+        }
+      }
+    },
+    "permission.faceID.purpose": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verify your identity for hidden and locked apps"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "显示隐藏应用、启动锁定应用时验证身份"
+          }
+        }
+      }
+    },
+    "permission.faceID.reason": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Use Face ID to verify your identity"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "使用面容 ID 验证身份"
+          }
+        }
+      }
+    },
+    "permission.faceID.unknown.detail": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "iOS doesn't report Face ID permission status. Tap Check Again and complete Face ID verification to confirm."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "系统不提供面容 ID 授权状态。点按「再次检测」并完成面容验证即可确认。"
+          }
+        }
+      }
+    },
+    "permission.localNetwork.title": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Local Network"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "本地网络"
+          }
+        }
+      }
+    },
+    "permission.localNetwork.purpose": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Discover the loopback connection to refresh and install apps"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "发现回环连接以刷新与安装应用"
+          }
+        }
+      }
+    },
+    "permission.localNetwork.unknown.detail": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "iOS doesn't report local network permission status, and no service was found — it may be denied, or nothing is advertising. If the loopback connection fails, check this permission in Settings."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "系统不提供本地网络授权状态，且未发现服务——可能未授权，也可能当前无服务广播。若回环连接失败，请在系统设置中确认已开启。"
+          }
+        }
+      }
+    },
+    "permission.status.authorized": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Allowed"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已授权"
+          }
+        }
+      }
+    },
+    "permission.status.denied": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not Allowed"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未授权"
+          }
+        }
+      }
+    },
+    "permission.status.notDetermined": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not Requested"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未请求"
+          }
+        }
+      }
+    },
+    "permission.status.restricted": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restricted"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "受限"
+          }
+        }
+      }
+    },
+    "permission.status.unavailable": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unavailable"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "不可用"
+          }
+        }
+      }
+    },
+    "permission.status.unknown": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Can't Confirm"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法确认"
+          }
+        }
+      }
+    },
+    "permission.action.request": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tap to Allow"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "点按授权"
+          }
+        }
+      }
+    },
+    "permission.action.retrigger": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Check Again"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "再次检测"
+          }
+        }
+      }
+    },
+    "permission.action.openSettings.enable": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enable in Settings"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "去系统设置开启"
+          }
+        }
+      }
+    },
+    "permission.action.openSettings.manage": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Manage in Settings"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "去系统设置管理"
+          }
+        }
+      }
+    },
+    "permission.onboarding.title": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Permissions"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "权限授权"
+          }
+        }
+      }
+    },
+    "permission.onboarding.body": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "LiveStore needs these permissions to work. Allow each one below, or skip and set them up later in Settings › Permissions. Denying a permission only affects its feature."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "LiveStore 需要以下权限才能正常工作。可逐项点按授权，也可跳过，之后在设置「权限」中补授权。拒绝某项只影响对应功能。"
+          }
+        }
+      }
+    },
+    "permission.onboarding.skip": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Skip"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "跳过"
           }
         }
       }
