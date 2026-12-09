@@ -2,30 +2,23 @@ import Foundation
 
 // MARK: - AppMenuActions（长按菜单动作可用性判定）
 //
-// 首页客人卡与 My Apps 侧载行共用的长按菜单动作集。只放
-// 真能执行的动作（Phase 7 Wave 3 核实，P8-019 对照原版
-// LCAppBannerViewController.makeContextMenu / 网格
-// buildMenu 逐项复核）：
-// - 客人：启动（RuntimeService.launchGuest，启动时以证书
-//   签名，原版 signApp(force: false) 同口径）、容器管理
-//   （ContainerService，P8-016，原版 Containers 内联选择
-//   收进 sheet）、打开数据文件夹（原版 openDataFolder，
-//   shareddocuments:// 跳 Files）、复制启动链接（原版
-//   添加到主屏幕子菜单的 copyLaunchUrl）、隐藏 / 取消
-//   隐藏（数据库 + plist 同步；原版在应用设置页，本应用
-//   无客人设置页，保留在菜单否则隐藏无入口）、删除
-//   （bundle + 记录，原版 uninstall）；
-// - 客人无「刷新」：原版客人无刷新概念，刷新是侧载续签
-//   链路（需内置描述文件），客人点它必报错（P8-019
-//   移除）。原版强制重新签名在应用设置页不在长按菜单，
-//   且本应用无公开的客人强制签名入口（启动签名为
-//   RuntimeServiceImpl 私有实现），不假装添加；原版
-//   多任务 / 小窗口启动、保存图标、创建 App Clip、
-//   应用设置同样无对应后端入口，未接（见 P8-019 汇报）；
-// - 侧载：刷新、停用 / 启用（数据库 isActive，影响刷新与
-//   D-11 计数）、删除记录（无设备卸载命令，只删记录，
-//   文案如实说明）。
-// 可用性是纯函数，单测钉死矩阵；视图只渲染判定结果。
+// 首页客人卡长按菜单对齐原版 fork
+// （LCAppBannerViewController.makeContextMenu / 网格
+// buildMenu），顺序与显隐条件一致：
+// 容器单选组（>1 个容器时，内联单选、打勾当前）、
+// 打开数据文件夹（非共享且有当前容器）、单任务启动、
+// 多任务启动、小窗口启动（RuntimeService
+// launchGuest(bundleID:mode:)）、添加到主屏幕子菜单
+// （复制启动链接 / 保存应用图标 / 创建 App Clip）、
+// 设置（GuestAppSettingsView sheet）、隐藏 / 取消隐藏
+// （原版在应用设置页，本菜单保留快捷入口）、删除
+// （红色，非共享才出现；两段确认，第二段问是否删数据）。
+// 客人无「刷新」：原版客人无刷新概念，刷新是侧载续签
+// 链路（P8-019）。
+// 菜单构建时按 GuestMenuVisibility 显隐（数据来自首页
+// 加载时扫描的 GuestAppMenuInfo，不在菜单构建时做 IO）；
+// AppMenuAvailability 保留给 My Apps 侧载行与既有单测
+// 矩阵。判定是纯函数，视图只渲染判定结果。
 
 /// 长按菜单的一个动作。
 enum AppMenuAction: String, Equatable, CaseIterable {
@@ -102,6 +95,80 @@ enum AppMenuAvailability {
             }
             return actions
         }
+    }
+}
+
+/// 客人菜单的一个容器（LCContainers 顺序，首个为当前）。
+struct GuestMenuContainer: Sendable, Equatable, Identifiable {
+    /// 容器文件夹名（Data/Application 下的标识）。
+    var id: String
+    /// 显示名称。
+    var name: String
+    /// 是否共享容器。
+    var isShared: Bool
+}
+
+/// 首页加载时扫描到的客人 bundle 菜单数据（GuestAppRecord
+/// 投影）。菜单构建只读这份快照做显隐与单选打勾，不做 IO；
+/// 列表重载时刷新。数据库有记录但 bundle 已不在磁盘时
+/// 无此快照（info 为 nil），菜单只留不依赖 bundle 的项。
+struct GuestAppMenuInfo: Sendable, Equatable {
+    /// bundle 文件夹路径（保存图标 / App Clip 生成用）。
+    var bundlePath: URL
+    /// 共享 bundle（App Group 下）：原版无数据文件夹、
+    /// 无卸载。
+    var isShared: Bool
+    /// 该应用的容器（LCContainers 顺序，首个为当前）。
+    var containers: [GuestMenuContainer]
+
+    /// 当前容器（首个）；无容器时 nil。
+    var currentContainer: GuestMenuContainer? { containers.first }
+}
+
+/// 客人长按菜单各段的显隐判定（纯逻辑，对齐原版
+/// makeContextMenu / buildMenu 的条件）。
+struct GuestMenuVisibility: Equatable {
+    /// 容器单选组：多于 1 个容器才出现（原版同）。
+    var showsContainerPicker: Bool
+    /// 打开数据文件夹：非共享且有当前容器（原版同），
+    /// 且容器服务接线（跳转经其判定当前容器）。
+    var showsOpenDataFolder: Bool
+    /// 单任务 / 多任务 / 小窗口启动：运行时服务接线。
+    var showsLaunchModes: Bool
+    /// 添加到主屏幕子菜单：bundle 在磁盘上（复制链接 /
+    /// 保存图标 / App Clip 都依赖 bundle 记录）。
+    var showsAddToHomeScreen: Bool
+    /// 设置：恒出现（原版同；sheet 内按服务接线呈现）。
+    var showsSettings: Bool
+    /// 隐藏 / 取消隐藏：数据库接线。
+    var showsHideToggle: Bool
+    /// 删除（红色）：非共享（原版 uninstall 同）且
+    /// 数据库接线。bundle 已不在磁盘时仍可删记录。
+    var showsDelete: Bool
+    /// 删除第二段「是否删数据」确认：有容器数据且容器
+    /// 服务可达（deleteContainer）；否则一段确认直接删
+    /// bundle + 记录、数据保留（与原版无容器时同）。
+    var showsDeleteDataPrompt: Bool
+
+    init(
+        info: GuestAppMenuInfo?,
+        canLaunch: Bool,
+        canModify: Bool,
+        canManageContainers: Bool
+    ) {
+        let isShared = info?.isShared ?? false
+        let containers = info?.containers ?? []
+        showsContainerPicker = containers.count > 1
+        showsOpenDataFolder = canManageContainers
+            && !isShared
+            && info?.currentContainer != nil
+        showsLaunchModes = canLaunch
+        showsAddToHomeScreen = info != nil
+        showsSettings = true
+        showsHideToggle = canModify
+        showsDelete = canModify && !isShared
+        showsDeleteDataPrompt = canManageContainers
+            && !containers.isEmpty
     }
 }
 
