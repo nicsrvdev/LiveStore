@@ -36,6 +36,17 @@ private final class FakeRuntimeService: RuntimeService, @unchecked Sendable {
         launchedBundleIDs.append(bundleID)
     }
 
+    private(set) var launchedModes: [GuestLaunchMode] = []
+    func launchGuest(bundleID: String, mode: GuestLaunchMode) async throws {
+        launchedBundleIDs.append(bundleID)
+        launchedModes.append(mode)
+    }
+
+    private(set) var forceResignedBundleIDs: [String] = []
+    func forceResignGuest(bundleID: String) async throws {
+        forceResignedBundleIDs.append(bundleID)
+    }
+
     func terminateGuest(bundleID: String) async throws {}
 
     func guestState(bundleID: String) async throws -> ContainerState { .notRunning }

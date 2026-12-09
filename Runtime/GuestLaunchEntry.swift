@@ -54,6 +54,16 @@ public struct GuestLaunchEntry: Sendable {
         /// Launch failure recorded by the C entry point
         /// (`LiveStoreRunGuestIfSelected`, base `LCBootstrap` behavior).
         public static let launchError = "error"
+        /// One-shot maximized override for the next multitask
+        /// window (fork `LCNextLaunchMaximizedOverride`, standard
+        /// suite = `lcUserDefaults`): written by a small-window
+        /// launch, consumed and cleared by
+        /// `DecoratedAppSceneViewController` when the window is
+        /// created, ignored after 30 seconds.
+        public static let nextLaunchMaximizedOverride = "LCNextLaunchMaximizedOverride"
+        /// Write timestamp (`timeIntervalSinceReferenceDate`) of
+        /// `nextLaunchMaximizedOverride`, for its 30 s expiry.
+        public static let nextLaunchMaximizedOverrideStamp = "LCNextLaunchMaximizedOverrideStamp"
     }
 
     private let defaults: UserDefaults

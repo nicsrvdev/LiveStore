@@ -29,6 +29,7 @@
 // install pipeline and launch self-healing both go through it.
 
 import Foundation
+import Security
 
 /// Creates and assigns a default container for a guest bundle that
 /// has none (P8-016), mirroring base `LCAppModel.runApp`: when
@@ -260,10 +261,34 @@ public enum GuestContainerProvisioner {
 /// Filesystem-backed `ContainerService`.
 public final class ContainerServiceImpl: ContainerService, @unchecked Sendable {
 
-    private let paths: RuntimePaths
+    /// Deletes the keychain items labelled with a container
+    /// folder name, returning one status per item class.
+    /// Injectable for tests (the real deleter touches the host
+    /// keychain).
+    public typealias KeychainItemDeleter = @Sendable (String) -> [OSStatus]
 
-    public init(paths: RuntimePaths = .standard) {
+    private let paths: RuntimePaths
+    private let keychainItemDeleter: KeychainItemDeleter
+
+    public init(
+        paths: RuntimePaths = .standard,
+        keychainItemDeleter: KeychainItemDeleter? = nil
+    ) {
         self.paths = paths
+        self.keychainItemDeleter = keychainItemDeleter ?? { label in
+            // Base `LCUtils.removeAppKeychain(dataUUID:)`: the
+            // guest bootstrap labels its keychain items with the
+            // container folder name (`alis`).
+            [
+                kSecClassGenericPassword, kSecClassInternetPassword,
+                kSecClassCertificate, kSecClassKey, kSecClassIdentity,
+            ].map { itemClass in
+                SecItemDelete([
+                    kSecClass as String: itemClass,
+                    "alis": label,
+                ] as CFDictionary)
+            }
+        }
     }
 
     // MARK: - ContainerService
@@ -476,6 +501,314 @@ public final class ContainerServiceImpl: ContainerService, @unchecked Sendable {
         )
     }
 
+
+    // MARK: - Container management (rename / settings / unbind /
+    // data / keychain / external import / unused scan+bind)
+    //
+    // Semantics mirror base `LCContainerView` /
+    // `LCAppSettingsView` / `LCSelectContainerView`; keychain
+    // group allocation reuses `GuestContainerProvisioner
+    // .freeKeychainGroupId` (smallest unused in 0..<128).
+
+    public func renameContainer(containerID: String, name: String) async throws {
+        try validateContainerID(containerID)
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else {
+            throw AppError.validation(reason: LocalizedText.string("container.error.nameEmpty"))
+        }
+        guard let (directory, _) = containerDirectory(containerID: containerID) else {
+            throw AppError.validation(reason: LocalizedText.string("container.error.notFound", containerID))
+        }
+        try updateContainerInfoPlist(at: directory) { $0["name"] = trimmed }
+        // Keep every referencing app's LCContainers entry name in
+        // sync (the entry name is what the app list shows).
+        for record in GuestAppRecord.scanAll(paths: paths)
+        where record.containers.contains(where: { $0.folderName == containerID }) {
+            try updateAppInfo(record: record) { appInfo in
+                guard var entries = appInfo["LCContainers"] as? [[String: Any]] else { return }
+                for index in entries.indices where entries[index]["folderName"] as? String == containerID {
+                    entries[index]["name"] = trimmed
+                }
+                appInfo["LCContainers"] = entries
+            }
+        }
+    }
+
+    public func setIsolateAppGroup(_ value: Bool, containerID: String) async throws {
+        try validateContainerID(containerID)
+        guard let (directory, _) = containerDirectory(containerID: containerID) else {
+            throw AppError.validation(reason: LocalizedText.string("container.error.notFound", containerID))
+        }
+        try updateContainerInfoPlist(at: directory) { $0["isolateAppGroup"] = value }
+    }
+
+    public func setSpoofIdentifierForVendor(_ value: Bool, containerID: String) async throws {
+        try validateContainerID(containerID)
+        guard let (directory, _) = containerDirectory(containerID: containerID) else {
+            throw AppError.validation(reason: LocalizedText.string("container.error.notFound", containerID))
+        }
+        try updateContainerInfoPlist(at: directory) { plist in
+            plist["spoofIdentifierForVendor"] = value
+            // Base `LCContainer.spoofIdentifierForVendor` didSet:
+            // enabling mints a spoofed identifier when none exists;
+            // disabling keeps it for the next enable.
+            if value, (plist["spoofedIdentifierForVendor"] as? String)?.isEmpty != false {
+                plist["spoofedIdentifierForVendor"] = UUID().uuidString
+            }
+        }
+    }
+
+    public func unbindContainer(bundleID: String, containerID: String) async throws {
+        try BundleIDValidator.validate(bundleID)
+        try validateContainerID(containerID)
+        guard let record = GuestAppRecord.scanAll(paths: paths).first(where: { $0.id == bundleID }) else {
+            throw AppError.validation(reason: LocalizedText.string("runtime.error.appNotFound", bundleID))
+        }
+        guard record.containers.contains(where: { $0.folderName == containerID }) else {
+            throw AppError.validation(reason: LocalizedText.string("container.error.notFound", containerID))
+        }
+        // Data stays on disk (base unbind); only the app's
+        // container list loses the entry. LCDataUUID follows the
+        // new first container, or is removed when none remain,
+        // so the bootstrap fallback never points at an unbound
+        // container.
+        try updateAppInfo(record: record) { appInfo in
+            let entries = (appInfo["LCContainers"] as? [[String: Any]] ?? [])
+                .filter { $0["folderName"] as? String != containerID }
+            appInfo["LCContainers"] = entries
+            if let first = entries.first?["folderName"] as? String {
+                if appInfo["LCDataUUID"] as? String == containerID
+                    || appInfo["LCDataUUID"] == nil {
+                    appInfo["LCDataUUID"] = first
+                }
+            } else {
+                appInfo.removeValue(forKey: "LCDataUUID")
+            }
+        }
+    }
+
+    public func deleteContainerData(containerID: String) async throws {
+        try validateContainerID(containerID)
+        guard let (directory, _) = containerDirectory(containerID: containerID) else {
+            throw AppError.validation(reason: LocalizedText.string("container.error.notFound", containerID))
+        }
+        do {
+            for entry in try FileManager.default.contentsOfDirectory(
+                at: directory, includingPropertiesForKeys: nil
+            ) where entry.lastPathComponent != "LCContainerInfo.plist" {
+                try FileManager.default.removeItem(at: entry)
+            }
+        } catch {
+            throw AppError.storage(reason: LocalizedText.string("container.error.deleteFailed", error.localizedDescription))
+        }
+    }
+
+    public func clearKeychain(containerID: String) async throws {
+        try validateContainerID(containerID)
+        let statuses = keychainItemDeleter(containerID)
+        let failures = statuses.filter { $0 != errSecSuccess && $0 != errSecItemNotFound }
+        guard failures.isEmpty else {
+            throw AppError.storage(reason: LocalizedText.string("common.error.operationFailed"))
+        }
+    }
+
+    public func importExternalContainer(bundleID: String, folderURL: URL) async throws -> ContainerInfo {
+        try BundleIDValidator.validate(bundleID)
+        guard let record = GuestAppRecord.scanAll(paths: paths).first(where: { $0.id == bundleID }) else {
+            throw AppError.validation(reason: LocalizedText.string("runtime.error.appNotFound", bundleID))
+        }
+        let folderName = folderURL.lastPathComponent
+        guard !folderName.isEmpty, folderName != ".", folderName != ".." else {
+            throw AppError.validation(reason: LocalizedText.string("container.error.invalidID", folderName))
+        }
+        let didStartAccessing = folderURL.startAccessingSecurityScopedResource()
+        defer {
+            if didStartAccessing { folderURL.stopAccessingSecurityScopedResource() }
+        }
+        var isDirectory: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: folderURL.path, isDirectory: &isDirectory),
+              isDirectory.boolValue else {
+            throw AppError.validation(reason: LocalizedText.string("container.error.notFound", folderName))
+        }
+        let bookmarkData: Data
+        do {
+            // Base `LCUtils.bookmarkForURL`: security-scope
+            // bookmark (options 1<<11); fall back to a plain
+            // bookmark when the security-scope form is refused
+            // (e.g. a folder already inside the sandbox).
+            bookmarkData = try folderURL.bookmarkData(
+                options: URL.BookmarkCreationOptions(rawValue: 1 << 11),
+                includingResourceValuesForKeys: nil, relativeTo: nil
+            )
+        } catch {
+            do {
+                bookmarkData = try folderURL.bookmarkData(
+                    options: [], includingResourceValuesForKeys: nil, relativeTo: nil
+                )
+            } catch {
+                throw AppError.storage(reason: LocalizedText.string("container.error.createFailed", error.localizedDescription))
+            }
+        }
+        let plistURL = folderURL.appendingPathComponent("LCContainerInfo.plist")
+        let name: String
+        if let plist = NSDictionary(contentsOf: plistURL) as? [String: Any] {
+            name = plist["name"] as? String ?? plist["folderName"] as? String ?? folderName
+        } else {
+            // Empty external folder: assign a keychain group and
+            // write the container plist (base importDataStorage).
+            name = folderName
+            try writeContainerInfoPlist(at: folderURL, fields: [
+                "appIdentifier": bundleID,
+                "name": name,
+                "keychainGroupId": GuestContainerProvisioner.freeKeychainGroupId(
+                    dataRoots: [paths.dataPath, paths.lcGroupDataPath]
+                ),
+                "isolateAppGroup": false,
+                "spoofIdentifierForVendor": false,
+            ])
+        }
+        try updateAppInfo(record: record) { appInfo in
+            var entries = appInfo["LCContainers"] as? [[String: Any]] ?? []
+            let alreadyBound = entries.contains {
+                $0["folderName"] as? String == folderName
+                    && $0["bookmarkData"] as? Data == bookmarkData
+            }
+            if !alreadyBound {
+                entries.append([
+                    "folderName": folderName,
+                    "name": name,
+                    "bookmarkData": bookmarkData,
+                ])
+                appInfo["LCContainers"] = entries
+            }
+            if appInfo["LCDataUUID"] == nil {
+                appInfo["LCDataUUID"] = folderName
+            }
+        }
+        return ContainerInfo(id: folderName, name: name, appIdentifiers: [bundleID], isShared: false)
+    }
+
+    public func unusedContainers() async throws -> [ContainerInfo] {
+        let referenced = Set(
+            GuestAppRecord.scanAll(paths: paths)
+                .flatMap(\.containers)
+                .map(\.folderName)
+        )
+        var infos: [ContainerInfo] = []
+        for (root, isShared) in [(paths.dataPath, false), (paths.lcGroupDataPath, true)] {
+            guard let entries = try? FileManager.default.contentsOfDirectory(
+                at: root, includingPropertiesForKeys: [.isDirectoryKey],
+                options: [.skipsHiddenFiles]
+            ) else { continue }
+            for entry in entries {
+                let folderName = entry.lastPathComponent
+                guard !referenced.contains(folderName),
+                      (try? entry.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true
+                else { continue }
+                let plist = NSDictionary(
+                    contentsOf: entry.appendingPathComponent("LCContainerInfo.plist")
+                ) as? [String: Any]
+                infos.append(ContainerInfo(
+                    id: folderName,
+                    name: plist?["name"] as? String ?? folderName,
+                    appIdentifiers: [],
+                    isShared: isShared
+                ))
+            }
+        }
+        return infos.sorted { $0.name < $1.name }
+    }
+
+    public func bindContainer(bundleID: String, containerID: String) async throws {
+        try BundleIDValidator.validate(bundleID)
+        try validateContainerID(containerID)
+        let guests = GuestAppRecord.scanAll(paths: paths)
+        guard let record = guests.first(where: { $0.id == bundleID }) else {
+            throw AppError.validation(reason: LocalizedText.string("runtime.error.appNotFound", bundleID))
+        }
+        guard let (directory, _) = containerDirectory(containerID: containerID) else {
+            throw AppError.validation(reason: LocalizedText.string("container.error.notFound", containerID))
+        }
+        if record.containers.contains(where: { $0.folderName == containerID }) {
+            return // Already bound to this app: no-op.
+        }
+        guard !guests.contains(where: { guest in
+            guest.id != bundleID
+                && guest.containers.contains(where: { $0.folderName == containerID })
+        }) else {
+            throw AppError.validation(reason: LocalizedText.string("common.error.operationFailed"))
+        }
+        // Heal a missing/invalid keychain group (legacy unused
+        // containers carry -1; base addContainers assigns a free
+        // group) and refresh the appIdentifier hint.
+        var containerName = containerID
+        try updateContainerInfoPlist(at: directory) { plist in
+            containerName = plist["name"] as? String ?? containerID
+            plist["appIdentifier"] = bundleID
+            let groupId = plist["keychainGroupId"] as? Int ?? -1
+            if !(0..<GuestContainerProvisioner.keychainAccessGroupCount).contains(groupId) {
+                plist["keychainGroupId"] = GuestContainerProvisioner.freeKeychainGroupId(
+                    dataRoots: [paths.dataPath, paths.lcGroupDataPath]
+                )
+            }
+            if plist["name"] == nil { plist["name"] = containerID }
+        }
+        try updateAppInfo(record: record) { appInfo in
+            var entries = appInfo["LCContainers"] as? [[String: Any]] ?? []
+            entries.append(["folderName": containerID, "name": containerName])
+            appInfo["LCContainers"] = entries
+            if appInfo["LCDataUUID"] == nil {
+                appInfo["LCDataUUID"] = containerID
+            }
+        }
+    }
+
+    // MARK: - Plist update helpers
+
+    /// Read-modify-write a container's `LCContainerInfo.plist`,
+    /// preserving keys this service does not model. A missing
+    /// plist starts from the provisioner defaults (real unused
+    /// keychain group, never -1).
+    private func updateContainerInfoPlist(
+        at directory: URL, mutate: (inout [String: Any]) -> Void
+    ) throws {
+        let plistURL = directory.appendingPathComponent("LCContainerInfo.plist")
+        var plist = (NSDictionary(contentsOf: plistURL) as? [String: Any]) ?? [
+            "appIdentifier": "",
+            "name": directory.lastPathComponent,
+            "keychainGroupId": GuestContainerProvisioner.freeKeychainGroupId(
+                dataRoots: [paths.dataPath, paths.lcGroupDataPath]
+            ),
+            "isolateAppGroup": false,
+            "spoofIdentifierForVendor": false,
+        ]
+        mutate(&plist)
+        do {
+            try writeContainerInfoPlist(at: directory, fields: plist)
+        } catch let error as AppError {
+            throw error
+        } catch {
+            throw AppError.storage(reason: LocalizedText.string("container.error.updateInfoFailed", error.localizedDescription))
+        }
+    }
+
+    /// Read-modify-write a guest's `LCAppInfo.plist`, preserving
+    /// keys this service does not model.
+    private func updateAppInfo(
+        record: GuestAppRecord, mutate: (inout [String: Any]) -> Void
+    ) throws {
+        let appInfoURL = record.bundlePath.appendingPathComponent("LCAppInfo.plist")
+        var appInfo = (NSDictionary(contentsOf: appInfoURL) as? [String: Any]) ?? [:]
+        mutate(&appInfo)
+        do {
+            let data = try PropertyListSerialization.data(
+                fromPropertyList: appInfo, format: .binary, options: 0
+            )
+            try data.write(to: appInfoURL, options: [.atomic])
+        } catch {
+            throw AppError.storage(reason: LocalizedText.string("container.error.updateInfoFailed", error.localizedDescription))
+        }
+    }
 
     // MARK: - Helpers
 

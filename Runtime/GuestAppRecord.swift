@@ -10,7 +10,12 @@
 //   `LCOrignalBundleIdentifier` (base spelling, typo included), `isJITNeeded`,
 //   `isHidden`, `isLocked`, `classicMode`, `doUseLCBundleId`, `dontSign`,
 //   `LCTweakFolder`, `jitLaunchScriptJs`, `lastLaunched`, `installationDate`,
-//   `remark`.
+//   `remark`, `LCSelectedLanguage`, `LCOrientationLock`,
+//   `hideLiveStore`, `dontInjectTweakLoader`,
+//   `dontLoadTweakLoader`, `doSymlinkInbox`, `fixFilePickerNew`,
+//   `fixLocalNotification`, `fixBackgroundTaskIdentifiers`,
+//   `helperProcessesSupport`, `statusBarFix`, `spoofSDKVersion`,
+//   `is32bit`, `selected32BitEmulator`.
 // - `LCContainers` entries: `folderName`, `name`, optional `bookmarkData`.
 // - Legacy upgrade (base `LCAppInfo.containers` getter): an app with
 //   `LCDataUUID` and no `LCContainers` gets one synthesized container from
@@ -191,6 +196,34 @@ public struct GuestAppRecord: Sendable, Equatable, Identifiable {
     public var installationDate: Date?
     /// User remark.
     public var remark: String?
+    /// `LCSelectedLanguage`; nil = follow system (empty string in the plist also reads as nil, base setter semantics).
+    public var selectedLanguage: String?
+    /// `LCOrientationLock` raw value; 0 = none.
+    public var orientationLock: Int
+    /// `hideLiveStore`.
+    public var hideLiveStore: Bool
+    /// `dontInjectTweakLoader`.
+    public var dontInjectTweakLoader: Bool
+    /// `dontLoadTweakLoader`.
+    public var dontLoadTweakLoader: Bool
+    /// `doSymlinkInbox`.
+    public var doSymlinkInbox: Bool
+    /// `fixFilePickerNew`.
+    public var fixFilePickerNew: Bool
+    /// `fixLocalNotification`.
+    public var fixLocalNotification: Bool
+    /// `fixBackgroundTaskIdentifiers`.
+    public var fixBackgroundTaskIdentifiers: Bool
+    /// `helperProcessesSupport`.
+    public var helperProcessesSupport: Bool
+    /// `statusBarFix`.
+    public var statusBarFix: Bool
+    /// `spoofSDKVersion`.
+    public var spoofSDKVersion: Bool
+    /// `is32bit`.
+    public var is32bit: Bool
+    /// `selected32BitEmulator`; nil = none selected.
+    public var selected32BitEmulator: String?
 
     public init(
         id: String,
@@ -214,7 +247,21 @@ public struct GuestAppRecord: Sendable, Equatable, Identifiable {
         urlSchemes: [String] = [],
         lastLaunched: Date? = nil,
         installationDate: Date? = nil,
-        remark: String? = nil
+        remark: String? = nil,
+        selectedLanguage: String? = nil,
+        orientationLock: Int = 0,
+        hideLiveStore: Bool = false,
+        dontInjectTweakLoader: Bool = false,
+        dontLoadTweakLoader: Bool = false,
+        doSymlinkInbox: Bool = false,
+        fixFilePickerNew: Bool = false,
+        fixLocalNotification: Bool = false,
+        fixBackgroundTaskIdentifiers: Bool = false,
+        helperProcessesSupport: Bool = false,
+        statusBarFix: Bool = false,
+        spoofSDKVersion: Bool = false,
+        is32bit: Bool = false,
+        selected32BitEmulator: String? = nil
     ) {
         self.id = id
         self.bundlePath = bundlePath
@@ -238,6 +285,20 @@ public struct GuestAppRecord: Sendable, Equatable, Identifiable {
         self.lastLaunched = lastLaunched
         self.installationDate = installationDate
         self.remark = remark
+        self.selectedLanguage = selectedLanguage
+        self.orientationLock = orientationLock
+        self.hideLiveStore = hideLiveStore
+        self.dontInjectTweakLoader = dontInjectTweakLoader
+        self.dontLoadTweakLoader = dontLoadTweakLoader
+        self.doSymlinkInbox = doSymlinkInbox
+        self.fixFilePickerNew = fixFilePickerNew
+        self.fixLocalNotification = fixLocalNotification
+        self.fixBackgroundTaskIdentifiers = fixBackgroundTaskIdentifiers
+        self.helperProcessesSupport = helperProcessesSupport
+        self.statusBarFix = statusBarFix
+        self.spoofSDKVersion = spoofSDKVersion
+        self.is32bit = is32bit
+        self.selected32BitEmulator = selected32BitEmulator
     }
 
     /// Path of this bundle relative to its Applications root
@@ -343,7 +404,21 @@ public struct GuestAppRecord: Sendable, Equatable, Identifiable {
             }(),
             lastLaunched: appInfo["lastLaunched"] as? Date,
             installationDate: appInfo["installationDate"] as? Date,
-            remark: appInfo["remark"] as? String
+            remark: (appInfo["remark"] as? String).flatMap { $0.isEmpty ? nil : $0 },
+            selectedLanguage: (appInfo["LCSelectedLanguage"] as? String).flatMap { $0.isEmpty ? nil : $0 },
+            orientationLock: appInfo["LCOrientationLock"] as? Int ?? 0,
+            hideLiveStore: appInfo["hideLiveStore"] as? Bool ?? false,
+            dontInjectTweakLoader: appInfo["dontInjectTweakLoader"] as? Bool ?? false,
+            dontLoadTweakLoader: appInfo["dontLoadTweakLoader"] as? Bool ?? false,
+            doSymlinkInbox: appInfo["doSymlinkInbox"] as? Bool ?? false,
+            fixFilePickerNew: appInfo["fixFilePickerNew"] as? Bool ?? false,
+            fixLocalNotification: appInfo["fixLocalNotification"] as? Bool ?? false,
+            fixBackgroundTaskIdentifiers: appInfo["fixBackgroundTaskIdentifiers"] as? Bool ?? false,
+            helperProcessesSupport: appInfo["helperProcessesSupport"] as? Bool ?? false,
+            statusBarFix: appInfo["statusBarFix"] as? Bool ?? false,
+            spoofSDKVersion: appInfo["spoofSDKVersion"] as? Bool ?? false,
+            is32bit: appInfo["is32bit"] as? Bool ?? false,
+            selected32BitEmulator: (appInfo["selected32BitEmulator"] as? String).flatMap { $0.isEmpty ? nil : $0 }
         )
     }
 

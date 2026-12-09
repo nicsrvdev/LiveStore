@@ -58,6 +58,19 @@ final class RuntimeManagerStoreTests: XCTestCase {
             if let launchError { throw launchError }
         }
 
+        var launchedModes: [GuestLaunchMode] = []
+        func launchGuest(bundleID: String, mode: GuestLaunchMode) async throws {
+            launched.append(bundleID)
+            launchedModes.append(mode)
+            if let launchError { throw launchError }
+        }
+
+        var forceResigned: [String] = []
+        func forceResignGuest(bundleID: String) async throws {
+            forceResigned.append(bundleID)
+            if let launchError { throw launchError }
+        }
+
         func terminateGuest(bundleID: String) async throws {
             terminated.append(bundleID)
         }

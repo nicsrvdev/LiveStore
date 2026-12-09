@@ -80,6 +80,66 @@ private final class FakeContainerService: ContainerService,
         try await moveApp(bundleID: bundleID, toContainer: info.id)
         return info
     }
+
+    private(set) var renamed: [(String, String)] = []
+    func renameContainer(containerID: String, name: String) async throws {
+        renamed.append((containerID, name))
+        for index in containers.indices where containers[index].id == containerID {
+            containers[index].name = name
+        }
+    }
+
+    private(set) var isolateAppGroupUpdates: [(String, Bool)] = []
+    func setIsolateAppGroup(_ value: Bool, containerID: String) async throws {
+        isolateAppGroupUpdates.append((containerID, value))
+    }
+
+    private(set) var spoofUpdates: [(String, Bool)] = []
+    func setSpoofIdentifierForVendor(_ value: Bool, containerID: String) async throws {
+        spoofUpdates.append((containerID, value))
+    }
+
+    private(set) var unbound: [(String, String)] = []
+    func unbindContainer(bundleID: String, containerID: String) async throws {
+        unbound.append((bundleID, containerID))
+        for index in containers.indices where containers[index].id == containerID {
+            containers[index].appIdentifiers.removeAll { $0 == bundleID }
+        }
+    }
+
+    private(set) var dataDeleted: [String] = []
+    func deleteContainerData(containerID: String) async throws {
+        dataDeleted.append(containerID)
+    }
+
+    private(set) var keychainCleared: [String] = []
+    func clearKeychain(containerID: String) async throws {
+        keychainCleared.append(containerID)
+    }
+
+    func importExternalContainer(
+        bundleID: String, folderURL: URL
+    ) async throws -> ContainerInfo {
+        let info = ContainerInfo(
+            id: folderURL.lastPathComponent,
+            name: folderURL.lastPathComponent,
+            appIdentifiers: [bundleID]
+        )
+        containers.append(info)
+        return info
+    }
+
+    func unusedContainers() async throws -> [ContainerInfo] {
+        containers.filter { $0.appIdentifiers.isEmpty }
+    }
+
+    private(set) var bound: [(String, String)] = []
+    func bindContainer(bundleID: String, containerID: String) async throws {
+        bound.append((bundleID, containerID))
+        for index in containers.indices where containers[index].id == containerID {
+            containers[index].appIdentifiers.append(bundleID)
+        }
+    }
 }
 
 final class ContainerAndReloadTests: XCTestCase {
