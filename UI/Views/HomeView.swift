@@ -123,6 +123,11 @@ final class HomeViewModel: ObservableObject {
     /// 加载时扫描填充，菜单构建只读它做显隐（见
     /// GuestMenuVisibility）。
     @Published var guestMenuInfo: [String: GuestAppMenuInfo] = [:]
+    /// 正在多任务舞台运行的容器 folderName 集合（原版运行
+    /// 指示同口径）：最小化后图标带运行点，点按恢复窗口
+    /// （恢复在 RuntimeServiceImpl 启动路径）。随
+    /// MultitaskRunningAppsChanged 通知刷新。
+    @Published var runningContainerIDs: Set<String> = []
     /// 待打开客人设置 sheet 的应用；nil 表示无。
     @Published var pendingSettingsApp: InstalledAppListItem? = nil
     /// 待选图标样式的请求（保存图标 / 创建 App Clip，
@@ -138,6 +143,7 @@ final class HomeViewModel: ObservableObject {
     /// 不并发、不丢最后一次。仅 MainActor 上访问。
     private var reloadGate = ReloadGate()
 
+    private var runningAppsObserver: NSObjectProtocol?
     private let configuration: Configuration
     /// 设备主人认证器（P8-018，可注入供测试）。
     private let authenticator: any DeviceOwnerAuthenticating
@@ -157,6 +163,47 @@ final class HomeViewModel: ObservableObject {
         }
         self.sortAscending = configuration.homeSortAscending
         self.isHintVisible = !configuration.homeHiddenAppsHintDismissed
+        refreshRunningContainers()
+        runningAppsObserver = NotificationCenter.default.addObserver(
+            forName: NSNotification.MultitaskRunningAppsChanged,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in self?.refreshRunningContainers() }
+        }
+    }
+
+    deinit {
+        if let runningAppsObserver {
+            NotificationCenter.default.removeObserver(runningAppsObserver)
+        }
+    }
+
+    /// 从多任务注册表刷新运行中容器集合（注册表是运行
+    /// 状态的事实来源，最小化不注销、关闭才注销）。
+    /// 调用方均在主线程（init / 加载 / 主队列通知）。
+    func refreshRunningContainers() {
+        runningContainerIDs = Set(MultitaskManager.registeredContainers())
+    }
+
+    /// 客人当前容器是否在舞台运行（当前容器 = 容器列表
+    /// 首项，与长按菜单打勾 / 启动选容器同口径）。纯逻辑，
+    /// 供单测。
+    static func isRunning(
+        info: GuestAppMenuInfo?,
+        runningContainerIDs: Set<String>
+    ) -> Bool {
+        guard let folderName = info?.containers.first?.id else {
+            return false
+        }
+        return runningContainerIDs.contains(folderName)
+    }
+
+    func isRunning(_ app: InstalledAppListItem) -> Bool {
+        Self.isRunning(
+            info: guestMenuInfo[app.id],
+            runningContainerIDs: runningContainerIDs
+        )
     }
 
     var filteredApps: [InstalledAppListItem] {
@@ -333,6 +380,7 @@ final class HomeViewModel: ObservableObject {
                 )
             }.value
             guestMenuInfo = bundleInfo.menuInfo
+            refreshRunningContainers()
             for index in items.indices {
                 if items[index].iconData == nil {
                     items[index].iconData = bundleInfo.icons[items[index].id]
@@ -1155,6 +1203,19 @@ struct HomeView: View {
             layout: layout
         )
         .opacity(app.isHidden ? 0.55 : 1)
+        // 运行中指示（原版图标运行状态）：最小化后仍可见，
+        // 点按卡片恢复窗口。
+        .overlay(alignment: .topTrailing) {
+            if viewModel.isRunning(app) {
+                Circle()
+                    .fill(Color.green)
+                    .frame(width: 10, height: 10)
+                    .overlay(
+                        Circle().stroke(Color.white, lineWidth: 1.5)
+                    )
+                    .padding(4)
+            }
+        }
         .contentShape(Rectangle())
         .onTapGesture {
             Task { await viewModel.launch(app, runtimeService: runtimeService) }
@@ -1163,6 +1224,9 @@ struct HomeView: View {
             guestContextMenu(app)
         }
         .accessibilityLabel(app.name)
+        .accessibilityValue(
+            viewModel.isRunning(app) ? String(localized: "Running") : ""
+        )
         .accessibilityHint(LS("home.card.launch.hint"))
     }
 

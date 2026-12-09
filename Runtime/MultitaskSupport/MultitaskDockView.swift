@@ -1129,7 +1129,15 @@ class AppInfoProvider {
     
     @objc public func showDock() {
         guard isDockEnabled() else { return }
-        guard !isVisible, let hostingController = hostingController else { return }
+        guard !isVisible else { return }
+        guard let hostingController = hostingController else {
+            // setupDockView creates it in a queued MainActor
+            // task; a guest launched in the same beat used to
+            // drop this show for good, leaving a minimized
+            // window with no dock handle to restore it from.
+            Task { @MainActor in self.showDock() }
+            return
+        }
         
         guard let keyWindow = self.keyWindow else { return }
         
@@ -1217,6 +1225,19 @@ class AppInfoProvider {
     var dockOnRightSide: Bool {
         guard let view = hostingController?.view else { return true }
         return dockIsOnRightSide(view)
+    }
+
+    /// Guarantee a reachable restore entry while guests are
+    /// running: called when a window minimizes (traffic
+    /// light / PiP), so the edge handle is up even if an
+    /// earlier show was dropped. No-op when the dock is
+    /// already visible or nothing is running.
+    @objc public func showDockIfRunningApps() {
+        Task { @MainActor in
+            if !self.apps.isEmpty, !self.isVisible {
+                self.showDock()
+            }
+        }
     }
 
     // Toggle dock hide/show state (hide-to-side). 微珠's multitask
@@ -1418,7 +1439,11 @@ class AppInfoProvider {
     // caller knows which icon was tapped (dock icon, banner),
     // it passes that icon's frame in window coordinates and the window
     // grows out of it, iOS-style (Ann 2026-11-23).
-    func bringMultitaskViewToFront(uuid: String, from sourceRect: CGRect? = nil) -> Bool {
+    /// Bring a running guest's (possibly minimized) window
+    /// back to the front. Public for the launch path
+    /// (`RuntimeServiceImpl`): tapping a running guest's
+    /// home icon restores it, like base `runApp` / grid.
+    public func bringMultitaskViewToFront(uuid: String, from sourceRect: CGRect? = nil) -> Bool {
         guard let windowScene = UIApplication.shared.connectedScenes.first as? UIWindowScene else {
             return false
         }
@@ -1435,6 +1460,11 @@ class AppInfoProvider {
                 // can never ride back in with it (Ann 2026-11-24).
                 syncTapOutsideScrim()
                 updateStatusBarFix()
+                // The restored window's dock handle must be
+                // reachable for the next minimize.
+                if !isVisible {
+                    showDock()
+                }
                 return true
             }
         }
@@ -1576,9 +1606,14 @@ class AppInfoProvider {
                 }
             }
 
-            if self.apps.count == 1 {
+            // Not only the first app: if an earlier showDock
+            // was dropped (hosting controller not ready yet,
+            // dock hidden by a previous session), a running
+            // guest must still leave a reachable dock handle
+            // behind when its window minimizes.
+            if !self.isVisible {
                 self.showDock()
-            } else if self.isVisible {
+            } else {
                 self.updateDockFrame()
             }
             self.updateStatusBarFix()

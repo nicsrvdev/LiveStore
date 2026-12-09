@@ -386,6 +386,10 @@ static const CGFloat LCResizeHandleSize = 44;
             self.view.transform = CGAffineTransformIdentity;
             [self.view.superview sendSubviewToBack:self.view];
             [[MultitaskDockManager shared] updateStatusBarFix];
+            // A minimized guest must keep a reachable restore
+            // entry (dock edge handle) even if an earlier dock
+            // show was dropped.
+            [[MultitaskDockManager shared] showDockIfRunningApps];
         }];
         return;
     }
@@ -410,6 +414,7 @@ static const CGFloat LCResizeHandleSize = 44;
         self.view.transform = CGAffineTransformIdentity;
         [self.view.superview sendSubviewToBack:self.view];
         [[MultitaskDockManager shared] updateStatusBarFix];
+        [[MultitaskDockManager shared] showDockIfRunningApps];
     }];
 }
 
@@ -419,6 +424,7 @@ static const CGFloat LCResizeHandleSize = 44;
     } completion:^(BOOL finished) {
         self.view.hidden = YES;
         [self setTapOutsideScrimVisible:NO];
+        [[MultitaskDockManager shared] showDockIfRunningApps];
     }];
 }
 
