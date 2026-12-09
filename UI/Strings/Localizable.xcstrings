@@ -17153,6 +17153,102 @@
         }
       }
     },
+    "settings.jitless.guest.structure.cd.version": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "CodeDirectory Version"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "CodeDirectory 版本"
+          }
+        }
+      }
+    },
+    "settings.jitless.guest.structure.hash.type": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hash Type"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "哈希类型"
+          }
+        }
+      }
+    },
+    "settings.jitless.guest.structure.page.size": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Page Size Shift"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "页大小移位"
+          }
+        }
+      }
+    },
+    "settings.jitless.guest.structure.cert.cn": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Certificate Subject (CN)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "证书 subject（CN）"
+          }
+        }
+      }
+    },
+    "settings.jitless.guest.structure.cms.chain": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "CMS Certificate Chain"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "CMS 证书链"
+          }
+        }
+      }
+    },
+    "settings.jitless.guest.structure.requirements": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Designated Requirement"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "指定要求（requirements）"
+          }
+        }
+      }
+    },
     "settings.jitless.guest.structure.none": {
       "localizations": {
         "en": {

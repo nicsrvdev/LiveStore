@@ -730,6 +730,14 @@ final class SigningTests: XCTestCase {
         XCTAssertEqual(structure.codeDirectoryVersion, 0x20400)
         XCTAssertEqual(structure.hashType, 2, "SHA-256 CodeDirectory")
         XCTAssertEqual(structure.pageSizeShift, 12, "4096 字节代码页，与 ZSign 一致")
+        XCTAssertEqual(
+            structure.requirementsText,
+            "identifier \"com.example.host.MPM5N98R49\" "
+                + "and anchor apple generic "
+                + "and certificate leaf[subject.OU] = \"TESTTEAM01\" "
+                + "and certificate 1[field.1.2.840.113635.100.6.2.1] exists",
+            "无 CN 时 requirements 反编译应为团队形态"
+        )
 
         // LC_CODE_SIGNATURE datasize = SuperBlob 长度 + 16 尾垫，
         // 且文件恰好在 datasize 处结束、尾垫全零。
@@ -893,6 +901,167 @@ final class SigningTests: XCTestCase {
         )
         XCTAssertNil(
             GuestSignatureSupport.issuerCommonName(certificateDER: Data([0x30, 0x00]))
+        )
+    }
+
+    /// 带 `__TEXT,__info_plist` section 且已有签名分配的客人
+    /// 主可执行：ZSign 封存 section 哈希到特殊槽 1、原地签
+    /// 名保留 LC_CODE_SIGNATURE datasize 与 __LINKEDIT
+    /// vmsize（16 KiB 倍数）、文件不截断。旧形态槽 1 为零、
+    /// datasize/filesize 收缩、vmsize 按 4096 重算，均与
+    /// ZSign/codesign 产出不一致（P8-022 深查对齐项）。
+    func testGuestSigningSealsInfoPlistSectionAndPreservesAllocation() throws {
+        var data = Data(count: 0x6000)
+        func write32(_ value: UInt32, at offset: Int) {
+            data.replaceSubrange(
+                offset..<(offset + 4),
+                with: withUnsafeBytes(of: value.littleEndian) { Data($0) }
+            )
+        }
+        func write64(_ value: UInt64, at offset: Int) {
+            data.replaceSubrange(
+                offset..<(offset + 8),
+                with: withUnsafeBytes(of: value.littleEndian) { Data($0) }
+            )
+        }
+        func writeName(_ name: String, at offset: Int) {
+            let bytes = Data(name.utf8)
+            data.replaceSubrange(offset..<(offset + bytes.count), with: bytes)
+        }
+        write32(0xFEED_FACF, at: 0)
+        write32(0x0100_000C, at: 4)
+        write32(6, at: 12) // MH_DYLIB
+        write32(3, at: 16)
+        write32(72 + 80 + 72 + 16, at: 20)
+        // LC_SEGMENT_64 __TEXT + 1 section
+        write32(0x19, at: 32)
+        write32(72 + 80, at: 36)
+        writeName("__TEXT", at: 40)
+        write64(0x8000, at: 64) // vmsize
+        write64(0x4000, at: 80) // filesize
+        write32(1, at: 96) // nsects
+        // section_64 __info_plist at 104
+        writeName("__info_plist", at: 104)
+        writeName("__TEXT", at: 120)
+        write64(0x40, at: 104 + 40) // size
+        write32(0x1000, at: 104 + 48) // offset
+        data.replaceSubrange(
+            0x1000..<0x1040, with: Data(repeating: 0x3C, count: 0x40)
+        )
+        // LC_SEGMENT_64 __LINKEDIT at 184
+        write32(0x19, at: 184)
+        write32(72, at: 188)
+        writeName("__LINKEDIT", at: 192)
+        write64(0x8000, at: 208) // vmaddr
+        write64(0x4000, at: 216) // vmsize
+        write64(0x4000, at: 224) // fileoff
+        write64(0x2000, at: 232) // filesize
+        // LC_CODE_SIGNATURE at 256, allocation 0x4100..<0x6000
+        write32(0x1D, at: 256)
+        write32(16, at: 260)
+        write32(0x4100, at: 264)
+        write32(0x1F00, at: 268)
+
+        let signed = try GuestSignatureSupport.signGuestMachO(
+            binaryData: data,
+            hostBundleIdentifier: "com.example.host",
+            teamIdentifier: "TESTTEAM01",
+            subjectCommonName: "Apple Development: Test (TESTTEAM01)",
+            cmsSign: { _ in
+                var blob = Data([0xFA, 0xDE, 0x0B, 0x01, 0, 0, 0, 72])
+                blob += Data(repeating: 0xAB, count: 64)
+                return blob
+            }
+        )
+        let structure = try XCTUnwrap(
+            GuestSignatureSupport.inspectSignature(binaryData: signed)
+        )
+        XCTAssertEqual(
+            structure.specialSlots, [1, 2],
+            "__info_plist section 哈希封存槽 1，requirements 槽 2"
+        )
+        XCTAssertEqual(
+            structure.requirementsText,
+            "identifier \"com.example.host\" "
+                + "and anchor apple generic "
+                + "and certificate leaf[subject.CN] = "
+                + "\"Apple Development: Test (TESTTEAM01)\" "
+                + "and certificate 1[field.1.2.840.113635.100.6.2.1] exists"
+        )
+        func littleEndianUInt32(at offset: Int) -> UInt32 {
+            signed.withUnsafeBytes {
+                UInt32(littleEndian: $0.loadUnaligned(
+                    fromByteOffset: offset, as: UInt32.self
+                ))
+            }
+        }
+        func littleEndianUInt64(at offset: Int) -> UInt64 {
+            signed.withUnsafeBytes {
+                UInt64(littleEndian: $0.loadUnaligned(
+                    fromByteOffset: offset, as: UInt64.self
+                ))
+            }
+        }
+        XCTAssertEqual(
+            littleEndianUInt32(at: 268), 0x1F00,
+            "datasize 保留原签名分配，不收缩"
+        )
+        XCTAssertEqual(signed.count, 0x6000, "文件不截断")
+        XCTAssertEqual(
+            littleEndianUInt64(at: 216), 0x4000,
+            "__LINKEDIT vmsize 保留原值（16 KiB 倍数）"
+        )
+        XCTAssertEqual(
+            littleEndianUInt64(at: 232), 0x2000,
+            "__LINKEDIT filesize 与原分配一致"
+        )
+    }
+
+    /// subject CN 为 BMPString（UTF-16BE）时按 tag 解码，
+    /// 不是把原始字节当 UTF-8（会乱码进 requirements，
+    /// AMFI 拒绝）；OU 同理从 DER 取。
+    func testSubjectCNAndOUDecodedFromCertificateDER() {
+        func tlv(_ tag: UInt8, _ content: Data) -> Data {
+            var data = Data([tag, UInt8(content.count)])
+            data += content
+            return data
+        }
+        let cn = "Apple Development: Test (TESTTEAM01)"
+        var bmp = Data()
+        for unit in cn.utf16 {
+            bmp.append(UInt8(unit >> 8))
+            bmp.append(UInt8(unit & 0xFF))
+        }
+        let cnAttribute = tlv(
+            0x30, tlv(0x06, Data([0x55, 0x04, 0x03])) + tlv(0x1E, bmp)
+        )
+        let ouAttribute = tlv(
+            0x30,
+            tlv(0x06, Data([0x55, 0x04, 0x0B]))
+                + tlv(0x0C, Data("TESTTEAM01".utf8))
+        )
+        let subject = tlv(0x30, tlv(0x31, cnAttribute) + tlv(0x31, ouAttribute))
+        let issuer = tlv(0x30, Data())
+        let validity = tlv(0x30, Data())
+        let tbs = tlv(
+            0x30,
+            tlv(0xA0, tlv(0x02, Data([2])))
+                + tlv(0x02, Data([1]))
+                + tlv(0x30, Data())
+                + issuer + validity + subject
+        )
+        let certificate = tlv(0x30, tbs)
+        XCTAssertEqual(
+            GuestSignatureSupport.subjectCommonName(
+                certificateDER: certificate
+            ),
+            cn
+        )
+        XCTAssertEqual(
+            GuestSignatureSupport.subjectOrganizationalUnit(
+                certificateDER: certificate
+            ),
+            "TESTTEAM01"
         )
     }
 
