@@ -1435,6 +1435,16 @@ struct JITLessDiagnoseView: View {
     private let configuration: Configuration
     @State private var certCount: Int?
     @State private var activeExpiry: Date?
+    // P8-022 客人签名自检：只展示团队 ID / application-identifier
+    // 等可截图定位的标识，不展示证书字节 / 密码等敏感值。
+    @State private var hasActiveCertificate: Bool?
+    @State private var activeTeamId: String?
+    @State private var hostProfileLoaded = false
+    @State private var hostProfilePresent = false
+    @State private var hostTeamId: String?
+    @State private var hostApplicationIdentifier: String?
+    @State private var isRefreshing = false
+    @State private var lastRefreshedAt: Date?
 
     init(
         certificateService: (any CertificateService)?,
@@ -1492,12 +1502,61 @@ struct JITLessDiagnoseView: View {
                 )
             }
             AppFootnote(LS("settings.jitless.footnote"))
+
+            AppSectionTitle(LS("settings.jitless.guest.check.title"))
+            AppGroupCard {
+                AppListRow(
+                    title: LS("settings.jitless.guest.active.team"),
+                    style: .keyValue,
+                    trailing: .value(activeTeamText),
+                    showsDivider: true
+                )
+                AppListRow(
+                    title: LS("settings.jitless.guest.host.team"),
+                    style: .keyValue,
+                    trailing: .value(hostTeamText),
+                    showsDivider: true
+                )
+                AppListRow(
+                    title: LS("settings.jitless.guest.host.appid"),
+                    style: .keyValue,
+                    trailing: .value(hostApplicationIdentifierText),
+                    showsDivider: true
+                )
+                AppListRow(
+                    title: LS("settings.jitless.guest.team.match"),
+                    style: .keyValue,
+                    trailing: .value(teamMatchText),
+                    showsDivider: true
+                )
+                AppListRow(
+                    title: LS("settings.jitless.guest.last.verify"),
+                    style: .keyValue,
+                    trailing: .value(
+                        LS("settings.jitless.guest.last.verify.none")
+                    )
+                )
+            }
+            AppGroupCard {
+                AppListRow(
+                    title: LS("settings.common.refresh"),
+                    style: .link,
+                    trailing: .none,
+                    isDisabled: isRefreshing,
+                    isBusy: isRefreshing
+                ) {
+                    Task { await refresh() }
+                }
+            }
+            .padding(.top, 12)
+            SettingsActionStatusRow(
+                isBusy: isRefreshing,
+                message: refreshedText
+            )
+            AppFootnote(LS("settings.jitless.guest.footnote"))
         }
         .task {
-            guard let certificateService else { return }
-            let certificates = (try? await certificateService.listCertificates()) ?? []
-            certCount = certificates.count
-            activeExpiry = certificates.first(where: \.isActive)?.expiryDate
+            await load()
         }
     }
 
@@ -1510,6 +1569,121 @@ struct JITLessDiagnoseView: View {
             of: "%@",
             with: activeExpiry.formatted(date: .abbreviated, time: .omitted)
         )
+    }
+
+    // MARK: - 客人签名自检取值
+
+    private var activeTeamText: String {
+        guard let hasActiveCertificate else { return "—" }
+        guard hasActiveCertificate else {
+            return LS("settings.common.not.configured")
+        }
+        return activeTeamId ?? LS("settings.common.unknown")
+    }
+
+    private var hostTeamText: String {
+        guard hostProfileLoaded else { return "—" }
+        guard hostProfilePresent else {
+            return LS("settings.jitless.guest.host.profile.missing")
+        }
+        return hostTeamId ?? LS("settings.common.unknown")
+    }
+
+    private var hostApplicationIdentifierText: String {
+        guard hostProfileLoaded else { return "—" }
+        guard hostProfilePresent else {
+            return LS("settings.jitless.guest.host.profile.missing")
+        }
+        return hostApplicationIdentifier ?? LS("settings.common.unknown")
+    }
+
+    /// 活动证书团队与宿主描述文件团队是否一致；任一未知时
+    /// 如实显示未知，不把缺数据判成不一致。
+    private var teamMatchText: String {
+        guard let activeTeamId, let hostTeamId else {
+            return LS("settings.common.unknown")
+        }
+        return activeTeamId == hostTeamId
+            ? LS("settings.jitless.guest.team.match.yes")
+            : LS("settings.jitless.guest.team.match.no")
+    }
+
+    private var refreshedText: String? {
+        guard let lastRefreshedAt else { return nil }
+        return LS("settings.jitless.guest.refreshed").replacingOccurrences(
+            of: "%@",
+            with: lastRefreshedAt.formatted(
+                date: .omitted, time: .standard
+            )
+        )
+    }
+
+    // MARK: - 数据加载
+
+    private func refresh() async {
+        guard !isRefreshing else { return }
+        isRefreshing = true
+        await load()
+        isRefreshing = false
+        lastRefreshedAt = Date()
+    }
+
+    private func load() async {
+        loadHostProfile()
+        guard let certificateService else { return }
+        let certificates = (try? await certificateService.listCertificates()) ?? []
+        certCount = certificates.count
+        let active = certificates.first(where: \.isActive)
+        activeExpiry = active?.expiryDate
+        hasActiveCertificate = active != nil
+        // CertificateRecord.teamIdentifier 目前由服务层回填已存
+        // 团队 ID（lcCertificateTeamId），不是证书本体解析出的
+        // 团队；与宿主描述文件团队的对比以此为准，接口需求
+        // 见 P8-022 汇报。
+        let teamId = active?.teamIdentifier?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        activeTeamId = (teamId?.isEmpty == false) ? teamId : nil
+    }
+
+    /// 宿主描述文件与客人签名实际使用的同一份：
+    /// 主 bundle 内 `embedded.mobileprovision`（签名层
+    /// `resolveHostProvisioningProfile` 现读同一位置）。
+    /// 只取 TeamIdentifier 与 Entitlements 的
+    /// application-identifier 两个标识展示。
+    private func loadHostProfile() {
+        hostProfileLoaded = true
+        hostTeamId = nil
+        hostApplicationIdentifier = nil
+        guard let url = Bundle.main.url(
+            forResource: "embedded", withExtension: "mobileprovision"
+        ), let data = try? Data(contentsOf: url) else {
+            hostProfilePresent = false
+            return
+        }
+        hostProfilePresent = true
+        guard let plistData = ProvisioningProfileInfo.extractPlistData(
+            from: data
+        ),
+            let object = try? PropertyListSerialization.propertyList(
+                from: plistData, options: [], format: nil
+            ),
+            let dict = object as? [String: Any]
+        else {
+            return
+        }
+        let entitlements = dict["Entitlements"] as? [String: Any]
+        hostApplicationIdentifier =
+            entitlements?["application-identifier"] as? String
+        if let teams = dict["TeamIdentifier"] as? [String],
+           let team = teams.first, !team.isEmpty {
+            hostTeamId = team
+        } else if let appId = hostApplicationIdentifier,
+                  let prefix = appId.split(separator: ".").first,
+                  !prefix.isEmpty {
+            // 描述文件缺 TeamIdentifier 时退回
+            // application-identifier 的团队前缀段。
+            hostTeamId = String(prefix)
+        }
     }
 }
 
