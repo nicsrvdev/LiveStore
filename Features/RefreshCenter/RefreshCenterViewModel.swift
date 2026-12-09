@@ -203,6 +203,18 @@ public final class RefreshCenterViewModel: ObservableObject {
         await store.reloadHistory()
     }
 
+    /// 删除单条刷新历史记录（历史页左划；只删记录，
+    /// 不影响应用）。失败抛错且列表已恢复真实状态。
+    public func deleteHistoryEntry(id: String) async throws {
+        try await store.deleteHistoryEntry(id: id)
+    }
+
+    /// 清除全部刷新历史记录（历史页左上按钮二次确认后；
+    /// 只删记录，不影响应用）。失败抛错且列表已恢复。
+    public func clearHistory() async throws {
+        try await store.clearHistory()
+    }
+
     /// 刷新单个应用（出步进卡，完成后历史头更新）。
     public func refresh(bundleID: String) async throws -> RefreshResult {
         try await store.refresh(bundleID: bundleID)

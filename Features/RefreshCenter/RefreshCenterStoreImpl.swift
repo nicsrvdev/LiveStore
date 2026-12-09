@@ -101,6 +101,59 @@ public final class RefreshCenterStoreImpl: RefreshCenterStore {
         history = (try? await database.refreshHistory()) ?? []
     }
 
+    /// 删除单条刷新历史记录（左划删除；只删记录，不影响
+    /// 应用）。先乐观移除该行（左划动画即时收起、历史头
+    /// 随剩余最新一条更新），落盘失败或记录已不存在时
+    /// 重载恢复真实列表并抛错，不假装删成功。
+    public func deleteHistoryEntry(id: String) async throws {
+        let database = try requireDatabase()
+        history.removeAll { $0.id == id }
+        historyHeader = history.first
+        do {
+            let deleted = try await database.deleteRefreshHistoryEntry(id: id)
+            guard deleted else {
+                // 记录已不存在（如已被清除）：如实报错，
+                // 不把「没删到」报成删除成功。
+                throw AppError.runtime(
+                    reason: "This refresh history record no longer exists."
+                )
+            }
+        } catch {
+            UnifiedLogger.shared.error(
+                error, context: "删除刷新记录失败（\(id)）", category: .database
+            )
+            await reloadHistory()
+            throw error
+        }
+        await reloadHistory()
+    }
+
+    /// 清除全部刷新历史记录（只删记录，不影响应用）。
+    /// 先乐观清空列表与历史头（空态即时可见），落盘失败
+    /// 时重载恢复真实列表并抛错，不假装清成功。
+    public func clearHistory() async throws {
+        let database = try requireDatabase()
+        history = []
+        historyHeader = nil
+        do {
+            try await database.clearRefreshHistory()
+        } catch {
+            UnifiedLogger.shared.error(
+                error, context: "清除全部刷新记录失败", category: .database
+            )
+            await reloadHistory()
+            throw error
+        }
+        await reloadHistory()
+    }
+
+    private func requireDatabase() throws -> DatabaseStack {
+        guard let database else {
+            throw AppError.runtime(reason: "Refresh history is unavailable.")
+        }
+        return database
+    }
+
     // MARK: - 步进卡（管线阶段 / 下载任务）
 
     /// 管线阶段推进：刷新与下载管线经 DI 的 stage handler 回调到这里，

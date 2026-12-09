@@ -291,6 +291,45 @@ final class Phase7Wave2Tests: XCTestCase {
         )
     }
 
+    // MARK: 历史删除（左划单条 / 清除全部，Store 层）
+
+    @MainActor
+    func testStoreDeleteAndClearHistory() async throws {
+        let database = try DatabaseStack(inMemory: true)
+        for (bundleID, offset) in [("com.example.a", -120.0), ("com.example.b", -60.0)] {
+            try await database.recordRefreshResult(
+                bundleID: bundleID, succeeded: true, method: .inAppManual,
+                errorMessage: nil, expirationDate: nil,
+                date: Date().addingTimeInterval(offset)
+            )
+        }
+        let store = RefreshCenterStoreImpl(
+            refreshService: nil, healthService: FakeHealthService(), database: database
+        )
+        await store.reloadHistory()
+        XCTAssertEqual(store.history.count, 2)
+        XCTAssertEqual(store.historyHeader?.bundleIdentifier, "com.example.b")
+
+        // 左划删最新一条：列表与历史头同步退到剩余最新一条。
+        let latest = try XCTUnwrap(store.history.first)
+        try await store.deleteHistoryEntry(id: latest.id)
+        XCTAssertEqual(store.history.count, 1)
+        XCTAssertEqual(store.historyHeader?.bundleIdentifier, "com.example.a")
+
+        // 删不存在的记录：抛错且列表恢复真实状态，不假装成功。
+        do {
+            try await store.deleteHistoryEntry(id: latest.id)
+            XCTFail("deleting a missing entry must throw")
+        } catch {
+            XCTAssertEqual(store.history.count, 1)
+        }
+
+        // 清除全部：列表与历史头清空。
+        try await store.clearHistory()
+        XCTAssertTrue(store.history.isEmpty)
+        XCTAssertNil(store.historyHeader)
+    }
+
     // MARK: 单行内联判定（两大类不支持折叠，始终展开）
 
     func testSingleRowInlineJudgement() {

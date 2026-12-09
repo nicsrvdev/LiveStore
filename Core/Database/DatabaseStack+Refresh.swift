@@ -213,6 +213,43 @@ extension DatabaseStack {
         try await refreshHistory(limit: 1).first
     }
 
+    /// 删除单条刷新历史记录（只删 RefreshAttempt 行本身，
+    /// 不动 InstalledApp / 扩展行与应用本体）。按记录
+    /// identifier 定位；无此记录返回 false（不新建、不误删
+    /// 同 bundleID 的其他尝试）。
+    @discardableResult
+    public func deleteRefreshHistoryEntry(id: String) async throws -> Bool {
+        let context = newBackgroundContext()
+        return try await context.perform {
+            let request = NSFetchRequest<NSManagedObject>(entityName: "RefreshAttempt")
+            request.predicate = NSPredicate(format: "%K == %@", "identifier", id)
+            request.fetchLimit = 1
+            guard let object = try context.fetch(request).first else { return false }
+            context.delete(object)
+            try context.save()
+            return true
+        }
+    }
+
+    /// 清除全部刷新历史记录（只删 RefreshAttempt 行，
+    /// 不动应用记录与应用本体）；返回实际删除条数。
+    /// 逐行删除而非 NSBatchDeleteRequest：历史量级有限，
+    /// 且逐行删除与其它上下文的合并语义与单条删除一致。
+    @discardableResult
+    public func clearRefreshHistory() async throws -> Int {
+        let context = newBackgroundContext()
+        return try await context.perform {
+            let request = NSFetchRequest<NSManagedObject>(entityName: "RefreshAttempt")
+            let objects = try context.fetch(request)
+            guard !objects.isEmpty else { return 0 }
+            for object in objects {
+                context.delete(object)
+            }
+            try context.save()
+            return objects.count
+        }
+    }
+
     // MARK: - 投影
 
     private static func makeRecord(_ object: NSManagedObject) -> InstalledAppRecord {
