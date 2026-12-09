@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 // MARK: - AccountSignInSheet（Apple ID 登录 + 双重验证，Phase 7 Wave 1b）
 //
@@ -79,11 +80,17 @@ struct AccountSignInSheet: View {
                     .padding(.horizontal, 14)
                     .frame(minHeight: 44)
                 Divider().padding(.leading, 14)
-                SecureField(LS("account.signin.password"), text: $password)
-                    .textContentType(.password)
-                    .disabled(isSigningIn)
-                    .padding(.horizontal, 14)
-                    .frame(minHeight: 44)
+                // SwiftUI SecureField 无智能标点开关（只有
+                // textInputAutocapitalization / autocorrectionDisabled），
+                // 智能引号/破折号会改掉密码字符，故用 UIKit 字段
+                // 与 SideStore AuthenticationViewController 对齐（P8-008）。
+                PlainPasswordField(
+                    placeholder: LS("account.signin.password"),
+                    text: $password,
+                    isEnabled: !isSigningIn
+                )
+                .padding(.horizontal, 14)
+                .frame(minHeight: 44)
             }
             Button {
                 startSignIn()
@@ -259,6 +266,90 @@ struct AccountSignInSheet: View {
         bridge.cancelPending()
         signInTask?.cancel()
         dismiss()
+    }
+}
+
+// MARK: - PlainPasswordField（关智能标点的密码框，P8-008）
+//
+// UITextField 包装：自动大写/自动纠正/拼写检查/智能引号/
+// 智能破折号/智能插入删除全关（与 SideStore
+// AuthenticationViewController.swift 密码框同设置），避免系统
+// 把密码里的引号、连字符等悄悄替换导致登录失败。SwiftUI
+// SecureField 没有 smartQuotes/smartDashes/smartInsertDelete
+// 对应修饰符，故必须走 UIKit。
+
+private struct PlainPasswordField: UIViewRepresentable {
+    let placeholder: String
+    @Binding var text: String
+    let isEnabled: Bool
+
+    final class Coordinator: NSObject, UITextFieldDelegate {
+        @Binding var text: String
+
+        init(text: Binding<String>) {
+            _text = text
+        }
+
+        @objc func editingChanged(_ field: UITextField) {
+            text = field.text ?? ""
+        }
+
+        func textFieldDidEndEditing(_ field: UITextField) {
+            // 自动填充等路径可能不发 editingChanged，失焦时再同步一次。
+            text = field.text ?? ""
+        }
+
+        func textFieldShouldReturn(_ field: UITextField) -> Bool {
+            field.resignFirstResponder()
+            return true
+        }
+    }
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(text: $text)
+    }
+
+    func makeUIView(context: Context) -> UITextField {
+        let field = UITextField()
+        field.isSecureTextEntry = true
+        field.textContentType = .password
+        field.autocapitalizationType = .none
+        field.autocorrectionType = .no
+        field.spellCheckingType = .no
+        field.smartQuotesType = .no
+        field.smartDashesType = .no
+        field.smartInsertDeleteType = .no
+        field.borderStyle = .none
+        field.backgroundColor = .clear
+        field.font = .preferredFont(forTextStyle: .body)
+        field.textColor = .label
+        field.delegate = context.coordinator
+        field.addTarget(
+            context.coordinator,
+            action: #selector(Coordinator.editingChanged(_:)),
+            for: .editingChanged
+        )
+        return field
+    }
+
+    func updateUIView(_ field: UITextField, context: Context) {
+        context.coordinator.$text = $text
+        if field.text != text {
+            field.text = text
+        }
+        field.placeholder = placeholder
+        field.isEnabled = isEnabled
+    }
+
+    func sizeThatFits(
+        _ proposal: ProposedViewSize,
+        uiView: UITextField,
+        context: Context
+    ) -> CGSize? {
+        CGSize(
+            width: proposal.width ?? uiView.intrinsicContentSize.width,
+            height: 44
+        )
     }
 }
 

@@ -244,16 +244,17 @@ public final class AccountSessionService: ObservableObject, SigningCenterStore, 
         logger.info("Apple ID 已退出登录。", category: .signing)
     }
 
-    /// Reset adi.pb（P8-009，与 SideStore 同语义）：无条件清 ADI
-    /// blob + Anisette 标识 + 保存的 Anisette 头并登出，下次登录
-    /// 重新 provisioning；签名证书存独立 Keychain，不受影响。
+    /// Reset adi.pb（P8-009/P8-008，与 SideStore 同语义）：无条件清
+    /// ADI blob + 保存的 Anisette 头并登出，下次登录重新
+    /// provisioning；Anisette identifier 与签名证书保留（SideStore
+    /// clearSignInInfo(keepAnisetteData: false) 只清 adiPb，不动
+    /// identifier——换 identifier 会让 Apple 把本机当新设备）。
     public func resetAnisetteProvisioning() async throws {
         var firstError: Error?
         func attempt(_ operation: () throws -> Void) {
             do { try operation() } catch { if firstError == nil { firstError = error } }
         }
         attempt { try storage.deleteAdiBlob() }
-        attempt { try storage.deleteAnisetteIdentifier() }
         attempt { try storage.deleteAnisetteHeaders() }
         attempt { try storage.deleteRecord() }
         configuration.accountDisplayName = nil
@@ -264,7 +265,7 @@ public final class AccountSessionService: ObservableObject, SigningCenterStore, 
         if let firstError {
             throw firstError
         }
-        logger.info("已重置 adi.pb 并退出登录（证书保留）。", category: .signing)
+        logger.info("已重置 adi.pb 并退出登录（证书与 identifier 保留）。", category: .signing)
     }
 
     public func switchTeam(teamIdentifier: String) async throws {
@@ -488,29 +489,65 @@ public final class AccountSessionService: ObservableObject, SigningCenterStore, 
 
     // MARK: - 错误映射
 
-    /// 底层错误 → AppError；原始内容只进日志，用户看到明确原因。
+    /// 本地化主文案 + Apple 原文附注（P8-008）：cause 是 Apple 返回
+    /// 的错误描述（GrandSlam `em` 等），不含密码；为空、与主文案
+    /// 重复或疑似整页 HTML 时不附，避免把页面原文甩给用户。
+    nonisolated static func withAppleDetail(main: String, cause: String?) -> String {
+        guard let cause else { return main }
+        let detail = cause.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !detail.isEmpty, detail != main, !detail.contains("<html") else {
+            return main
+        }
+        let composed = LocalizedText.string("account.error.appleDetail", main, detail)
+        // 新键补进 xcstrings 前 LocalizedText 回退为 key 本身，
+        // 此时手动拼接，保证原文附注不丢（补键后走本地化模板）。
+        return composed == "account.error.appleDetail"
+            ? "\(main)\nApple: \(detail)"
+            : composed
+    }
+
+    /// 底层错误 → AppError：本地化主文案打头，Apple 原文（cause）
+    /// 作附注透传（P8-008），不再只进日志。无 cause 的 case
+    /// （userCancelled / requiresTwoFactorAuthentication / noTeams）
+    /// 只有主文案；其余 case 走 default，localizedDescription 本身
+    /// 已含 cause 原文。accountRepairRequired 已带 Apple message。
     private func mapError(_ error: Error) -> AppError {
         logger.debug("Apple ID 登录失败：\(error.localizedDescription)", category: .signing)
         if let portalError = error as? SideSign.DeveloperPortalError {
             switch portalError {
-            case .incorrectCredentials:
-                return .signing(reason: LocalizedText.string("account.error.wrongCredentials"))
+            case .incorrectCredentials(let cause):
+                return .signing(reason: Self.withAppleDetail(
+                    main: LocalizedText.string("account.error.wrongCredentials"),
+                    cause: cause
+                ))
             case .userCancelled:
                 return .signing(reason: LocalizedText.string("account.error.signInCancelled"))
             case .requiresTwoFactorAuthentication:
                 return .signing(reason: LocalizedText.string("account.error.twoFactorIncomplete"))
-            case .incorrectVerificationCode:
-                return .signing(reason: LocalizedText.string("account.error.wrongVerificationCode"))
+            case .incorrectVerificationCode(let cause):
+                return .signing(reason: Self.withAppleDetail(
+                    main: LocalizedText.string("account.error.wrongVerificationCode"),
+                    cause: cause
+                ))
             case .noTeams:
                 return .signing(reason: LocalizedText.string("account.error.noTeam"))
-            case .tooManyAttempts:
-                return .signing(reason: LocalizedText.string("account.error.tooManyAttempts"))
-            case .appSpecificPasswordRequired:
-                return .signing(reason: LocalizedText.string("account.error.appSpecificPasswordRequired"))
+            case .tooManyAttempts(let cause):
+                return .signing(reason: Self.withAppleDetail(
+                    main: LocalizedText.string("account.error.tooManyAttempts"),
+                    cause: cause
+                ))
+            case .appSpecificPasswordRequired(let cause):
+                return .signing(reason: Self.withAppleDetail(
+                    main: LocalizedText.string("account.error.appSpecificPasswordRequired"),
+                    cause: cause
+                ))
             case .accountRepairRequired(_, let message):
                 return .signing(reason: LocalizedText.string("account.error.accountRepairRequired", message))
-            case .invalidAnisetteData:
-                return .network(reason: LocalizedText.string("account.error.anisetteDataInvalid"))
+            case .invalidAnisetteData(let cause):
+                return .network(reason: Self.withAppleDetail(
+                    main: LocalizedText.string("account.error.anisetteDataInvalid"),
+                    cause: cause
+                ))
             default:
                 return .signing(reason: portalError.localizedDescription)
             }

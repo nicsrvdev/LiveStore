@@ -329,19 +329,85 @@ final class AccountSessionTests: XCTestCase {
     @MainActor
     func testResetAnisetteProvisioningClearsAdiAndSignsOut() async throws {
         portal.teams = [SideSign.Team(identifier: "FREE1", name: "Free", type: .free)]
-        // 默认 keep 开关为开，Reset 仍必须无条件清（与 signOut 不同）。
+        // 默认 keep 开关为开，Reset 仍必须无条件清 adi/头/会话
+        // （与 signOut 不同）；identifier 保留（P8-008，与
+        // SideStore 一致，换 identifier 会被 Apple 当新设备）。
         let service = makeService()
         try await signIn(service)
         XCTAssertNotNil(try storage.loadAdiBlob())
+        let identifierBefore = try storage.loadAnisetteIdentifier()
+        XCTAssertNotNil(identifierBefore)
 
         try await service.resetAnisetteProvisioning()
 
         XCTAssertNil(try storage.loadRecord())
         XCTAssertNil(try storage.loadAdiBlob())
-        XCTAssertNil(try storage.loadAnisetteIdentifier())
+        XCTAssertEqual(try storage.loadAnisetteIdentifier(), identifierBefore)
         XCTAssertNil(try storage.loadAnisetteHeaders())
         XCTAssertNil(configuration.accountEmail)
         XCTAssertFalse(service.snapshot.isSignedIn)
+    }
+
+    // MARK: - P8-008 登录错误透传 Apple 原文
+
+    @MainActor
+    func testSignInFailureIncludesAppleOriginalDetail() async throws {
+        // cause 类错误批量扫：本地化主文案 + Apple 原文附注，
+        // 原文不得被吞（incorrectCredentials 为 P8-008 主案）。
+        let causes: [(SideSign.DeveloperPortalError, String)] = [
+            (.incorrectCredentials(cause: "Your Apple ID or password was entered incorrectly. (-22406)"),
+             "entered incorrectly"),
+            (.incorrectVerificationCode(cause: "The verification code you entered is incorrect."),
+             "verification code you entered"),
+            (.appSpecificPasswordRequired(cause: "Please sign in with an app-specific password."),
+             "app-specific password"),
+            (.tooManyAttempts(cause: "Too many verification attempts."),
+             "Too many verification attempts"),
+            (.invalidAnisetteData(cause: "Anisette data was rejected by Apple."),
+             "rejected by Apple"),
+        ]
+        for (portalError, expectedDetail) in causes {
+            portal.authenticateError = portalError
+            let service = makeService()
+            do {
+                try await signIn(service)
+                XCTFail("应抛错：\(portalError)")
+            } catch let error as AppError {
+                XCTAssertTrue(
+                    error.message.contains(expectedDetail),
+                    "应透传 Apple 原文，实际：\(error.message)"
+                )
+                // 附注之外仍有本地化主文案（不只剩原文）。
+                XCTAssertTrue(error.message.contains("Apple"))
+            } catch {
+                XCTFail("应为 AppError，实际 \(error)")
+            }
+        }
+    }
+
+    func testWithAppleDetailSkipsEmptyDuplicateAndHTML() {
+        XCTAssertEqual(
+            AccountSessionService.withAppleDetail(main: "主文案", cause: nil),
+            "主文案"
+        )
+        XCTAssertEqual(
+            AccountSessionService.withAppleDetail(main: "主文案", cause: "  "),
+            "主文案"
+        )
+        XCTAssertEqual(
+            AccountSessionService.withAppleDetail(main: "主文案", cause: "主文案"),
+            "主文案"
+        )
+        XCTAssertEqual(
+            AccountSessionService.withAppleDetail(
+                main: "主文案", cause: "<html><body>503</body></html>"
+            ),
+            "主文案"
+        )
+        XCTAssertTrue(
+            AccountSessionService.withAppleDetail(main: "主文案", cause: "Apple 原文")
+                .contains("Apple 原文")
+        )
     }
 
     // MARK: - Anisette 模式决策
