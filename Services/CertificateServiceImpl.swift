@@ -86,9 +86,9 @@ public final class CertificateServiceImpl: CertificateService, @unchecked Sendab
         // 活动标识悬空自愈：证书已被删（或 Keychain 被清）但
         // 标识残留时清掉，否则各处「活动证书」判定与真实
         // 证书库不一致（计数有证、无活动、无从恢复）。
-        if let activeIdentifier, !identifiers.contains(activeIdentifier) {
+        if let staleActiveIdentifier = activeIdentifier, !identifiers.contains(staleActiveIdentifier) {
             logger.warning(
-                "活动证书标识已悬空（证书不在库中），已清除：\(activeIdentifier)",
+                "活动证书标识已悬空（证书不在库中），已清除：\(staleActiveIdentifier)",
                 category: .signing
             )
             self.activeCertificateIdentifier = nil
