@@ -473,6 +473,22 @@ final class RuntimeTests: XCTestCase {
         }
     }
 
+    /// Test-only window-restorer recorder: records container
+    /// folder names and answers with a fixed verdict.
+    private final class WindowRestoreRecorder: @unchecked Sendable {
+        private let lock = NSLock()
+        private var folders: [String] = []
+        private let result: Bool
+        init(result: Bool) { self.result = result }
+        func restore(containerFolderName: String) async -> Bool {
+            lock.withLock { folders.append(containerFolderName) }
+            return result
+        }
+        func snapshot() -> [String] {
+            lock.withLock { folders }
+        }
+    }
+
     /// Test-only launch-signing recorder (Wave L block (b)): records the
     /// guest bundle IDs passed to the launch signer, instead of signing.
     private final class GuestSignerRecorder: @unchecked Sendable {
@@ -511,7 +527,8 @@ final class RuntimeTests: XCTestCase {
         multitask: StubMultitaskService? = nil,
         jit: StubJITService? = nil,
         classicRelauncher: RuntimeServiceImpl.ClassicRelauncher? = nil,
-        guestSigner: RuntimeServiceImpl.GuestSigner? = nil
+        guestSigner: RuntimeServiceImpl.GuestSigner? = nil,
+        windowRestorer: RuntimeServiceImpl.WindowRestorer? = nil
     ) -> (RuntimeServiceImpl, StubSigningEngine) {
         let entry = GuestLaunchEntry(defaults: testDefaults, paths: paths)
         let service = RuntimeServiceImpl(
@@ -527,7 +544,8 @@ final class RuntimeTests: XCTestCase {
             // (CI runs 48022422229 / 48025478252: a different
             // RuntimeTests victim each run, 0.000s, no assertion).
             classicRelauncher: classicRelauncher ?? { _ in },
-            guestSigner: guestSigner
+            guestSigner: guestSigner,
+            windowRestorer: windowRestorer
         )
         return (service, signingEngine)
     }
@@ -587,6 +605,113 @@ final class RuntimeTests: XCTestCase {
         XCTAssertEqual(pending.containerFolderName, "11111111-1111-1111-1111-111111111111")
         let state = try await service.guestState(bundleID: "com.example.guest")
         XCTAssertEqual(state, .running)
+    }
+
+    // MARK: - Minimized guest restore (tap icon brings window back)
+
+    func testExistingGuestLaunchDecisionMatrix() {
+        typealias Decision = RuntimeServiceImpl.ExistingGuestLaunchDecision
+        let decide = RuntimeServiceImpl.existingGuestLaunchDecision
+        XCTAssertEqual(decide(state: .launching, isContainerRegistered: true), Decision.waitForLaunch)
+        XCTAssertEqual(decide(state: .launching, isContainerRegistered: false), Decision.waitForLaunch)
+        XCTAssertEqual(decide(state: .running, isContainerRegistered: true), Decision.tryRestore)
+        XCTAssertEqual(decide(state: .running, isContainerRegistered: false), Decision.tryRestore)
+        XCTAssertEqual(decide(state: .suspended, isContainerRegistered: true), Decision.tryRestore)
+        XCTAssertEqual(decide(state: .notRunning, isContainerRegistered: true), Decision.tryRestore)
+        XCTAssertEqual(decide(state: .notRunning, isContainerRegistered: false), Decision.freshLaunch)
+        XCTAssertEqual(decide(state: .terminated, isContainerRegistered: true), Decision.tryRestore)
+        XCTAssertEqual(decide(state: .terminated, isContainerRegistered: false), Decision.freshLaunch)
+    }
+
+    /// Minimized guest: second tap restores the existing
+    /// window instead of the old silent no-op.
+    func testLaunchRunningGuestRestoresWindowInsteadOfNoOp() async throws {
+        try makeGuest(jitNeeded: false, dontSign: true)
+        MultitaskManager.resetForTests()
+        defer { MultitaskManager.resetForTests() }
+        let relauncher = RelaunchRecorder()
+        let restorer = WindowRestoreRecorder(result: true)
+        let (service, _) = makeRuntimeService(
+            classicRelauncher: relauncher.relaunch,
+            windowRestorer: restorer.restore
+        )
+        try await service.launchGuest(bundleID: "com.example.guest")
+        MultitaskManager.registerMultitaskContainer(
+            container: "11111111-1111-1111-1111-111111111111"
+        )
+        try await service.launchGuest(bundleID: "com.example.guest")
+        XCTAssertEqual(relauncher.snapshot(), [0], "no relaunch on restore")
+        XCTAssertEqual(
+            restorer.snapshot(),
+            ["11111111-1111-1111-1111-111111111111"]
+        )
+        let state = try await service.guestState(
+            bundleID: "com.example.guest"
+        )
+        XCTAssertEqual(state, .running)
+    }
+
+    /// Guest launched outside this service (registered on
+    /// stage, in-memory state not running): tap restores.
+    func testLaunchRegisteredGuestRestoresWithoutPriorLaunch() async throws {
+        try makeGuest(jitNeeded: false, dontSign: true)
+        MultitaskManager.resetForTests()
+        defer { MultitaskManager.resetForTests() }
+        MultitaskManager.registerMultitaskContainer(
+            container: "11111111-1111-1111-1111-111111111111"
+        )
+        let relauncher = RelaunchRecorder()
+        let restorer = WindowRestoreRecorder(result: true)
+        let (service, _) = makeRuntimeService(
+            classicRelauncher: relauncher.relaunch,
+            windowRestorer: restorer.restore
+        )
+        try await service.launchGuest(bundleID: "com.example.guest")
+        XCTAssertEqual(relauncher.snapshot(), [])
+        XCTAssertEqual(restorer.snapshot().count, 1)
+    }
+
+    /// Stale `.running` (window closed / guest exited, state
+    /// never cleared): failed restore falls through to a
+    /// fresh launch instead of swallowing every tap.
+    func testLaunchStaleRunningGuestRelaunchesAfterFailedRestore() async throws {
+        try makeGuest(jitNeeded: false, dontSign: true)
+        MultitaskManager.resetForTests()
+        defer { MultitaskManager.resetForTests() }
+        let relauncher = RelaunchRecorder()
+        let restorer = WindowRestoreRecorder(result: false)
+        let (service, _) = makeRuntimeService(
+            classicRelauncher: relauncher.relaunch,
+            windowRestorer: restorer.restore
+        )
+        try await service.launchGuest(bundleID: "com.example.guest")
+        try await service.launchGuest(bundleID: "com.example.guest")
+        XCTAssertEqual(relauncher.snapshot(), [0, 0])
+        XCTAssertEqual(restorer.snapshot().count, 1)
+    }
+
+    /// Home running dot: current container (first) registered.
+    func testHomeRunningIndicatorUsesCurrentContainer() {
+        let info = GuestAppMenuInfo(
+            bundlePath: URL(fileURLWithPath: "/tmp/Guest.app"),
+            isShared: false,
+            containers: [
+                GuestMenuContainer(id: "c1", name: "One", isShared: false),
+                GuestMenuContainer(id: "c2", name: "Two", isShared: false),
+            ]
+        )
+        XCTAssertTrue(HomeViewModel.isRunning(
+            info: info, runningContainerIDs: ["c1"]
+        ))
+        XCTAssertFalse(HomeViewModel.isRunning(
+            info: info, runningContainerIDs: ["c2"]
+        ))
+        XCTAssertFalse(HomeViewModel.isRunning(
+            info: nil, runningContainerIDs: ["c1"]
+        ))
+        XCTAssertFalse(HomeViewModel.isRunning(
+            info: info, runningContainerIDs: []
+        ))
     }
 
     // MARK: - P8-016: launch self-healing for containerless guests

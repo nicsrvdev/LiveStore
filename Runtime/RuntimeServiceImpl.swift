@@ -38,6 +38,45 @@ public final class RuntimeServiceImpl: RuntimeService, @unchecked Sendable {
     /// `forceResignGuest` (forceSign: true).
     public typealias GuestSigner = @Sendable (GuestAppRecord, Bool) async throws -> Void
 
+    /// Restore an already-running guest's window to the front
+    /// (base `LCAppModel.bringExistingMultitaskWindowIfNeeded`:
+    /// native window first in native mode, virtual dock window
+    /// first otherwise). Parameter is the container folder name;
+    /// returns false when no live window exists for it, so the
+    /// caller falls through to a fresh launch. Injectable for
+    /// tests (records the call instead of touching windows).
+    public typealias WindowRestorer = @Sendable (String) async -> Bool
+
+    /// What a launch tap does when the guest may already be
+    /// running. Pure, so the restore-vs-relaunch decision is
+    /// unit-tested without windows.
+    public enum ExistingGuestLaunchDecision: Equatable, Sendable {
+        /// A launch is already in flight; do nothing.
+        case waitForLaunch
+        /// The guest is (or may be) on stage: bring its window
+        /// to the front; only a failed restore falls through
+        /// to a fresh launch.
+        case tryRestore
+        /// Not running: launch from scratch.
+        case freshLaunch
+    }
+
+    public static func existingGuestLaunchDecision(
+        state: ContainerState,
+        isContainerRegistered: Bool
+    ) -> ExistingGuestLaunchDecision {
+        switch state {
+        case .launching:
+            return .waitForLaunch
+        case .running, .suspended:
+            return .tryRestore
+        case .notRunning, .terminated:
+            // Launched outside this service (stage / JIT tool
+            // guest) still restores instead of relaunching.
+            return isContainerRegistered ? .tryRestore : .freshLaunch
+        }
+    }
+
     private let paths: RuntimePaths
     private let signingEngine: any SigningEngine
     private let multitaskService: (any MultitaskService)?
@@ -45,6 +84,7 @@ public final class RuntimeServiceImpl: RuntimeService, @unchecked Sendable {
     private let launchEntry: GuestLaunchEntry
     private let classicRelauncher: ClassicRelauncher
     private let guestSigner: GuestSigner?
+    private let windowRestorer: WindowRestorer
     private let configuration: Configuration
     private let launchDefaults: UserDefaults
     private var resigning: Set<String> = []
@@ -71,6 +111,7 @@ public final class RuntimeServiceImpl: RuntimeService, @unchecked Sendable {
         launchEntry: GuestLaunchEntry? = nil,
         classicRelauncher: ClassicRelauncher? = nil,
         guestSigner: GuestSigner? = nil,
+        windowRestorer: WindowRestorer? = nil,
         configuration: Configuration = Configuration(),
         launchDefaults: UserDefaults = .standard,
         logger: UnifiedLogger = .shared
@@ -84,6 +125,12 @@ public final class RuntimeServiceImpl: RuntimeService, @unchecked Sendable {
             _ = LCSharedUtils.launchToGuestApp(withClassicMode: classicMode)
         }
         self.guestSigner = guestSigner
+        self.windowRestorer = windowRestorer ?? { containerFolderName in
+            await Self.restoreRunningWindow(
+                containerFolderName: containerFolderName,
+                modeRawValue: configuration.lcMultitaskMode
+            )
+        }
         self.configuration = configuration
         self.launchDefaults = launchDefaults
         self.logger = logger
@@ -128,9 +175,45 @@ public final class RuntimeServiceImpl: RuntimeService, @unchecked Sendable {
         lock.lock()
         let current = states[bundleID] ?? .notRunning
         lock.unlock()
-        // Base `runApp`: an already-running app is a silent no-op.
-        if current == .launching || current == .running {
+        // Already running (e.g. minimized to the dock / PiP):
+        // bring the existing window back to the front, exactly
+        // like base `runApp` / the app grid. The old silent
+        // no-op here made a minimized guest unreachable from
+        // its home icon — the in-memory `.running` state is
+        // never cleared on minimize or exit, so every later
+        // tap did nothing until the app restarted. A failed
+        // restore means the window is really gone (closed, or
+        // stale state), so fall through to a fresh launch
+        // instead of swallowing the tap.
+        let containerFolderName = record.currentContainer?.folderName
+        let isRegistered = containerFolderName.map {
+            MultitaskManager.isUsing(container: $0)
+        } ?? false
+        switch Self.existingGuestLaunchDecision(
+            state: current,
+            isContainerRegistered: isRegistered
+        ) {
+        case .waitForLaunch:
             return
+        case .tryRestore:
+            if let containerFolderName,
+               await windowRestorer(containerFolderName) {
+                setState(.running, for: bundleID)
+                logger.info(
+                    "已运行客人窗口已恢复到前台（\(bundleID)）",
+                    category: .runtime
+                )
+                return
+            }
+            if current == .running || current == .suspended {
+                logger.info(
+                    "客人运行状态已过期，重新启动（\(bundleID)）",
+                    category: .runtime
+                )
+                setState(.notRunning, for: bundleID)
+            }
+        case .freshLaunch:
+            break
         }
         // P8-016 self-healing: a guest imported before install-time
         // provisioning has no container (no `LCAppInfo.plist` at
@@ -355,6 +438,39 @@ public final class RuntimeServiceImpl: RuntimeService, @unchecked Sendable {
                 isLocked: record.isLocked,
                 containerIdentifier: record.currentContainer?.folderName,
                 defaultClassicMode: record.defaultClassicMode
+            )
+        }
+    }
+
+    /// Default window restorer: native window in native mode,
+    /// virtual dock window otherwise, each falling back to the
+    /// other (the mode may have been switched mid-session).
+    /// Gated on the multitask registry so a stale `.running`
+    /// state never creates the dock manager (its init touches
+    /// the key window) for a guest that is not on stage.
+    private static func restoreRunningWindow(
+        containerFolderName: String,
+        modeRawValue: Int?
+    ) async -> Bool {
+        guard MultitaskManager.isUsing(container: containerFolderName) else {
+            return false
+        }
+        return await MainActor.run {
+            if modeRawValue == 1 {
+                if MultitaskWindowManager.openExistingAppWindow(
+                    dataUUID: containerFolderName
+                ) {
+                    return true
+                }
+                return MultitaskDockManager.shared
+                    .bringMultitaskViewToFront(uuid: containerFolderName)
+            }
+            if MultitaskDockManager.shared
+                .bringMultitaskViewToFront(uuid: containerFolderName) {
+                return true
+            }
+            return MultitaskWindowManager.openExistingAppWindow(
+                dataUUID: containerFolderName
             )
         }
     }
