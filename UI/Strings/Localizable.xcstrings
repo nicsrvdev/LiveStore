@@ -10193,22 +10193,6 @@
         }
       }
     },
-    "myapps.app.days.remaining": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%lld days left"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "剩余 %lld 天"
-          }
-        }
-      }
-    },
     "myapps.delete.record.confirm.message": {
       "localizations": {
         "en": {
@@ -20973,6 +20957,86 @@
           "stringUnit": {
             "state": "translated",
             "value": "现拉 Anisette 头自动重试后 Apple 仍报会话过期，登录会话可能真的已过期，请重新登录。"
+          }
+        }
+      }
+    },
+    "myapps.app.countdown.remaining": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lld days %2$lld hours %3$lld minutes %4$lld seconds left"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "剩余 %1$lld 天 %2$lld 小时 %3$lld 分 %4$lld 秒"
+          }
+        }
+      }
+    },
+    "home.arrange.icon.size": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Icon Size"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "图标大小"
+          }
+        }
+      }
+    },
+    "home.arrange.icon.size.large": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Large"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "大"
+          }
+        }
+      }
+    },
+    "home.arrange.icon.size.medium": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Medium"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "中"
+          }
+        }
+      }
+    },
+    "home.arrange.icon.size.small": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Small"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "小"
           }
         }
       }
