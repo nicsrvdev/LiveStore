@@ -165,7 +165,7 @@ public final class AccountSessionService: ObservableObject, SigningCenterStore, 
                 appleID: trimmedID,
                 password: password,
                 anisetteData: anisetteData,
-                xcodeVersion: "26.0",
+                xcodeVersion: "26.0 (26A242)",
                 machinePassword: nil,
                 accountRepairHandler: DeveloperPortal.defaultAccountRepairHandler,
                 verificationHandler: { request in
@@ -485,6 +485,13 @@ public final class AccountSessionService: ObservableObject, SigningCenterStore, 
                 return .network(reason: LocalizedText.string("account.error.anisetteDataInvalid"))
             default:
                 return .signing(reason: portalError.localizedDescription)
+            }
+        }
+        if let serverError = error as? SideSign.ServerError {
+            // Apple 503 返回整页 HTML，不要把原文甩给用户（P8-008）。
+            let raw = serverError.localizedDescription
+            if raw.contains("503") || raw.contains("<html") {
+                return .network(reason: LocalizedText.string("account.error.appleUnavailable"))
             }
         }
         if let anisetteError = error as? SideSign.AnisetteError {
