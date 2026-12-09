@@ -314,9 +314,11 @@ public final class RuntimeServiceImpl: RuntimeService, @unchecked Sendable {
             }
             wantsStage = true
         case nil:
-            wantsStage = !record.classicMode
-                && multitaskService != nil
-                && await multitaskService!.shouldLaunchInMultitaskMode(bundleID: bundleID)
+            if record.classicMode || multitaskService == nil {
+                wantsStage = false
+            } else {
+                wantsStage = await multitaskService!.shouldLaunchInMultitaskMode(bundleID: bundleID)
+            }
         }
         if wantsStage, let multitaskService {
             // One-shot window-size override (fork

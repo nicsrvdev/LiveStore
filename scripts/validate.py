@@ -1802,6 +1802,13 @@ _redacted_hits = [
         encoding="utf-8", errors="ignore")]
 check("源码无脱敏占位符残留", not _redacted_hits)
 
+# await 不得出现在 && / || 右侧（autoclosure 不支持并发，CI 48403457477）
+_await_hits = [
+    str(f.relative_to(ROOT)) for f in ROOT.rglob("*.swift")
+    if ".git" not in f.parts
+    and re.search(r"(&&|\|\|)\s*await\b", f.read_text(encoding="utf-8", errors="ignore"))]
+check("await 不在 &&/|| 右侧", not _await_hits, str(_await_hits[:3]))
+
 
 # ---------------------------------------------------------------- 总结
 print(f"\n{len(PASS)} 通过，{len(FAIL)} 失败"
