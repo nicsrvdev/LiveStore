@@ -1,6 +1,6 @@
 // RefreshIntents.swift — LiveStore Phase 5 Wave 3
 //
-// App Intents 实体：续签全部应用 / 刷新指定应用 / 开始·继续·结束
+// App Intents 实体：续签全部应用 / 开始·继续·结束
 // 蜂窝续签（+ Step 实体）/ 开始Wi-Fi续签 / 安装 IPA，并经 App
 // Shortcuts 暴露。标题与 Step 属性名本地化（en + zh-Hans，D-13）；
 // 中文标题与 base 一致，用户既有快捷指令设计可平移（须在
@@ -8,7 +8,8 @@
 //
 // 服务经 `AutomationIntentServices` 注册表取（DI 启动时注入）；
 // 未接线时 intent 明确抛错，不假装成功。
-// Widget / Legacy intent 需扩展 target，留 Phase 7（计划 §4）。
+// Widget intent 在 Widget/Intents（配置 / 按钮用，
+// isDiscoverable = false，不出现在快捷指令里）。
 
 import AppIntents
 import Foundation
@@ -110,7 +111,7 @@ public struct CellularRenewalStepQuery: EntityQuery {
     }
 }
 
-// MARK: - 续签全部 / 指定应用
+// MARK: - 续签全部 / Wi-Fi 续签
 
 /// 续签全部应用。
 public struct RefreshAllAppsIntent: AppIntent {
@@ -134,29 +135,6 @@ public struct RefreshAllAppsIntent: AppIntent {
             )
         }
         return .result(value: summary.successCount)
-    }
-}
-
-/// 刷新指定应用。
-public struct RefreshAppIntent: AppIntent {
-    public static var title: LocalizedStringResource = "intent.refreshApp.title"
-    public static var openAppWhenRun = false
-
-    @Parameter(title: LocalizedStringResource("intent.refreshApp.bundleID"))
-    public var bundleID: String
-
-    public init() {}
-
-    public func perform() async throws -> some IntentResult & ReturnsValue<Bool> {
-        let service = try AutomationIntentServices.requireRefreshService()
-        let environment = await AutomationIntentServices.toggler?.environment()
-        let method: RefreshMethod = (environment?.isWiFiSatisfied ?? false)
-            ? .intentWiFi : .intentCellular
-        let result = try await service.refresh(bundleID: bundleID, method: method)
-        if !result.isSuccess {
-            throw AppError.runtime(reason: result.errorDescription ?? LocalizedText.string("refresh.error.failed"))
-        }
-        return .result(value: true)
     }
 }
 

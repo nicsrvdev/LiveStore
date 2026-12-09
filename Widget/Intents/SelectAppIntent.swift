@@ -41,6 +41,10 @@ struct WidgetInstalledAppQuery: EntityQuery {
 
 struct SelectAppIntent: WidgetConfigurationIntent {
     static var title: LocalizedStringResource = "widget.intent.selectApp.title"
+    /// 只供小组件配置选应用，不出现在快捷指令 / Spotlight
+    /// （与其余 Widget intent 一致；srv 2026-12-10 要求从
+    /// 快捷指令删除「选择应用」）。
+    static var isDiscoverable: Bool = false
     static var description = IntentDescription("widget.intent.selectApp.description")
 
     @Parameter(title: LocalizedStringResource("widget.intent.selectApp.parameter"))

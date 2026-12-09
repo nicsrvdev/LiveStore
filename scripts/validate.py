@@ -1338,15 +1338,48 @@ if re.search(r"\btoggles\s*:\s*\[String\s*:\s*Bool\]", _detail):
 check("设置死端行清零（无 pending / 假开关，Wave 4a）",
       not _pending_bad, "; ".join(_pending_bad[:5]))
 
-# 生成 intent 无参数构造器（批次1 run 48133471769）：ViewAppIntent
-# 生成代码只有 init()，app 属性后设；ViewAppIntent(app:) 不存在。
-bad_intent_init = []
-for p in list((ROOT / "Tests").rglob("*.swift")) + list(
-        (ROOT / "Automation").rglob("*.swift")):
-    if "ViewAppIntent(app:" in p.read_text():
-        bad_intent_init.append(str(p.relative_to(ROOT)))
-check("生成 intent 构造器用法（无 ViewAppIntent(app:)）",
-      not bad_intent_init, f"命中 {bad_intent_init}")
+# 快捷指令四项删除钉死（srv 2026-12-10）：选择应用（Widget 配置
+# intent，只隐藏不删定义）/ 查看应用 ViewApp（legacy）/
+# Refresh All Apps（legacy，与续签全部应用重复）/ 刷新指定应用。
+# 删除项符号与文件不得回潮；保留项（四步蜂窝 + Step、开始
+# Wi-Fi 续签、安装 IPA、续签全部应用）必须仍在。
+_shortcut_bad = []
+for _rel in ("Automation/Intents.intentdefinition",
+             "Automation/ViewApp.intentdefinition",
+             "Automation/LegacyIntentHandlers.swift",
+             "Tests/LegacyIntentTests.swift"):
+    if (ROOT / _rel).exists():
+        _shortcut_bad.append(f"{_rel} 仍存在")
+for _p in files:
+    _text = _p.read_text(errors="ignore")
+    for _sym in ("RefreshAppIntent", "LegacyIntentHandlers",
+                 "LegacyRefreshAllIntentHandler",
+                 "LegacyViewAppIntentHandler", "ViewAppIntent",
+                 "intent.refreshApp."):
+        if _sym in _text:
+            _shortcut_bad.append(
+                f"{_p.relative_to(ROOT)} 含 {_sym}")
+_info = (ROOT / "Resources/Info.plist").read_text(errors="ignore")
+for _sym in ("INIntentsSupported", "RefreshAllIntent",
+             "ViewAppIntent"):
+    if _sym in _info:
+        _shortcut_bad.append(f"Info.plist 含 {_sym}")
+_select = (ROOT / "Widget/Intents/SelectAppIntent.swift").read_text(
+    errors="ignore")
+if "static var isDiscoverable: Bool = false" not in _select:
+    _shortcut_bad.append("SelectAppIntent 未隐藏（isDiscoverable）")
+_refresh_intents = (ROOT / "Automation/RefreshIntents.swift").read_text(
+    errors="ignore")
+for _sym in ("RefreshAllAppsIntent", "BeginWiFiRenewalIntent",
+             "BeginCellularRenewalIntent",
+             "ContinueCellularRenewalIntent",
+             "FinishCellularRenewalIntent",
+             "CellularRenewalStepEntity", "InstallIPAIntent",
+             "LiveStoreAppShortcuts"):
+    if _sym not in _refresh_intents:
+        _shortcut_bad.append(f"保留项 {_sym} 缺失")
+check("快捷指令四项删除且保留项完整（srv 2026-12-10）",
+      not _shortcut_bad, "; ".join(_shortcut_bad[:5]))
 
 # ---------------------------------------------------------------- 硬编码中文防回潮（批次 2）
 # 非测试自有 Swift 的字符串字面量不得再出现中文用户文案：一律走
