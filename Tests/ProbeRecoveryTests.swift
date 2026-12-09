@@ -19,6 +19,10 @@ private final class ProbeScript: @unchecked Sendable {
     var reachablePort: Int?
     var fixedResult: LoopbackProbeResult = .refused
     var discoveredPort: UInt16?
+    /// 推导对端 IP（自动发现测试）。
+    var peerIP: String?
+    /// 发现准备抛错（自动发现失败测试）。
+    var prepareError: Error?
     /// 发现闭包的真实等待（并发合并测试用它保证重叠）。
     var discoveryDelayNanoseconds: UInt64 = 0
     /// 安装错误队列：依次抛出，耗尽后成功。
@@ -84,7 +88,11 @@ final class ProbeRecoveryTests: XCTestCase {
             discoverDaemonPort: { _ in await script.discover() },
             refreshEndpoint: {},
             applyDaemonPort: { port in script.apply(port: port) },
-            sleep: { _ in }
+            sleep: { _ in },
+            prepareDiscovery: {
+                if let error = script.prepareError { throw error }
+            },
+            discoveredPeerIP: { script.peerIP }
         )
         let provider = MinimuxerLoopbackProvider(
             configuration: config, core: core, probeOps: probeOps)
@@ -263,6 +271,127 @@ final class ProbeRecoveryTests: XCTestCase {
             MinimuxerError.profileInstall("profile rejected")))
         XCTAssertFalse(MinimuxerLoopbackProvider.isConnectionClassInstallError(
             MinimuxerError.invalidVPN("early eof")))
+    }
+
+
+    // MARK: - 自动发现（srv 2026-12-10：默认开启，自定义为手动覆盖）
+
+    func testAutoDiscoveryDefaultsOnAndFoundReadyAdoptsEndpoint() async {
+        let script = ProbeScript()
+        script.peerIP = "10.7.0.2"
+        script.discoveredPort = 62001
+        script.reachablePort = 62001
+        let (provider, config, suiteName) = makeProvider(script: script)
+        defer { cleanup(suiteName) }
+        XCTAssertTrue(provider.isAutoDiscoveryEnabled)
+        XCTAssertEqual(provider.loopbackDiscoveryState, .idle)
+        let state = await provider.discoverLoopbackEndpoint()
+        XCTAssertEqual(
+            state,
+            .found(
+                endpoint: LoopbackEndpoint(host: "10.7.0.2", port: 62001),
+                probe: .reachable))
+        XCTAssertEqual(provider.loopbackEndpoint.host, "10.7.0.2")
+        XCTAssertEqual(provider.loopbackEndpoint.port, 62001)
+        XCTAssertEqual(config.lastDiscoveredRemotePairingPort, 62001)
+        // 自定义值不被发现覆盖。
+        XCTAssertEqual(provider.customLoopbackEndpoint.host, "10.7.0.1")
+    }
+
+    func testAutoDiscoveryFoundRefusedIsNotReady() async {
+        let script = ProbeScript()
+        script.peerIP = "10.7.0.2"
+        script.discoveredPort = nil
+        script.fixedResult = .refused
+        let (provider, _, suiteName) = makeProvider(script: script)
+        defer { cleanup(suiteName) }
+        let state = await provider.discoverLoopbackEndpoint()
+        guard case .found(_, let probe) = state else {
+            return XCTFail("发现到对端应为 found，实际 \(state)")
+        }
+        XCTAssertEqual(probe, .refused)
+        XCTAssertFalse(probe.isReady)
+    }
+
+    func testAutoDiscoveryNotFoundKeepsEndpoint() async {
+        let script = ProbeScript()
+        script.peerIP = nil
+        script.discoveredPort = nil
+        let (provider, _, suiteName) = makeProvider(script: script)
+        defer { cleanup(suiteName) }
+        let before = provider.loopbackEndpoint
+        let state = await provider.discoverLoopbackEndpoint()
+        XCTAssertEqual(state, .notFound)
+        XCTAssertEqual(provider.loopbackEndpoint, before)
+    }
+
+    func testAutoDiscoveryPrepareFailureReportsFailed() async {
+        let script = ProbeScript()
+        script.prepareError = NetworkError.notConnected
+        let (provider, _, suiteName) = makeProvider(script: script)
+        defer { cleanup(suiteName) }
+        let before = provider.loopbackEndpoint
+        let state = await provider.discoverLoopbackEndpoint()
+        guard case .failed = state else {
+            return XCTFail("准备失败应为 failed，实际 \(state)")
+        }
+        XCTAssertEqual(provider.loopbackEndpoint, before)
+        XCTAssertEqual(script.discoveryCount, 0)
+    }
+
+    func testManualSaveDisablesAutoDiscoveryAndPersistsCustomPort() async throws {
+        let script = ProbeScript()
+        script.fixedResult = .refused
+        script.discoveredPort = 62001
+        let (provider, config, suiteName) = makeProvider(script: script)
+        defer { cleanup(suiteName) }
+        try await provider.updateEndpoint(
+            LoopbackEndpoint(host: "10.7.0.9", port: 49153))
+        XCTAssertFalse(provider.isAutoDiscoveryEnabled)
+        XCTAssertFalse(config.isLoopbackAutoDiscoveryEnabled)
+        XCTAssertEqual(provider.loopbackDiscoveryState, .disabled)
+        XCTAssertEqual(provider.customLoopbackEndpoint.port, 49153)
+        XCTAssertEqual(config.customLoopbackPort, 49153)
+        XCTAssertEqual(config.tunnelOverridePeerIp, "10.7.0.9")
+        XCTAssertEqual(config.remotePairingPortOverride, 49153)
+        // 手动覆盖时就绪门不做 Bonjour 重新发现覆盖固定端口。
+        do {
+            try await provider.ensureLoopbackReadyForInstall()
+            XCTFail("被拒绝时注入门不得放行")
+        } catch {
+            XCTAssertEqual(error as? NetworkError, .daemonNotListening)
+        }
+        XCTAssertEqual(script.discoveryCount, 0)
+        // 自动发现关闭时 discover 不运行。
+        let state = await provider.discoverLoopbackEndpoint()
+        XCTAssertEqual(state, .disabled)
+        XCTAssertEqual(script.discoveryCount, 0)
+    }
+
+    func testToggleAutoDiscoveryOffRestoresCustomOnClearsPins() async throws {
+        let script = ProbeScript()
+        script.peerIP = "10.7.0.2"
+        script.discoveredPort = 62001
+        script.reachablePort = 62001
+        let (provider, config, suiteName) = makeProvider(script: script)
+        defer { cleanup(suiteName) }
+        try await provider.updateEndpoint(
+            LoopbackEndpoint(host: "10.7.0.9", port: 49153))
+        provider.setAutoDiscoveryEnabled(true)
+        XCTAssertTrue(config.isLoopbackAutoDiscoveryEnabled)
+        XCTAssertEqual(config.tunnelOverridePeerIp, "")
+        XCTAssertNil(config.remotePairingPortOverride)
+        // 自定义值保留。
+        XCTAssertEqual(
+            provider.customLoopbackEndpoint,
+            LoopbackEndpoint(host: "10.7.0.9", port: 49153))
+        _ = await provider.discoverLoopbackEndpoint()
+        XCTAssertEqual(provider.loopbackEndpoint.host, "10.7.0.2")
+        provider.setAutoDiscoveryEnabled(false)
+        XCTAssertEqual(
+            provider.loopbackEndpoint,
+            LoopbackEndpoint(host: "10.7.0.9", port: 49153))
+        XCTAssertEqual(provider.loopbackDiscoveryState, .disabled)
     }
 
     // MARK: - 健康检查 ping

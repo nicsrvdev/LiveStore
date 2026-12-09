@@ -117,19 +117,30 @@ public final class MinimuxerLoopbackProvider: LoopbackProvider, LoopbackEnvironm
         public var applyDaemonPort: @Sendable (UInt16) -> Void
         /// 等待（测试注入即时返回，预算逻辑不真等）。
         public var sleep: @Sendable (TimeInterval) async -> Void
+        /// 自动发现前置准备（绑定连接配置 + 启动网络观察）；
+        /// nil 走真 `connect()`，测试注入无操作 / 抛错替身，
+        /// 不真启动 core。
+        public var prepareDiscovery: (@Sendable () async throws -> Void)?
+        /// 对端推导结果（接口扫描推导的对端 IP）；nil 读绑定
+        /// 回写的推导对端，测试注入脚本化对端。
+        public var discoveredPeerIP: (@Sendable () -> String?)?
 
         public init(
             probe: @escaping @Sendable (LoopbackEndpoint, TimeInterval) async -> LoopbackProbeResult,
             discoverDaemonPort: @escaping @Sendable (TimeInterval) async -> UInt16?,
             refreshEndpoint: @escaping @Sendable () async -> Void,
             applyDaemonPort: @escaping @Sendable (UInt16) -> Void,
-            sleep: @escaping @Sendable (TimeInterval) async -> Void
+            sleep: @escaping @Sendable (TimeInterval) async -> Void,
+            prepareDiscovery: (@Sendable () async throws -> Void)? = nil,
+            discoveredPeerIP: (@Sendable () -> String?)? = nil
         ) {
             self.probe = probe
             self.discoverDaemonPort = discoverDaemonPort
             self.refreshEndpoint = refreshEndpoint
             self.applyDaemonPort = applyDaemonPort
             self.sleep = sleep
+            self.prepareDiscovery = prepareDiscovery
+            self.discoveredPeerIP = discoveredPeerIP
         }
 
         /// 真实现。
@@ -179,6 +190,10 @@ public final class MinimuxerLoopbackProvider: LoopbackProvider, LoopbackEnvironm
     private var _coreStarting = false
     /// 就绪门恢复进行中（并发 ensure 合并为一次重新发现）。
     private var _ensureTask: Task<Void, Error>?
+    /// 最近一次自动发现状态（回环页展示；默认自动发现开启）。
+    private var _discoveryState: LoopbackDiscoveryState = .idle
+    /// 自动发现进行中（并发 discover 合并为一次）。
+    private var _discoveryTask: Task<LoopbackDiscoveryState, Never>?
 
     /// fork 绑定回调回写的隧道状态（仅供诊断记录；UI 展示待 Phase 7）。
     private var _tunnelPeerIP: String?
@@ -216,6 +231,8 @@ public final class MinimuxerLoopbackProvider: LoopbackProvider, LoopbackEnvironm
             host: host,
             port: Int(Self.resolveRemotePairingPort(configuration: configuration))
         )
+        self._discoveryState = configuration.isLoopbackAutoDiscoveryEnabled
+            ? .idle : .disabled
     }
 
     // MARK: - LoopbackProvider 状态
@@ -260,6 +277,149 @@ public final class MinimuxerLoopbackProvider: LoopbackProvider, LoopbackEnvironm
     public var excludedPeerIPs: [String] {
         get { configuration.excludedPeerIPs }
         set { configuration.excludedPeerIPs = newValue }
+    }
+
+    // MARK: - 自动发现（srv 2026-12-10：默认开启，自定义为手动覆盖）
+
+    /// 自动发现是否开启（持久化，默认开启）。
+    public var isAutoDiscoveryEnabled: Bool {
+        configuration.isLoopbackAutoDiscoveryEnabled
+    }
+
+    /// 自定义回环端点（手动覆盖值）：host 为已保存的自定义地址，
+    /// port 为已保存的自定义端口（未保存过时回落已解析端口）。
+    /// 自动发现只更新生效端点，不覆盖此处，关自动后原样恢复。
+    public var customLoopbackEndpoint: LoopbackEndpoint {
+        LoopbackEndpoint(
+            host: configuration.remoteServerIp,
+            port: configuration.customLoopbackPort
+                ?? Int(Self.resolveRemotePairingPort(configuration: configuration))
+        )
+    }
+
+    /// 最近一次自动发现状态。
+    public var loopbackDiscoveryState: LoopbackDiscoveryState {
+        lock.withLock { _discoveryState }
+    }
+
+    private func setDiscoveryState(_ state: LoopbackDiscoveryState) {
+        lock.withLock { _discoveryState = state }
+    }
+
+    /// 开关自动发现并持久化。
+    ///
+    /// 开启：清除手动覆盖的对端 / 端口固定（自定义值本身保留），
+    /// 生效端点待随后发现更新；发现未运行前保持当前端点不跳变。
+    /// 关闭：生效端点回落自定义端点并固定为手动覆盖（对端覆盖
+    /// 使 fork 对端推导不再替换它，端口覆盖优先于上次发现）。
+    public func setAutoDiscoveryEnabled(_ enabled: Bool) {
+        configuration.isLoopbackAutoDiscoveryEnabled = enabled
+        if enabled {
+            configuration.tunnelOverridePeerIp = ""
+            configuration.remotePairingPortOverride = nil
+            setDiscoveryState(.idle)
+            logger.info("回环自动发现已开启，手动覆盖固定已清除", category: .network)
+        } else {
+            applyManualOverride(customLoopbackEndpoint)
+            setDiscoveryState(.disabled)
+            logger.info("回环自动发现已关闭，使用自定义端点", category: .network)
+        }
+    }
+
+    /// 把端点固定为手动覆盖：持久化自定义值 + 对端/端口固定，
+    /// 生效端点与 gateway 端口同步更新。
+    private func applyManualOverride(_ endpoint: LoopbackEndpoint) {
+        configuration.remoteServerIp = endpoint.host
+        configuration.customLoopbackPort = endpoint.port
+        configuration.tunnelOverridePeerIp = endpoint.host
+        configuration.remotePairingPortOverride = endpoint.port
+        lock.withLock { _endpoint = endpoint }
+        probeOps.applyDaemonPort(UInt16(endpoint.port))
+    }
+
+    /// 运行一次自动发现（并发合并）：绑定并启动网络观察后刷新
+    /// 对端推导（缓存优先 / 排除列表 / override 独占均在 fork
+    /// 内），再 Bonjour 发现守护进程端口，最后对候选端点做三态
+    /// 真探活。发现到对端或端口才更新生效端点；未发现 / 失败
+    /// 保持原端点。已有手动固定（旧配置遗留）时不覆盖固定值，
+    /// 候选端点按固定值展示——显式重新开启自动发现才会清除。
+    public func discoverLoopbackEndpoint() async -> LoopbackDiscoveryState {
+        guard isAutoDiscoveryEnabled else {
+            setDiscoveryState(.disabled)
+            return .disabled
+        }
+        let (task, isOwner): (Task<LoopbackDiscoveryState, Never>, Bool) =
+            lock.withLock {
+                if let existing = _discoveryTask {
+                    return (existing, false)
+                }
+                let created = Task { await self.performDiscovery() }
+                _discoveryTask = created
+                return (created, true)
+            }
+        defer {
+            if isOwner {
+                lock.withLock { _discoveryTask = nil }
+            }
+        }
+        return await task.value
+    }
+
+    private func performDiscovery() async -> LoopbackDiscoveryState {
+        setDiscoveryState(.discovering)
+        do {
+            if let prepareDiscovery = probeOps.prepareDiscovery {
+                try await prepareDiscovery()
+            } else {
+                // 绑定连接配置 + 启动网络观察是推导对端的前提；
+                // connect 幂等，已启动 core 时不重复启动。
+                try await connect()
+            }
+        } catch {
+            let message = (error as? AppError)?.message
+                ?? error.localizedDescription
+            logger.warning(
+                "回环自动发现准备失败：\(message)", category: .network)
+            let state = LoopbackDiscoveryState.failed(message: message)
+            setDiscoveryState(state)
+            return state
+        }
+        await probeOps.refreshEndpoint()
+        let derivedPeer = (probeOps.discoveredPeerIP?()
+            ?? lock.withLock { _tunnelPeerIP })?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let peer = (derivedPeer?.isEmpty ?? true) ? nil : derivedPeer
+        let discoveredPort = await probeOps.discoverDaemonPort(3.0)
+        let pinnedHost = overridePeerIP
+        let pinnedPort = configuration.remotePairingPortOverride
+            .flatMap { (1...65535).contains($0) ? $0 : nil }
+        guard peer != nil || discoveredPort != nil || pinnedHost != nil else {
+            logger.info("回环自动发现未发现对端或守护进程端口", category: .network)
+            setDiscoveryState(.notFound)
+            return .notFound
+        }
+        let host = pinnedHost ?? peer ?? effectiveHost
+        let port: Int
+        if let pinnedPort {
+            port = pinnedPort
+        } else if let discoveredPort {
+            applyDiscoveredDaemonPort(discoveredPort)
+            port = Int(discoveredPort)
+        } else {
+            port = loopbackEndpoint.port
+        }
+        let candidate = LoopbackEndpoint(host: host, port: port)
+        lock.withLock { _endpoint = candidate }
+        // 真探活：含 UDID 握手快捷路径的三态探针，被拒绝 /
+        // 不可达如实报未就绪，不因发现到端点就报通。
+        let probe = await probeLoopback(timeout: 1.0)
+        let state = LoopbackDiscoveryState.found(
+            endpoint: candidate, probe: probe)
+        setDiscoveryState(state)
+        logger.info(
+            "回环自动发现结果 \(candidate.host):\(candidate.port) 探针 \(probe)",
+            category: .network)
+        return state
     }
 
     /// 是否已加载配对文件（供 Store 推导配对状态用：配对失败但已加载
@@ -584,7 +744,10 @@ public final class MinimuxerLoopbackProvider: LoopbackProvider, LoopbackEnvironm
         for (index, wait) in waits.enumerated() {
             try Task.checkCancellation()
             await probeOps.sleep(wait)
-            if index == 0 {
+            // 手动覆盖时端口以用户固定值为准，不做 Bonjour
+            // 重新发现覆盖它（与 override 对端独占语义一致）；
+            // 只等待重探，仍被拒绝如实报守护进程未监听。
+            if index == 0, isAutoDiscoveryEnabled {
                 if let port = await probeOps.discoverDaemonPort(3.0) {
                     applyDiscoveredDaemonPort(port)
                 }
@@ -610,16 +773,19 @@ public final class MinimuxerLoopbackProvider: LoopbackProvider, LoopbackEnvironm
         logger.info("Bonjour 重新发现守护进程端口 \(port)，端点已更新", category: .network)
     }
 
-    /// 更新回环端点配置：校验通过后更新会话内端点，并把 host 持久化到
-    /// `Configuration.remoteServerIp`；非法时抛校验错。
+    /// 更新回环端点配置（手动覆盖，srv 2026-12-10）：校验通过后
+    /// 关闭自动发现并持久化自定义 host / port，固定为生效端点
+    /// （此前自定义端口只在会话内有效、重启即丢，现一并持久化）；
+    /// 非法时抛校验错且不改任何状态。
     public func updateEndpoint(_ endpoint: LoopbackEndpoint) async throws {
         guard Self.isValidEndpoint(endpoint) else {
             throw AppError.validation(
                 reason: LocalizedText.string("loopback.error.invalidEndpoint", endpoint.host, String(endpoint.port)))
         }
-        lock.withLock { _endpoint = endpoint }
-        configuration.remoteServerIp = endpoint.host
-        logger.info("回环端点已更新为 \(endpoint.host):\(endpoint.port)", category: .network)
+        configuration.isLoopbackAutoDiscoveryEnabled = false
+        applyManualOverride(endpoint)
+        setDiscoveryState(.disabled)
+        logger.info("回环端点已手动覆盖为 \(endpoint.host):\(endpoint.port)，自动发现已关闭", category: .network)
     }
 
     // MARK: - 设备命令

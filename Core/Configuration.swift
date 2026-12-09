@@ -254,6 +254,12 @@ public final class Configuration: @unchecked Sendable {
         public static let tunnelOverridePeerIp = "TunnelOverridePeerIp"
         public static let excludedPeerIPs = "ExcludedPeerIPs"
         public static let remoteServerIp = "RemoteServerIp"
+        /// 回环自动发现开关（srv 2026-12-10：默认自动发现，
+        /// 自定义地址/端口为手动覆盖）。
+        public static let isLoopbackAutoDiscoveryEnabled = "isLoopbackAutoDiscoveryEnabled"
+        /// 自定义回环端口（手动覆盖值；自动发现时保留不丢，
+        /// 关闭自动发现后重新生效）。
+        public static let customLoopbackPort = "customLoopbackPort"
         public static let wireGuardServerHost = "WireGuardServerHost"
         public static let wireGuardServerPort = "WireGuardServerPort"
         public static let useLocalVPN = "useLocalVPN"
@@ -480,6 +486,21 @@ public final class Configuration: @unchecked Sendable {
     public var remoteServerIp: String {
         get { string(Keys.remoteServerIp, in: standard, default: "10.7.0.1") }
         set { standard.set(newValue, forKey: Keys.remoteServerIp) }
+    }
+
+    /// 回环自动发现是否开启，默认开启（srv 2026-12-10）。
+    /// 开启时生效端点来自自动发现（对端推导 + Bonjour 端口发现）；
+    /// 保存自定义地址/端口即切换为手动覆盖并关闭本开关。
+    public var isLoopbackAutoDiscoveryEnabled: Bool {
+        get { bool(Keys.isLoopbackAutoDiscoveryEnabled, in: standard, default: true) }
+        set { standard.set(newValue, forKey: Keys.isLoopbackAutoDiscoveryEnabled) }
+    }
+
+    /// 自定义回环端口（手动覆盖）；nil 表示从未保存过自定义端口，
+    /// 展示与生效回落到已解析端口（覆盖 > 上次发现 > 默认）。
+    public var customLoopbackPort: Int? {
+        get { optionalInteger(Keys.customLoopbackPort, in: standard) }
+        set { setOptionalInteger(newValue, forKey: Keys.customLoopbackPort, in: standard) }
     }
 
     /// WireGuard 后端描述（P2-4，Phase 4）：这四个键只是“可选后端”的

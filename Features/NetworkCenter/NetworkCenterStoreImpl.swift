@@ -31,8 +31,12 @@ public final class NetworkCenterStoreImpl: NetworkCenterStore {
         self.provider = provider
         self.healthService = healthService
         self.snapshot = NetworkCenterSnapshot(
+            loopbackEndpoint: provider.loopbackEndpoint,
             hasPairingFile: provider.hasStoredPairingFile,
-            isPairingFileApplied: provider.isPairingFileLoaded
+            isPairingFileApplied: provider.isPairingFileLoaded,
+            isAutoDiscoveryEnabled: provider.isAutoDiscoveryEnabled,
+            customLoopbackEndpoint: provider.customLoopbackEndpoint,
+            loopbackDiscoveryState: provider.loopbackDiscoveryState
         )
     }
 
@@ -71,8 +75,43 @@ public final class NetworkCenterStoreImpl: NetworkCenterStore {
             isLoopbackReady: status == .connected,
             deviceInfo: deviceInfo,
             hasPairingFile: provider.hasStoredPairingFile,
-            isPairingFileApplied: provider.isPairingFileLoaded
+            isPairingFileApplied: provider.isPairingFileLoaded,
+            isAutoDiscoveryEnabled: provider.isAutoDiscoveryEnabled,
+            customLoopbackEndpoint: provider.customLoopbackEndpoint,
+            loopbackDiscoveryState: provider.loopbackDiscoveryState
         )
+    }
+
+    /// 开关自动发现：委托 Provider 持久化与端点切换，快照
+    /// 就地更新（不跑完整探针，开启后的发现会刷新状态）。
+    public func setAutoDiscoveryEnabled(_ enabled: Bool) async {
+        provider.setAutoDiscoveryEnabled(enabled)
+        var updated = snapshot
+        updated.isAutoDiscoveryEnabled = provider.isAutoDiscoveryEnabled
+        updated.loopbackEndpoint = provider.loopbackEndpoint
+        updated.customLoopbackEndpoint = provider.customLoopbackEndpoint
+        updated.loopbackDiscoveryState = provider.loopbackDiscoveryState
+        snapshot = updated
+    }
+
+    /// 运行一次自动发现：先把「发现中」写进快照供页面就近
+    /// 显示，再委托 Provider 发现，最后刷新网络状态快照
+    /// （发现状态从 Provider 重读，不维护第二份副本）。
+    public func discoverLoopback() async -> LoopbackDiscoveryState {
+        var discovering = snapshot
+        discovering.loopbackDiscoveryState = .discovering
+        snapshot = discovering
+        let state = await provider.discoverLoopbackEndpoint()
+        try? await refreshNetworkStatus()
+        if snapshot.loopbackDiscoveryState != state {
+            var updated = snapshot
+            updated.loopbackDiscoveryState = state
+            updated.loopbackEndpoint = provider.loopbackEndpoint
+            updated.isAutoDiscoveryEnabled = provider.isAutoDiscoveryEnabled
+            updated.customLoopbackEndpoint = provider.customLoopbackEndpoint
+            snapshot = updated
+        }
+        return state
     }
 
     /// 更新回环端点配置，成功后刷新快照。

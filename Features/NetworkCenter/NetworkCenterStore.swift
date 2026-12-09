@@ -45,6 +45,12 @@ public struct NetworkCenterSnapshot: Sendable, Equatable {
     /// 配对文件是否已应用到 core（isPairingFileLoaded；P8-011
     /// 区分已导入未应用 / 已导入已应用）。
     public var isPairingFileApplied: Bool
+    /// 回环自动发现是否开启（默认开启，srv 2026-12-10）。
+    public var isAutoDiscoveryEnabled: Bool
+    /// 自定义回环端点（手动覆盖值，自动发现时保留）。
+    public var customLoopbackEndpoint: LoopbackEndpoint
+    /// 最近一次自动发现状态（发现中 / 已发现 / 未发现 / 失败）。
+    public var loopbackDiscoveryState: LoopbackDiscoveryState
 
     /// 创建一个网络中心状态快照。
     public init(
@@ -54,7 +60,10 @@ public struct NetworkCenterSnapshot: Sendable, Equatable {
         isLoopbackReady: Bool = false,
         deviceInfo: DeviceInfo? = nil,
         hasPairingFile: Bool = false,
-        isPairingFileApplied: Bool = false
+        isPairingFileApplied: Bool = false,
+        isAutoDiscoveryEnabled: Bool = true,
+        customLoopbackEndpoint: LoopbackEndpoint = .default,
+        loopbackDiscoveryState: LoopbackDiscoveryState = .idle
     ) {
         self.networkStatus = networkStatus
         self.pairingStatus = pairingStatus
@@ -63,6 +72,9 @@ public struct NetworkCenterSnapshot: Sendable, Equatable {
         self.deviceInfo = deviceInfo
         self.hasPairingFile = hasPairingFile
         self.isPairingFileApplied = isPairingFileApplied
+        self.isAutoDiscoveryEnabled = isAutoDiscoveryEnabled
+        self.customLoopbackEndpoint = customLoopbackEndpoint
+        self.loopbackDiscoveryState = loopbackDiscoveryState
     }
 }
 
@@ -104,4 +116,21 @@ public protocol NetworkCenterStore: AnyObject, ObservableObject {
     ///
     /// - Throws: 删除或停止 core 失败时抛出明确错误。
     func deletePairingFile() async throws
+
+    /// 开关回环自动发现并持久化，刷新快照（不触发发现本身；
+    /// 开启后由调用方 `discoverLoopback()` 显示发现结果）。
+    func setAutoDiscoveryEnabled(_ enabled: Bool) async
+
+    /// 运行一次回环自动发现并刷新快照；结果经返回值与快照
+    /// `loopbackDiscoveryState` 呈现，未发现 / 失败不抛错、
+    /// 不改生效端点。
+    func discoverLoopback() async -> LoopbackDiscoveryState
+}
+
+public extension NetworkCenterStore {
+    /// 默认实现（无发现能力的替身；真实现覆盖）。
+    func setAutoDiscoveryEnabled(_ enabled: Bool) async {}
+    func discoverLoopback() async -> LoopbackDiscoveryState {
+        snapshot.loopbackDiscoveryState
+    }
 }

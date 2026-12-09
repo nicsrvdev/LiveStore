@@ -72,6 +72,28 @@ public enum LoopbackProbeResult: Sendable, Equatable {
     public var isReady: Bool { self == .reachable }
 }
 
+/// 回环自动发现状态（srv 2026-12-10：回环页默认自动发现并显示
+/// 发现结果，自定义地址/端口保留为手动覆盖）。
+///
+/// 发现复用既有对端推导（接口扫描 / 缓存优先 / 排除列表）与
+/// Bonjour 守护进程端口发现；`found` 只表示发现到端点，是否就绪
+/// 仍由三态探针判定——被拒绝（守护进程未监听）与不可达都不算
+/// 就绪，不因「发现到了」就报通。
+public enum LoopbackDiscoveryState: Sendable, Equatable {
+    /// 自动发现已关闭，生效端点为自定义手动覆盖。
+    case disabled
+    /// 尚未运行发现（自动发现开启、页面未触发）。
+    case idle
+    /// 发现进行中。
+    case discovering
+    /// 发现到端点；探针结果区分就绪 / 未监听 / 不可达。
+    case found(endpoint: LoopbackEndpoint, probe: LoopbackProbeResult)
+    /// 未发现到对端或守护进程端口；生效端点保持不变。
+    case notFound
+    /// 发现本身失败（如连接绑定失败）；生效端点保持不变。
+    case failed(message: String)
+}
+
 /// 通用回环 Provider 协议。
 ///
 /// 继承 `NetworkProvider`，另加回环端点配置与就绪探针。
@@ -108,11 +130,32 @@ public protocol LoopbackProvider: NetworkProvider {
     /// 并发调用合并为一次恢复，不循环重新发现。
     func ensureLoopbackReadyForInstall() async throws
 
-    /// 更新回环端点配置。
+    /// 更新回环端点配置（手动覆盖）：保存即关闭自动发现，
+    /// 自定义端点成为生效端点。
     ///
     /// - Parameter endpoint: 新的回环端点。
     /// - Throws: 配置非法时抛出 Core 的 `AppError`。
     func updateEndpoint(_ endpoint: LoopbackEndpoint) async throws
+
+    /// 自动发现是否开启（默认开启，持久化）。
+    var isAutoDiscoveryEnabled: Bool { get }
+
+    /// 自定义回环端点（手动覆盖值；自动发现时保留不丢，
+    /// 关闭自动发现后重新生效）。
+    var customLoopbackEndpoint: LoopbackEndpoint { get }
+
+    /// 最近一次自动发现状态（未运行过为 `idle` / `disabled`）。
+    var loopbackDiscoveryState: LoopbackDiscoveryState { get }
+
+    /// 开关自动发现并持久化。开启时清除手动覆盖的对端/端口
+    /// 固定，生效端点改由发现决定（发现本身由调用方随后触发）；
+    /// 关闭时生效端点回落到自定义端点。
+    func setAutoDiscoveryEnabled(_ enabled: Bool)
+
+    /// 运行一次自动发现：对端推导 + Bonjour 端口发现 + 三态
+    /// 真探活。发现到才更新生效端点；未发现 / 失败保持原端点
+    /// 并如实返回状态，不伪造结果。并发调用合并为一次。
+    func discoverLoopbackEndpoint() async -> LoopbackDiscoveryState
 }
 
 public extension LoopbackProvider {
@@ -129,6 +172,14 @@ public extension LoopbackProvider {
             throw NetworkError.loopbackUnreachable
         }
     }
+
+    /// 默认自动发现状态（无发现能力的实现 / 测试替身；真实现
+    /// 覆盖全部自动发现成员）。
+    var isAutoDiscoveryEnabled: Bool { true }
+    var customLoopbackEndpoint: LoopbackEndpoint { loopbackEndpoint }
+    var loopbackDiscoveryState: LoopbackDiscoveryState { .idle }
+    func setAutoDiscoveryEnabled(_ enabled: Bool) {}
+    func discoverLoopbackEndpoint() async -> LoopbackDiscoveryState { .notFound }
 }
 
 /// 回环环境状态报告（Phase 5 刷新模式判定用）。
