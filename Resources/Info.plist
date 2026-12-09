@@ -230,7 +230,7 @@
 	<key>NSIdentityUsageDescription</key>
 	<string>The guest app is requesting for this permission.</string>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>The guest app is requesting for this permission.</string>
+	<string>LiveStore uses the local network to discover the loopback connection for refreshing and installing apps. Guest apps may also request this permission.</string>
 	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
 	<string>The guest app is requesting for this permission.</string>
 	<key>NSLocationDefaultAccuracyReduced</key>

@@ -73,6 +73,10 @@ struct SettingsView: View {
                     imageName: "SSAppIcon"
                 )
                 categoryGroup(kinds: visibleSigningKinds)
+                // 「权限」检测区（srv 2026-12-10）：宿主三项
+                // 真实权限状态 + 点按授权 / 去系统设置，回前台
+                // 刷新（PermissionViews）。
+                PermissionSettingsSection()
                 AppGroupCard {
                     NavigationLink(destination: AboutView()) {
                         AppListRow(title: LS("settings.about.row"))

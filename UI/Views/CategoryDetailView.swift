@@ -126,6 +126,9 @@ enum CategoryDetailKind: String, CaseIterable {
 /// 开发者动作状态。绑定写入即持久化并触发重渲染。
 final class CategoryDetailViewModel: ObservableObject {
     let configuration: Configuration
+    /// 统一权限服务（视图经环境注入；续签通知开关打开时
+    /// 经它请求，与首启引导 / 设置「权限」区同一服务）。
+    var permissionCenter: PermissionCenter?
     @Published var showHealth = false
     @Published var showHistory = false
     @Published var accountTeamID: String?
@@ -190,9 +193,10 @@ final class CategoryDetailViewModel: ObservableObject {
         )
     }
 
-    /// 续签通知总开关：打开时按需请求系统通知权限（未决定
-    /// 才弹窗，已拒绝不反复弹）。临时实例只做权限请求，
-    /// 通知中心代理仍是 DI 的单例实例，不受影响。
+    /// 续签通知总开关：打开时经统一权限服务请求系统通知
+    /// 权限（未决定才弹窗，已拒绝不反复弹；与首启引导 /
+    /// 设置「权限」区同一服务同一路径）。权限服务未注入
+    /// 时回落临时实例同路径请求。
     var notificationEnabledBinding: Binding<Bool> {
         Binding(
             get: { self.configuration.isRenewalNotificationEnabled },
@@ -201,10 +205,15 @@ final class CategoryDetailViewModel: ObservableObject {
                 self.revision += 1
                 if $0 {
                     let configuration = self.configuration
-                    Task {
-                        await RenewalNotificationService(
-                            configuration: configuration
-                        ).requestAuthorizationIfNeeded()
+                    let permissionCenter = self.permissionCenter
+                    Task { @MainActor in
+                        if let permissionCenter {
+                            await permissionCenter.request(.notifications)
+                        } else {
+                            await RenewalNotificationService(
+                                configuration: configuration
+                            ).requestAuthorizationIfNeeded()
+                        }
                     }
                 }
             }
@@ -404,6 +413,7 @@ struct CategoryDetailView: View {
 /// 设置详情内容（不含导航头）：详情页与设置总览单行内联共用。
 struct CategoryDetailContentView: View {
     let kind: CategoryDetailKind
+    @Environment(\.permissionCenter) private var permissionCenter
     @StateObject private var viewModel: CategoryDetailViewModel
     @State private var diagnosticsHidden = false
 
@@ -447,6 +457,7 @@ struct CategoryDetailContentView: View {
                 HistoryView()
             }
             .task {
+                viewModel.permissionCenter = permissionCenter
                 if kind == .account {
                     await viewModel.loadAccount(
                         certificateService: certificateService

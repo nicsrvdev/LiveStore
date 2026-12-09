@@ -63,15 +63,23 @@ public final class RenewalNotificationService: NSObject, @unchecked Sendable {
         enabled && authorizationStatus == .notDetermined
     }
 
-    /// 按需请求通知权限：启动时（开关默认开）与用户在设置里
-    /// 打开续签通知开关时调用。未决定才弹系统框；已拒绝 /
-    /// 开关关时静默返回当前授权态，绝不反复弹窗。
+    /// 当前系统通知授权状态（权限中心状态检测用，只读不弹窗）。
+    public func authorizationStatus() async -> UNAuthorizationStatus {
+        await center.notificationSettings().authorizationStatus
+    }
+
+    /// 按需请求通知权限：用户在设置里打开续签通知开关时调用；
+    /// 首启引导 / 设置「权限」区经 PermissionCenter 以
+    /// `force: true` 调用（用户显式点按授权，不受续签通知
+    /// 开关门控，仍是同一请求路径不重复弹窗）。未决定才弹
+    /// 系统框；已拒绝 / 开关关且非显式请求时静默返回当前
+    /// 授权态，绝不反复弹窗。
     /// 返回是否已授权（authorized / provisional / ephemeral）。
     @discardableResult
-    public func requestAuthorizationIfNeeded() async -> Bool {
+    public func requestAuthorizationIfNeeded(force: Bool = false) async -> Bool {
         let settings = await center.notificationSettings()
         guard Self.shouldRequestAuthorization(
-            enabled: configuration.isRenewalNotificationEnabled,
+            enabled: force || configuration.isRenewalNotificationEnabled,
             authorizationStatus: settings.authorizationStatus
         ) else {
             if configuration.isRenewalNotificationEnabled,

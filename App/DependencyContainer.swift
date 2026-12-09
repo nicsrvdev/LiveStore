@@ -117,6 +117,10 @@ public final class DependencyContainer: ObservableObject {
     /// 续签通知服务（Phase 5）。
     public let renewalNotifications: RenewalNotificationService
 
+    /// 统一权限服务（通知 / Face ID / 本地网络）：首启引导
+    /// 与设置「权限」区共用，与续签通知同一请求路径。
+    public let permissionCenter: PermissionCenter
+
     /// 自动续签服务（Phase 5）；刷新服务未接线时为 nil。
     public let autoRenewService: AutoRenewService?
 
@@ -165,6 +169,22 @@ public final class DependencyContainer: ObservableObject {
                     category: .core
                 )
             }
+        }
+    }
+
+    /// 首启权限引导完成 / 跳过：落完成标记（不每次弹），并
+    /// 按引导后的通知授权态补调度到期警告（启动调度时可能
+    /// 尚未授权而被跳过）。
+    public func completePermissionOnboarding() {
+        PermissionRecordStore.shared.onboardingCompleted = true
+        let renewalNotifications = renewalNotifications
+        let certificateService = certificateService
+        Task {
+            let nextExpiry = try? await certificateService
+                .nextCertificateExpiry()
+            await renewalNotifications.scheduleExpiryWarnings(
+                nextExpiry: nextExpiry ?? nil
+            )
         }
     }
 
@@ -348,6 +368,9 @@ public final class DependencyContainer: ObservableObject {
             coordinator: workflowCoordinator
         )
         let renewalNotifications = RenewalNotificationService(configuration: configuration)
+        let permissionCenter = PermissionCenter(
+            renewalNotifications: renewalNotifications
+        )
         let refreshServiceImpl: RefreshServiceImpl? = databaseStack.map { stack in
             RefreshServiceImpl(
                 database: stack,
@@ -393,11 +416,12 @@ public final class DependencyContainer: ObservableObject {
         // 按最近证书过期日重排。
         Task {
             await cellularToggleManager.restoreDataIfLeftOff()
-            // 通知权限：开关开且未决定时请求一次（系统只弹一
-            // 次；已拒绝不反复弹窗）。此前 requestAuthorization
-            // 无任何调用点，权限恒未决定、全部通知被静默跳过。
-            // 必须排在到期警告调度之前，否则首启调度必然跳过。
-            await renewalNotifications.requestAuthorizationIfNeeded()
+            // 通知权限不再启动自动请求（srv 2026-12-10 权限
+            // 方案）：首启由权限引导逐项触发，之后设置「权限」
+            // 区 / 续签通知开关显式请求，同一路径不重复弹窗；
+            // 跳过引导后启动不再骚扰。到期警告调度在未授权时
+            // 静默跳过，引导完成时由 completePermissionOnboarding
+            // 补调度。
             let nextExpiry = try? await certificateService.nextCertificateExpiry()
             await renewalNotifications.scheduleExpiryWarnings(nextExpiry: nextExpiry ?? nil)
         }
@@ -621,6 +645,7 @@ public final class DependencyContainer: ObservableObject {
             workflowCoordinator: workflowCoordinator,
             cellularToggleManager: cellularToggleManager,
             renewalNotifications: renewalNotifications,
+            permissionCenter: permissionCenter,
             autoRenewService: autoRenewService,
             backgroundTaskService: backgroundTaskService,
             refreshCenterStore: refreshCenterStore,
@@ -669,6 +694,7 @@ public final class DependencyContainer: ObservableObject {
         workflowCoordinator: CellularWorkflowCoordinator,
         cellularToggleManager: CellularDataToggleManager,
         renewalNotifications: RenewalNotificationService,
+        permissionCenter: PermissionCenter,
         autoRenewService: AutoRenewService?,
         backgroundTaskService: BackgroundTaskServiceImpl,
         refreshCenterStore: RefreshCenterStoreImpl,
@@ -714,6 +740,7 @@ public final class DependencyContainer: ObservableObject {
         self.workflowCoordinator = workflowCoordinator
         self.cellularToggleManager = cellularToggleManager
         self.renewalNotifications = renewalNotifications
+        self.permissionCenter = permissionCenter
         self.autoRenewService = autoRenewService
         self.backgroundTaskService = backgroundTaskService
         self.refreshCenterStore = refreshCenterStore

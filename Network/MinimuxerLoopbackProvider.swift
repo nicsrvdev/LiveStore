@@ -906,6 +906,12 @@ public final class MinimuxerLoopbackProvider: LoopbackProvider, LoopbackEnvironm
             using: .tcp
         )
         box.browser = browser
+        // 与权限中心共用同一本地网络触发记录：回环 Bonjour
+        // 发现已触发系统本地网络授权；发现结论（端口连上）
+        // 在下方成功时补记，未发现不覆盖旧证据。
+        PermissionRecordStore.shared.recordLocalNetworkTrigger(
+            discoveredCount: nil
+        )
         browser.stateUpdateHandler = { state in
             if case .failed = state {
                 box.finish(nil)
@@ -920,6 +926,8 @@ public final class MinimuxerLoopbackProvider: LoopbackProvider, LoopbackEnvironm
                 switch state {
                 case .ready:
                     if case .hostPort(_, let port) = connection.currentPath?.remoteEndpoint {
+                        PermissionRecordStore.shared
+                            .recordLocalNetworkTrigger(discoveredCount: 1)
                         box.finish(port.rawValue)
                     } else {
                         box.finish(nil)
