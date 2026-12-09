@@ -358,7 +358,11 @@ final class SigningTests: XCTestCase {
                 "get-task-allow": true,
             ],
         ]
-        let data = try PropertyListSerialization.data(fromPropertyList: plist, format: .xml, options: 0)
+        let plistData = try PropertyListSerialization.data(fromPropertyList: plist, format: .xml, options: 0)
+        // 真实 mobileprovision 是 CMS 签名包裹 plist，解析器靠
+        // 扫描 <?xml 边界定位；裸 plist 以 <?xml 开头会让
+        // Scanner.scanUpToString 返回 nil。加一段 CMS 式前缀。
+        let data = Data([0x30, 0x82, 0x00, 0x00]) + plistData
         let url = FileManager.default.temporaryDirectory
             .appendingPathComponent("embedded-\(UUID().uuidString).mobileprovision")
         try data.write(to: url)

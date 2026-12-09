@@ -333,7 +333,9 @@ final class HealthAutoCheckTests: XCTestCase {
         coordinator.handlePathChange(cellular)
         // sleep 在防抖 Task 内记录，等三段都落账再断言。
         await waitUntil { sleeps.delays.count == 3 }
-        XCTAssertEqual(sleeps.delays, [5, 1, 0])
+        // 三段防抖 Task 的记录顺序不保证，只断言集合：
+        // 等待被上限逐步压缩（5 → 1 → 0），不无限推迟。
+        XCTAssertEqual(sleeps.delays.sorted(), [0, 1, 5])
         coordinator.stop()
     }
 
