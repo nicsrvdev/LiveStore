@@ -17632,6 +17632,22 @@
           }
         }
       }
+    },
+    "account.error.sessionExpiredRetry": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apple reported that the session has expired, which can also be a transient Anisette failure. Please try again once; if it still fails, sign in to your Apple ID again."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apple 返回会话已过期，可能是 Anisette 头瞬时失效。请先重试一次；若仍失败，再重新登录 Apple ID。"
+          }
+        }
+      }
     }
   },
   "version": "1.0"
