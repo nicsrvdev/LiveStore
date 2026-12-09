@@ -1,3 +1,4 @@
+import Combine
 import XCTest
 @testable import LiveStore
 
@@ -903,8 +904,10 @@ final class SigningTests: XCTestCase {
     private final class SyncStubCertificateService: CertificateService, @unchecked Sendable {
         var records: [CertificateRecord]
         var generateError: Error?
+        var syncDelayNanoseconds: UInt64 = 0
         private(set) var generateCallCount = 0
         private(set) var setActiveCallCount = 0
+        private(set) var syncCallCount = 0
 
         init(records: [CertificateRecord]) {
             self.records = records
@@ -947,6 +950,18 @@ final class SigningTests: XCTestCase {
             }
         }
         func revokeCertificate(certificateID: String) async throws {}
+        func syncCertificateFromPortal(
+            expectedTeamIdentifier: String?
+        ) async throws -> CertificateSyncOutcome {
+            syncCallCount += 1
+            if syncDelayNanoseconds > 0 {
+                try await Task.sleep(nanoseconds: syncDelayNanoseconds)
+            }
+            return try await CertificateSyncLogic.sync(
+                service: self,
+                expectedTeamIdentifier: expectedTeamIdentifier
+            )
+        }
     }
 
     private func syncRecord(
@@ -1316,6 +1331,237 @@ final class SigningTests: XCTestCase {
             ),
             .incomplete
         )
+    }
+
+    // MARK: - P8-027 已登录空库自动获取证书
+
+    /// 可编程签名中心 Store 替身：快照可变，
+    /// `refreshAccountStatus` 可模拟启动会话恢复完成
+    /// （初始快照未登录、恢复后已登录）。
+    @MainActor
+    private final class StubSigningCenterStore: SigningCenterStore {
+        @Published var snapshot: SigningCenterSnapshot
+        var snapshotAfterRefresh: SigningCenterSnapshot?
+        private(set) var refreshCallCount = 0
+
+        init(snapshot: SigningCenterSnapshot) {
+            self.snapshot = snapshot
+        }
+
+        func signIn(
+            appleID: String,
+            password: String,
+            verificationHandler: @escaping AccountVerificationHandler
+        ) async throws {}
+        func refreshAccountStatus() async throws {
+            refreshCallCount += 1
+            if let snapshotAfterRefresh {
+                snapshot = snapshotAfterRefresh
+            }
+        }
+        func signOut() async throws {}
+        func switchTeam(teamIdentifier: String) async throws {}
+        func fetchPortalOverview() async throws -> PortalOverview {
+            PortalOverview()
+        }
+    }
+
+    private final class MutableClock: @unchecked Sendable {
+        var now = Date(timeIntervalSince1970: 1_800_000_000)
+    }
+
+    private func signedInSnapshot() -> SigningCenterSnapshot {
+        SigningCenterSnapshot(
+            isSignedIn: true, teamIdentifier: "TEAM1"
+        )
+    }
+
+    /// 判定纯逻辑：未登录不触发、已有可用活动证绝不
+    /// 触发、有可用证无活动触发（只激活不申请）、
+    /// 同步中不重复、失败退避内不反复申请。
+    func testAutoSyncDecision() {
+        // syncRecord 的过期日以真实当前时间为基准，此处同基准。
+        let now = Date()
+        func decide(
+            signedIn: Bool = true,
+            records: [CertificateRecord] = [],
+            syncing: Bool = false,
+            lastFailureAt: Date? = nil
+        ) -> CertificateAutoSyncDecision {
+            CertificateAutoSyncLogic.decide(
+                isSignedIn: signedIn,
+                certificates: records,
+                expectedTeamIdentifier: "TEAM1",
+                isSyncing: syncing,
+                lastFailureAt: lastFailureAt,
+                now: now
+            )
+        }
+        XCTAssertEqual(decide(signedIn: false), .skipNotSignedIn)
+        XCTAssertEqual(decide(), .sync)
+        XCTAssertEqual(
+            decide(records: [syncRecord(id: "a", active: true)]),
+            .skipAlreadyHasUsableCertificate
+        )
+        XCTAssertEqual(decide(records: [syncRecord(id: "a")]), .sync)
+        XCTAssertEqual(
+            decide(records: [syncRecord(id: "x", team: "OTHER", active: true)]),
+            .sync
+        )
+        XCTAssertEqual(
+            decide(records: [syncRecord(id: "old", active: true, expired: true)]),
+            .sync
+        )
+        XCTAssertEqual(decide(syncing: true), .skipInFlight)
+        XCTAssertEqual(
+            decide(lastFailureAt: now.addingTimeInterval(-60)),
+            .skipBackoff(until: now.addingTimeInterval(
+                CertificateAutoSyncLogic.failureBackoff - 60
+            ))
+        )
+        XCTAssertEqual(
+            decide(lastFailureAt: now.addingTimeInterval(
+                -CertificateAutoSyncLogic.failureBackoff - 1
+            )),
+            .sync
+        )
+    }
+
+    /// 已登录空库自动同步一次并就绪；已有可用证不触发。
+    @MainActor
+    func testEnsureCertificateSyncsWhenSignedInAndEmpty() async {
+        let service = SyncStubCertificateService(records: [])
+        let viewModel = AccountViewModel(
+            store: StubSigningCenterStore(snapshot: signedInSnapshot()),
+            certificateService: service
+        )
+        let result = await viewModel.ensureCertificateIfNeeded(
+            trigger: .appLaunch
+        )
+        XCTAssertEqual(result, .ready)
+        XCTAssertEqual(service.syncCallCount, 1)
+        XCTAssertEqual(service.generateCallCount, 1)
+        XCTAssertEqual(viewModel.certificateCount, 1)
+        XCTAssertEqual(viewModel.hasActiveCertificate, true)
+
+        // 已有可用活动证：再次触发绝不申请。
+        let again = await viewModel.ensureCertificateIfNeeded(
+            trigger: .myApps
+        )
+        XCTAssertEqual(again, .ready)
+        XCTAssertEqual(service.syncCallCount, 1)
+    }
+
+    /// 会话恢复时序：初始快照未登录（恢复未完成）时
+    /// ensure 先重读恢复状态再判定，不误判未登录。
+    @MainActor
+    func testEnsureCertificateWaitsForSessionRestore() async {
+        let store = StubSigningCenterStore(
+            snapshot: SigningCenterSnapshot()
+        )
+        store.snapshotAfterRefresh = signedInSnapshot()
+        let service = SyncStubCertificateService(records: [])
+        let viewModel = AccountViewModel(
+            store: store, certificateService: service
+        )
+        let result = await viewModel.ensureCertificateIfNeeded(
+            trigger: .appLaunch
+        )
+        XCTAssertEqual(result, .ready)
+        XCTAssertEqual(store.refreshCallCount, 1)
+        XCTAssertEqual(service.syncCallCount, 1)
+    }
+
+    /// 未登录与会话过期明确区分，都不触发同步。
+    @MainActor
+    func testEnsureCertificateDistinguishesSignedOutAndExpired() async {
+        let service = SyncStubCertificateService(records: [])
+        let signedOut = AccountViewModel(
+            store: StubSigningCenterStore(
+                snapshot: SigningCenterSnapshot()
+            ),
+            certificateService: service
+        )
+        let signedOutResult = await signedOut.ensureCertificateIfNeeded(
+            trigger: .appLaunch
+        )
+        XCTAssertEqual(signedOutResult, .notSignedIn)
+
+        let expired = AccountViewModel(
+            store: StubSigningCenterStore(
+                snapshot: SigningCenterSnapshot(
+                    isSignedIn: false,
+                    teamIdentifier: "TEAM1",
+                    needsVerification: true
+                )
+            ),
+            certificateService: service
+        )
+        let expiredResult = await expired.ensureCertificateIfNeeded(
+            trigger: .appLaunch
+        )
+        XCTAssertEqual(expiredResult, .sessionExpired)
+        XCTAssertNotNil(expired.certificateStatusMessage)
+        XCTAssertEqual(service.syncCallCount, 0)
+    }
+
+    /// 防重入：并发触发只跑一份同步、共享结果。
+    @MainActor
+    func testEnsureCertificateCoalescesConcurrentTriggers() async {
+        let service = SyncStubCertificateService(records: [])
+        service.syncDelayNanoseconds = 200_000_000
+        let viewModel = AccountViewModel(
+            store: StubSigningCenterStore(snapshot: signedInSnapshot()),
+            certificateService: service
+        )
+        async let first = viewModel.ensureCertificateIfNeeded(
+            trigger: .appLaunch
+        )
+        async let second = viewModel.ensureCertificateIfNeeded(
+            trigger: .myApps
+        )
+        let results = await [first, second]
+        XCTAssertEqual(results, [.ready, .ready])
+        XCTAssertEqual(service.syncCallCount, 1)
+        XCTAssertEqual(service.generateCallCount, 1)
+    }
+
+    /// 失败退避：失败入状态且退避期内不反复申请；
+    /// 退避过后可再试。
+    @MainActor
+    func testEnsureCertificateBacksOffAfterFailure() async {
+        let clock = MutableClock()
+        let service = SyncStubCertificateService(records: [])
+        service.generateError = AppError.signing(reason: "limit reached")
+        let viewModel = AccountViewModel(
+            store: StubSigningCenterStore(snapshot: signedInSnapshot()),
+            certificateService: service,
+            nowProvider: { clock.now }
+        )
+        let first = await viewModel.ensureCertificateIfNeeded(
+            trigger: .certificateDeleted
+        )
+        guard case .failed = first else {
+            XCTFail("首次自动同步应失败，实际为 \(first)")
+            return
+        }
+        XCTAssertNotNil(viewModel.errorMessage)
+        XCTAssertEqual(service.syncCallCount, 1)
+
+        let second = await viewModel.ensureCertificateIfNeeded(
+            trigger: .myApps
+        )
+        guard case .backingOff = second else {
+            XCTFail("退避期内应跳过，实际为 \(second)")
+            return
+        }
+        XCTAssertEqual(service.syncCallCount, 1, "退避期内不得反复申请")
+
+        clock.now = clock.now.addingTimeInterval(
+            CertificateAutoSyncLogic.failureBackoff + 1
+        )
+        _ = await viewModel.ensureCertificateIfNeeded(trigger: .myApps)
+        XCTAssertEqual(service.syncCallCount, 2, "退避过后应可再试")
     }
 
 }

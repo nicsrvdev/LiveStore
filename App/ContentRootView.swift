@@ -43,6 +43,12 @@ public struct ContentRootView: View {
         // 路径变化；回前台补检（后台错过的路径变化在此兜底）。
         .task {
             container.refreshCenterViewModel.startAutoHealthChecks()
+            // 启动 / 登录态恢复后：已登录但无可用活动证书
+            // 时自动获取（P8-027），不靠用户去设置手动获取。
+            // 判定在会话恢复（Keychain 重读）完成后进行，
+            // 已有可用证 / 未登录不触发，失败入日志与状态行。
+            await container.accountViewModel
+                .ensureCertificateIfNeeded(trigger: .appLaunch)
         }
         .onChange(of: scenePhase) { _, newPhase in
             if newPhase == .active {
@@ -191,7 +197,8 @@ public struct ContentRootView: View {
             MyAppsView(
                 database: container.databaseStack,
                 installationService: container.installationService,
-                configuration: container.configuration
+                configuration: container.configuration,
+                accountViewModel: container.accountViewModel
             )
         case .settings:
             SettingsView(

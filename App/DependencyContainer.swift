@@ -286,7 +286,15 @@ public final class DependencyContainer: ObservableObject {
                 database: stack,
                 taskManager: taskManager,
                 networkProvider: loopbackProvider,
-                configuration: configuration
+                configuration: configuration,
+                // 导入前自动获取证书（P8-027）：ID 签名检查
+                // 发现无可用活动证书时经账户 VM 自动同步
+                // （已登录空库），失败原因如实回传检查文案。
+                ensureCertificateHandler: {
+                    await accountViewModel
+                        .ensureCertificateIfNeeded(trigger: .beforeInstall)
+                        .failureMessage
+                }
             )
         }
         let installationService: (any InstallationService)? = installationServiceImpl

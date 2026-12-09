@@ -1686,6 +1686,42 @@ check("App ID 重签解析与签名前改写（P8-026）",
           "signing.error.embeddedProfileTeamMismatch")))
 
 
+# P8-027 防回潮：已登录空库自动获取证书（启动/删证后/
+# 我的应用/导入前/账户页），防重入 + 失败退避；安装
+# 检查不得把证书库为空误报成未登录（真机 03:20 现场：
+# 已登录删证后导入报「未登录（无门户会话）」）。
+_vm027 = (ROOT / "Features/SigningCenter/AccountViewModel.swift").read_text(
+    encoding="utf-8")
+_inst027 = (ROOT / "Services/InstallationServiceImpl.swift").read_text(
+    encoding="utf-8")
+_cert027 = (ROOT / "Services/CertificateService.swift").read_text(
+    encoding="utf-8")
+check("已登录空库自动获取证书（P8-027）",
+      "ensureCertificateIfNeeded" in _vm027
+      and "CertificateAutoSyncLogic.decide" in _vm027
+      and "refreshAccountStatus" in _vm027
+      and "runSyncCoalesced" in _vm027
+      and "failureBackoff" in _cert027
+      and "skipAlreadyHasUsableCertificate" in _cert027
+      and ".appLaunch" in (ROOT / "App/ContentRootView.swift").read_text(
+          encoding="utf-8")
+      and ".myApps" in (ROOT / "UI/Views/MyAppsView.swift").read_text(
+          encoding="utf-8")
+      and ".certificateDeleted" in (
+          ROOT / "UI/Views/CategoryDetailView.swift").read_text(
+              encoding="utf-8")
+      and "ensureCertificateHandler" in _inst027
+      # 空库不再误报未登录
+      and "install.error.notSignedIn" not in _inst027
+      and "install.error.noCertificate" in _inst027
+      and all(k in _xc for k in (
+          "cert.sync.backingOff", "cert.sync.failed",
+          "cert.sync.inProgress", "cert.sync.notSignedIn",
+          "cert.sync.sessionExpired",
+          "install.error.noCertificate",
+          "install.error.noCertificateWithReason")))
+
+
 # ---------------------------------------------------------------- 总结
 print(f"\n{len(PASS)} 通过，{len(FAIL)} 失败"
       + (f"，{len(SKIP)} 跳过" if SKIP else ""))

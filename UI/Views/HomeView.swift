@@ -646,7 +646,8 @@ struct HomeView: View {
                 NavigationLink(destination: MyAppsView(
                     database: database,
                     installationService: installationService,
-                    configuration: configuration
+                    configuration: configuration,
+                    accountViewModel: accountViewModel
                 )) {
                     // SideStore 跳转图标：真实 SS 图标 asset。
                     Image("SSAppIcon")

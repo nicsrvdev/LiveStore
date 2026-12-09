@@ -473,7 +473,10 @@ struct CategoryDetailContentView: View {
     private var certContent: some View {
         Group {
             if certificateService != nil {
-                CertManagementSection(certificateService: certificateService)
+                CertManagementSection(
+                    certificateService: certificateService,
+                    accountViewModel: accountViewModel
+                )
             } else {
                 AppFootnote(LS("cat.cert.gate.note"))
             }
@@ -1364,9 +1367,15 @@ final class CertManagementViewModel: ObservableObject {
         }
     }
 
-    /// 删除活动证书，成功后重读列表。
+    /// 删除活动证书，成功后重读列表。删到无可用证书且
+    /// 已登录时自动获取新证书（P8-027），不让用户再去
+    /// 手动获取；自动获取未成功（未登录 / 会话过期 /
+    /// 退避 / 同步失败）如实弹窗区分，不静默留 0 张。
     @MainActor
-    func deleteActive(certificateService: (any CertificateService)?) async {
+    func deleteActive(
+        certificateService: (any CertificateService)?,
+        accountViewModel: AccountViewModel? = nil
+    ) async {
         guard let certificateService, let active = activeCertificate else { return }
         isLoading = true
         busyAction = "delete"
@@ -1374,11 +1383,28 @@ final class CertManagementViewModel: ObservableObject {
         do {
             try await certificateService.deleteCertificate(certificateID: active.id)
             certToDelete = nil
-            await load(
-                certificateService: certificateService,
-                action: "delete",
-                successMessage: LS("cert.delete.done")
-            )
+            if let accountViewModel {
+                let result = await accountViewModel
+                    .ensureCertificateIfNeeded(trigger: .certificateDeleted)
+                await load(
+                    certificateService: certificateService,
+                    action: "delete",
+                    successMessage: LS("cert.delete.done")
+                )
+                // 仍无可用活动证书时把真实原因呈现出来
+                // （已自动获取成功则列表已有新证，不弹窗）。
+                if certificates.first(where: \.isActive) == nil,
+                   let message = result.failureMessage {
+                    errorMessage = message
+                    showError = true
+                }
+            } else {
+                await load(
+                    certificateService: certificateService,
+                    action: "delete",
+                    successMessage: LS("cert.delete.done")
+                )
+            }
         } catch {
             isLoading = false
             busyAction = nil
@@ -1399,9 +1425,15 @@ struct CertManagementSection: View {
     @StateObject private var viewModel = CertManagementViewModel()
 
     private let certificateService: (any CertificateService)?
+    /// 账户 VM（P8-027 删证书后自动获取）；未注入时不触发。
+    private let accountViewModel: AccountViewModel?
 
-    init(certificateService: (any CertificateService)?) {
+    init(
+        certificateService: (any CertificateService)?,
+        accountViewModel: AccountViewModel? = nil
+    ) {
         self.certificateService = certificateService
+        self.accountViewModel = accountViewModel
     }
 
     var body: some View {
@@ -1547,7 +1579,10 @@ struct CertManagementSection: View {
             actions: [
                 AppAlertAction(title: LS("cert.delete.confirm.button"), role: .destructive) {
                     Task {
-                        await viewModel.deleteActive(certificateService: certificateService)
+                        await viewModel.deleteActive(
+                            certificateService: certificateService,
+                            accountViewModel: accountViewModel
+                        )
                     }
                 },
                 AppAlertAction(title: LS("common.cancel"), role: .cancel) {

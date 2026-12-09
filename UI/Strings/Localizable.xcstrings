@@ -4497,6 +4497,54 @@
         }
       }
     },
+    "cert.sync.inProgress": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fetching a certificate automatically…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在自动获取证书…"
+          }
+        }
+      }
+    },
+    "cert.sync.notSignedIn": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not signed in with an Apple ID, so no certificate can be fetched automatically. Sign in under Signing Settings first."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未登录 Apple ID，无法自动获取证书。请先在签名设置中登录。"
+          }
+        }
+      }
+    },
+    "cert.sync.sessionExpired": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The saved Apple ID session has expired, so no certificate can be fetched automatically. Sign in again under Signing Settings."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已保存的 Apple ID 会话已过期，无法自动获取证书。请在签名设置中重新登录。"
+          }
+        }
+      }
+    },
     "common.automatic": {
       "localizations": {
         "en": {
@@ -7645,6 +7693,38 @@
           "stringUnit": {
             "state": "translated",
             "value": "无法移开旧版应用：%1$@"
+          }
+        }
+      }
+    },
+    "install.error.noCertificate": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No usable certificate: ID-signed installation requires an active certificate. Sign in under Signing Settings and fetch or import a certificate first."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "没有可用证书：ID 签名安装需要一张活动证书。请先在签名设置中登录并获取或导入证书。"
+          }
+        }
+      }
+    },
+    "install.error.noCertificateWithReason": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No usable certificate, so ID-signed installation cannot continue. %1$@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "没有可用证书，ID 签名安装无法继续。%1$@"
           }
         }
       }
@@ -17789,6 +17869,38 @@
           "stringUnit": {
             "state": "translated",
             "value": "本机已有可用证书，已设为活动证书。"
+          }
+        }
+      }
+    },
+    "cert.sync.backingOff": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automatic certificate sync failed recently and will retry after %1$@. Use Reload Certificate on the account page to try now."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自动获取证书刚失败，将在 %1$@ 后重试；也可在账户页点「重新加载证书」立即重试。"
+          }
+        }
+      }
+    },
+    "cert.sync.failed": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automatic certificate sync failed: %1$@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自动获取证书失败：%1$@"
           }
         }
       }

@@ -182,6 +182,69 @@ public extension CertificateService {
     }
 }
 
+/// 自动获取证书的触发判定（P8-027）。
+///
+/// 已登录但本机无可用活动证书时自动同步（启动恢复 /
+/// 删证书后 / 进我的应用 / 导入前 / 账户页），不靠用户
+/// 去设置手动获取。判定纯逻辑：未登录不触发、已有可用
+/// 活动证书绝不触发（不重复申请烧名额）、同步进行中
+/// 不重复触发、自动同步失败后退避期内不反复申请
+/// （手动重新加载不受退避约束）。有可用证书但无活动
+/// 证书时触发——同步只把它设为活动，不申请新证。
+public enum CertificateAutoSyncDecision: Equatable, Sendable {
+    /// 应自动同步。
+    case sync
+    /// 未登录（或会话已过期）：不触发，状态文案如实区分。
+    case skipNotSignedIn
+    /// 已有可用活动证书：绝不申请新证。
+    case skipAlreadyHasUsableCertificate
+    /// 已有同步在跑：等它完成，不重复触发。
+    case skipInFlight
+    /// 上次自动同步失败仍在退避期内。
+    case skipBackoff(until: Date)
+}
+
+public enum CertificateAutoSyncLogic {
+
+    /// 自动同步失败后的退避时长：达证书上限 / 网络失败
+    /// 时不要每次进页面都再申请一次。
+    public static let failureBackoff: TimeInterval = 15 * 60
+
+    /// 触发判定。`certificates` 为本机全部证书记录
+    /// （可用性在此按过期 / 吊销 / 团队再过滤，与
+    /// `CertificateSyncLogic.sync` 同口径）。
+    public static func decide(
+        isSignedIn: Bool,
+        certificates: [CertificateRecord],
+        expectedTeamIdentifier: String?,
+        isSyncing: Bool,
+        lastFailureAt: Date?,
+        now: Date
+    ) -> CertificateAutoSyncDecision {
+        guard isSignedIn else { return .skipNotSignedIn }
+        let usable = certificates.filter { record in
+            guard !record.isRevoked else { return false }
+            if let expiryDate = record.expiryDate, expiryDate <= now {
+                return false
+            }
+            guard let expectedTeamIdentifier,
+                  let team = record.teamIdentifier,
+                  !team.isEmpty
+            else { return true }
+            return team == expectedTeamIdentifier
+        }
+        if usable.contains(where: \.isActive) {
+            return .skipAlreadyHasUsableCertificate
+        }
+        if isSyncing { return .skipInFlight }
+        if let lastFailureAt {
+            let until = lastFailureAt.addingTimeInterval(failureBackoff)
+            if now < until { return .skipBackoff(until: until) }
+        }
+        return .sync
+    }
+}
+
 /// 登录后证书同步的共享逻辑：登录自动同步、账户页一键
 /// 重新加载、证书页「从登录的 Apple ID 获取证书」三处
 /// 共用同一后端，不各写一份。

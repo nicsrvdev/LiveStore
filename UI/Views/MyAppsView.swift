@@ -245,6 +245,8 @@ struct MyAppsView: View {
     private let database: DatabaseStack?
     private let installationService: (any InstallationService)?
     private let configuration: Configuration
+    /// 账户 VM（P8-027 进页自动获取证书）；未注入时不触发。
+    private let accountViewModel: AccountViewModel?
 
     /// 创建我的应用视图。刷新经刷新中心 ViewModel
     ///（environmentObject）；安装服务可选注入，未注入时对应按钮
@@ -253,11 +255,13 @@ struct MyAppsView: View {
     init(
         database: DatabaseStack? = nil,
         installationService: (any InstallationService)? = nil,
-        configuration: Configuration = Configuration()
+        configuration: Configuration = Configuration(),
+        accountViewModel: AccountViewModel? = nil
     ) {
         self.database = database
         self.installationService = installationService
         self.configuration = configuration
+        self.accountViewModel = accountViewModel
     }
 
     private var targetResolver: InstallTargetResolver {
@@ -324,6 +328,12 @@ struct MyAppsView: View {
             .padding(.init(top: 4, leading: 16, bottom: 28, trailing: 16))
         }
         .background(AppColors.pageBackground)
+        // 进「我的应用」时已登录空库自动获取证书
+        // （P8-027）；已有可用证 / 未登录 / 退避中不触发。
+        .task {
+            await accountViewModel?
+                .ensureCertificateIfNeeded(trigger: .myApps)
+        }
         .navigationBarBackButtonHidden(true)
         .toolbar {
             ToolbarItem(placement: .navigationBarLeading) {

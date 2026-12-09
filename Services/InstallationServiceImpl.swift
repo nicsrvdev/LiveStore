@@ -60,6 +60,14 @@ public actor InstallationServiceImpl: InstallationService {
     /// 记录后调用一次，DI 接到小组件数据发布；失败 / 取消不调用。
     private var installCompletionHandler: (@Sendable () async -> Void)?
 
+    /// 导入前自动获取证书回调（P8-027）：ID 签名检查发现
+    /// 无可用活动证书时调用，DI 接到账户 VM 的
+    /// `ensureCertificateIfNeeded(.beforeInstall)`；返回
+    /// nil 表示已就绪，否则为真实原因文案（未登录 / 会话
+    /// 过期 / 退避 / 同步失败）。本层不引用 Features 类型。
+    private let ensureCertificateHandler:
+        (@Sendable () async -> String?)?
+
     /// 是否已有一次安装正在进行中（`install(_:)` 单飞守卫，见 `install(_:)`）。
     private var installInFlight = false
     /// 当前管线（`install(_:)` 或分步驱动）的任务标识。
@@ -94,6 +102,7 @@ public actor InstallationServiceImpl: InstallationService {
         networkProvider: NetworkProvider?,
         configuration: Configuration = Configuration(),
         authenticator: any DeviceOwnerAuthenticating = LiveDeviceOwnerAuthenticator(),
+        ensureCertificateHandler: (@Sendable () async -> String?)? = nil,
         logger: UnifiedLogger = .shared
     ) {
         self.ipaService = ipaService
@@ -104,6 +113,7 @@ public actor InstallationServiceImpl: InstallationService {
         self.networkProvider = networkProvider
         self.configuration = configuration
         self.authenticator = authenticator
+        self.ensureCertificateHandler = ensureCertificateHandler
         self.logger = logger
         self.appsDirectoryOverride = nil
         self.stagingRootOverride = nil
@@ -121,6 +131,7 @@ public actor InstallationServiceImpl: InstallationService {
         appsDirectory: URL,
         stagingRoot: URL,
         authenticator: any DeviceOwnerAuthenticating = LiveDeviceOwnerAuthenticator(),
+        ensureCertificateHandler: (@Sendable () async -> String?)? = nil,
         logger: UnifiedLogger = .shared
     ) {
         self.ipaService = ipaService
@@ -131,6 +142,7 @@ public actor InstallationServiceImpl: InstallationService {
         self.networkProvider = networkProvider
         self.configuration = Configuration()
         self.authenticator = authenticator
+        self.ensureCertificateHandler = ensureCertificateHandler
         self.logger = logger
         self.appsDirectoryOverride = appsDirectory
         self.stagingRootOverride = stagingRoot
@@ -156,6 +168,7 @@ public actor InstallationServiceImpl: InstallationService {
     ) {
         installCompletionHandler = handler
     }
+
 
     private func emitStage(_ stage: String) async {
         await stageHandler?(stage)
@@ -359,9 +372,13 @@ public actor InstallationServiceImpl: InstallationService {
         try checkMinimumOSVersion(metadata.minimumOSVersion)
         guard target == .sideloaded else { return }
 
-        // ID 签名安装的额外检查：必须有门户会话（以活动证书为证据），
-        // 且活动证书必须有效。
-        let certificates: [CertificateRecord]
+        // ID 签名安装的额外检查：必须有可用活动证书且有效。
+        // 证书库为空不等于未登录（P8-027 真机：已登录删证
+        // 后导入被误报「未登录 Apple ID（无门户会话）」，
+        // 会话其实完好）——无可用活动证书时先自动获取
+        // （已登录空库同步新证），仍无证时按真实原因报错，
+        // 不拿空库冒充未登录证据。
+        var certificates: [CertificateRecord]
         do {
             certificates = try await certificateService.listCertificates()
         } catch let error as AppError {
@@ -369,8 +386,25 @@ public actor InstallationServiceImpl: InstallationService {
         } catch {
             throw AppError.signing(reason: LocalizedText.string("install.error.listCertificatesFailed", error.localizedDescription))
         }
+        var ensureFailureReason: String?
+        if !certificates.contains(where: \.isActive),
+           let ensureCertificateHandler {
+            ensureFailureReason = await ensureCertificateHandler()
+            if let refreshed = try? await certificateService
+                .listCertificates() {
+                certificates = refreshed
+            }
+        }
         guard !certificates.isEmpty else {
-            throw AppError.validation(reason: LocalizedText.string("install.error.notSignedIn"))
+            if let ensureFailureReason {
+                throw AppError.validation(reason: LocalizedText.string(
+                    "install.error.noCertificateWithReason",
+                    ensureFailureReason
+                ))
+            }
+            throw AppError.validation(reason: LocalizedText.string(
+                "install.error.noCertificate"
+            ))
         }
         guard let active = certificates.first(where: { $0.isActive }) else {
             throw AppError.validation(reason: LocalizedText.string("install.error.noActiveCertificate"))
