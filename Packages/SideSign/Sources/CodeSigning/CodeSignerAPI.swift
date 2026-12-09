@@ -79,19 +79,26 @@ public struct AppBundleSigner: CodeSignerAPI, Sendable {
         self.keyStore = keyStore
     }
 
-    /// Sign a guest `.app` that will run inside the host process,
-    /// using the host app's provisioning profile. This is not the
-    /// sideload path: the guest is validated by library validation
-    /// in-process, so its identifier, entitlements and team must
-    /// be consistent with each other and with the host team. See
-    /// `GuestBundleSigner` for why `signApp` cannot be reused here.
+    /// Sign a guest `.app` that will run inside the host process.
+    /// This is not the sideload path: the guest is validated by
+    /// library validation in-process and is bare-signed under the
+    /// host bundle identifier with no entitlements and no profile
+    /// written into the guest; the host profile only gates the
+    /// certificate team. See `GuestBundleSigner` for why `signApp`
+    /// cannot be reused here.
     public func signGuestApp(
         at appURL: URL,
+        hostBundleIdentifier: String,
         hostProfile: ProvisioningProfile,
         progress: Progress? = nil
     ) throws {
         try GuestBundleSigner(team: team, keyStore: keyStore)
-            .signGuestApp(at: appURL, hostProfile: hostProfile, progress: progress)
+            .signGuestApp(
+                at: appURL,
+                hostBundleIdentifier: hostBundleIdentifier,
+                hostProfile: hostProfile,
+                progress: progress
+            )
     }
 
     public func signApp(at appURL: URL, provisioningProfiles profiles: [ProvisioningProfile], progress: Progress? = nil) async throws

@@ -1592,6 +1592,8 @@ struct JITLessDiagnoseView: View {
     @State private var hostApplicationIdentifier: String?
     @State private var isRefreshing = false
     @State private var lastRefreshedAt: Date?
+    // 最近一次客人签名后落盘的结构自检（适配器签名完成时写入）。
+    @State private var signatureStructure: [String: Any]?
 
     init(
         certificateService: (any CertificateService)?,
@@ -1613,7 +1615,8 @@ struct JITLessDiagnoseView: View {
                 AppListRow(
                     title: LS("settings.jitless.team"),
                     style: .keyValue,
-                    trailing: .value(configuration.lcCertificateTeamId ?? "—"),
+                    // 活动证书本体 OU 的真实值，不显示已存团队 ID。
+                    trailing: .value(activeTeamText),
                     showsDivider: true
                 )
                 AppListRow(
@@ -1680,6 +1683,62 @@ struct JITLessDiagnoseView: View {
                     title: LS("settings.jitless.guest.last.verify"),
                     style: .keyValue,
                     trailing: .value(lastVerifyText)
+                )
+            }
+            AppSectionTitle(LS("settings.jitless.guest.structure.title"))
+            AppGroupCard {
+                AppListRow(
+                    title: LS("settings.jitless.guest.structure.identifier"),
+                    style: .keyValue,
+                    trailing: .value(structureText("identifier")),
+                    showsDivider: true
+                )
+                AppListRow(
+                    title: LS("settings.jitless.guest.structure.team"),
+                    style: .keyValue,
+                    trailing: .value(structureText("team")),
+                    showsDivider: true
+                )
+                AppListRow(
+                    title: LS("settings.jitless.guest.structure.entitlements.appid"),
+                    style: .keyValue,
+                    trailing: .value(entitlementsApplicationIdentifierText),
+                    showsDivider: true
+                )
+                AppListRow(
+                    title: LS("settings.jitless.guest.structure.flags"),
+                    style: .keyValue,
+                    trailing: .value(structureText("flags")),
+                    showsDivider: true
+                )
+                AppListRow(
+                    title: LS("settings.jitless.guest.structure.execseg.flags"),
+                    style: .keyValue,
+                    trailing: .value(structureText("execSegFlags")),
+                    showsDivider: true
+                )
+                AppListRow(
+                    title: LS("settings.jitless.guest.structure.special.slots"),
+                    style: .keyValue,
+                    trailing: .value(structureText("specialSlots")),
+                    showsDivider: true
+                )
+                AppListRow(
+                    title: LS("settings.jitless.guest.structure.superblob.types"),
+                    style: .keyValue,
+                    trailing: .value(structureText("superBlobTypes")),
+                    showsDivider: true
+                )
+                AppListRow(
+                    title: LS("settings.jitless.guest.structure.cms"),
+                    style: .keyValue,
+                    trailing: .value(cmsText),
+                    showsDivider: true
+                )
+                AppListRow(
+                    title: LS("settings.jitless.guest.structure.issuer"),
+                    style: .keyValue,
+                    trailing: .value(structureText("issuerCommonName"))
                 )
             }
             AppGroupCard {
@@ -1770,12 +1829,43 @@ struct JITLessDiagnoseView: View {
 
     private var refreshedText: String? {
         guard let lastRefreshedAt else { return nil }
-        return LS("settings.jitless.guest.refreshed").replacingOccurrences(
-            of: "%@",
-            with: lastRefreshedAt.formatted(
-                date: .omitted, time: .standard
-            )
+        // 文案是位置占位符 %1$@，必须走 String(format:)；
+        // replacingOccurrences(of: "%@") 匹配不到它（P8-022）。
+        return String(
+            format: LS("settings.jitless.guest.refreshed"),
+            lastRefreshedAt.formatted(date: .omitted, time: .standard)
         )
+    }
+
+    // MARK: - 签名结构自检取值
+
+    private func structureText(_ key: String) -> String {
+        guard let signatureStructure else {
+            return LS("settings.jitless.guest.last.verify.none")
+        }
+        let value = signatureStructure[key] as? String ?? ""
+        return value.isEmpty ? LS("settings.common.unknown") : value
+    }
+
+    /// 裸签无 entitlements 时如实显示「无」，不留空让人猜。
+    private var entitlementsApplicationIdentifierText: String {
+        guard let signatureStructure else {
+            return LS("settings.jitless.guest.last.verify.none")
+        }
+        let value = signatureStructure["entitlementsApplicationIdentifier"]
+            as? String ?? ""
+        return value.isEmpty
+            ? LS("settings.jitless.guest.structure.none") : value
+    }
+
+    private var cmsText: String {
+        guard let signatureStructure else {
+            return LS("settings.jitless.guest.last.verify.none")
+        }
+        let present = (signatureStructure["hasCMS"] as? NSNumber)?.boolValue ?? false
+        return present
+            ? LS("settings.jitless.available")
+            : LS("settings.jitless.guest.structure.none")
     }
 
     // MARK: - 数据加载
@@ -1790,16 +1880,18 @@ struct JITLessDiagnoseView: View {
 
     private func load() async {
         loadHostProfile()
+        signatureStructure = UserDefaults.standard.dictionary(
+            forKey: "LiveStoreLastGuestSignatureStructure"
+        )
         guard let certificateService else { return }
         let certificates = (try? await certificateService.listCertificates()) ?? []
         certCount = certificates.count
         let active = certificates.first(where: \.isActive)
         activeExpiry = active?.expiryDate
         hasActiveCertificate = active != nil
-        // CertificateRecord.teamIdentifier 目前由服务层回填已存
-        // 团队 ID（lcCertificateTeamId），不是证书本体解析出的
-        // 团队；与宿主描述文件团队的对比以此为准，接口需求
-        // 见 P8-022 汇报。
+        // CertificateRecord.teamIdentifier 由服务层回填证书本体
+        // subject OU 的真实值（P8-022），与宿主描述文件团队的
+        // 对比以此为准，不再用已存团队 ID。
         let teamId = active?.teamIdentifier?
             .trimmingCharacters(in: .whitespacesAndNewlines)
         activeTeamId = (teamId?.isEmpty == false) ? teamId : nil

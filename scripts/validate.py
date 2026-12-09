@@ -1593,6 +1593,38 @@ check("客人专用签名器与校验详情（P8-022）",
       and "checkCodeSignatureDetailed" in _macho
       and "F_CHECK_LV failed" in _macho
       and "LiveStoreLastGuestSignatureCheck" in _appinfo)
+# P8-022 裸签防回潮：客人签名必须保持 ZSign 已验证语义——
+# identifier=宿主 bundle ID 原值、无 entitlements/DER 槽、不写
+# 描述文件进客人包、不封存资源目录、execSegFlags=0、特殊槽
+# 只有 requirements。带 app entitlements 的 MH_DYLIB 客人是
+# 1.0 (14) AMFI EPERM 现场形态，任何一项回潮都拦下。
+_guest_signer_text = _guest_signer.read_text(encoding="utf-8") \
+    if _guest_signer.exists() else ""
+_adapter_text = (ROOT / "Signing/SideSignAdapterImpl.swift").read_text(
+    encoding="utf-8")
+_cert_service_text = (ROOT / "Services/CertificateServiceImpl.swift").read_text(
+    encoding="utf-8")
+_settings_subpages_text = (ROOT / "UI/Views/SettingsSubpages.swift").read_text(
+    encoding="utf-8")
+check("客人裸签形态防回潮（P8-022）",
+      all(token not in _guest_signer_text for token in (
+          "MAIN_BINARY", "CSSLOT_ENTITLEMENTS", "CSSLOT_DER_ENTITLEMENTS",
+          "CSSLOT_INFOSLOT", "CSSLOT_RESOURCEDIR", "CodeResourcesBuilder",
+          "embedded.mobileprovision", "GuestEntitlementsBuilder"))
+      and "execSegFlags: 0" in _guest_signer_text
+      and "execSegBase: 0" in _guest_signer_text
+      and "hostBundleIdentifier" in _guest_signer_text
+      and "Bundle.main.bundleIdentifier" in _adapter_text
+      and "resolvingSymlinksInPath" in _guest_signer_text)
+check("活动证书团队取证书本体 OU（P8-022）",
+      "certificate.organizationalUnit" in _cert_service_text
+      and "teamIdentifier: configuration.lcCertificateTeamId"
+      not in _cert_service_text)
+check("诊断页已刷新占位符走 String(format:)（P8-022）",
+      'String(\n            format: LS("settings.jitless.guest.refreshed")'
+      in _settings_subpages_text
+      or 'format: LS("settings.jitless.guest.refreshed")'
+      in _settings_subpages_text)
 check("lc 裸键全部本地化（P8-022）",
       all(k in _xc for k in (
           "lc.signer.latestCertificateInvalidErr", "lc.signer.infoPlistNotFound",

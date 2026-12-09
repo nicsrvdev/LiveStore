@@ -340,7 +340,7 @@ final class LoggingTests: XCTestCase {
             store: store,
             logger: logger,
             hostProvisioningProfileURLProvider: { hostProfileURL },
-            guestBundleSignerOverride: { _, _, _ in
+            guestBundleSignerOverride: { _, _, _, _ in
                 throw NSError(
                     domain: "TestGuestSigningDomain",
                     code: 42,

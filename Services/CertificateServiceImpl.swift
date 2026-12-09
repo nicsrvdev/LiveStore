@@ -104,7 +104,7 @@ public final class CertificateServiceImpl: CertificateService, @unchecked Sendab
     /// 查询一张证书的有效期状态。
     public func certificateStatus(certificateID: String) async throws -> CertificateStatus {
         let keyStore = try await storedKeyStore(identifier: certificateID)
-        return status(for: keyStore.certificate, teamIdentifier: configuration.lcCertificateTeamId)
+        return status(for: keyStore.certificate, teamIdentifier: keyStore.certificate.organizationalUnit)
     }
 
     /// 查询最近一次过期的证书日期；无证书时为 nil。
@@ -184,7 +184,8 @@ public final class CertificateServiceImpl: CertificateService, @unchecked Sendab
         return CertificateRecord(
             id: serial,
             name: name,
-            teamIdentifier: configuration.lcCertificateTeamId,
+            // 团队取证书本体 OU，不拿已存团队 ID 冒充（P8-022）。
+            teamIdentifier: keyStore?.certificate.organizationalUnit,
             expiryDate: parsed.expiryDate,
             isActive: true,
             isRevoked: false
@@ -283,11 +284,14 @@ public final class CertificateServiceImpl: CertificateService, @unchecked Sendab
     }
 
     /// 由 X509 证书建成展示用的记录（不携带证书字节）。
+    /// 团队 ID 取证书本体 subject OU 的真实值，不回填已存的
+    /// `lcCertificateTeamId`——诊断页的团队一致性判定以此为准
+    /// （P8-022：已存值可能与证书实际团队不一致）。
     private func record(for certificate: X509Certificate, identifier: String, isActive: Bool) -> CertificateRecord {
         CertificateRecord(
             id: identifier,
             name: certificate.commonName ?? certificate.subjectSummary,
-            teamIdentifier: configuration.lcCertificateTeamId,
+            teamIdentifier: certificate.organizationalUnit,
             expiryDate: certificate.notAfter,
             isActive: isActive,
             isRevoked: false

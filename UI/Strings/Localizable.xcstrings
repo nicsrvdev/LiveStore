@@ -16854,13 +16854,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Guest apps are signed with the active certificate and the host profile. If the teams differ, the signature check after signing fails."
+            "value": "Guest apps are bare-signed with the active certificate under the host bundle ID, with no entitlements. If the certificate team differs from the host team, signing fails before it starts."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "客人应用用活动证书与宿主描述文件签名；两边团队不一致时，签名后的校验会失败。"
+            "value": "客人应用用活动证书以宿主 bundle ID 裸签，不带 entitlements；证书团队与宿主团队不一致时，签名开始前就会失败。"
           }
         }
       }
@@ -16993,6 +16993,182 @@
         }
       }
     },
+    "settings.jitless.guest.structure.title": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Last Guest Signature Structure"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "最近客人签名结构"
+          }
+        }
+      }
+    },
+    "settings.jitless.guest.structure.identifier": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Signing Identifier"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "签名 identifier"
+          }
+        }
+      }
+    },
+    "settings.jitless.guest.structure.team": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Signing Team"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "签名团队"
+          }
+        }
+      }
+    },
+    "settings.jitless.guest.structure.entitlements.appid": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Entitlements application-identifier"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Entitlements application-identifier"
+          }
+        }
+      }
+    },
+    "settings.jitless.guest.structure.flags": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "CodeDirectory Flags"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "CodeDirectory flags"
+          }
+        }
+      }
+    },
+    "settings.jitless.guest.structure.execseg.flags": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "execSegFlags"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "execSegFlags"
+          }
+        }
+      }
+    },
+    "settings.jitless.guest.structure.special.slots": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Special Slots"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "特殊槽"
+          }
+        }
+      }
+    },
+    "settings.jitless.guest.structure.superblob.types": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "SuperBlob Types"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "SuperBlob 类型"
+          }
+        }
+      }
+    },
+    "settings.jitless.guest.structure.cms": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "CMS Signature"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "CMS 签名"
+          }
+        }
+      }
+    },
+    "settings.jitless.guest.structure.issuer": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Certificate Issuer (CN)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "证书签发者（CN）"
+          }
+        }
+      }
+    },
+    "settings.jitless.guest.structure.none": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "None"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无"
+          }
+        }
+      }
+    },
     "settings.jitless.guest.team.match": {
       "localizations": {
         "en": {
@@ -17037,6 +17213,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "一致"
+          }
+        }
+      }
+    },
+    "signing.error.hostBundleIdentifierMissing": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The host app bundle identifier is unavailable, so the guest app cannot be signed."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "取不到宿主应用的 bundle ID，无法为客人应用签名。"
           }
         }
       }

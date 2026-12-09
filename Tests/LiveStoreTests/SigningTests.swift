@@ -316,11 +316,11 @@ final class SigningTests: XCTestCase {
     /// 记录客人签名步入参的替身。
     private final class GuestSignRecorder: @unchecked Sendable {
         private let lock = NSLock()
-        private(set) var calls: [(appURL: URL, certificateIdentifier: String, teamIdentifier: String, profileBundleIdentifier: String)] = []
+        private(set) var calls: [(appURL: URL, certificateIdentifier: String, hostBundleIdentifier: String, teamIdentifier: String, profileBundleIdentifier: String)] = []
 
-        func record(appURL: URL, certificateIdentifier: String, teamIdentifier: String, profileBundleIdentifier: String) {
+        func record(appURL: URL, certificateIdentifier: String, hostBundleIdentifier: String, teamIdentifier: String, profileBundleIdentifier: String) {
             lock.withLock {
-                calls.append((appURL, certificateIdentifier, teamIdentifier, profileBundleIdentifier))
+                calls.append((appURL, certificateIdentifier, hostBundleIdentifier, teamIdentifier, profileBundleIdentifier))
             }
         }
     }
@@ -385,10 +385,13 @@ final class SigningTests: XCTestCase {
             store: store,
             portalSessionProvider: portal,
             hostProvisioningProfileURLProvider: { hostProfileURL },
-            guestBundleSignerOverride: { appURL, certificateIdentifier, profile in
+            // 宿主 ID 原值含重签后缀，裸签 identifier 不得剥离。
+            hostBundleIdentifierProvider: { "com.example.host.MPM5N98R49" },
+            guestBundleSignerOverride: { appURL, certificateIdentifier, hostBundleIdentifier, profile in
                 recorder.record(
                     appURL: appURL,
                     certificateIdentifier: certificateIdentifier,
+                    hostBundleIdentifier: hostBundleIdentifier,
                     teamIdentifier: profile.teamIdentifier,
                     profileBundleIdentifier: profile.bundleIdentifier
                 )
@@ -398,6 +401,11 @@ final class SigningTests: XCTestCase {
         try await adapter.signGuestAppBundle(appURL: guestURL, certificateIdentifier: "cert-1")
 
         XCTAssertEqual(recorder.calls.count, 1)
+        XCTAssertEqual(
+            recorder.calls.first?.hostBundleIdentifier,
+            "com.example.host.MPM5N98R49",
+            "客人裸签 identifier 必须是宿主 bundle ID 原值"
+        )
         XCTAssertEqual(recorder.calls.first?.appURL, guestURL)
         XCTAssertEqual(recorder.calls.first?.certificateIdentifier, "cert-1")
         XCTAssertEqual(recorder.calls.first?.teamIdentifier, "TESTTEAM01")
@@ -415,10 +423,11 @@ final class SigningTests: XCTestCase {
             store: store,
             portalSessionProvider: NoPortalSessionProvider(),
             hostProvisioningProfileURLProvider: { hostProfileURL },
-            guestBundleSignerOverride: { appURL, certificateIdentifier, profile in
+            guestBundleSignerOverride: { appURL, certificateIdentifier, hostBundleIdentifier, profile in
                 recorder.record(
                     appURL: appURL,
                     certificateIdentifier: certificateIdentifier,
+                    hostBundleIdentifier: hostBundleIdentifier,
                     teamIdentifier: profile.teamIdentifier,
                     profileBundleIdentifier: profile.bundleIdentifier
                 )
@@ -448,10 +457,11 @@ final class SigningTests: XCTestCase {
             store: store,
             portalSessionProvider: portal,
             hostProvisioningProfileURLProvider: { nil },
-            guestBundleSignerOverride: { appURL, certificateIdentifier, profile in
+            guestBundleSignerOverride: { appURL, certificateIdentifier, hostBundleIdentifier, profile in
                 recorder.record(
                     appURL: appURL,
                     certificateIdentifier: certificateIdentifier,
+                    hostBundleIdentifier: hostBundleIdentifier,
                     teamIdentifier: profile.teamIdentifier,
                     profileBundleIdentifier: profile.bundleIdentifier
                 )
@@ -481,7 +491,7 @@ final class SigningTests: XCTestCase {
                 store: store,
                 portalSessionProvider: NoPortalSessionProvider(),
                 hostProvisioningProfileURLProvider: { hostProfileURL },
-                guestBundleSignerOverride: { _, _, _ in }
+                guestBundleSignerOverride: { _, _, _, _ in }
             )
             do {
                 try await adapter.signGuestAppBundle(appURL: guestURL, certificateIdentifier: "cert-1")
@@ -524,7 +534,7 @@ final class SigningTests: XCTestCase {
             store: store,
             portalSessionProvider: NoPortalSessionProvider(),
             hostProvisioningProfileURLProvider: { hostProfileURL },
-            guestBundleSignerOverride: { _, _, _ in }
+            guestBundleSignerOverride: { _, _, _, _ in }
         )
 
         do {
@@ -624,83 +634,125 @@ final class SigningTests: XCTestCase {
         XCTAssertEqual(adapter.guestCalls, [guestURL], "无活动证书时不得再调用适配器")
     }
 
-    // MARK: - P8-022 客人签名 identity 一致性
+    // MARK: - P8-022 客人裸签结构
 
-    /// 客人 entitlements 的 application-identifier 必须与客人
-    /// CodeDirectory identifier（客人 bundle ID）一致，而不是
-    /// 宿主描述文件里的宿主 application-identifier——后者是
-    /// 1.0 (13) 客人签名回调成功却过不了 F_CHECK_LV 的形态。
-    func testGuestEntitlementsRewriteApplicationIdentifierToGuest() {
-        let hostEntitlements: [String: any Sendable] = [
-            "application-identifier": "TESTTEAM01.com.example.host",
-            "com.apple.developer.team-identifier": "TESTTEAM01",
-            "get-task-allow": true,
-            "keychain-access-groups": ["TESTTEAM01.com.example.host"],
-            "com.apple.security.application-groups": ["group.com.example.host"],
-        ]
-        let guestEntitlements = GuestSigningEntitlements.make(
-            bundleIdentifier: "com.example.guest",
-            teamIdentifier: "TESTTEAM01",
-            hostProfileEntitlements: hostEntitlements,
-            existingEntitlements: [
-                "application-identifier": "OLDTEAM999.com.example.guest",
-                "keychain-access-groups": ["OLDTEAM999.com.example.guest"],
-            ]
-        )
-
-        XCTAssertEqual(
-            guestEntitlements["application-identifier"] as? String,
-            "TESTTEAM01.com.example.guest"
-        )
-        XCTAssertEqual(
-            guestEntitlements["com.apple.developer.team-identifier"] as? String,
-            "TESTTEAM01"
-        )
-        XCTAssertEqual(guestEntitlements["get-task-allow"] as? Bool, true)
-        XCTAssertEqual(
-            guestEntitlements["keychain-access-groups"] as? [String],
-            ["TESTTEAM01.com.example.guest"],
-            "钥匙串组保留客人原有组、只换团队前缀"
-        )
-        XCTAssertNil(
-            guestEntitlements["com.apple.security.application-groups"],
-            "客人原本没有的宿主专属 entitlement 不带入"
-        )
+    /// 造一个最小 arm64 `MH_DYLIB` 切片（客人主程序 patch 后
+    /// 的形态）：__TEXT vmsize 0x8000（filesize 0x4000）、
+    /// __LINKEDIT 在 0x4000、已有 LC_CODE_SIGNATURE 占位指向
+    /// 0x4100。全部小端。
+    private func makeGuestMachO() -> Data {
+        var data = Data(count: 0x4100)
+        func write32(_ value: UInt32, at offset: Int) {
+            data.replaceSubrange(
+                offset..<(offset + 4),
+                with: withUnsafeBytes(of: value.littleEndian) { Data($0) }
+            )
+        }
+        func write64(_ value: UInt64, at offset: Int) {
+            data.replaceSubrange(
+                offset..<(offset + 8),
+                with: withUnsafeBytes(of: value.littleEndian) { Data($0) }
+            )
+        }
+        func writeName(_ name: String, at offset: Int) {
+            let bytes = Data(name.utf8)
+            data.replaceSubrange(offset..<(offset + bytes.count), with: bytes)
+        }
+        // mach_header_64
+        write32(0xFEED_FACF, at: 0)
+        write32(0x0100_000C, at: 4) // CPU_TYPE_ARM64
+        write32(0, at: 8)
+        write32(6, at: 12) // MH_DYLIB
+        write32(3, at: 16) // ncmds
+        write32(72 + 72 + 16, at: 20) // sizeofcmds
+        // LC_SEGMENT_64 __TEXT
+        write32(0x19, at: 32)
+        write32(72, at: 36)
+        writeName("__TEXT", at: 40)
+        write64(0, at: 56) // vmaddr
+        write64(0x8000, at: 64) // vmsize
+        write64(0, at: 72) // fileoff
+        write64(0x4000, at: 80) // filesize
+        // LC_SEGMENT_64 __LINKEDIT
+        write32(0x19, at: 104)
+        write32(72, at: 108)
+        writeName("__LINKEDIT", at: 112)
+        write64(0x8000, at: 128) // vmaddr
+        write64(0x4000, at: 136) // vmsize
+        write64(0x4000, at: 144) // fileoff
+        write64(0x100, at: 152) // filesize
+        // LC_CODE_SIGNATURE
+        write32(0x1D, at: 176)
+        write32(16, at: 180)
+        write32(0x4100, at: 184) // dataoff
+        write32(0, at: 188) // datasize
+        return data
     }
 
-    /// 扩展 bundle 同理：每个 bundle 的 application-identifier
-    /// 按自己的 bundle ID 构造；从未签过的客人（无既有
-    /// entitlements）也得到完整的 identity 三件套。
-    func testGuestEntitlementsForExtensionAndUnsignedGuest() {
-        let hostEntitlements: [String: any Sendable] = [
-            "application-identifier": "TESTTEAM01.com.example.host",
-            "com.apple.developer.team-identifier": "TESTTEAM01",
-            "get-task-allow": true,
-        ]
-        let extensionEntitlements = GuestSigningEntitlements.make(
-            bundleIdentifier: "com.example.guest.ShareExtension",
+    /// 客人主可执行裸签后的结构必须与 ZSign 已验证语义一致：
+    /// SuperBlob 只有 CodeDirectory / requirements / CMS，
+    /// identifier 是宿主 bundle ID 原值，team 是证书 OU，
+    /// 无 entitlements / DER 槽，特殊槽只有 requirements，
+    /// execSegFlags 为 0、execSegBase 为 0、execSegLimit 为
+    /// __TEXT vmsize，尾垫 16 计入 LC_CODE_SIGNATURE datasize。
+    /// 带 app entitlements 的 MH_DYLIB 是 1.0 (14) AMFI EPERM
+    /// 的现场形态，不得回潮。
+    func testGuestMainExecutableBareSigningStructure() throws {
+        let signed = try GuestSignatureSupport.signGuestMachO(
+            binaryData: makeGuestMachO(),
+            hostBundleIdentifier: "com.example.host.MPM5N98R49",
             teamIdentifier: "TESTTEAM01",
-            hostProfileEntitlements: hostEntitlements,
-            existingEntitlements: [:]
+            cmsSign: { _ in Data(repeating: 0xAB, count: 64) }
         )
-        XCTAssertEqual(
-            extensionEntitlements["application-identifier"] as? String,
-            "TESTTEAM01.com.example.guest.ShareExtension"
+
+        let structure = try XCTUnwrap(
+            GuestSignatureSupport.inspectSignature(binaryData: signed)
         )
-        XCTAssertEqual(
-            extensionEntitlements["com.apple.developer.team-identifier"] as? String,
-            "TESTTEAM01"
+        XCTAssertEqual(structure.superBlobTypes, [0, 2, 0x10000])
+        XCTAssertEqual(structure.identifier, "com.example.host.MPM5N98R49")
+        XCTAssertEqual(structure.teamIdentifier, "TESTTEAM01")
+        XCTAssertEqual(structure.flags, 0)
+        XCTAssertEqual(structure.execSegFlags, 0)
+        XCTAssertEqual(structure.execSegBase, 0)
+        XCTAssertEqual(structure.execSegLimit, 0x8000, "__TEXT vmsize，不是 filesize")
+        XCTAssertEqual(structure.specialSlots, [2], "特殊槽只有 requirements")
+        XCTAssertNil(
+            structure.entitlementsApplicationIdentifier,
+            "裸签不得带 entitlements"
         )
-        XCTAssertNil(extensionEntitlements["keychain-access-groups"])
+        XCTAssertTrue(structure.hasCMS)
+
+        // LC_CODE_SIGNATURE datasize = SuperBlob 长度 + 16 尾垫，
+        // 且文件恰好在 datasize 处结束、尾垫全零。
+        func littleEndianUInt32(at offset: Int) -> UInt32 {
+            signed.withUnsafeBytes {
+                UInt32(littleEndian: $0.loadUnaligned(fromByteOffset: offset, as: UInt32.self))
+            }
+        }
+        func bigEndianUInt32(at offset: Int) -> UInt32 {
+            signed.withUnsafeBytes {
+                UInt32(bigEndian: $0.loadUnaligned(fromByteOffset: offset, as: UInt32.self))
+            }
+        }
+        let dataOffset = Int(littleEndianUInt32(at: 184))
+        let dataSize = Int(littleEndianUInt32(at: 188))
+        XCTAssertEqual(dataOffset, 0x4100)
+        XCTAssertEqual(signed.count, dataOffset + dataSize)
+        let superBlobLength = Int(bigEndianUInt32(at: dataOffset + 4))
+        XCTAssertEqual(dataSize, superBlobLength + 16, "尾垫 16 必须计入 datasize")
+        XCTAssertTrue(
+            signed.suffix(16).allSatisfy { $0 == 0 },
+            "SuperBlob 尾垫 16 字节应全零"
+        )
     }
 
     /// 指定要求 superblob 的条目类型必须是 3
     /// （kSecDesignatedRequirementType），不是 CodeSignKit 的 1
-    /// （kSecHostRequirementType——会拿客人 identifier 去要求
-    /// 宿主进程，必然不满足）；表达式含客人 identifier 与团队。
+    /// （kSecHostRequirementType）；表达式含宿主 identifier 与
+    /// 证书团队。
     func testDesignatedRequirementsBlobUsesDesignatedType() {
-        let blob = GuestSigningEntitlements.designatedRequirementsBlob(
-            identifier: "com.example.guest",
+        let blob = GuestSignatureSupport.designatedRequirementsBlob(
+            identifier: "com.example.host.MPM5N98R49",
             teamIdentifier: "TESTTEAM01"
         )
         func bigEndianUInt32(at offset: Int) -> UInt32 {
@@ -715,27 +767,40 @@ final class SigningTests: XCTestCase {
         XCTAssertEqual(bigEndianUInt32(at: 16), 20, "requirement 偏移")
         XCTAssertEqual(bigEndianUInt32(at: 20), 0xfade_0c00, "CSMAGIC_REQUIREMENT")
         let text = String(decoding: blob, as: UTF8.self)
-        XCTAssertTrue(text.contains("com.example.guest"))
+        XCTAssertTrue(text.contains("com.example.host.MPM5N98R49"))
         XCTAssertTrue(text.contains("subject.OU"))
         XCTAssertTrue(text.contains("TESTTEAM01"))
     }
 
-    /// DER entitlements 里布尔 true 必须是规范 DER 的
-    /// `01 01 FF`，不是 CodeSignKit 的 `01 01 01`。
-    func testDEREntitlementsEncodeBooleanCanonically() throws {
-        let der = try XCTUnwrap(GuestSigningEntitlements.derEntitlements([
-            "application-identifier": "TESTTEAM01.com.example.guest",
-            "get-task-allow": true,
-        ]))
-        let bytes = [UInt8](der)
-        XCTAssertEqual(bytes.first, 0x31, "外层为 SET")
-        var foundCanonicalTrue = false
-        var foundNonCanonicalTrue = false
-        for index in 0..<(bytes.count - 2) where bytes[index] == 0x01 && bytes[index + 1] == 0x01 {
-            if bytes[index + 2] == 0xFF { foundCanonicalTrue = true }
-            if bytes[index + 2] == 0x01 { foundNonCanonicalTrue = true }
+    /// 证书签发者 CN 从 DER 本体解析：合成最小证书
+    /// SEQUENCE { SEQUENCE { [0] version, serial, signature,
+    /// issuer Name } }，issuer 含 CN=Test Issuer CA。
+    func testIssuerCommonNameParsedFromCertificateDER() {
+        func tlv(_ tag: UInt8, _ content: Data) -> Data {
+            var data = Data([tag, UInt8(content.count)])
+            data += content
+            return data
         }
-        XCTAssertTrue(foundCanonicalTrue, "get-task-allow 应编码为 01 01 FF")
-        XCTAssertFalse(foundNonCanonicalTrue, "不得出现 01 01 01")
+        let cnAttribute = tlv(
+            0x30,
+            tlv(0x06, Data([0x55, 0x04, 0x03]))
+                + tlv(0x0C, Data("Test Issuer CA".utf8))
+        )
+        let issuer = tlv(0x30, tlv(0x31, cnAttribute))
+        let tbs = tlv(
+            0x30,
+            tlv(0xA0, tlv(0x02, Data([2])))
+                + tlv(0x02, Data([1]))
+                + tlv(0x30, Data())
+                + issuer
+        )
+        let certificate = tlv(0x30, tbs)
+        XCTAssertEqual(
+            GuestSignatureSupport.issuerCommonName(certificateDER: certificate),
+            "Test Issuer CA"
+        )
+        XCTAssertNil(
+            GuestSignatureSupport.issuerCommonName(certificateDER: Data([0x30, 0x00]))
+        )
     }
 }

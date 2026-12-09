@@ -9,51 +9,33 @@
 //  signature must be intact and its team must match the host
 //  process's team.
 //
-//  Why this does not reuse `CodeSigner.sign` (CodeSignKit) the way
-//  the sideload path does — the pinned CodeSignKit revision
-//  (d0c6771) produces three things library validation rejects or
-//  that are inconsistent for a guest, and none of them can be
-//  corrected from outside because they are hashed into the
-//  CodeDirectory special slots and CMS-signed:
+//  This signer reproduces the bare-signing shape base
+//  LiveContainer gets from ZSign, which is the shape library
+//  validation accepts for a guest whose main executable has been
+//  patched to `MH_DYLIB`:
 //
-//  1. Identifier / entitlements mismatch. `CodeSigner.sign` takes
-//     the CodeDirectory identifier from each bundle's Info.plist
-//     (the guest's bundle ID) with no override parameter, while the
-//     entitlements prepared from the host provisioning profile keep
-//     `application-identifier = <team>.<host bundle ID>`. A main
-//     executable whose application-identifier does not match its
-//     signing identifier is not a validly entitled binary.
-//     Base LiveContainer avoids this by passing the *host* bundle
-//     ID to ZSign for every Mach-O; here the equivalent consistency
-//     is reached the other way round: the identifier stays the
-//     guest's own bundle ID and the entitlements are constructed
-//     per guest bundle (`application-identifier =
-//     <team>.<guest bundle ID>`, see `GuestEntitlementsBuilder`).
-//     Library validation compares teams, not identifiers, so a
-//     guest signed by the host's team passes once the signature
-//     itself is consistent.
-//  2. Designated requirement stored under the wrong type.
-//     `RequirementsCompiler` wraps the designated requirement in a
-//     requirements superblob entry of type 1
-//     (`kSecHostRequirementType`) instead of 3
-//     (`kSecDesignatedRequirementType`). A host requirement is
-//     evaluated against the *host* process, whose identifier is
-//     the host bundle ID, so an `identifier "<guest>"` host
-//     requirement cannot be satisfied by the host.
-//  3. DER entitlements boolean encoding. `DEREncoder` encodes
-//     `true` as `01 01 01`; DER requires `01 01 FF`. The DER
-//     entitlements slot is what the kernel parses, so a
-//     non-canonical boolean (e.g. `get-task-allow`) risks the
-//     whole entitlements blob being rejected.
+//  - Every Mach-O in the guest (main bundle, nested bundles,
+//    loose files) is signed with the *host* bundle identifier
+//    exactly as the host process reports it
+//    (`Bundle.main.bundleIdentifier`, including any suffix the
+//    sideload re-signing added) as its CodeDirectory identifier.
+//  - No entitlements at all: no entitlements blob and no DER
+//    entitlements blob. An entitled `MH_DYLIB` with no
+//    provisioning profile backing it is rejected by AMFI
+//    (`F_ADDFILESIGS_RETURN` errno 1) even when the team matches.
+//  - No provisioning profile is written into the guest bundle,
+//    and no resource directory is built or sealed: the only
+//    special slot is the designated requirement (slot 2), so the
+//    superblob holds exactly CodeDirectory, requirements and CMS.
+//  - `execSegFlags` is 0, `execSegBase` is 0 and `execSegLimit`
+//    is the `__TEXT` segment's vmsize.
+//  - The superblob carries 16 bytes of tail padding, counted in
+//    the `LC_CODE_SIGNATURE` data size.
+//  - The CodeDirectory team is the signing certificate's subject
+//    OU, gated against the host profile's team before signing.
 //
-//  This signer therefore builds the Mach-O signature itself from
-//  CodeSignKit's public primitives (`CMSSigner`,
-//  `CodeDirectoryBuilder`, `CodeResourcesBuilder`,
-//  `SuperBlobBuilder`, `MachOParser`) with the three points above
-//  corrected, plus `CS_EXECSEG_MAIN_BINARY` only (no
-//  `CS_EXECSEG_ALLOW_UNSIGNED` on an entitled main binary) and a
-//  page-aligned `__LINKEDIT` vmsize. The sideload path
-//  (`AppBundleSigner.signApp`) is intentionally untouched.
+//  The sideload path (`AppBundleSigner.signApp`) is intentionally
+//  untouched; it keeps its entitled, profile-backed shape.
 //
 
 import Foundation
@@ -71,6 +53,9 @@ public enum GuestSigningError: Error, LocalizedError, Sendable {
     /// against the host process's team, so signing would produce a
     /// guest that can never load; fail before signing instead.
     case teamMismatch(certificateTeam: String, profileTeam: String)
+    /// The host bundle identifier was not supplied, so the guest
+    /// cannot be bare-signed under the host identity.
+    case hostBundleIdentifierMissing
     /// The guest bundle or one of its Mach-O files cannot be signed.
     case invalidGuestBundle(cause: String)
 
@@ -80,86 +65,25 @@ public enum GuestSigningError: Error, LocalizedError, Sendable {
             return "The signing certificate has no team identifier (subject OU)."
         case .teamMismatch(let certificateTeam, let profileTeam):
             return "Certificate team \(certificateTeam) does not match host profile team \(profileTeam); the guest would fail library validation."
+        case .hostBundleIdentifierMissing:
+            return "The host bundle identifier is missing; the guest cannot be signed under the host identity."
         case .invalidGuestBundle(let cause):
             return "The guest app is invalid: \(cause)"
         }
     }
 }
 
-/// Construction of the entitlements a guest bundle is signed with.
-///
-/// The guest runs in the host process, so its entitlements are not
-/// process entitlements; they only have to form a consistent,
-/// validly entitled signature for library validation. The set is
-/// the host profile's entitlements filtered the same way the
-/// sideload path filters them (keys the guest already had, plus
-/// the identity keys), except the identity values are rewritten
-/// for the guest bundle so that `application-identifier` matches
-/// the CodeDirectory identifier (`<team>.<bundle ID>` for
-/// identifier `<bundle ID>`) and the team is the signing
-/// certificate's team.
-public enum GuestEntitlementsBuilder {
-
-    /// Entitlements for one guest bundle (main app or app extension).
-    ///
-    /// - Parameters:
-    ///   - bundleIdentifier: The bundle's own `CFBundleIdentifier`;
-    ///     also its CodeDirectory identifier.
-    ///   - teamIdentifier: The signing certificate's team (subject
-    ///     OU), which is also the CodeDirectory team.
-    ///   - hostProfileEntitlements: Entitlements from the host app's
-    ///     `embedded.mobileprovision`.
-    ///   - existingEntitlements: Entitlements the guest bundle was
-    ///     signed with before (empty for a never-signed guest).
-    public static func entitlements(
-        bundleIdentifier: String,
-        teamIdentifier: String,
-        hostProfileEntitlements: [String: any Sendable],
-        existingEntitlements: [String: any Sendable]
-    ) -> [String: any Sendable] {
-        let alwaysKeep: Set<String> = [
-            "application-identifier",
-            "com.apple.developer.team-identifier",
-            "get-task-allow",
-        ]
-        var result: [String: any Sendable] = [:]
-        for (key, value) in hostProfileEntitlements {
-            if key == "keychain-access-groups" {
-                // Only groups the guest already had, re-prefixed
-                // with the signing team (same rule as sideload).
-                if let groups = existingEntitlements[key] as? [String] {
-                    result[key] = groups.map { group -> String in
-                        if let separator = group.firstIndex(of: ".") {
-                            return teamIdentifier + String(group[separator...])
-                        }
-                        return "\(teamIdentifier).\(group)"
-                    }
-                }
-                continue
-            }
-            if existingEntitlements[key] != nil || alwaysKeep.contains(key) {
-                result[key] = value
-            }
-        }
-        // Identity values always describe this guest bundle and the
-        // signing team, never the host bundle the profile was
-        // issued for.
-        result["application-identifier"] = "\(teamIdentifier).\(bundleIdentifier)"
-        result["com.apple.developer.team-identifier"] = teamIdentifier
-        return result
-    }
-}
-
 /// Signature blobs whose exact encoding library validation depends
-/// on, built here instead of taken from CodeSignKit (see file
-/// header, points 2 and 3).
+/// on, built here instead of taken from CodeSignKit: its
+/// requirements compiler stores the designated requirement under
+/// entry type 1 (`kSecHostRequirementType`, evaluated against the
+/// host process) instead of 3 (`kSecDesignatedRequirementType`).
 public enum GuestSignatureBlobs {
 
     /// Requirements superblob holding one designated requirement
     /// (entry type 3, `kSecDesignatedRequirementType`):
     /// `identifier "<id>" and anchor apple generic and
-    /// certificate leaf[subject.OU] = "<team>"` — the same
-    /// expression CodeSignKit compiles, under the correct type.
+    /// certificate leaf[subject.OU] = "<team>"`.
     public static func designatedRequirements(identifier: String, teamIdentifier: String) -> Data {
         func countedString(_ string: String) -> Data {
             let bytes = Data(string.utf8)
@@ -204,82 +128,12 @@ public enum GuestSignatureBlobs {
         superBlob += requirement
         return superBlob
     }
-
-    /// DER encoding of an entitlements dictionary, in the form the
-    /// kernel's DER entitlements slot expects: a SET of
-    /// SEQUENCE { UTF8String key, value }, arrays as SEQUENCE,
-    /// booleans as canonical DER (`01 01 FF` for true).
-    public static func derEntitlements(_ entitlements: [String: any Sendable]) -> Data? {
-        encodeValue(entitlements)
-    }
-
-    private static func encodeTLV(tag: UInt8, value: Data) -> Data {
-        var data = Data([tag])
-        if value.count < 128 {
-            data.append(UInt8(value.count))
-        } else {
-            var length = value.count
-            var bytes: [UInt8] = []
-            while length > 0 {
-                bytes.insert(UInt8(length & 0xFF), at: 0)
-                length >>= 8
-            }
-            data.append(UInt8(0x80 | bytes.count))
-            data += Data(bytes)
-        }
-        data += value
-        return data
-    }
-
-    private static func encodeValue(_ value: Any) -> Data? {
-        // NSNumber first: a plist boolean bridges to NSNumber with
-        // objCType "c"/"B", and NSNumber(1) would also cast to Bool.
-        if let number = value as? NSNumber {
-            let type = String(cString: number.objCType)
-            if type == "c" || type == "B" {
-                return encodeTLV(tag: 0x01, value: Data([number.boolValue ? 0xFF : 0x00]))
-            }
-            var raw = withUnsafeBytes(of: number.int64Value.bigEndian) { Array($0) }
-            while raw.count > 1 && raw[0] == 0 && (raw[1] & 0x80) == 0 { raw.removeFirst() }
-            while raw.count > 1 && raw[0] == 0xFF && (raw[1] & 0x80) != 0 { raw.removeFirst() }
-            return encodeTLV(tag: 0x02, value: Data(raw))
-        }
-        if let bool = value as? Bool {
-            return encodeTLV(tag: 0x01, value: Data([bool ? 0xFF : 0x00]))
-        }
-        if let string = value as? String {
-            return encodeTLV(tag: 0x0C, value: Data(string.utf8))
-        }
-        if let data = value as? Data {
-            return encodeTLV(tag: 0x04, value: data)
-        }
-        if let array = value as? [Any] {
-            var payload = Data()
-            for element in array {
-                guard let encoded = encodeValue(element) else { return nil }
-                payload += encoded
-            }
-            return encodeTLV(tag: 0x30, value: payload)
-        }
-        if let dictionary = value as? [String: Any] {
-            var pairs: [Data] = []
-            for (key, element) in dictionary {
-                guard let encodedValue = encodeValue(element) else { return nil }
-                let pair = encodeTLV(
-                    tag: 0x30,
-                    value: encodeTLV(tag: 0x0C, value: Data(key.utf8)) + encodedValue
-                )
-                pairs.append(pair)
-            }
-            pairs.sort { $0.lexicographicallyPrecedes($1) }
-            return encodeTLV(tag: 0x31, value: pairs.reduce(Data(), +))
-        }
-        return nil
-    }
 }
 
-/// Signs a guest `.app` bundle in place with the active certificate
-/// and the host app's provisioning profile.
+/// Signs a guest `.app` bundle in place with the active certificate,
+/// bare-signed under the host identity (see file header). The host
+/// provisioning profile is used only for the team gate; nothing
+/// from it is written into the guest.
 public struct GuestBundleSigner: Sendable {
     public let team: Team
     public let keyStore: KeyStore
@@ -291,16 +145,25 @@ public struct GuestBundleSigner: Sendable {
 
     /// Sign the guest bundle at `appURL`.
     ///
-    /// Nested bundles and loose Mach-O files are signed before
-    /// their parents (deepest first) so each bundle's
-    /// CodeResources seals the final bytes of its contents; the
-    /// main bundle is signed last. Nothing in the bundle is
-    /// modified after its parent is signed.
+    /// - Parameters:
+    ///   - hostBundleIdentifier: The host process's own bundle
+    ///     identifier, exactly as reported (never stripped of any
+    ///     re-signing suffix); it becomes the CodeDirectory
+    ///     identifier of every Mach-O in the guest.
+    ///   - hostProfile: The host app's provisioning profile, used
+    ///     only to gate the certificate team against the host team.
+    ///
+    /// Nested bundles and loose Mach-O files are signed before the
+    /// main bundle (deepest first); the main bundle is signed last.
     public func signGuestApp(
         at appURL: URL,
+        hostBundleIdentifier: String,
         hostProfile: ProvisioningProfile,
         progress: Progress? = nil
     ) throws {
+        guard !hostBundleIdentifier.isEmpty else {
+            throw GuestSigningError.hostBundleIdentifierMissing
+        }
         guard let appBundle = AppBundle(fileURL: appURL) else {
             throw GuestSigningError.invalidGuestBundle(
                 cause: "Failed to parse AppBundle at \(appURL.path)"
@@ -331,7 +194,7 @@ public struct GuestBundleSigner: Sendable {
             try signItem(
                 at: item,
                 isMainBundle: false,
-                hostProfile: hostProfile,
+                hostBundleIdentifier: hostBundleIdentifier,
                 certificateTeam: certificateTeam,
                 cmsSigner: cmsSigner
             )
@@ -340,7 +203,7 @@ public struct GuestBundleSigner: Sendable {
         try signItem(
             at: root,
             isMainBundle: true,
-            hostProfile: hostProfile,
+            hostBundleIdentifier: hostBundleIdentifier,
             certificateTeam: certificateTeam,
             cmsSigner: cmsSigner
         )
@@ -391,18 +254,7 @@ public struct GuestBundleSigner: Sendable {
         var seen = Set<String>()
         let items = (bundles + looseFiles.filter { !bundleExecutables.contains($0) })
             .filter { seen.insert($0.path).inserted }
-        // Deepest first: children are final before a parent bundle
-        // seals them into its CodeResources.
         return items.sorted { $0.pathComponents.count > $1.pathComponents.count }
-    }
-
-    private static func existingEntitlements(at bundleURL: URL) -> [String: any Sendable] {
-        guard let xml = try? MachOParser.entitlements(at: bundleURL), !xml.isEmpty,
-              let plist = try? PropertyListSerialization.propertyList(
-                  from: Data(xml.utf8), options: [], format: nil
-              ) as? [String: any Sendable]
-        else { return [:] }
-        return plist
     }
 
     // MARK: - Item signing
@@ -410,36 +262,35 @@ public struct GuestBundleSigner: Sendable {
     private func signItem(
         at url: URL,
         isMainBundle: Bool,
-        hostProfile: ProvisioningProfile,
+        hostBundleIdentifier: String,
         certificateTeam: String,
         cmsSigner: CMSSigner
     ) throws {
         let isDirectory = (try? url.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true
         guard isDirectory else {
-            // Loose Mach-O (dylib / helper): identifier is the file
-            // name, no entitlements, team is the certificate's —
-            // the same shape a normally signed library has.
+            // Loose Mach-O (dylib / helper): bare-signed under the
+            // host identity like every other guest Mach-O. Write
+            // through the resolved path so a symlinked file keeps
+            // its link structure instead of being replaced by a
+            // regular file.
+            let resolvedURL = url.resolvingSymlinksInPath()
             let signed = try GuestMachOSigner.sign(
-                binaryData: try Data(contentsOf: url),
-                identifier: url.lastPathComponent,
+                binaryData: try Data(contentsOf: resolvedURL),
+                identifier: hostBundleIdentifier,
                 teamIdentifier: certificateTeam,
-                entitlements: nil,
-                infoPlistData: nil,
-                codeResourcesData: nil,
                 cmsSigner: cmsSigner
             )
-            try signed.write(to: url, options: .atomic)
+            try signed.write(to: resolvedURL, options: .atomic)
             try? FileManager.default.setAttributes(
-                [.posixPermissions: 0o755], ofItemAtPath: url.path
+                [.posixPermissions: 0o755], ofItemAtPath: resolvedURL.path
             )
             return
         }
 
-        guard let executableURL = MachOParser.findExecutable(at: url),
-              MachOParser.isMachOBinary(at: executableURL)
+        guard let foundExecutableURL = MachOParser.findExecutable(at: url),
+              MachOParser.isMachOBinary(at: foundExecutableURL)
         else {
-            // Pure resource bundle: sealed by its parent's
-            // CodeResources, nothing to sign.
+            // Pure resource bundle: nothing to sign.
             if isMainBundle {
                 throw GuestSigningError.invalidGuestBundle(
                     cause: "Guest main executable not found in \(url.path)"
@@ -448,64 +299,14 @@ public struct GuestBundleSigner: Sendable {
             return
         }
 
-        let infoPlistURL = [
-            url.appendingPathComponent("Info.plist"),
-            url.appendingPathComponent("Contents/Info.plist"),
-        ].first { FileManager.default.fileExists(atPath: $0.path) }
-        let infoPlistData = try infoPlistURL.map { try Data(contentsOf: $0) }
-        var bundleIdentifier = url.deletingPathExtension().lastPathComponent
-        if let infoPlistData,
-           let plist = try? PropertyListSerialization.propertyList(
-               from: infoPlistData, options: [], format: nil
-           ) as? [String: any Sendable],
-           let identifier = plist["CFBundleIdentifier"] as? String {
-            bundleIdentifier = identifier
-        }
-
-        let extensionName = url.pathExtension.lowercased()
-        let isAppLike = isMainBundle || extensionName == "app" || extensionName == "appex"
-
-        // The host profile is written before CodeResources is
-        // built so it is sealed with its final bytes (same as the
-        // previous behaviour for the main bundle and extensions).
-        if isAppLike {
-            try hostProfile.data.write(
-                to: url.appendingPathComponent("embedded.mobileprovision")
-            )
-        }
-
-        let codeResourcesData = try CodeResourcesBuilder(
-            bundleURL: url,
-            executableName: executableURL.lastPathComponent
-        ).build()
-        let codeSignatureDirectory = url.appendingPathComponent("_CodeSignature")
-        try FileManager.default.createDirectory(
-            at: codeSignatureDirectory, withIntermediateDirectories: true
-        )
-        try codeResourcesData.write(
-            to: codeSignatureDirectory.appendingPathComponent("CodeResources"),
-            options: .atomic
-        )
-
-        let entitlements: [String: any Sendable]? = isAppLike
-            ? GuestEntitlementsBuilder.entitlements(
-                bundleIdentifier: bundleIdentifier,
-                teamIdentifier: certificateTeam,
-                hostProfileEntitlements: hostProfile.entitlements,
-                // Read before this bundle's executable is
-                // re-signed; nested items signed earlier do not
-                // affect it.
-                existingEntitlements: Self.existingEntitlements(at: url)
-            )
-            : nil
-
+        // Framework executables are commonly reached through
+        // `Versions/Current` symlinks; resolve before the atomic
+        // write so the link structure survives signing.
+        let executableURL = foundExecutableURL.resolvingSymlinksInPath()
         let signed = try GuestMachOSigner.sign(
             binaryData: try Data(contentsOf: executableURL),
-            identifier: bundleIdentifier,
+            identifier: hostBundleIdentifier,
             teamIdentifier: certificateTeam,
-            entitlements: entitlements,
-            infoPlistData: infoPlistData,
-            codeResourcesData: codeResourcesData,
             cmsSigner: cmsSigner
         )
         try signed.write(to: executableURL, options: .atomic)
@@ -515,18 +316,21 @@ public struct GuestBundleSigner: Sendable {
     }
 }
 
-/// Mach-O signing for guest binaries: CodeSignKit's layout with
-/// the corrections listed in the file header.
-enum GuestMachOSigner {
+/// Bare Mach-O signing for guest binaries: CodeDirectory,
+/// designated requirements and CMS only, `execSegFlags` 0, and 16
+/// bytes of superblob tail padding counted in the signature size.
+public enum GuestMachOSigner {
 
-    static func sign(
+    /// Sign one Mach-O (thin or fat) with a CMS signer closure.
+    /// The closure receives the CodeDirectory bytes and returns
+    /// the CMS blob; production passes `CMSSigner`, tests pass a
+    /// fixed blob so the produced structure can be asserted
+    /// without a real certificate.
+    public static func sign(
         binaryData: Data,
         identifier: String,
         teamIdentifier: String,
-        entitlements: [String: any Sendable]?,
-        infoPlistData: Data?,
-        codeResourcesData: Data?,
-        cmsSigner: CMSSigner
+        cmsSign: (Data) throws -> Data
     ) throws -> Data {
         guard binaryData.count >= 4 else {
             throw GuestSigningError.invalidGuestBundle(cause: "Mach-O binary too short")
@@ -536,9 +340,7 @@ enum GuestMachOSigner {
             || magic == CodeSigningConstants.FAT_MAGIC_64 || magic == CodeSigningConstants.FAT_CIGAM_64 {
             return try signFat(
                 binaryData: binaryData, identifier: identifier,
-                teamIdentifier: teamIdentifier, entitlements: entitlements,
-                infoPlistData: infoPlistData, codeResourcesData: codeResourcesData,
-                cmsSigner: cmsSigner
+                teamIdentifier: teamIdentifier, cmsSign: cmsSign
             )
         }
         guard magic == CodeSigningConstants.MH_MAGIC_64 || magic == CodeSigningConstants.MH_CIGAM_64
@@ -550,9 +352,20 @@ enum GuestMachOSigner {
         }
         return try signThin(
             sliceData: binaryData, identifier: identifier,
-            teamIdentifier: teamIdentifier, entitlements: entitlements,
-            infoPlistData: infoPlistData, codeResourcesData: codeResourcesData,
-            cmsSigner: cmsSigner
+            teamIdentifier: teamIdentifier, cmsSign: cmsSign
+        )
+    }
+
+    static func sign(
+        binaryData: Data,
+        identifier: String,
+        teamIdentifier: String,
+        cmsSigner: CMSSigner
+    ) throws -> Data {
+        try sign(
+            binaryData: binaryData, identifier: identifier,
+            teamIdentifier: teamIdentifier,
+            cmsSign: { try cmsSigner.sign(codeDirectoryData: $0) }
         )
     }
 
@@ -560,10 +373,7 @@ enum GuestMachOSigner {
         binaryData: Data,
         identifier: String,
         teamIdentifier: String,
-        entitlements: [String: any Sendable]?,
-        infoPlistData: Data?,
-        codeResourcesData: Data?,
-        cmsSigner: CMSSigner
+        cmsSign: (Data) throws -> Data
     ) throws -> Data {
         let magic = binaryData.readUInt32(at: 0)
         let swap = magic == CodeSigningConstants.FAT_CIGAM || magic == CodeSigningConstants.FAT_CIGAM_64
@@ -610,8 +420,7 @@ enum GuestMachOSigner {
             let signed = try signThin(
                 sliceData: binaryData.subdata(in: sliceOffset..<sliceOffset + sliceSize),
                 identifier: identifier, teamIdentifier: teamIdentifier,
-                entitlements: entitlements, infoPlistData: infoPlistData,
-                codeResourcesData: codeResourcesData, cmsSigner: cmsSigner
+                cmsSign: cmsSign
             )
             let alignment = 1 << Int(alignPower)
             if runningOffset % alignment != 0 {
@@ -645,10 +454,7 @@ enum GuestMachOSigner {
         sliceData: Data,
         identifier: String,
         teamIdentifier: String,
-        entitlements: [String: any Sendable]?,
-        infoPlistData: Data?,
-        codeResourcesData: Data?,
-        cmsSigner: CMSSigner
+        cmsSign: (Data) throws -> Data
     ) throws -> Data {
         guard sliceData.count >= 28 else {
             throw GuestSigningError.invalidGuestBundle(cause: "Mach-O slice too small")
@@ -663,16 +469,13 @@ enum GuestMachOSigner {
         let commandCount = Int(u32(16))
         let commandsSize = Int(u32(20))
         let cpuType = u32(4)
-        let fileType = u32(12)
-        let isExecutable = fileType == CodeSigningConstants.MH_EXECUTE
         let pageSizeShift: UInt8 = (cpuType == 0x0100_000C || cpuType == 12) ? 14 : 12
         let pageSize = 1 << Int(pageSizeShift)
 
         var linkeditOffset: Int?
         var linkeditFileOffset: UInt64 = 0
         var linkeditFileSize: UInt64 = 0
-        var textFileOffset: UInt64 = 0
-        var textFileSize: UInt64 = 0
+        var textVMSize: UInt64 = 0
         var signatureCommandOffset: Int?
         var signatureDataOffset: UInt32 = 0
 
@@ -685,20 +488,23 @@ enum GuestMachOSigner {
             if command == CodeSigningConstants.LC_SEGMENT_64 || command == CodeSigningConstants.LC_SEGMENT {
                 let nameData = sliceData.subdata(in: cursor + 8..<cursor + 24)
                 let name = String(data: nameData.prefix(while: { $0 != 0 }), encoding: .utf8) ?? ""
+                let vmSize: UInt64
                 let fileOffset: UInt64
                 let fileSize: UInt64
                 if command == CodeSigningConstants.LC_SEGMENT_64 {
+                    vmSize = swap ? sliceData.readUInt64(at: cursor + 32).byteSwapped
+                                  : sliceData.readUInt64(at: cursor + 32)
                     fileOffset = swap ? sliceData.readUInt64(at: cursor + 40).byteSwapped
                                       : sliceData.readUInt64(at: cursor + 40)
                     fileSize = swap ? sliceData.readUInt64(at: cursor + 48).byteSwapped
                                     : sliceData.readUInt64(at: cursor + 48)
                 } else {
+                    vmSize = UInt64(u32(cursor + 28))
                     fileOffset = UInt64(u32(cursor + 32))
                     fileSize = UInt64(u32(cursor + 36))
                 }
                 if name == "__TEXT" {
-                    textFileOffset = fileOffset
-                    textFileSize = fileSize
+                    textVMSize = vmSize
                 } else if name == "__LINKEDIT" {
                     linkeditOffset = cursor
                     linkeditFileOffset = fileOffset
@@ -726,25 +532,6 @@ enum GuestMachOSigner {
         let requirementsBlob = GuestSignatureBlobs.designatedRequirements(
             identifier: identifier, teamIdentifier: teamIdentifier
         )
-        var entitlementsBlob: Data?
-        var derEntitlementsBlob: Data?
-        if let entitlements {
-            let xml = try PropertyListSerialization.data(
-                fromPropertyList: entitlements, format: .xml, options: 0
-            )
-            var blob = Data()
-            blob.writeUInt32BigEndian(CodeSigningConstants.CSMAGIC_ENTITLEMENTS)
-            blob.writeUInt32BigEndian(UInt32(8 + xml.count))
-            blob += xml
-            entitlementsBlob = blob
-            if let der = GuestSignatureBlobs.derEntitlements(entitlements) {
-                var derBlob = Data()
-                derBlob.writeUInt32BigEndian(CodeSigningConstants.CSMAGIC_DER_ENTITLEMENTS)
-                derBlob.writeUInt32BigEndian(UInt32(8 + der.count))
-                derBlob += der
-                derEntitlementsBlob = derBlob
-            }
-        }
 
         // The signature size feeds back into page 0 (LC_CODE_SIGNATURE
         // and __LINKEDIT), which is hashed into the CodeDirectory.
@@ -828,35 +615,15 @@ enum GuestMachOSigner {
                 flags: 0,
                 hashType: CodeSigningConstants.CS_HASHTYPE_SHA256,
                 pageSizeShift: pageSizeShift,
-                execSegBase: textFileOffset,
-                execSegLimit: textFileSize,
-                // Main binary only; never ALLOW_UNSIGNED on an
-                // entitled guest executable.
-                execSegFlags: isExecutable ? CodeSigningConstants.CS_EXECSEG_MAIN_BINARY : 0
+                execSegBase: 0,
+                execSegLimit: textVMSize,
+                execSegFlags: 0
             )
-            if let infoPlistData {
-                codeDirectory.setSpecialSlot(
-                    CodeSigningConstants.CSSLOT_INFOSLOT, data: infoPlistData
-                )
-            }
+            // Requirements is the only special slot: no Info.plist,
+            // resource directory or entitlements slot is sealed.
             codeDirectory.setSpecialSlot(
                 CodeSigningConstants.CSSLOT_REQUIREMENTS, data: requirementsBlob
             )
-            if let codeResourcesData {
-                codeDirectory.setSpecialSlot(
-                    CodeSigningConstants.CSSLOT_RESOURCEDIR, data: codeResourcesData
-                )
-            }
-            if let entitlementsBlob {
-                codeDirectory.setSpecialSlot(
-                    CodeSigningConstants.CSSLOT_ENTITLEMENTS, data: entitlementsBlob
-                )
-            }
-            if let derEntitlementsBlob {
-                codeDirectory.setSpecialSlot(
-                    CodeSigningConstants.CSSLOT_DER_ENTITLEMENTS, data: derEntitlementsBlob
-                )
-            }
             let codeDirectoryData = codeDirectory.build()
 
             let superBlob = SuperBlobBuilder()
@@ -866,21 +633,13 @@ enum GuestMachOSigner {
             superBlob.addBlob(
                 type: CodeSigningConstants.CSSLOT_REQUIREMENTS, data: requirementsBlob
             )
-            if let entitlementsBlob {
-                superBlob.addBlob(
-                    type: CodeSigningConstants.CSSLOT_ENTITLEMENTS, data: entitlementsBlob
-                )
-            }
-            if let derEntitlementsBlob {
-                superBlob.addBlob(
-                    type: CodeSigningConstants.CSSLOT_DER_ENTITLEMENTS, data: derEntitlementsBlob
-                )
-            }
             superBlob.addBlob(
                 type: CodeSigningConstants.CSSLOT_SIGNATURESLOT,
-                data: try cmsSigner.sign(codeDirectoryData: codeDirectoryData)
+                data: try cmsSign(codeDirectoryData)
             )
-            let superBlobData = superBlob.build()
+            // 16 bytes of tail padding, counted in the signature
+            // size written to LC_CODE_SIGNATURE / __LINKEDIT.
+            let superBlobData = superBlob.build() + Data(repeating: 0, count: 16)
 
             if superBlobData.count == assumedSignatureSize {
                 return binary + superBlobData
@@ -890,5 +649,355 @@ enum GuestMachOSigner {
         throw GuestSigningError.invalidGuestBundle(
             cause: "Signature size did not stabilize for \(identifier)"
         )
+    }
+}
+
+/// Structural summary of a Mach-O code signature, for the guest
+/// signing self-check (diagnostics page / log). Identifiers and
+/// slot numbers only; no certificate bytes.
+public struct GuestSignatureStructure: Sendable, Equatable {
+    /// Superblob entry types in stored order
+    /// (0 = CodeDirectory, 2 = requirements, 5 = entitlements,
+    /// 7 = DER entitlements, 0x10000 = CMS).
+    public let superBlobTypes: [UInt32]
+    /// CodeDirectory identifier.
+    public let identifier: String?
+    /// CodeDirectory team identifier.
+    public let teamIdentifier: String?
+    /// CodeDirectory flags.
+    public let flags: UInt32
+    /// CodeDirectory execSegBase / execSegLimit / execSegFlags.
+    public let execSegBase: UInt64
+    public let execSegLimit: UInt64
+    public let execSegFlags: UInt64
+    /// Special slots carrying a non-zero hash, ascending.
+    public let specialSlots: [Int]
+    /// `application-identifier` from the entitlements blob;
+    /// nil when the signature carries no entitlements.
+    public let entitlementsApplicationIdentifier: String?
+    /// Whether a non-empty CMS blob is present.
+    public let hasCMS: Bool
+
+    public init(
+        superBlobTypes: [UInt32],
+        identifier: String?,
+        teamIdentifier: String?,
+        flags: UInt32,
+        execSegBase: UInt64,
+        execSegLimit: UInt64,
+        execSegFlags: UInt64,
+        specialSlots: [Int],
+        entitlementsApplicationIdentifier: String?,
+        hasCMS: Bool
+    ) {
+        self.superBlobTypes = superBlobTypes
+        self.identifier = identifier
+        self.teamIdentifier = teamIdentifier
+        self.flags = flags
+        self.execSegBase = execSegBase
+        self.execSegLimit = execSegLimit
+        self.execSegFlags = execSegFlags
+        self.specialSlots = specialSlots
+        self.entitlementsApplicationIdentifier = entitlementsApplicationIdentifier
+        self.hasCMS = hasCMS
+    }
+}
+
+/// Read-only inspection of a Mach-O signature's structure. Parses
+/// the first slice of a fat binary; returns nil when there is no
+/// parseable `LC_CODE_SIGNATURE` superblob.
+public enum GuestSignatureInspector {
+
+    public static func inspect(binaryData: Data) -> GuestSignatureStructure? {
+        let bytes = [UInt8](binaryData)
+        guard bytes.count >= 4 else { return nil }
+        // Fat magics are stored big-endian (0xCAFEBABE / 0xCAFEBABF);
+        // the byte-swapped forms mark little-endian fat headers.
+        if bytes[0] == 0xCA && bytes[1] == 0xFE && bytes[2] == 0xBA
+            && (bytes[3] == 0xBE || bytes[3] == 0xBF) {
+            return inspectFat(bytes: bytes, bigEndian: true, is64: bytes[3] == 0xBF)
+        }
+        if bytes[0] == 0xBE && bytes[1] == 0xBA && bytes[2] == 0xFE && bytes[3] == 0xCA {
+            return inspectFat(bytes: bytes, bigEndian: false, is64: false)
+        }
+        if bytes[0] == 0xBF && bytes[1] == 0xBA && bytes[2] == 0xFE && bytes[3] == 0xCA {
+            return inspectFat(bytes: bytes, bigEndian: false, is64: true)
+        }
+        return inspectThin(bytes: bytes, sliceOffset: 0, sliceSize: bytes.count)
+    }
+
+    /// Issuer common name of an X.509 certificate in DER form,
+    /// parsed directly (the certificate model does not expose the
+    /// issuer). Nil when the DER cannot be walked or has no CN.
+    public static func issuerCommonName(certificateDER: Data) -> String? {
+        let bytes = [UInt8](certificateDER)
+        // Certificate ::= SEQUENCE { tbsCertificate SEQUENCE {
+        //   [0] version OPTIONAL, serialNumber INTEGER,
+        //   signature SEQUENCE, issuer Name, ... } }
+        guard let certificate = derElement(bytes, at: 0), certificate.tag == 0x30,
+              let tbs = derElement(bytes, at: certificate.contentStart),
+              tbs.tag == 0x30
+        else { return nil }
+        var cursor = tbs.contentStart
+        var fieldsSeen = 0
+        // Walk to the issuer: skip version (if present), serial
+        // and signature algorithm, in that order.
+        while cursor < tbs.contentEnd {
+            guard let element = derElement(bytes, at: cursor) else { return nil }
+            if fieldsSeen == 0 && element.tag == 0xA0 {
+                cursor = element.end
+                continue
+            }
+            fieldsSeen += 1
+            if fieldsSeen == 3 {
+                return commonName(inName: element, bytes: bytes)
+            }
+            cursor = element.end
+        }
+        return nil
+    }
+
+    // MARK: - Fat / thin
+
+    private static func inspectFat(bytes: [UInt8], bigEndian: Bool, is64: Bool) -> GuestSignatureStructure? {
+        guard bytes.count >= 8 else { return nil }
+        let count = Int(readUInt32(bytes, at: 4, bigEndian: bigEndian))
+        let headerSize = is64 ? 32 : 20
+        guard count > 0, 8 + headerSize <= bytes.count else { return nil }
+        let sliceOffset: Int
+        let sliceSize: Int
+        if is64 {
+            sliceOffset = Int(readUInt64(bytes, at: 8 + 8, bigEndian: bigEndian))
+            sliceSize = Int(readUInt64(bytes, at: 8 + 16, bigEndian: bigEndian))
+        } else {
+            sliceOffset = Int(readUInt32(bytes, at: 8 + 8, bigEndian: bigEndian))
+            sliceSize = Int(readUInt32(bytes, at: 8 + 12, bigEndian: bigEndian))
+        }
+        guard sliceOffset >= 0, sliceSize > 0,
+              sliceOffset + sliceSize <= bytes.count
+        else { return nil }
+        return inspectThin(bytes: bytes, sliceOffset: sliceOffset, sliceSize: sliceSize)
+    }
+
+    private static func inspectThin(bytes: [UInt8], sliceOffset: Int, sliceSize: Int) -> GuestSignatureStructure? {
+        guard sliceSize >= 28, sliceOffset + sliceSize <= bytes.count else { return nil }
+        // MH_MAGIC_64 / MH_MAGIC are stored little-endian on the
+        // slices this app signs; the reversed byte order marks a
+        // big-endian slice.
+        let magic = Array(bytes[sliceOffset..<sliceOffset + 4])
+        let bigEndian: Bool
+        let is64: Bool
+        switch magic {
+        case [0xCF, 0xFA, 0xED, 0xFE]: bigEndian = false; is64 = true
+        case [0xCE, 0xFA, 0xED, 0xFE]: bigEndian = false; is64 = false
+        case [0xFE, 0xED, 0xFA, 0xCF]: bigEndian = true; is64 = true
+        case [0xFE, 0xED, 0xFA, 0xCE]: bigEndian = true; is64 = false
+        default: return nil
+        }
+        let headerSize = is64 ? 32 : 28
+        let commandCount = Int(readUInt32(bytes, at: sliceOffset + 16, bigEndian: bigEndian))
+        var cursor = sliceOffset + headerSize
+        var signatureOffset: Int?
+        var signatureSize = 0
+        for _ in 0..<commandCount {
+            guard cursor + 8 <= sliceOffset + sliceSize else { break }
+            let command = readUInt32(bytes, at: cursor, bigEndian: bigEndian)
+            let commandSize = Int(readUInt32(bytes, at: cursor + 4, bigEndian: bigEndian))
+            guard commandSize >= 8 else { break }
+            if command == 0x1D { // LC_CODE_SIGNATURE
+                signatureOffset = Int(readUInt32(bytes, at: cursor + 8, bigEndian: bigEndian))
+                signatureSize = Int(readUInt32(bytes, at: cursor + 12, bigEndian: bigEndian))
+            }
+            cursor += commandSize
+        }
+        guard let signatureOffset, signatureOffset > 0, signatureSize >= 12 else { return nil }
+        let superBlobStart = sliceOffset + signatureOffset
+        guard superBlobStart + 12 <= bytes.count,
+              readUInt32(bytes, at: superBlobStart, bigEndian: true) == 0xFADE_0CC0
+        else { return nil }
+        let superBlobLength = Int(readUInt32(bytes, at: superBlobStart + 4, bigEndian: true))
+        let entryCount = Int(readUInt32(bytes, at: superBlobStart + 8, bigEndian: true))
+        guard superBlobLength >= 12, entryCount >= 0,
+              superBlobStart + superBlobLength <= bytes.count,
+              12 + entryCount * 8 <= superBlobLength
+        else { return nil }
+
+        var types: [UInt32] = []
+        var blobs: [UInt32: (start: Int, length: Int)] = [:]
+        for index in 0..<entryCount {
+            let entry = superBlobStart + 12 + index * 8
+            let type = readUInt32(bytes, at: entry, bigEndian: true)
+            let offset = Int(readUInt32(bytes, at: entry + 4, bigEndian: true))
+            types.append(type)
+            let blobStart = superBlobStart + offset
+            guard offset >= 0, blobStart + 8 <= superBlobStart + superBlobLength else { continue }
+            let blobLength = Int(readUInt32(bytes, at: blobStart + 4, bigEndian: true))
+            guard blobLength >= 8,
+                  blobStart + blobLength <= superBlobStart + superBlobLength
+            else { continue }
+            blobs[type] = (blobStart, blobLength)
+        }
+
+        guard let codeDirectory = blobs[0], codeDirectory.length >= 44 else { return nil }
+        let cd = codeDirectory.start
+        func cdUInt32(_ offset: Int) -> UInt32 {
+            readUInt32(bytes, at: cd + offset, bigEndian: true)
+        }
+        let flags = cdUInt32(12)
+        let hashOffset = Int(cdUInt32(16))
+        let identOffset = Int(cdUInt32(20))
+        let specialCount = Int(cdUInt32(24))
+        let hashSize = Int(bytes[cd + 36])
+        let teamOffset = codeDirectory.length >= 52 ? Int(cdUInt32(48)) : 0
+        var execSegBase: UInt64 = 0
+        var execSegLimit: UInt64 = 0
+        var execSegFlags: UInt64 = 0
+        if codeDirectory.length >= 88 {
+            execSegBase = readUInt64(bytes, at: cd + 64, bigEndian: true)
+            execSegLimit = readUInt64(bytes, at: cd + 72, bigEndian: true)
+            execSegFlags = readUInt64(bytes, at: cd + 80, bigEndian: true)
+        }
+
+        func cdString(at offset: Int) -> String? {
+            guard offset > 0, offset < codeDirectory.length else { return nil }
+            var end = cd + offset
+            let limit = cd + codeDirectory.length
+            while end < limit && bytes[end] != 0 { end += 1 }
+            guard end > cd + offset else { return nil }
+            return String(decoding: bytes[(cd + offset)..<end], as: UTF8.self)
+        }
+
+        var specialSlots: [Int] = []
+        if hashSize > 0 {
+            for slot in 1...max(specialCount, 1) where slot <= specialCount {
+                let hashStart = cd + hashOffset - slot * hashSize
+                guard hashStart >= cd, hashStart + hashSize <= cd + codeDirectory.length
+                else { continue }
+                if bytes[hashStart..<(hashStart + hashSize)].contains(where: { $0 != 0 }) {
+                    specialSlots.append(slot)
+                }
+            }
+        }
+
+        var applicationIdentifier: String?
+        if let entitlements = blobs[5] {
+            let xml = Data(bytes[(entitlements.start + 8)..<(entitlements.start + entitlements.length)])
+            if let plist = try? PropertyListSerialization.propertyList(
+                from: xml, options: [], format: nil
+            ) as? [String: Any] {
+                applicationIdentifier = plist["application-identifier"] as? String
+            }
+        }
+
+        return GuestSignatureStructure(
+            superBlobTypes: types,
+            identifier: cdString(at: identOffset),
+            teamIdentifier: cdString(at: teamOffset),
+            flags: flags,
+            execSegBase: execSegBase,
+            execSegLimit: execSegLimit,
+            execSegFlags: execSegFlags,
+            specialSlots: specialSlots,
+            entitlementsApplicationIdentifier: applicationIdentifier,
+            hasCMS: (blobs[0x10000]?.length ?? 0) > 8
+        )
+    }
+
+    // MARK: - Byte / DER helpers
+
+    private static func readUInt32(_ bytes: [UInt8], at offset: Int, bigEndian: Bool) -> UInt32 {
+        guard offset >= 0, offset + 4 <= bytes.count else { return 0 }
+        let b = Array(bytes[offset..<(offset + 4)])
+        if bigEndian {
+            return UInt32(b[0]) << 24 | UInt32(b[1]) << 16 | UInt32(b[2]) << 8 | UInt32(b[3])
+        }
+        return UInt32(b[3]) << 24 | UInt32(b[2]) << 16 | UInt32(b[1]) << 8 | UInt32(b[0])
+    }
+
+    private static func readUInt64(_ bytes: [UInt8], at offset: Int, bigEndian: Bool) -> UInt64 {
+        guard offset >= 0, offset + 8 <= bytes.count else { return 0 }
+        var value: UInt64 = 0
+        if bigEndian {
+            for index in 0..<8 { value = value << 8 | UInt64(bytes[offset + index]) }
+        } else {
+            for index in (0..<8).reversed() { value = value << 8 | UInt64(bytes[offset + index]) }
+        }
+        return value
+    }
+
+    private struct DERElement {
+        let tag: UInt8
+        let contentStart: Int
+        let contentEnd: Int
+        var end: Int { contentEnd }
+    }
+
+    private static func derElement(_ bytes: [UInt8], at offset: Int) -> DERElement? {
+        guard offset >= 0, offset + 2 <= bytes.count else { return nil }
+        let tag = bytes[offset]
+        var cursor = offset + 1
+        // Multi-byte tags do not occur in the certificate fields
+        // walked here; refuse them rather than misparse.
+        guard tag & 0x1F != 0x1F else { return nil }
+        let firstLengthByte = bytes[cursor]
+        cursor += 1
+        let length: Int
+        if firstLengthByte & 0x80 == 0 {
+            length = Int(firstLengthByte)
+        } else {
+            let lengthBytes = Int(firstLengthByte & 0x7F)
+            guard lengthBytes > 0, lengthBytes <= 4,
+                  cursor + lengthBytes <= bytes.count
+            else { return nil }
+            var value = 0
+            for index in 0..<lengthBytes {
+                value = value << 8 | Int(bytes[cursor + index])
+            }
+            length = value
+            cursor += lengthBytes
+        }
+        guard length >= 0, cursor + length <= bytes.count else { return nil }
+        return DERElement(tag: tag, contentStart: cursor, contentEnd: cursor + length)
+    }
+
+    /// Common name (OID 2.5.4.3) inside an X.501 Name:
+    /// SEQUENCE OF SET OF SEQUENCE { OID, value }.
+    private static func commonName(inName name: DERElement, bytes: [UInt8]) -> String? {
+        var cursor = name.contentStart
+        while cursor < name.contentEnd {
+            guard let rdn = derElement(bytes, at: cursor) else { return nil }
+            var inner = rdn.contentStart
+            while inner < rdn.contentEnd {
+                guard let attribute = derElement(bytes, at: inner),
+                      let oid = derElement(bytes, at: attribute.contentStart),
+                      let value = derElement(bytes, at: oid.end)
+                else { return nil }
+                // 2.5.4.3 encodes as 55 04 03.
+                if Array(bytes[oid.contentStart..<oid.contentEnd]) == [0x55, 0x04, 0x03] {
+                    return derString(value, bytes: bytes)
+                }
+                inner = attribute.end
+            }
+            cursor = rdn.end
+        }
+        return nil
+    }
+
+    private static func derString(_ element: DERElement, bytes: [UInt8]) -> String? {
+        let content = Array(bytes[element.contentStart..<element.contentEnd])
+        switch element.tag {
+        case 0x0C, 0x13, 0x16, 0x14: // UTF8 / Printable / IA5 / Teletex
+            return String(decoding: content, as: UTF8.self)
+        case 0x1E: // BMPString, UTF-16BE
+            var scalars: [UInt16] = []
+            var index = 0
+            while index + 1 < content.count {
+                scalars.append(UInt16(content[index]) << 8 | UInt16(content[index + 1]))
+                index += 2
+            }
+            return String(decoding: scalars, as: UTF16.self)
+        default:
+            return nil
+        }
     }
 }
