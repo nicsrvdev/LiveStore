@@ -1,8 +1,7 @@
 // LockScreenWidget.swift — LiveStore Phase 7 Wave 5c（Widget）
 //
 // 锁屏小组件（accessoryCircular，文字 / 图标两种）：环形进度 +
-// 剩余天数，可配置选应用（与应用状态小组件共用 SelectAppIntent；
-// base 的 legacy ViewAppIntent 路径在 iOS 17.5 部署目标下不再需要）。
+// 剩余天数，可配置选应用（与应用状态小组件共用 SelectAppIntent）。
 // 无数据 / 到期日未知显示「-」，不编造天数；已过期显示已过期。
 
 import SwiftUI

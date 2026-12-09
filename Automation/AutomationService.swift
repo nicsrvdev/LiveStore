@@ -1,7 +1,7 @@
 // AutomationService.swift — LiveStore Phase 1 接口层
 //
 // 自动化服务接口。对应 FEATURE_INVENTORY §8 Automation · 快捷指令 /
-// App Shortcuts 暴露 / Legacy Intent，以及 §10 Shell · URL scheme 处理。
+// App Shortcuts 暴露，以及 §10 Shell · URL scheme 处理。
 // 本文件只定义枚举与协议；AppIntents 实体留到 Phase 5。
 // 依赖约定：错误类型为 Core 的 `AppError`（本文件不重定义）。
 // 全部方法均为 async / async throws，不用 completion 回调。

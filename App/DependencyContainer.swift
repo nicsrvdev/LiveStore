@@ -145,10 +145,6 @@ public final class DependencyContainer: ObservableObject {
     /// 源管理 ViewModel（源页 / 源详情 / My Apps 更新分区共用）。
     public let sourceManagerViewModel: SourceManagerViewModel
 
-    /// Legacy intent handler 打包（Wave 5b：RefreshAll / ViewApp，
-    /// AppDelegate handlerFor 分发；confirm/handle 同一实例）。
-    public let legacyIntentHandlers: LegacyIntentHandlers
-
     /// 小组件数据发布侧（批次 2）：数据库不可用时为 nil（无记录
     /// 可发，不假装发布）；启动完成 / 刷新批次完成 / 安装完成时
     /// 经 `publishWidgetData()` 发布，失败只记日志不阻断主流程。
@@ -505,45 +501,6 @@ public final class DependencyContainer: ObservableObject {
             store: sourceManagerStore
         )
 
-        let legacyIntentHandlers = LegacyIntentHandlers(
-            refreshAll: LegacyRefreshAllIntentHandler(
-                refreshAll: {
-                    guard let refreshService else {
-                        throw AppError.runtime(reason: LocalizedText.string("automation.error.refreshServiceNotWired"))
-                    }
-                    let environment = await cellularToggleManager
-                        .environment()
-                    return try await refreshService.refreshAll(
-                        method: environment.isWiFiSatisfied
-                            ? .intentWiFi : .intentCellular
-                    )
-                },
-                isLoopbackReady: {
-                    await loopbackProvider.isLoopbackReady(timeout: 2.0)
-                }
-            ),
-            viewApp: LegacyViewAppIntentHandler(
-                installedApps: {
-                    guard let databaseStack else {
-                        throw AppError.runtime(reason: LocalizedText.string("automation.error.databaseNotWired"))
-                    }
-                    return try await databaseStack.allInstalledApps()
-                        .map {
-                            LegacyIntentAppOption(
-                                identifier: $0.bundleIdentifier,
-                                displayName: $0.name
-                            )
-                        }
-                },
-                openApp: { bundleID in
-                    guard let url = URL(
-                        string: "livestore://apps/\(bundleID)"
-                    ) else { return false }
-                    return await router.handleURL(url)
-                }
-            )
-        )
-
         return DependencyContainer(
             appState: appState,
             eventBus: eventBus,
@@ -587,7 +544,6 @@ public final class DependencyContainer: ObservableObject {
             settingsDetailViewModel: settingsDetailViewModel,
             sourceManagerStore: sourceManagerStore,
             sourceManagerViewModel: sourceManagerViewModel,
-            legacyIntentHandlers: legacyIntentHandlers,
             widgetDataPublisher: widgetDataPublisher,
             databaseError: databaseError
         )
@@ -636,7 +592,6 @@ public final class DependencyContainer: ObservableObject {
         settingsDetailViewModel: SettingsDetailViewModel,
         sourceManagerStore: SourceManagerStoreImpl,
         sourceManagerViewModel: SourceManagerViewModel,
-        legacyIntentHandlers: LegacyIntentHandlers,
         widgetDataPublisher: WidgetDataPublisher? = nil,
         databaseError: String? = nil
     ) {
@@ -682,7 +637,6 @@ public final class DependencyContainer: ObservableObject {
         self.settingsDetailViewModel = settingsDetailViewModel
         self.sourceManagerStore = sourceManagerStore
         self.sourceManagerViewModel = sourceManagerViewModel
-        self.legacyIntentHandlers = legacyIntentHandlers
         self.widgetDataPublisher = widgetDataPublisher
         self.databaseError = databaseError
     }
