@@ -6865,6 +6865,38 @@
         }
       }
     },
+    "home.menu.copy.launch.url": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copy Launch URL"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "复制启动链接"
+          }
+        }
+      }
+    },
+    "home.menu.copy.launch.url.failed": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could not copy the launch URL"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "复制启动链接失败"
+          }
+        }
+      }
+    },
     "home.menu.delete": {
       "localizations": {
         "en": {
@@ -6909,6 +6941,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "启动"
+          }
+        }
+      }
+    },
+    "home.menu.open.data.folder.unavailable": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No data folder available for this app yet"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "该应用暂无可打开的数据文件夹"
           }
         }
       }
@@ -14093,6 +14141,54 @@
           "stringUnit": {
             "state": "translated",
             "value": "找不到待签名文件：%1$@。"
+          }
+        }
+      }
+    },
+    "signing.error.hostProfileExpired": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The host app's provisioning profile has expired. Re-sign and reinstall LiveStore, then try again."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "宿主应用的描述文件已过期。请重新签名并安装 LiveStore 后再试。"
+          }
+        }
+      }
+    },
+    "signing.error.hostProfileMissing": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The host app has no embedded provisioning profile, so guest apps cannot be signed. Install LiveStore with a signing certificate first."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "宿主应用缺少内置描述文件，无法签名容器内应用。请先用签名证书安装 LiveStore。"
+          }
+        }
+      }
+    },
+    "signing.error.hostProfileUnreadable": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The host app's provisioning profile could not be read, so guest apps cannot be signed."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法读取宿主应用的描述文件，无法签名容器内应用。"
           }
         }
       }

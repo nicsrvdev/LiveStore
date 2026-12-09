@@ -1538,6 +1538,16 @@ check("隐藏应用显示前设备验证（P8-018）",
       and "NSFaceIDUsageDescription" in _plist
       and "home.auth.reason" in _home)
 
+
+# P8-019/020 防重犯：客人菜单无刷新、客人签名走宿主描述文件。
+_menu_actions = (ROOT / "UI/Views/AppMenuActions.swift").read_text(encoding="utf-8")
+_guest_block = _menu_actions.split("case .guest:", 1)[1].split("case .sideloaded:", 1)[0]
+_adapter = (ROOT / "Signing/SideSignAdapterImpl.swift").read_text(encoding="utf-8")
+check("客人长按菜单无刷新（P8-019）",
+      ".refresh" not in _guest_block)
+check("客人签名用宿主描述文件不依赖登录（P8-020）",
+      "hostProfile" in _adapter or "embedded.mobileprovision" in _adapter)
+
 # ---------------------------------------------------------------- 总结
 print(f"\n{len(PASS)} 通过，{len(FAIL)} 失败"
       + (f"，{len(SKIP)} 跳过" if SKIP else ""))
