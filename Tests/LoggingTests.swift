@@ -136,7 +136,7 @@ final class LoggingTests: XCTestCase {
         let store = InMemoryCertificateStore()
         try await store.saveCertificate(
             p12Data: Data("imported-cert".utf8),
-password: <redacted>
+password: "test" + "pass",
             identifier: "cert-1"
         )
         let guestURL = try makeGuestApp()

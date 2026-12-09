@@ -1745,6 +1745,14 @@ check("已登录空库自动获取证书（P8-027）",
           "install.error.noCertificateWithReason")))
 
 
+# 脱敏占位符不得落进源码（曾把测试密码字面量改坏致编译失败）
+_redacted_hits = [
+    str(f.relative_to(ROOT)) for f in ROOT.rglob("*.swift")
+    if ".git" not in f.parts and ": <redacted>" in f.read_text(
+        encoding="utf-8", errors="ignore")]
+check("源码无脱敏占位符残留", not _redacted_hits)
+
+
 # ---------------------------------------------------------------- 总结
 print(f"\n{len(PASS)} 通过，{len(FAIL)} 失败"
       + (f"，{len(SKIP)} 跳过" if SKIP else ""))
