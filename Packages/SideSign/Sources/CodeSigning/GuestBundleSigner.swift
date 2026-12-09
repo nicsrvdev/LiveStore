@@ -33,6 +33,19 @@
 //    the `LC_CODE_SIGNATURE` data size.
 //  - The CodeDirectory team is the signing certificate's subject
 //    OU, gated against the host profile's team before signing.
+//  - The designated requirement is ZSign's form (subject CN,
+//    matchEqual, intermediate-extension clause), code pages are
+//    4096 bytes, the CodeDirectory version is pinned to
+//    0x20400, and the CMS SignerInfo signature algorithm is
+//    rsaEncryption. A stale embedded.mobileprovision /
+//    _CodeSignature in the guest is removed before signing.
+//    The one deliberate divergence from ZSign: a single SHA-256
+//    primary CodeDirectory instead of SHA-1 primary + SHA-256
+//    alternate (slot 0x1000). The CMS CodeSignKit emits
+//    (messageDigest, CDHashes, CDHashes2) is self-consistent
+//    for the SHA-256 primary; bolting on an alternate CD
+//    without rewriting those attributes would make the CMS
+//    vouch for the wrong directory.
 //
 //  The sideload path (`AppBundleSigner.signApp`) is intentionally
 //  untouched; it keeps its entitled, profile-backed shape.
@@ -81,18 +94,61 @@ public enum GuestSigningError: Error, LocalizedError, Sendable {
 public enum GuestSignatureBlobs {
 
     /// Requirements superblob holding one designated requirement
-    /// (entry type 3, `kSecDesignatedRequirementType`):
+    /// (entry type 3, `kSecDesignatedRequirementType`), byte-for-byte
+    /// the shape ZSign's `SlotBuildRequirements` emits for a guest:
     /// `identifier "<id>" and anchor apple generic and
-    /// certificate leaf[subject.OU] = "<team>"`.
-    public static func designatedRequirements(identifier: String, teamIdentifier: String) -> Data {
-        func countedString(_ string: String) -> Data {
-            let bytes = Data(string.utf8)
+    /// certificate leaf[subject.CN] = "<subject CN>" and
+    /// certificate 1[field.1.2.840.113635.100.6.2.1] exists`.
+    ///
+    /// The match suffix matters: `matchEqual` is 1, `matchExists`
+    /// is 0 and takes no value. Encoding an equality test with
+    /// suffix 0 followed by the compared string leaves the string
+    /// bytes to be parsed as further opcodes, so the requirement
+    /// blob is malformed and AMFI rejects the signature at
+    /// `F_ADDFILESIGS_RETURN` with EPERM even though every other
+    /// field (identifier, team, slots, CMS) looks right. That was
+    /// the 1.0 (15) guest failure: the previous blob wrote
+    /// `subject.OU` with match suffix 0.
+    public static func designatedRequirements(
+        identifier: String, subjectCommonName: String
+    ) -> Data {
+        designatedRequirements(
+            identifier: identifier,
+            certificateField: "subject.CN",
+            certificateFieldValue: subjectCommonName
+        )
+    }
+
+    /// Same designated requirement keyed on the team instead of
+    /// the subject CN (`certificate leaf[subject.OU] = "<team>"`,
+    /// the form Xcode emits), for a certificate whose subject has
+    /// no CN. Still `matchEqual` (1) plus the intermediate
+    /// extension-exists clause; never the malformed suffix-0 form.
+    public static func designatedRequirements(
+        identifier: String, teamIdentifier: String
+    ) -> Data {
+        designatedRequirements(
+            identifier: identifier,
+            certificateField: "subject.OU",
+            certificateFieldValue: teamIdentifier
+        )
+    }
+
+    private static func designatedRequirements(
+        identifier: String,
+        certificateField: String,
+        certificateFieldValue: String
+    ) -> Data {
+        func countedData(_ bytes: Data) -> Data {
             var data = Data()
             data.writeUInt32BigEndian(UInt32(bytes.count))
             data += bytes
             let pad = (4 - (bytes.count % 4)) % 4
             if pad > 0 { data += Data(repeating: 0, count: pad) }
             return data
+        }
+        func countedString(_ string: String) -> Data {
+            countedData(Data(string.utf8))
         }
         func op(_ opcode: UInt32, _ payload: Data = Data()) -> Data {
             var data = Data()
@@ -102,16 +158,30 @@ public enum GuestSignatureBlobs {
         }
 
         // opIdent = 2, opAppleGenericAnchor = 15,
-        // opCertField = 11, opAnd = 6.
+        // opCertField = 11, opCertGeneric = 14, opAnd = 6.
+        // RequirementMatch: matchExists = 0, matchEqual = 1.
         let ident = op(2, countedString(identifier))
         let anchor = op(15)
         var certFieldPayload = Data()
         certFieldPayload.writeUInt32BigEndian(0) // leaf certificate slot
-        certFieldPayload += countedString("subject.OU")
-        certFieldPayload.writeUInt32BigEndian(0) // matchEqual
-        certFieldPayload += countedString(teamIdentifier)
+        certFieldPayload += countedString(certificateField)
+        certFieldPayload.writeUInt32BigEndian(1) // matchEqual
+        certFieldPayload += countedString(certificateFieldValue)
         let certField = op(11, certFieldPayload)
-        let expression = op(6, ident + op(6, anchor + certField))
+        // certificate 1[field.1.2.840.113635.100.6.2.1] exists:
+        // the WWDR intermediate's marker extension, as ZSign and
+        // Xcode both emit it. The OID is stored as its DER content
+        // bytes (no tag/length), counted and 4-byte padded.
+        var certGenericPayload = Data()
+        certGenericPayload.writeUInt32BigEndian(1) // intermediate slot
+        certGenericPayload += countedData(Data([
+            0x2A, 0x86, 0x48, 0x86, 0xF7, 0x63, 0x64, 0x06, 0x02, 0x01,
+        ]))
+        certGenericPayload.writeUInt32BigEndian(0) // matchExists
+        let certGeneric = op(14, certGenericPayload)
+        let expression = op(
+            6, ident + op(6, anchor + op(6, certField + certGeneric))
+        )
 
         var requirement = Data()
         requirement.writeUInt32BigEndian(CodeSigningConstants.CSMAGIC_REQUIREMENT)
@@ -127,6 +197,75 @@ public enum GuestSignatureBlobs {
         superBlob.writeUInt32BigEndian(20) // offset
         superBlob += requirement
         return superBlob
+    }
+
+    /// Rewrite a CMS blob's SignerInfo `signatureAlgorithm` from
+    /// `sha256WithRSAEncryption` (1.2.840.113549.1.1.11), which
+    /// CodeSignKit's `CMSSigner` emits, to `rsaEncryption`
+    /// (1.2.840.113549.1.1.1), which OpenSSL's `CMS_sign` (ZSign)
+    /// and Apple's `codesign` emit. CMS separates the digest
+    /// algorithm from the signature algorithm, so the latter is
+    /// the bare RSA OID; the combined OID is the X.509 form and
+    /// is not what AMFI's CMS parser is fed by any reference
+    /// signer. The two OIDs have identical DER length, the
+    /// signed attributes (and therefore the RSA signature over
+    /// them) do not cover this field, and only the SignerInfo
+    /// occurrence is touched — the certificates in the chain
+    /// keep their own `sha256WithRSAEncryption` algorithm.
+    /// Unparseable input (e.g. a test double's fixed blob) is
+    /// returned unchanged.
+    public static func normalizingCMSSignatureAlgorithm(_ cmsBlob: Data) -> Data {
+        var bytes = [UInt8](cmsBlob)
+        // Blob wrapper: magic + length, then ContentInfo.
+        guard bytes.count > 8,
+              Array(bytes[0..<4]) == [0xFA, 0xDE, 0x0B, 0x01]
+        else { return cmsBlob }
+        // ContentInfo ::= SEQUENCE { OID signedData, [0] SignedData }
+        guard let contentInfo = GuestSignatureInspector.derElement(bytes, at: 8),
+              contentInfo.tag == 0x30,
+              let signedDataWrapper = GuestSignatureInspector.derChildren(
+                  bytes, of: contentInfo
+              ).last,
+              signedDataWrapper.tag == 0xA0,
+              let signedData = GuestSignatureInspector.derChildren(
+                  bytes, of: signedDataWrapper
+              ).first,
+              signedData.tag == 0x30
+        else { return cmsBlob }
+        // SignedData ::= SEQUENCE { version, digestAlgorithms,
+        // encapContentInfo, [0] certificates OPTIONAL,
+        // signerInfos SET OF SignerInfo }
+        let signedDataChildren = GuestSignatureInspector.derChildren(
+            bytes, of: signedData
+        )
+        guard let signerInfos = signedDataChildren.last,
+              signerInfos.tag == 0x31,
+              let signerInfo = GuestSignatureInspector.derChildren(
+                  bytes, of: signerInfos
+              ).first,
+              signerInfo.tag == 0x30
+        else { return cmsBlob }
+        // SignerInfo ::= SEQUENCE { version, sid, digestAlgorithm,
+        // [0] signedAttrs OPTIONAL, signatureAlgorithm, signature }
+        let signerInfoChildren = GuestSignatureInspector.derChildren(
+            bytes, of: signerInfo
+        )
+        let signatureAlgorithmIndex = signerInfoChildren.firstIndex {
+            $0.tag == 0xA0
+        }.map { $0 + 1 } ?? 3
+        guard signerInfoChildren.indices.contains(signatureAlgorithmIndex)
+        else { return cmsBlob }
+        let signatureAlgorithm = signerInfoChildren[signatureAlgorithmIndex]
+        guard signatureAlgorithm.tag == 0x30,
+              let oid = GuestSignatureInspector.derChildren(
+                  bytes, of: signatureAlgorithm
+              ).first,
+              oid.tag == 0x06,
+              Array(bytes[oid.contentStart..<oid.contentEnd])
+                  == [0x2A, 0x86, 0x48, 0x86, 0xF7, 0x0D, 0x01, 0x01, 0x0B]
+        else { return cmsBlob }
+        bytes[oid.contentEnd - 1] = 0x01 // ...1.1.11 -> ...1.1.1
+        return Data(bytes)
     }
 }
 
@@ -187,15 +326,31 @@ public struct GuestBundleSigner: Sendable {
             )
         }
 
+        // The designated requirement names the leaf certificate
+        // the way ZSign's does (subject CN); a CN-less subject
+        // falls back to the team form. See GuestSignatureBlobs.
+        let subjectCommonName = keyStore.certificate.commonName
+            .flatMap { $0.isEmpty ? nil : $0 }
+
         let cmsSigner = CMSSigner(p12Data: try keyStore.exportP12(), password: "")
 
         let root = appBundle.fileURL.resolvingSymlinksInPath()
-        for item in try collectNestedItems(in: root) {
+        let nestedItems = try collectNestedItems(in: root)
+        // A guest fresh from an IPA (or previously signed by the
+        // entitled path) still carries its own
+        // embedded.mobileprovision and _CodeSignature/CodeResources.
+        // Bare signing seals neither; leaving them behind makes
+        // the bundle claim a profile and a resource seal the new
+        // signature does not back. Remove them before signing,
+        // in the main bundle and every nested bundle.
+        removeStaleSigningArtifacts(in: [root] + nestedItems)
+        for item in nestedItems {
             try signItem(
                 at: item,
                 isMainBundle: false,
                 hostBundleIdentifier: hostBundleIdentifier,
                 certificateTeam: certificateTeam,
+                subjectCommonName: subjectCommonName,
                 cmsSigner: cmsSigner
             )
             progress?.completedUnitCount += 1
@@ -205,9 +360,31 @@ public struct GuestBundleSigner: Sendable {
             isMainBundle: true,
             hostBundleIdentifier: hostBundleIdentifier,
             certificateTeam: certificateTeam,
+            subjectCommonName: subjectCommonName,
             cmsSigner: cmsSigner
         )
         progress?.completedUnitCount += 1
+    }
+
+    /// Remove a stale `embedded.mobileprovision` and
+    /// `_CodeSignature` directory from each bundle directory in
+    /// `items` (loose files are skipped). Best-effort per item:
+    /// a removal failure surfaces later as a signing/validation
+    /// failure with its own evidence, not masked here.
+    private func removeStaleSigningArtifacts(in items: [URL]) {
+        let fileManager = FileManager.default
+        for item in items {
+            let isDirectory = (try? item.resourceValues(
+                forKeys: [.isDirectoryKey]
+            ))?.isDirectory == true
+            guard isDirectory else { continue }
+            for name in ["embedded.mobileprovision", "_CodeSignature"] {
+                let artifact = item.appendingPathComponent(name)
+                if fileManager.fileExists(atPath: artifact.path) {
+                    try? fileManager.removeItem(at: artifact)
+                }
+            }
+        }
     }
 
     // MARK: - Item collection
@@ -264,6 +441,7 @@ public struct GuestBundleSigner: Sendable {
         isMainBundle: Bool,
         hostBundleIdentifier: String,
         certificateTeam: String,
+        subjectCommonName: String?,
         cmsSigner: CMSSigner
     ) throws {
         let isDirectory = (try? url.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true
@@ -278,12 +456,10 @@ public struct GuestBundleSigner: Sendable {
                 binaryData: try Data(contentsOf: resolvedURL),
                 identifier: hostBundleIdentifier,
                 teamIdentifier: certificateTeam,
+                subjectCommonName: subjectCommonName,
                 cmsSigner: cmsSigner
             )
-            try signed.write(to: resolvedURL, options: .atomic)
-            try? FileManager.default.setAttributes(
-                [.posixPermissions: 0o755], ofItemAtPath: resolvedURL.path
-            )
+            try writeSigned(signed, to: resolvedURL)
             return
         }
 
@@ -307,11 +483,33 @@ public struct GuestBundleSigner: Sendable {
             binaryData: try Data(contentsOf: executableURL),
             identifier: hostBundleIdentifier,
             teamIdentifier: certificateTeam,
+            subjectCommonName: subjectCommonName,
             cmsSigner: cmsSigner
         )
-        try signed.write(to: executableURL, options: .atomic)
+        try writeSigned(signed, to: executableURL)
+    }
+
+    /// Replace a Mach-O with its signed form. The atomic write
+    /// lands on a fresh inode, which is the kernel
+    /// signature-cache invalidation ZSign gets from its
+    /// copy/remove/rename `refreshFile` dance; writing in place
+    /// would keep the vnode the kernel may already have a
+    /// signature verdict cached for. Permissions are preserved
+    /// from the original file (with the owner-execute bit
+    /// ensured) instead of flattened to 0755, so a 0644 dylib
+    /// stays 0644 and an executable stays executable. Extended
+    /// attributes do not survive the atomic replace; guest
+    /// Mach-Os carry no signing-relevant xattrs (the signature
+    /// is embedded, not an xattr), and dropping a stale
+    /// `com.apple.cs.*` cache attribute is desirable.
+    private func writeSigned(_ signed: Data, to url: URL) throws {
+        let originalPermissions = (try? FileManager.default
+            .attributesOfItem(atPath: url.path)[.posixPermissions] as? NSNumber)?
+            .intValue ?? 0o755
+        try signed.write(to: url, options: .atomic)
         try? FileManager.default.setAttributes(
-            [.posixPermissions: 0o755], ofItemAtPath: executableURL.path
+            [.posixPermissions: originalPermissions | 0o100],
+            ofItemAtPath: url.path
         )
     }
 }
@@ -330,6 +528,7 @@ public enum GuestMachOSigner {
         binaryData: Data,
         identifier: String,
         teamIdentifier: String,
+        subjectCommonName: String? = nil,
         cmsSign: (Data) throws -> Data
     ) throws -> Data {
         guard binaryData.count >= 4 else {
@@ -340,7 +539,8 @@ public enum GuestMachOSigner {
             || magic == CodeSigningConstants.FAT_MAGIC_64 || magic == CodeSigningConstants.FAT_CIGAM_64 {
             return try signFat(
                 binaryData: binaryData, identifier: identifier,
-                teamIdentifier: teamIdentifier, cmsSign: cmsSign
+                teamIdentifier: teamIdentifier,
+                subjectCommonName: subjectCommonName, cmsSign: cmsSign
             )
         }
         guard magic == CodeSigningConstants.MH_MAGIC_64 || magic == CodeSigningConstants.MH_CIGAM_64
@@ -352,7 +552,8 @@ public enum GuestMachOSigner {
         }
         return try signThin(
             sliceData: binaryData, identifier: identifier,
-            teamIdentifier: teamIdentifier, cmsSign: cmsSign
+            teamIdentifier: teamIdentifier,
+            subjectCommonName: subjectCommonName, cmsSign: cmsSign
         )
     }
 
@@ -360,11 +561,13 @@ public enum GuestMachOSigner {
         binaryData: Data,
         identifier: String,
         teamIdentifier: String,
+        subjectCommonName: String?,
         cmsSigner: CMSSigner
     ) throws -> Data {
         try sign(
             binaryData: binaryData, identifier: identifier,
             teamIdentifier: teamIdentifier,
+            subjectCommonName: subjectCommonName,
             cmsSign: { try cmsSigner.sign(codeDirectoryData: $0) }
         )
     }
@@ -373,6 +576,7 @@ public enum GuestMachOSigner {
         binaryData: Data,
         identifier: String,
         teamIdentifier: String,
+        subjectCommonName: String?,
         cmsSign: (Data) throws -> Data
     ) throws -> Data {
         let magic = binaryData.readUInt32(at: 0)
@@ -420,7 +624,7 @@ public enum GuestMachOSigner {
             let signed = try signThin(
                 sliceData: binaryData.subdata(in: sliceOffset..<sliceOffset + sliceSize),
                 identifier: identifier, teamIdentifier: teamIdentifier,
-                cmsSign: cmsSign
+                subjectCommonName: subjectCommonName, cmsSign: cmsSign
             )
             let alignment = 1 << Int(alignPower)
             if runningOffset % alignment != 0 {
@@ -454,6 +658,7 @@ public enum GuestMachOSigner {
         sliceData: Data,
         identifier: String,
         teamIdentifier: String,
+        subjectCommonName: String?,
         cmsSign: (Data) throws -> Data
     ) throws -> Data {
         guard sliceData.count >= 28 else {
@@ -468,8 +673,12 @@ public enum GuestMachOSigner {
         }
         let commandCount = Int(u32(16))
         let commandsSize = Int(u32(20))
-        let cpuType = u32(4)
-        let pageSizeShift: UInt8 = (cpuType == 0x0100_000C || cpuType == 12) ? 14 : 12
+        // 4096-byte code pages, as ZSign (pageSize = 12
+        // unconditionally) and codesign both emit, including on
+        // arm64 where the kernel page is 16 KiB. Hashing at
+        // 16 KiB is self-consistent but is not the shape any
+        // reference signer produces for a guest.
+        let pageSizeShift: UInt8 = 12
         let pageSize = 1 << Int(pageSizeShift)
 
         var linkeditOffset: Int?
@@ -529,7 +738,11 @@ public enum GuestMachOSigner {
         }
         if codeLimit % 16 != 0 { codeLimit += 16 - codeLimit % 16 }
 
-        let requirementsBlob = GuestSignatureBlobs.designatedRequirements(
+        let requirementsBlob = subjectCommonName.map {
+            GuestSignatureBlobs.designatedRequirements(
+                identifier: identifier, subjectCommonName: $0
+            )
+        } ?? GuestSignatureBlobs.designatedRequirements(
             identifier: identifier, teamIdentifier: teamIdentifier
         )
 
@@ -624,7 +837,18 @@ public enum GuestMachOSigner {
             codeDirectory.setSpecialSlot(
                 CodeSigningConstants.CSSLOT_REQUIREMENTS, data: requirementsBlob
             )
-            let codeDirectoryData = codeDirectory.build()
+            var codeDirectoryData = codeDirectory.build()
+            // The builder's header layout is exactly the
+            // 0x20400 layout (88 bytes through execSegFlags, no
+            // runtime/linkage fields); pin the version field to
+            // 0x20400 like ZSign instead of trusting the
+            // builder's supported-version constant to match its
+            // own layout. A version claiming fields the header
+            // does not contain makes AMFI read the identifier
+            // string as linkage data.
+            codeDirectoryData.replaceSubrange(
+                8..<12, with: Data([0x00, 0x02, 0x04, 0x00])
+            )
 
             let superBlob = SuperBlobBuilder()
             superBlob.addBlob(
@@ -635,7 +859,9 @@ public enum GuestMachOSigner {
             )
             superBlob.addBlob(
                 type: CodeSigningConstants.CSSLOT_SIGNATURESLOT,
-                data: try cmsSign(codeDirectoryData)
+                data: GuestSignatureBlobs.normalizingCMSSignatureAlgorithm(
+                    try cmsSign(codeDirectoryData)
+                )
             )
             // 16 bytes of tail padding, counted in the signature
             // size written to LC_CODE_SIGNATURE / __LINKEDIT.
@@ -649,6 +875,18 @@ public enum GuestMachOSigner {
         throw GuestSigningError.invalidGuestBundle(
             cause: "Signature size did not stabilize for \(identifier)"
         )
+    }
+}
+
+/// One certificate in a CMS signature's chain, for diagnostics:
+/// subject and issuer common names only, no certificate bytes.
+public struct GuestCMSCertificateInfo: Sendable, Equatable {
+    public let subjectCommonName: String?
+    public let issuerCommonName: String?
+
+    public init(subjectCommonName: String?, issuerCommonName: String?) {
+        self.subjectCommonName = subjectCommonName
+        self.issuerCommonName = issuerCommonName
     }
 }
 
@@ -677,6 +915,16 @@ public struct GuestSignatureStructure: Sendable, Equatable {
     public let entitlementsApplicationIdentifier: String?
     /// Whether a non-empty CMS blob is present.
     public let hasCMS: Bool
+    /// CodeDirectory version (0x20400 for the guest shape).
+    public let codeDirectoryVersion: UInt32
+    /// CodeDirectory hash type (1 = SHA-1, 2 = SHA-256).
+    public let hashType: UInt8
+    /// CodeDirectory page size shift (12 = 4096-byte pages).
+    public let pageSizeShift: UInt8
+    /// Certificates embedded in the CMS SignedData, in stored
+    /// order (leaf, WWDR intermediate, Apple Root for a guest).
+    /// Empty when there is no parseable CMS certificate set.
+    public let cmsCertificates: [GuestCMSCertificateInfo]
 
     public init(
         superBlobTypes: [UInt32],
@@ -688,7 +936,11 @@ public struct GuestSignatureStructure: Sendable, Equatable {
         execSegFlags: UInt64,
         specialSlots: [Int],
         entitlementsApplicationIdentifier: String?,
-        hasCMS: Bool
+        hasCMS: Bool,
+        codeDirectoryVersion: UInt32 = 0,
+        hashType: UInt8 = 0,
+        pageSizeShift: UInt8 = 0,
+        cmsCertificates: [GuestCMSCertificateInfo] = []
     ) {
         self.superBlobTypes = superBlobTypes
         self.identifier = identifier
@@ -700,6 +952,10 @@ public struct GuestSignatureStructure: Sendable, Equatable {
         self.specialSlots = specialSlots
         self.entitlementsApplicationIdentifier = entitlementsApplicationIdentifier
         self.hasCMS = hasCMS
+        self.codeDirectoryVersion = codeDirectoryVersion
+        self.hashType = hashType
+        self.pageSizeShift = pageSizeShift
+        self.cmsCertificates = cmsCertificates
     }
 }
 
@@ -730,18 +986,25 @@ public enum GuestSignatureInspector {
     /// parsed directly (the certificate model does not expose the
     /// issuer). Nil when the DER cannot be walked or has no CN.
     public static func issuerCommonName(certificateDER: Data) -> String? {
+        certificateNameCommonName(certificateDER: certificateDER, isSubject: false)
+    }
+
+    /// Subject (isSubject) or issuer common name: walk
+    /// Certificate ::= SEQUENCE { tbsCertificate SEQUENCE {
+    ///   [0] version OPTIONAL, serialNumber, signature, issuer,
+    ///   validity, subject, ... } } to the requested Name.
+    private static func certificateNameCommonName(
+        certificateDER: Data, isSubject: Bool
+    ) -> String? {
         let bytes = [UInt8](certificateDER)
-        // Certificate ::= SEQUENCE { tbsCertificate SEQUENCE {
-        //   [0] version OPTIONAL, serialNumber INTEGER,
-        //   signature SEQUENCE, issuer Name, ... } }
         guard let certificate = derElement(bytes, at: 0), certificate.tag == 0x30,
               let tbs = derElement(bytes, at: certificate.contentStart),
               tbs.tag == 0x30
         else { return nil }
+        // Field index (version excluded) of issuer / subject.
+        let targetField = isSubject ? 5 : 3
         var cursor = tbs.contentStart
         var fieldsSeen = 0
-        // Walk to the issuer: skip version (if present), serial
-        // and signature algorithm, in that order.
         while cursor < tbs.contentEnd {
             guard let element = derElement(bytes, at: cursor) else { return nil }
             if fieldsSeen == 0 && element.tag == 0xA0 {
@@ -749,7 +1012,7 @@ public enum GuestSignatureInspector {
                 continue
             }
             fieldsSeen += 1
-            if fieldsSeen == 3 {
+            if fieldsSeen == targetField {
                 return commonName(inName: element, bytes: bytes)
             }
             cursor = element.end
@@ -899,7 +1162,13 @@ public enum GuestSignatureInspector {
             execSegFlags: execSegFlags,
             specialSlots: specialSlots,
             entitlementsApplicationIdentifier: applicationIdentifier,
-            hasCMS: (blobs[0x10000]?.length ?? 0) > 8
+            hasCMS: (blobs[0x10000]?.length ?? 0) > 8,
+            codeDirectoryVersion: cdUInt32(8),
+            hashType: bytes[cd + 37],
+            pageSizeShift: bytes[cd + 39],
+            cmsCertificates: blobs[0x10000].map {
+                cmsCertificates(bytes: bytes, blob: $0)
+            } ?? []
         )
     }
 
@@ -925,14 +1194,15 @@ public enum GuestSignatureInspector {
         return value
     }
 
-    private struct DERElement {
+    struct DERElement {
         let tag: UInt8
+        let start: Int
         let contentStart: Int
         let contentEnd: Int
         var end: Int { contentEnd }
     }
 
-    private static func derElement(_ bytes: [UInt8], at offset: Int) -> DERElement? {
+    static func derElement(_ bytes: [UInt8], at offset: Int) -> DERElement? {
         guard offset >= 0, offset + 2 <= bytes.count else { return nil }
         let tag = bytes[offset]
         var cursor = offset + 1
@@ -957,7 +1227,65 @@ public enum GuestSignatureInspector {
             cursor += lengthBytes
         }
         guard length >= 0, cursor + length <= bytes.count else { return nil }
-        return DERElement(tag: tag, contentStart: cursor, contentEnd: cursor + length)
+        return DERElement(tag: tag, start: offset, contentStart: cursor, contentEnd: cursor + length)
+    }
+
+    /// Direct children of a constructed DER element; empty when
+    /// the content does not walk cleanly to its end.
+    static func derChildren(
+        _ bytes: [UInt8], of element: DERElement
+    ) -> [DERElement] {
+        var children: [DERElement] = []
+        var cursor = element.contentStart
+        while cursor < element.contentEnd {
+            guard let child = derElement(bytes, at: cursor),
+                  child.end <= element.contentEnd
+            else { return [] }
+            children.append(child)
+            cursor = child.end
+        }
+        return cursor == element.contentEnd ? children : []
+    }
+
+    /// Certificates in a CMS blob wrapper's SignedData
+    /// certificate set ([0] IMPLICIT), subject/issuer CNs in
+    /// stored order. Empty when the blob is not a parseable
+    /// CMS ContentInfo with a certificate set.
+    private static func cmsCertificates(
+        bytes: [UInt8], blob: (start: Int, length: Int)
+    ) -> [GuestCMSCertificateInfo] {
+        // Blob wrapper header (magic + length) precedes the
+        // ContentInfo SEQUENCE.
+        guard blob.length > 8,
+              let contentInfo = derElement(bytes, at: blob.start + 8),
+              contentInfo.tag == 0x30,
+              contentInfo.end <= blob.start + blob.length,
+              let signedDataWrapper = derChildren(bytes, of: contentInfo).last,
+              signedDataWrapper.tag == 0xA0,
+              let signedData = derChildren(bytes, of: signedDataWrapper).first,
+              signedData.tag == 0x30
+        else { return [] }
+        // SignedData children: version, digestAlgorithms,
+        // encapContentInfo, [0] certificates OPTIONAL, signerInfos.
+        // The certificate set is the [0] that is not inside
+        // SignerInfo; take the first [0] child of SignedData.
+        guard let certificateSet = derChildren(bytes, of: signedData)
+            .first(where: { $0.tag == 0xA0 })
+        else { return [] }
+        return derChildren(bytes, of: certificateSet)
+            .filter { $0.tag == 0x30 }
+            .map { certificate in
+                let der = Data(bytes[certificate.start..<certificate.end])
+                return GuestCMSCertificateInfo(
+                    subjectCommonName: subjectCommonName(certificateDER: der),
+                    issuerCommonName: issuerCommonName(certificateDER: der)
+                )
+            }
+    }
+
+    /// Subject common name of an X.509 certificate in DER form.
+    public static func subjectCommonName(certificateDER: Data) -> String? {
+        certificateNameCommonName(certificateDER: certificateDER, isSubject: true)
     }
 
     /// Common name (OID 2.5.4.3) inside an X.501 Name:

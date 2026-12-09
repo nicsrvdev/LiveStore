@@ -88,14 +88,24 @@ public struct GuestSigningDiagnostics: Sendable, Equatable {
 /// `GuestSignatureInspector`；本层转发使诊断与单测不必直链
 /// SideSign 静态库）。
 public enum GuestSignatureSupport {
-    /// 指定要求（designated requirement）superblob，条目类型 3。
+    /// 指定要求（designated requirement）superblob，条目类型 3，
+    /// ZSign 形态：identifier + anchor apple generic +
+    /// leaf[subject.CN] = 证书 CN（matchEqual）+
+    /// 中间证书扩展存在条款。
     public static func designatedRequirementsBlob(
         identifier: String,
-        teamIdentifier: String
+        subjectCommonName: String
     ) -> Data {
         GuestSignatureBlobs.designatedRequirements(
-            identifier: identifier, teamIdentifier: teamIdentifier
+            identifier: identifier, subjectCommonName: subjectCommonName
         )
+    }
+
+    /// CMS SignerInfo 签名算法 OID 归一化
+    /// （sha256WithRSAEncryption → rsaEncryption，与
+    /// ZSign/OpenSSL、codesign 一致）。
+    public static func normalizingCMSSignatureAlgorithm(_ cmsBlob: Data) -> Data {
+        GuestSignatureBlobs.normalizingCMSSignatureAlgorithm(cmsBlob)
     }
 
     /// 裸签一个 Mach-O（identifier 为宿主 bundle ID、无
@@ -105,12 +115,14 @@ public enum GuestSignatureSupport {
         binaryData: Data,
         hostBundleIdentifier: String,
         teamIdentifier: String,
+        subjectCommonName: String? = nil,
         cmsSign: (Data) throws -> Data
     ) throws -> Data {
         try GuestMachOSigner.sign(
             binaryData: binaryData,
             identifier: hostBundleIdentifier,
             teamIdentifier: teamIdentifier,
+            subjectCommonName: subjectCommonName,
             cmsSign: cmsSign
         )
     }
@@ -389,6 +401,11 @@ public final class SideSignAdapterImpl: SideSignServiceProvider, Sendable {
         let types = structure.superBlobTypes
             .map { String(format: "0x%X", $0) }.joined(separator: ",")
         let slots = structure.specialSlots.map(String.init).joined(separator: ",")
+        // CMS 证书链（叶 → 中间 → 根）：数量与每张的
+        // subject/issuer CN，定位链缺失 / 签发者异常。
+        let cmsChain = structure.cmsCertificates.map {
+            "\($0.subjectCommonName ?? "未知")<=\($0.issuerCommonName ?? "未知")"
+        }.joined(separator: ";")
         logger.info(
             "客人签名结构自检：guest=\(appBundle.bundleIdentifier) "
                 + "identifier=\(structure.identifier ?? "无") "
@@ -398,6 +415,11 @@ public final class SideSignAdapterImpl: SideSignServiceProvider, Sendable {
                 + "execSegFlags=\(structure.execSegFlags) "
                 + "specialSlots=[\(slots)] superBlobTypes=[\(types)] "
                 + "cms=\(structure.hasCMS ? "有" : "无") "
+                + "cdVersion=\(String(format: "0x%X", structure.codeDirectoryVersion)) "
+                + "hashType=\(structure.hashType) "
+                + "pageSizeShift=\(structure.pageSizeShift) "
+                + "cmsCertCount=\(structure.cmsCertificates.count) "
+                + "cmsChain=[\(cmsChain)] "
                 + "issuerCN=\(issuerCommonName ?? "未知")",
             category: .signing
         )
@@ -414,6 +436,13 @@ public final class SideSignAdapterImpl: SideSignServiceProvider, Sendable {
                 "specialSlots": slots,
                 "superBlobTypes": types,
                 "hasCMS": structure.hasCMS,
+                "codeDirectoryVersion": String(
+                    format: "0x%X", structure.codeDirectoryVersion
+                ),
+                "hashType": Int(structure.hashType),
+                "pageSizeShift": Int(structure.pageSizeShift),
+                "cmsCertificateCount": structure.cmsCertificates.count,
+                "cmsChain": cmsChain,
                 "issuerCommonName": issuerCommonName ?? "",
             ] as [String: Any],
             forKey: "LiveStoreLastGuestSignatureStructure"

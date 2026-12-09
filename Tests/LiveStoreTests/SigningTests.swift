@@ -727,6 +727,9 @@ final class SigningTests: XCTestCase {
             "裸签不得带 entitlements"
         )
         XCTAssertTrue(structure.hasCMS)
+        XCTAssertEqual(structure.codeDirectoryVersion, 0x20400)
+        XCTAssertEqual(structure.hashType, 2, "SHA-256 CodeDirectory")
+        XCTAssertEqual(structure.pageSizeShift, 12, "4096 字节代码页，与 ZSign 一致")
 
         // LC_CODE_SIGNATURE datasize = SuperBlob 长度 + 16 尾垫，
         // 且文件恰好在 datasize 处结束、尾垫全零。
@@ -754,12 +757,16 @@ final class SigningTests: XCTestCase {
 
     /// 指定要求 superblob 的条目类型必须是 3
     /// （kSecDesignatedRequirementType），不是 CodeSignKit 的 1
-    /// （kSecHostRequirementType）；表达式含宿主 identifier 与
-    /// 证书团队。
-    func testDesignatedRequirementsBlobUsesDesignatedType() {
+    /// （kSecHostRequirementType）；表达式是 ZSign 形态：
+    /// identifier + anchor apple generic +
+    /// leaf[subject.CN] = 证书 CN + 中间证书扩展存在条款。
+    /// matchEqual 后缀必须是 1：写 0（matchExists）会让后面的
+    /// 比较字符串被当作操作码解析，requirement blob 畸形，
+    /// AMFI 以 EPERM 拒绝（1.0 (15) 现场）。
+    func testDesignatedRequirementsBlobUsesDesignatedType() throws {
         let blob = GuestSignatureSupport.designatedRequirementsBlob(
             identifier: "com.example.host.MPM5N98R49",
-            teamIdentifier: "TESTTEAM01"
+            subjectCommonName: "Apple Development: Test (TESTTEAM01)"
         )
         func bigEndianUInt32(at offset: Int) -> UInt32 {
             blob.withUnsafeBytes {
@@ -774,8 +781,87 @@ final class SigningTests: XCTestCase {
         XCTAssertEqual(bigEndianUInt32(at: 20), 0xfade_0c00, "CSMAGIC_REQUIREMENT")
         let text = String(decoding: blob, as: UTF8.self)
         XCTAssertTrue(text.contains("com.example.host.MPM5N98R49"))
-        XCTAssertTrue(text.contains("subject.OU"))
-        XCTAssertTrue(text.contains("TESTTEAM01"))
+        XCTAssertTrue(text.contains("subject.CN"))
+        XCTAssertTrue(text.contains("Apple Development: Test (TESTTEAM01)"))
+        // opCertField(11) … "subject.CN" 后紧跟 matchEqual(1)，
+        // 不是 matchExists(0)。
+        let field = Data("subject.CN".utf8)
+        let fieldRange = try XCTUnwrap(blob.range(of: field))
+        let matchOffset = fieldRange.upperBound + 2 // 4 字节对齐填充
+        XCTAssertEqual(
+            bigEndianUInt32(at: matchOffset), 1,
+            "matchEqual 后缀必须是 1"
+        )
+        // 中间证书扩展 OID 的 DER 内容字节在 blob 内。
+        XCTAssertNotNil(blob.range(of: Data([
+            0x2A, 0x86, 0x48, 0x86, 0xF7, 0x63, 0x64, 0x06, 0x02, 0x01,
+        ])))
+    }
+
+    /// CMS SignerInfo 签名算法 OID 归一化：只改 SignerInfo 的
+    /// sha256WithRSAEncryption（…1.1.11）为 rsaEncryption
+    /// （…1.1.1），证书链内的同 OID 不动；不可解析输入原样返回。
+    func testCMSSignatureAlgorithmNormalization() {
+        func tlv(_ tag: UInt8, _ content: Data) -> Data {
+            var data = Data([tag, UInt8(content.count)])
+            data += content
+            return data
+        }
+        let sha256WithRSA = Data([
+            0x06, 0x09, 0x2A, 0x86, 0x48, 0x86, 0xF7, 0x0D, 0x01, 0x01, 0x0B,
+        ])
+        let algorithm = tlv(0x30, sha256WithRSA + Data([0x05, 0x00]))
+        // 证书占位：SEQUENCE 内含同一算法 OID，必须保持不变。
+        let certificate = tlv(0x30, algorithm)
+        let signerInfo = tlv(
+            0x30,
+            tlv(0x02, Data([1])) // version
+                + tlv(0x30, Data()) // sid
+                + algorithm // digestAlgorithm（占位）
+                + tlv(0xA0, Data()) // signedAttrs
+                + algorithm // signatureAlgorithm
+                + tlv(0x04, Data([0xAA])) // signature
+        )
+        let signedData = tlv(
+            0x30,
+            tlv(0x02, Data([1]))
+                + tlv(0x31, algorithm)
+                + tlv(0x30, Data())
+                + tlv(0xA0, certificate)
+                + tlv(0x31, signerInfo)
+        )
+        let contentInfo = tlv(
+            0x30,
+            Data([0x06, 0x09, 0x2A, 0x86, 0x48, 0x86, 0xF7, 0x0D, 0x01, 0x07, 0x02])
+                + tlv(0xA0, signedData)
+        )
+        var blob = Data([0xFA, 0xDE, 0x0B, 0x01, 0, 0, 0, 0])
+        blob += contentInfo
+        blob.replaceSubrange(4..<8, with: Data([
+            0, 0, UInt8(blob.count >> 8), UInt8(blob.count & 0xFF),
+        ]))
+
+        let normalized = GuestSignatureSupport
+            .normalizingCMSSignatureAlgorithm(blob)
+        XCTAssertEqual(normalized.count, blob.count, "OID 等长，长度不变")
+        // 三处 …1.1.11 中只有 SignerInfo 签名算法一处变成 …1.1.1。
+        let rsaEncryption = Data([
+            0x06, 0x09, 0x2A, 0x86, 0x48, 0x86, 0xF7, 0x0D, 0x01, 0x01, 0x01,
+        ])
+        var occurrences = 0
+        var searchFrom = normalized.startIndex
+        while let range = normalized.range(
+            of: rsaEncryption, in: searchFrom..<normalized.endIndex
+        ) {
+            occurrences += 1
+            searchFrom = range.upperBound
+        }
+        XCTAssertEqual(occurrences, 1)
+        XCTAssertEqual(
+            GuestSignatureSupport.normalizingCMSSignatureAlgorithm(Data([1, 2, 3])),
+            Data([1, 2, 3]),
+            "不可解析输入原样返回"
+        )
     }
 
     /// 证书签发者 CN 从 DER 本体解析：合成最小证书
