@@ -326,7 +326,7 @@ public final class SideSignAdapterImpl: SideSignServiceProvider, Sendable {
         }
         recordGuestSignatureStructure(
             appBundle: appBundle,
-            issuerCommonName: keyStore.certificate.rawDER.flatMap {
+            issuerCommonName: keyStore.certificate.data.flatMap {
                 GuestSignatureInspector.issuerCommonName(certificateDER: $0)
             }
         )
@@ -350,7 +350,7 @@ public final class SideSignAdapterImpl: SideSignServiceProvider, Sendable {
         let structure = guestSignatureStructure(appBundle: appBundle)
         return GuestSigningDiagnostics(
             certificateTeamIdentifier: certificateTeam,
-            certificateIssuerCommonName: keyStore.certificate.rawDER.flatMap {
+            certificateIssuerCommonName: keyStore.certificate.data.flatMap {
                 GuestSignatureInspector.issuerCommonName(certificateDER: $0)
             },
             hostProfileTeamIdentifier: hostProfile.teamIdentifier,
