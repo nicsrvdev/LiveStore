@@ -29,6 +29,8 @@ public actor RefreshServiceImpl: RefreshService {
     private let tweakRoots: [URL]
     private let logger: UnifiedLogger
     private let configuration: Configuration
+    /// 宿主自描述提供者（自条目生成原料；测试注入固定值或 nil）。
+    private let hostDescriptorProvider: @Sendable () -> HostAppDescriptor?
 
     /// 批次完成回调（续签完成通知用，Wave 3 接线）。
     private var completionHandler: (@Sendable (RefreshAllResult, RefreshMethod) async -> Void)?
@@ -57,7 +59,10 @@ public actor RefreshServiceImpl: RefreshService {
         guestBundleRoots: [URL],
         tweakRoots: [URL],
         logger: UnifiedLogger = .shared,
-        configuration: Configuration = Configuration()
+        configuration: Configuration = Configuration(),
+        hostDescriptorProvider: @escaping @Sendable () -> HostAppDescriptor? = {
+            HostSelfEntry.currentDescriptor()
+        }
     ) {
         self.database = database
         self.adapter = adapter
@@ -69,6 +74,7 @@ public actor RefreshServiceImpl: RefreshService {
         self.tweakRoots = tweakRoots
         self.logger = logger
         self.configuration = configuration
+        self.hostDescriptorProvider = hostDescriptorProvider
     }
 
     /// 设置批次完成回调（通知层）。
@@ -97,6 +103,22 @@ public actor RefreshServiceImpl: RefreshService {
     // MARK: - RefreshService
 
     public func refresh(bundleID: String, method: RefreshMethod) async throws -> RefreshResult {
+        // 宿主自刷新（自续签）：先确保自条目记录存在，再走
+        // 与普通侧载应用同一管线。无此步时宿主无记录、误走
+        // 客人路径报「应用未找到」（快捷指令「刷新主应用」
+        // 与 ID 签列表单刷同根因）。
+        let descriptor = hostDescriptorProvider()
+        if HostSelfEntry.isHost(bundleID: bundleID, descriptor: descriptor),
+           let hostRecord = try await HostSelfEntry.ensureRecord(
+               database: database, descriptor: descriptor
+           ) {
+            let result = try await enqueueBatch { [self] in
+                await runSideloadedBatch(records: [hostRecord], method: method)
+            }
+            return result.results.first ?? failureResult(
+                bundleID: bundleID, method: method, message: LocalizedText.string("refresh.message.notExecuted")
+            )
+        }
         let record = try await database.installedAppRecord(bundleID: bundleID)
         if let record, record.target == "sideloaded" {
             let result = try await enqueueBatch { [self] in
@@ -113,7 +135,25 @@ public actor RefreshServiceImpl: RefreshService {
     }
 
     public func refreshAll(method: RefreshMethod) async throws -> RefreshAllResult {
-        let records = try await database.activeSideloadedApps()
+        // 全部刷新包含宿主自身（自续签，原版语义）：先确保
+        // 自条目记录存在且活动，再读活动侧载列表。自条目
+        // 生成失败不拖垮整批——记日志，其余应用照常刷新，
+        // 宿主缺席在日志中可见，不静默冒充已包含。
+        let descriptor = hostDescriptorProvider()
+        do {
+            _ = try await HostSelfEntry.ensureRecord(
+                database: database, descriptor: descriptor
+            )
+        } catch {
+            logger.error(
+                error, context: "宿主自条目生成失败，全部刷新不含宿主",
+                category: .refresh
+            )
+        }
+        let records = HostSelfEntry.overlayingHostExtensions(
+            try await database.activeSideloadedApps(),
+            descriptor: descriptor
+        )
         return try await enqueueBatch { [self] in
             await runSideloadedBatch(records: records, method: method)
         }

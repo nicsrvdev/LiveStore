@@ -83,8 +83,13 @@ public struct InstallationRecord: Sendable, Equatable {
     public var target: InstallationTarget
     /// 安装完成时间。
     public var installedAt: Date
-    /// 签名证书过期日期（ID 签名安装时有值）。
-    public var certificateExpiryDate: Date?
+    /// 描述文件（provisioning profile）过期日期
+    /// （ID 签名安装时有值，取签名产物内嵌
+    /// embedded.mobileprovision 的 ExpirationDate）。
+    /// 列表剩余天数按它算：免费账号约 7 天；绝不能用
+    /// 签名证书到期日（约 364 天）冒充。未知为 nil，
+    /// 落盘时不覆盖已有过期日。
+    public var profileExpirationDate: Date?
     /// 应用显示名（IPA 元数据；未知为 nil，落盘时回退 Bundle ID）。
     public var appName: String?
     /// 应用版本号（IPA 元数据；未知为 nil）。
@@ -99,7 +104,7 @@ public struct InstallationRecord: Sendable, Equatable {
         bundleIdentifier: String,
         target: InstallationTarget,
         installedAt: Date,
-        certificateExpiryDate: Date? = nil,
+        profileExpirationDate: Date? = nil,
         appName: String? = nil,
         appVersion: String? = nil,
         iconData: Data? = nil
@@ -108,7 +113,7 @@ public struct InstallationRecord: Sendable, Equatable {
         self.bundleIdentifier = bundleIdentifier
         self.target = target
         self.installedAt = installedAt
-        self.certificateExpiryDate = certificateExpiryDate
+        self.profileExpirationDate = profileExpirationDate
         self.appName = appName
         self.appVersion = appVersion
         self.iconData = iconData

@@ -130,7 +130,10 @@ final class RefreshTests: XCTestCase {
             toggler: toggler,
             taskManager: InMemoryTaskManager(),
             guestBundleRoots: guestRoots,
-            tweakRoots: []
+            tweakRoots: [],
+            // 宿主自条目单独测（HostSelfEntryTests）；此处关掉，
+            // 批次计数只含种子应用。
+            hostDescriptorProvider: { nil }
         )
         return (service, database)
     }
@@ -143,7 +146,7 @@ final class RefreshTests: XCTestCase {
             bundleIdentifier: bundleID,
             target: .sideloaded,
             installedAt: Date().addingTimeInterval(-3600),
-            certificateExpiryDate: Date().addingTimeInterval(expiresInDays * 24 * 3600)
+            profileExpirationDate: Date().addingTimeInterval(expiresInDays * 24 * 3600)
         ))
     }
 

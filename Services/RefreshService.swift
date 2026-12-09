@@ -21,7 +21,8 @@ public struct RefreshResult: Sendable, Equatable {
     public var finishedAt: Date
     /// 失败时的错误描述（成功时为 nil）。
     public var errorDescription: String?
-    /// 刷新后证书剩余天数（成功时有值）。
+    /// 刷新后描述文件剩余天数（成功时有值；按新描述
+    /// 文件 ExpirationDate 算，不按证书到期日）。
     public var daysRemaining: Int?
 
     /// 创建一个刷新结果。

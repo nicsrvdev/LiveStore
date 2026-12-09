@@ -15,7 +15,9 @@ import UniformTypeIdentifiers
 //
 // 真实接线：
 // - ID 签名安装列表：数据库 InstalledApp 记录中 target == sideloaded 的行，
-//   每行显示名称、版本与证书剩余天数，刷新按钮接单应用刷新。
+//   每行显示名称、版本与证书剩余天数，刷新按钮接单应用刷新；
+//   宿主自条目（HostSelfEntry 读 embedded 描述文件生成）
+//   置顶显示并可刷新自续签，不可停用 / 删除（原版语义）。
 // - 刷新头（Phase 7 Wave 2）：读刷新历史头（上次刷新 · 方式 ·
 //   时间 · 成败），整块点按进刷新记录；无记录如实显示无记录。
 // - 全部刷新 / 单刷：经刷新中心 ViewModel（出步进卡、管线阶段
@@ -68,7 +70,70 @@ final class MyAppsViewModel: ObservableObject {
     /// 不并发、不丢最后一次。仅 MainActor 上访问。
     private var reloadGate = ReloadGate()
 
+    /// 宿主自描述提供者（自条目生成原料；测试注入固定值或 nil）。
+    private let hostDescriptorProvider: @Sendable () -> HostAppDescriptor?
+
+    init(
+        hostDescriptorProvider: @escaping @Sendable () -> HostAppDescriptor? = {
+            HostSelfEntry.currentDescriptor()
+        }
+    ) {
+        self.hostDescriptorProvider = hostDescriptorProvider
+    }
+
+    /// 宿主 Bundle ID（无自描述时为 nil）；自条目识别用。
+    var hostBundleID: String? {
+        hostDescriptorProvider()?.bundleIdentifier
+    }
+
+    /// 某行是否为宿主自条目。
+    func isHostApp(_ app: InstalledAppListItem) -> Bool {
+        HostSelfEntry.isHost(bundleID: app.id, descriptor: hostDescriptorProvider())
+    }
+
+    /// 自条目置顶（原版 My Apps 宿主在最前），其余保持
+    /// 数据库名称序。纯函数，单测钉死。
+    static func pinningHostFirst(
+        _ apps: [InstalledAppListItem],
+        hostBundleID: String?
+    ) -> [InstalledAppListItem] {
+        guard let hostBundleID,
+              let index = apps.firstIndex(where: { $0.id == hostBundleID }),
+              index != 0 else {
+            return apps
+        }
+        var apps = apps
+        let host = apps.remove(at: index)
+        apps.insert(host, at: 0)
+        return apps
+    }
+
+    /// 侧载行长按菜单：宿主自条目只留刷新，不可停用 /
+    /// 删除（原版语义）；普通条目走共用判定。
+    static func menuActions(
+        isHost: Bool,
+        isHidden: Bool,
+        isActive: Bool,
+        canRefresh: Bool,
+        canModify: Bool
+    ) -> [AppMenuAction] {
+        let actions = AppMenuAvailability.actions(
+            target: .sideloaded,
+            isHidden: isHidden,
+            isActive: isActive,
+            canLaunch: false,
+            canRefresh: canRefresh,
+            canModify: canModify
+        )
+        guard isHost else { return actions }
+        return actions.filter { $0 == .refresh }
+    }
+
     /// 加载 ID 签名安装列表。数据库未注入时列表保持空态。
+    /// 加载前确保宿主自条目记录存在（读 embedded 描述文件
+    /// 到期日生成，见 HostSelfEntry），宿主行置顶、天数与
+    /// 普通条目同源（数据库过期日）；生成失败记日志但不
+    /// 拖垮列表，其余条目照常显示。
     /// P8-015：经 ReloadGate 合并重复触发。
     @MainActor
     func loadApps(database: DatabaseStack?) async {
@@ -76,7 +141,18 @@ final class MyAppsViewModel: ObservableObject {
         repeat {
             if let database {
                 do {
-                    signedApps = try await fetchInstalledApps(database: database, target: .sideloaded)
+                    _ = try await HostSelfEntry.ensureRecord(
+                        database: database,
+                        descriptor: hostDescriptorProvider()
+                    )
+                } catch {
+                    UnifiedLogger.shared.error(
+                        error, context: "宿主自条目生成失败", category: .database
+                    )
+                }
+                do {
+                    let apps = try await fetchInstalledApps(database: database, target: .sideloaded)
+                    signedApps = Self.pinningHostFirst(apps, hostBundleID: hostBundleID)
                     appsLoadError = nil
                 } catch {
                     UnifiedLogger.shared.error(error, context: "应用列表加载失败", category: .database)
@@ -203,13 +279,14 @@ final class MyAppsViewModel: ObservableObject {
     }
 
     /// 停用 / 启用一个侧载应用（影响刷新与 D-11 计数）。
+    /// 宿主自条目不可停用（原版语义），直接拒绝。
     @MainActor
     func setActive(
         _ app: InstalledAppListItem,
         active: Bool,
         database: DatabaseStack?
     ) async {
-        guard let database else { return }
+        guard let database, !isHostApp(app) else { return }
         do {
             _ = try await database.setAppActive(bundleID: app.id, active: active)
             await loadApps(database: database)
@@ -221,12 +298,13 @@ final class MyAppsViewModel: ObservableObject {
     }
 
     /// 删除侧载应用记录（应用本体仍在设备上，无卸载命令）。
+    /// 宿主自条目不可删除（原版语义），直接拒绝。
     @MainActor
     func deleteRecord(
         _ app: InstalledAppListItem,
         database: DatabaseStack?
     ) async {
-        guard let database else { return }
+        guard let database, !isHostApp(app) else { return }
         do {
             _ = try await database.deleteInstalledApp(bundleID: app.id)
             await loadApps(database: database)
@@ -550,11 +628,10 @@ struct MyAppsView: View {
     // MARK: - 长按菜单（只放真动作，判定见 AppMenuAvailability）
 
     private func menuActions(for app: InstalledAppListItem) -> [AppMenuAction] {
-        AppMenuAvailability.actions(
-            target: .sideloaded,
+        MyAppsViewModel.menuActions(
+            isHost: viewModel.isHostApp(app),
             isHidden: app.isHidden,
             isActive: app.isActive,
-            canLaunch: false,
             canRefresh: refreshCenter.canRefresh && !viewModel.isRefreshing,
             canModify: database != nil
         )

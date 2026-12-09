@@ -146,13 +146,22 @@ public final class SigningEngineImpl: SigningEngine, Sendable {
             certificateIdentifier: certificateIdentifier,
             entitlements: nil
         )
-        let status = try await certificateService.certificateStatus(certificateID: certificateIdentifier)
+        // 剩余天数按重签后内嵌描述文件 ExpirationDate
+        // 算（免费账号约 7 天），不用证书到期日（约
+        // 364 天）冒充；读不到如实为 nil。
+        let profileURL = appURL.appendingPathComponent("embedded.mobileprovision")
+        let profileExpiry = (try? Data(contentsOf: profileURL))
+            .flatMap { ProvisioningProfileInfo.parse(data: $0)?.expirationDate }
         return RefreshResult(
             bundleIdentifier: bundleID,
             isSuccess: true,
             method: .inAppManual,
             finishedAt: Date(),
-            daysRemaining: status.daysRemaining
+            daysRemaining: profileExpiry.map {
+                max(0, Calendar.current.dateComponents(
+                    [.day], from: Date(), to: $0
+                ).day ?? 0)
+            }
         )
     }
 
