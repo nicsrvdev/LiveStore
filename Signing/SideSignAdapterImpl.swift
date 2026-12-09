@@ -98,6 +98,9 @@ public struct GuestSigningDiagnostics: Sendable, Equatable {
     public let certificateTeamIdentifier: String?
     /// 活动证书的签发者 CN（能从证书本体解析时）；否则为 nil。
     public let certificateIssuerCommonName: String?
+    /// 活动证书的 subject CN（designated requirement 里
+    /// leaf[subject.CN] 的比对值）；解析不到时为 nil。
+    public let certificateCommonName: String?
     /// 宿主描述文件的团队（宿主进程的团队，LV 的比对基准）。
     public let hostProfileTeamIdentifier: String
     /// 宿主描述文件的 application-identifier。
@@ -119,6 +122,7 @@ public struct GuestSigningDiagnostics: Sendable, Equatable {
     public init(
         certificateTeamIdentifier: String?,
         certificateIssuerCommonName: String? = nil,
+        certificateCommonName: String? = nil,
         hostProfileTeamIdentifier: String,
         hostProfileApplicationIdentifier: String?,
         hostBundleIdentifier: String? = nil,
@@ -129,6 +133,7 @@ public struct GuestSigningDiagnostics: Sendable, Equatable {
     ) {
         self.certificateTeamIdentifier = certificateTeamIdentifier
         self.certificateIssuerCommonName = certificateIssuerCommonName
+        self.certificateCommonName = certificateCommonName
         self.hostProfileTeamIdentifier = hostProfileTeamIdentifier
         self.hostProfileApplicationIdentifier = hostProfileApplicationIdentifier
         self.hostBundleIdentifier = hostBundleIdentifier
@@ -191,6 +196,21 @@ public enum GuestSignatureSupport {
     /// 证书本体（DER）的签发者 CN。
     public static func issuerCommonName(certificateDER: Data) -> String? {
         GuestSignatureInspector.issuerCommonName(certificateDER: certificateDER)
+    }
+
+    /// 证书本体（DER）的 subject CN / OU（tag 感知解码，
+    /// 与客人签名写入 requirements / CodeDirectory 的取值
+    /// 同源）。
+    public static func subjectCommonName(certificateDER: Data) -> String? {
+        GuestSignatureInspector.subjectCommonName(certificateDER: certificateDER)
+    }
+
+    public static func subjectOrganizationalUnit(
+        certificateDER: Data
+    ) -> String? {
+        GuestSignatureInspector.subjectOrganizationalUnit(
+            certificateDER: certificateDER
+        )
     }
 }
 
@@ -618,7 +638,10 @@ public final class SideSignAdapterImpl: SideSignServiceProvider, Sendable {
                 logger.error(error, context: "客人签名失败", category: .signing)
                 throw error
             }
-            recordGuestSignatureStructure(appBundle: appBundle, issuerCommonName: nil)
+            recordGuestSignatureStructure(
+                appBundle: appBundle, issuerCommonName: nil,
+                certificateCommonName: nil
+            )
             logger.debug("客人签名完成（注入签名步）：\(appBundle.bundleIdentifier)", category: .signing)
             return
         }
@@ -654,7 +677,10 @@ public final class SideSignAdapterImpl: SideSignServiceProvider, Sendable {
             appBundle: appBundle,
             issuerCommonName: keyStore.certificate.data.flatMap {
                 GuestSignatureInspector.issuerCommonName(certificateDER: $0)
-            }
+            },
+            certificateCommonName: keyStore.certificate.data.flatMap {
+                GuestSignatureInspector.subjectCommonName(certificateDER: $0)
+            } ?? keyStore.certificate.commonName
         )
         logger.debug("客人签名完成：\(appBundle.bundleIdentifier)", category: .signing)
     }
@@ -679,6 +705,9 @@ public final class SideSignAdapterImpl: SideSignServiceProvider, Sendable {
             certificateIssuerCommonName: keyStore.certificate.data.flatMap {
                 GuestSignatureInspector.issuerCommonName(certificateDER: $0)
             },
+            certificateCommonName: keyStore.certificate.data.flatMap {
+                GuestSignatureInspector.subjectCommonName(certificateDER: $0)
+            } ?? keyStore.certificate.commonName,
             hostProfileTeamIdentifier: hostProfile.teamIdentifier,
             hostProfileApplicationIdentifier:
                 hostProfile.entitlements["application-identifier"] as? String,
@@ -701,12 +730,18 @@ public final class SideSignAdapterImpl: SideSignServiceProvider, Sendable {
     /// 签名后把主可执行的结构自检写入日志并持久化到标准
     /// UserDefaults，供免 JIT 诊断页展示（与最近校验记录同一
     /// 通道）。只含标识 / 槽位等非敏感元数据。
+    ///
+    /// 级别用 warning：这是定位客人 EPERM 的关键诊断，必须
+    /// 在默认最低级别（info）下可见且落盘——此前 info 条目
+    /// 因 os_log 不持久化 info 而在错误日志页缺失（最低级别
+    /// 选到调试也看不到，P8-022 真机现场）。
     private func recordGuestSignatureStructure(
         appBundle: AppBundle,
-        issuerCommonName: String?
+        issuerCommonName: String?,
+        certificateCommonName: String?
     ) {
         guard let structure = guestSignatureStructure(appBundle: appBundle) else {
-            logger.debug(
+            logger.warning(
                 "客人签名结构自检：主可执行无可解析签名（\(appBundle.bundleIdentifier)）",
                 category: .signing
             )
@@ -716,11 +751,23 @@ public final class SideSignAdapterImpl: SideSignServiceProvider, Sendable {
             .map { String(format: "0x%X", $0) }.joined(separator: ",")
         let slots = structure.specialSlots.map(String.init).joined(separator: ",")
         // CMS 证书链（叶 → 中间 → 根）：数量与每张的
-        // subject/issuer CN，定位链缺失 / 签发者异常。
-        let cmsChain = structure.cmsCertificates.map {
-            "\($0.subjectCommonName ?? "未知")<=\($0.issuerCommonName ?? "未知")"
+        // subject/issuer CN+OU，定位链缺失 / 签发者异常；
+        // WWDR 各代 CN 相同，靠 OU 区分（G3 的 OU 为 G3）。
+        let cmsChain = structure.cmsCertificates.map { cert in
+            let subject = cert.subjectCommonName ?? "unknown"
+            let subjectOU = cert.subjectOrganizationalUnit
+                .map { "(OU=\($0))" } ?? ""
+            let issuer = cert.issuerCommonName ?? "unknown"
+            let issuerOU = cert.issuerOrganizationalUnit
+                .map { "(OU=\($0))" } ?? ""
+            return "\(subject)\(subjectOU)<=\(issuer)\(issuerOU)"
         }.joined(separator: ";")
-        logger.info(
+        // 证书 CN 优先调用方传入的活动证书本体值，缺失时
+        // 退回 CMS 叶证书 subject CN（两者应一致，不一致
+        // 本身即是线索，故日志里与 requirements 并列）。
+        let certCN = certificateCommonName
+            ?? structure.cmsCertificates.first?.subjectCommonName
+        logger.warning(
             "客人签名结构自检：guest=\(appBundle.bundleIdentifier) "
                 + "identifier=\(structure.identifier ?? "无") "
                 + "team=\(structure.teamIdentifier ?? "无") "
@@ -734,7 +781,9 @@ public final class SideSignAdapterImpl: SideSignServiceProvider, Sendable {
                 + "pageSizeShift=\(structure.pageSizeShift) "
                 + "cmsCertCount=\(structure.cmsCertificates.count) "
                 + "cmsChain=[\(cmsChain)] "
-                + "issuerCN=\(issuerCommonName ?? "未知")",
+                + "certCN=\(certCN ?? "未知") "
+                + "issuerCN=\(issuerCommonName ?? "未知") "
+                + "requirements=\(structure.requirementsText ?? "无")",
             category: .signing
         )
         UserDefaults.standard.set(
@@ -757,7 +806,9 @@ public final class SideSignAdapterImpl: SideSignServiceProvider, Sendable {
                 "pageSizeShift": Int(structure.pageSizeShift),
                 "cmsCertificateCount": structure.cmsCertificates.count,
                 "cmsChain": cmsChain,
+                "certificateCommonName": certCN ?? "",
                 "issuerCommonName": issuerCommonName ?? "",
+                "requirementsText": structure.requirementsText ?? "",
             ] as [String: Any],
             forKey: "LiveStoreLastGuestSignatureStructure"
         )

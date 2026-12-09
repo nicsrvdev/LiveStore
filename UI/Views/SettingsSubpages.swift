@@ -1736,9 +1736,45 @@ struct JITLessDiagnoseView: View {
                     showsDivider: true
                 )
                 AppListRow(
+                    title: LS("settings.jitless.guest.structure.cd.version"),
+                    style: .keyValue,
+                    trailing: .value(structureText("codeDirectoryVersion")),
+                    showsDivider: true
+                )
+                AppListRow(
+                    title: LS("settings.jitless.guest.structure.hash.type"),
+                    style: .keyValue,
+                    trailing: .value(structureNumberText("hashType")),
+                    showsDivider: true
+                )
+                AppListRow(
+                    title: LS("settings.jitless.guest.structure.page.size"),
+                    style: .keyValue,
+                    trailing: .value(structureNumberText("pageSizeShift")),
+                    showsDivider: true
+                )
+                AppListRow(
+                    title: LS("settings.jitless.guest.structure.cert.cn"),
+                    style: .keyValue,
+                    trailing: .value(structureText("certificateCommonName")),
+                    showsDivider: true
+                )
+                AppListRow(
                     title: LS("settings.jitless.guest.structure.issuer"),
                     style: .keyValue,
-                    trailing: .value(structureText("issuerCommonName"))
+                    trailing: .value(structureText("issuerCommonName")),
+                    showsDivider: true
+                )
+                AppListRow(
+                    title: LS("settings.jitless.guest.structure.cms.chain"),
+                    style: .keyValue,
+                    trailing: .value(structureText("cmsChain")),
+                    showsDivider: true
+                )
+                AppListRow(
+                    title: LS("settings.jitless.guest.structure.requirements"),
+                    style: .keyValue,
+                    trailing: .value(structureText("requirementsText"))
                 )
             }
             AppGroupCard {
@@ -1845,6 +1881,18 @@ struct JITLessDiagnoseView: View {
         }
         let value = signatureStructure[key] as? String ?? ""
         return value.isEmpty ? LS("settings.common.unknown") : value
+    }
+
+    /// 数值型结构字段（hashType / pageSizeShift 以 Int 存）。
+    private func structureNumberText(_ key: String) -> String {
+        guard let signatureStructure else {
+            return LS("settings.jitless.guest.last.verify.none")
+        }
+        guard let value = (signatureStructure[key] as? NSNumber)?.intValue
+        else {
+            return LS("settings.common.unknown")
+        }
+        return String(value)
     }
 
     /// 裸签无 entitlements 时如实显示「无」，不留空让人猜。

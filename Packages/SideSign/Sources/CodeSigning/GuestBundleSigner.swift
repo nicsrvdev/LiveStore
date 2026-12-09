@@ -24,9 +24,15 @@
 //    provisioning profile backing it is rejected by AMFI
 //    (`F_ADDFILESIGS_RETURN` errno 1) even when the team matches.
 //  - No provisioning profile is written into the guest bundle,
-//    and no resource directory is built or sealed: the only
-//    special slot is the designated requirement (slot 2), so the
-//    superblob holds exactly CodeDirectory, requirements and CMS.
+//    and no resource directory is built or sealed: the superblob
+//    holds exactly CodeDirectory, requirements and CMS. The
+//    special slots are the designated requirement (slot 2) and,
+//    when the Mach-O carries a `__TEXT,__info_plist` section, its
+//    hash in slot 1 — ZSign seals the embedded section bytes
+//    (`ZMachO::Sign` fills the Info hash from the section even
+//    though the bundle path passes none), so a guest main
+//    executable with that section differs byte-for-byte if slot 1
+//    is left zero.
 //  - `execSegFlags` is 0, `execSegBase` is 0 and `execSegLimit`
 //    is the `__TEXT` segment's vmsize.
 //  - The superblob carries 16 bytes of tail padding, counted in
@@ -314,7 +320,18 @@ public struct GuestBundleSigner: Sendable {
         // which is the host profile's team. A mismatch can never
         // load, so report it as itself instead of signing anyway
         // and surfacing a generic validation failure at launch.
-        guard let certificateTeam = keyStore.certificate.organizationalUnit,
+        // OU/CN are read from the certificate DER with tag-aware
+        // string decoding first: the model parser decodes the raw
+        // value bytes as UTF-8 regardless of the ASN.1 string tag,
+        // so a BMPString/T61String subject (possible on a newly
+        // issued certificate) would garble the CN written into
+        // the designated requirement and AMFI would reject the
+        // signature at F_ADDFILESIGS_RETURN even though the
+        // certificate itself is fine.
+        let certificateDER = keyStore.certificate.rawDER
+        guard let certificateTeam = GuestSignatureInspector
+                .subjectOrganizationalUnit(certificateDER: certificateDER)
+                ?? keyStore.certificate.organizationalUnit,
               !certificateTeam.isEmpty
         else {
             throw GuestSigningError.certificateTeamMissing
@@ -329,8 +346,11 @@ public struct GuestBundleSigner: Sendable {
         // The designated requirement names the leaf certificate
         // the way ZSign's does (subject CN); a CN-less subject
         // falls back to the team form. See GuestSignatureBlobs.
-        let subjectCommonName = keyStore.certificate.commonName
-            .flatMap { $0.isEmpty ? nil : $0 }
+        let subjectCommonName = (
+            GuestSignatureInspector.subjectCommonName(
+                certificateDER: certificateDER
+            ) ?? keyStore.certificate.commonName
+        ).flatMap { $0.isEmpty ? nil : $0 }
 
         let cmsSigner = CMSSigner(p12Data: try keyStore.exportP12(), password: "")
 
@@ -679,14 +699,16 @@ public enum GuestMachOSigner {
         // 16 KiB is self-consistent but is not the shape any
         // reference signer produces for a guest.
         let pageSizeShift: UInt8 = 12
-        let pageSize = 1 << Int(pageSizeShift)
 
         var linkeditOffset: Int?
         var linkeditFileOffset: UInt64 = 0
         var linkeditFileSize: UInt64 = 0
+        var linkeditVMSize: UInt64 = 0
         var textVMSize: UInt64 = 0
         var signatureCommandOffset: Int?
         var signatureDataOffset: UInt32 = 0
+        var signatureDataSize: UInt32 = 0
+        var infoPlistSectionData: Data?
 
         var cursor = headerSize
         for _ in 0..<commandCount {
@@ -714,14 +736,54 @@ public enum GuestMachOSigner {
                 }
                 if name == "__TEXT" {
                     textVMSize = vmSize
+                    // ZSign seals the embedded __info_plist
+                    // section bytes in special slot 1 (see file
+                    // header); capture them before any rewrite.
+                    let sectionCount = Int(u32(
+                        cursor + (command == CodeSigningConstants.LC_SEGMENT_64 ? 64 : 48)
+                    ))
+                    let sectionBase = cursor
+                        + (command == CodeSigningConstants.LC_SEGMENT_64 ? 72 : 56)
+                    let sectionSize = command == CodeSigningConstants.LC_SEGMENT_64 ? 80 : 68
+                    for sectionIndex in 0..<sectionCount {
+                        let section = sectionBase + sectionIndex * sectionSize
+                        guard section + sectionSize <= sliceData.count else { break }
+                        let sectionNameData = sliceData.subdata(
+                            in: section..<section + 16
+                        )
+                        let sectionName = String(
+                            data: sectionNameData.prefix(while: { $0 != 0 }),
+                            encoding: .utf8
+                        ) ?? ""
+                        guard sectionName == "__info_plist" else { continue }
+                        let contentSize: Int
+                        let contentOffset: Int
+                        if command == CodeSigningConstants.LC_SEGMENT_64 {
+                            contentSize = Int(swap
+                                ? sliceData.readUInt64(at: section + 40).byteSwapped
+                                : sliceData.readUInt64(at: section + 40))
+                            contentOffset = Int(u32(section + 48))
+                        } else {
+                            contentSize = Int(u32(section + 36))
+                            contentOffset = Int(u32(section + 40))
+                        }
+                        if contentSize > 0, contentOffset >= 0,
+                           contentOffset + contentSize <= sliceData.count {
+                            infoPlistSectionData = sliceData.subdata(
+                                in: contentOffset..<contentOffset + contentSize
+                            )
+                        }
+                    }
                 } else if name == "__LINKEDIT" {
                     linkeditOffset = cursor
                     linkeditFileOffset = fileOffset
                     linkeditFileSize = fileSize
+                    linkeditVMSize = vmSize
                 }
             } else if command == CodeSigningConstants.LC_CODE_SIGNATURE {
                 signatureCommandOffset = cursor
                 signatureDataOffset = u32(cursor + 8)
+                signatureDataSize = u32(cursor + 12)
             }
             cursor += commandSize
         }
@@ -730,13 +792,28 @@ public enum GuestMachOSigner {
             throw GuestSigningError.invalidGuestBundle(cause: "Mach-O has no __LINKEDIT segment")
         }
 
-        var codeLimit: Int
+        // ZSign signs in place at the existing LC_CODE_SIGNATURE
+        // allocation: codeLimit is dataoff exactly, datasize and
+        // the __LINKEDIT segment keep their original sizes when
+        // the new superblob fits, and the file is not truncated.
+        // Shrinking datasize/filesize and recomputing vmsize at
+        // 4096 alignment (the previous shape) produced a
+        // __LINKEDIT vmsize that is not a 16 KiB multiple on
+        // arm64 and a file shorter than the original allocation —
+        // neither is a shape ZSign or codesign emits. Preserve
+        // the allocation as a floor; grow only when the new
+        // superblob does not fit.
+        let codeLimit: Int
+        let signatureSizeFloor: Int
         if signatureCommandOffset != nil && signatureDataOffset > 0 {
             codeLimit = Int(signatureDataOffset)
+            signatureSizeFloor = Int(signatureDataSize)
         } else {
-            codeLimit = Int(linkeditFileOffset + linkeditFileSize)
+            var limit = Int(linkeditFileOffset + linkeditFileSize)
+            if limit % 16 != 0 { limit += 16 - limit % 16 }
+            codeLimit = limit
+            signatureSizeFloor = 0
         }
-        if codeLimit % 16 != 0 { codeLimit += 16 - codeLimit % 16 }
 
         let requirementsBlob = subjectCommonName.map {
             GuestSignatureBlobs.designatedRequirements(
@@ -760,8 +837,10 @@ public enum GuestMachOSigner {
 
             let newLinkeditFileSize = UInt64(codeLimit) - linkeditFileOffset
                 + UInt64(assumedSignatureSize)
-            let newLinkeditVMSize = ((newLinkeditFileSize + UInt64(pageSize) - 1)
-                / UInt64(pageSize)) * UInt64(pageSize)
+            // Keep the original vmsize (a 16 KiB multiple on
+            // arm64) unless the grown filesize needs more room.
+            let alignedFileSize = ((newLinkeditFileSize + 16383) / 16384) * 16384
+            let newLinkeditVMSize = max(linkeditVMSize, alignedFileSize)
             if is64 {
                 binary.writeUInt64(
                     swap ? newLinkeditVMSize.byteSwapped : newLinkeditVMSize,
@@ -832,8 +911,16 @@ public enum GuestMachOSigner {
                 execSegLimit: textVMSize,
                 execSegFlags: 0
             )
-            // Requirements is the only special slot: no Info.plist,
-            // resource directory or entitlements slot is sealed.
+            // Special slots: requirements, plus the embedded
+            // __info_plist section hash when present (ZSign
+            // shape). No resource directory or entitlements slot
+            // is sealed.
+            if let infoPlistSectionData {
+                codeDirectory.setSpecialSlot(
+                    CodeSigningConstants.CSSLOT_INFOSLOT,
+                    data: infoPlistSectionData
+                )
+            }
             codeDirectory.setSpecialSlot(
                 CodeSigningConstants.CSSLOT_REQUIREMENTS, data: requirementsBlob
             )
@@ -864,8 +951,18 @@ public enum GuestMachOSigner {
                 )
             )
             // 16 bytes of tail padding, counted in the signature
-            // size written to LC_CODE_SIGNATURE / __LINKEDIT.
-            let superBlobData = superBlob.build() + Data(repeating: 0, count: 16)
+            // size written to LC_CODE_SIGNATURE / __LINKEDIT;
+            // beyond that, zero-fill up to the original
+            // allocation when it was larger (ZSign in-place
+            // shape: datasize keeps the allocated size).
+            var superBlobData = superBlob.build()
+                + Data(repeating: 0, count: 16)
+            if superBlobData.count < signatureSizeFloor {
+                superBlobData += Data(
+                    repeating: 0,
+                    count: signatureSizeFloor - superBlobData.count
+                )
+            }
 
             if superBlobData.count == assumedSignatureSize {
                 return binary + superBlobData
@@ -883,10 +980,23 @@ public enum GuestMachOSigner {
 public struct GuestCMSCertificateInfo: Sendable, Equatable {
     public let subjectCommonName: String?
     public let issuerCommonName: String?
+    /// Subject / issuer organizational unit. The WWDR
+    /// intermediate's CN is identical across generations; its
+    /// OU distinguishes them (G3 carries OU "G3"), which is how
+    /// a chain built with the wrong intermediate is spotted.
+    public let subjectOrganizationalUnit: String?
+    public let issuerOrganizationalUnit: String?
 
-    public init(subjectCommonName: String?, issuerCommonName: String?) {
+    public init(
+        subjectCommonName: String?,
+        issuerCommonName: String?,
+        subjectOrganizationalUnit: String? = nil,
+        issuerOrganizationalUnit: String? = nil
+    ) {
         self.subjectCommonName = subjectCommonName
         self.issuerCommonName = issuerCommonName
+        self.subjectOrganizationalUnit = subjectOrganizationalUnit
+        self.issuerOrganizationalUnit = issuerOrganizationalUnit
     }
 }
 
@@ -925,6 +1035,10 @@ public struct GuestSignatureStructure: Sendable, Equatable {
     /// order (leaf, WWDR intermediate, Apple Root for a guest).
     /// Empty when there is no parseable CMS certificate set.
     public let cmsCertificates: [GuestCMSCertificateInfo]
+    /// Designated requirement decompiled to text
+    /// (`identifier "..." and anchor apple generic and ...`),
+    /// nil when no parseable requirements blob is present.
+    public let requirementsText: String?
 
     public init(
         superBlobTypes: [UInt32],
@@ -940,7 +1054,8 @@ public struct GuestSignatureStructure: Sendable, Equatable {
         codeDirectoryVersion: UInt32 = 0,
         hashType: UInt8 = 0,
         pageSizeShift: UInt8 = 0,
-        cmsCertificates: [GuestCMSCertificateInfo] = []
+        cmsCertificates: [GuestCMSCertificateInfo] = [],
+        requirementsText: String? = nil
     ) {
         self.superBlobTypes = superBlobTypes
         self.identifier = identifier
@@ -956,6 +1071,7 @@ public struct GuestSignatureStructure: Sendable, Equatable {
         self.hashType = hashType
         self.pageSizeShift = pageSizeShift
         self.cmsCertificates = cmsCertificates
+        self.requirementsText = requirementsText
     }
 }
 
@@ -986,15 +1102,30 @@ public enum GuestSignatureInspector {
     /// parsed directly (the certificate model does not expose the
     /// issuer). Nil when the DER cannot be walked or has no CN.
     public static func issuerCommonName(certificateDER: Data) -> String? {
-        certificateNameCommonName(certificateDER: certificateDER, isSubject: false)
+        certificateNameAttribute(
+            certificateDER: certificateDER, isSubject: false,
+            oidContent: [0x55, 0x04, 0x03]
+        )
     }
 
-    /// Subject (isSubject) or issuer common name: walk
+    /// Subject organizational unit (the team identifier on an
+    /// Apple development certificate) from the DER, with
+    /// tag-aware string decoding.
+    public static func subjectOrganizationalUnit(
+        certificateDER: Data
+    ) -> String? {
+        certificateNameAttribute(
+            certificateDER: certificateDER, isSubject: true,
+            oidContent: [0x55, 0x04, 0x0B]
+        )
+    }
+
+    /// Subject (isSubject) or issuer Name attribute: walk
     /// Certificate ::= SEQUENCE { tbsCertificate SEQUENCE {
     ///   [0] version OPTIONAL, serialNumber, signature, issuer,
     ///   validity, subject, ... } } to the requested Name.
-    private static func certificateNameCommonName(
-        certificateDER: Data, isSubject: Bool
+    private static func certificateNameAttribute(
+        certificateDER: Data, isSubject: Bool, oidContent: [UInt8]
     ) -> String? {
         let bytes = [UInt8](certificateDER)
         guard let certificate = derElement(bytes, at: 0), certificate.tag == 0x30,
@@ -1013,7 +1144,9 @@ public enum GuestSignatureInspector {
             }
             fieldsSeen += 1
             if fieldsSeen == targetField {
-                return commonName(inName: element, bytes: bytes)
+                return attributeValue(
+                    inName: element, bytes: bytes, oidContent: oidContent
+                )
             }
             cursor = element.end
         }
@@ -1168,7 +1301,10 @@ public enum GuestSignatureInspector {
             pageSizeShift: bytes[cd + 39],
             cmsCertificates: blobs[0x10000].map {
                 cmsCertificates(bytes: bytes, blob: $0)
-            } ?? []
+            } ?? [],
+            requirementsText: blobs[2].flatMap {
+                requirementsText(bytes: bytes, blob: $0)
+            }
         )
     }
 
@@ -1278,19 +1414,32 @@ public enum GuestSignatureInspector {
                 let der = Data(bytes[certificate.start..<certificate.end])
                 return GuestCMSCertificateInfo(
                     subjectCommonName: subjectCommonName(certificateDER: der),
-                    issuerCommonName: issuerCommonName(certificateDER: der)
+                    issuerCommonName: issuerCommonName(certificateDER: der),
+                    subjectOrganizationalUnit: subjectOrganizationalUnit(
+                        certificateDER: der
+                    ),
+                    issuerOrganizationalUnit: certificateNameAttribute(
+                        certificateDER: der, isSubject: false,
+                        oidContent: [0x55, 0x04, 0x0B]
+                    )
                 )
             }
     }
 
     /// Subject common name of an X.509 certificate in DER form.
     public static func subjectCommonName(certificateDER: Data) -> String? {
-        certificateNameCommonName(certificateDER: certificateDER, isSubject: true)
+        certificateNameAttribute(
+            certificateDER: certificateDER, isSubject: true,
+            oidContent: [0x55, 0x04, 0x03]
+        )
     }
 
-    /// Common name (OID 2.5.4.3) inside an X.501 Name:
-    /// SEQUENCE OF SET OF SEQUENCE { OID, value }.
-    private static func commonName(inName name: DERElement, bytes: [UInt8]) -> String? {
+    /// Name attribute by OID content bytes (2.5.4.3 CN encodes
+    /// as 55 04 03, 2.5.4.11 OU as 55 04 0B) inside an X.501
+    /// Name: SEQUENCE OF SET OF SEQUENCE { OID, value }.
+    private static func attributeValue(
+        inName name: DERElement, bytes: [UInt8], oidContent: [UInt8]
+    ) -> String? {
         var cursor = name.contentStart
         while cursor < name.contentEnd {
             guard let rdn = derElement(bytes, at: cursor) else { return nil }
@@ -1300,8 +1449,7 @@ public enum GuestSignatureInspector {
                       let oid = derElement(bytes, at: attribute.contentStart),
                       let value = derElement(bytes, at: oid.end)
                 else { return nil }
-                // 2.5.4.3 encodes as 55 04 03.
-                if Array(bytes[oid.contentStart..<oid.contentEnd]) == [0x55, 0x04, 0x03] {
+                if Array(bytes[oid.contentStart..<oid.contentEnd]) == oidContent {
                     return derString(value, bytes: bytes)
                 }
                 inner = attribute.end
@@ -1309,6 +1457,135 @@ public enum GuestSignatureInspector {
             cursor = rdn.end
         }
         return nil
+    }
+
+    // MARK: - Requirements decompile
+
+    /// Decompile a requirements superblob's designated
+    /// requirement (entry type 3) to text for diagnostics, e.g.
+    /// `identifier "com.example.host" and anchor apple generic
+    /// and certificate leaf[subject.CN] = "Apple Development:
+    /// ..." and certificate 1[field.1.2.840.113635.100.6.2.1]
+    /// exists`. Covers the opcodes the guest signer and codesign
+    /// emit; unknown opcodes render as `op<N>` and stop the
+    /// walk rather than guessing a length.
+    private static func requirementsText(
+        bytes: [UInt8], blob: (start: Int, length: Int)
+    ) -> String? {
+        guard blob.length >= 20,
+              readUInt32(bytes, at: blob.start, bigEndian: true) == 0xFADE_0C01
+        else { return nil }
+        let count = Int(readUInt32(bytes, at: blob.start + 8, bigEndian: true))
+        var requirementStart: Int?
+        for index in 0..<count {
+            let entry = blob.start + 12 + index * 8
+            guard entry + 8 <= blob.start + blob.length else { break }
+            if readUInt32(bytes, at: entry, bigEndian: true) == 3 {
+                requirementStart = blob.start
+                    + Int(readUInt32(bytes, at: entry + 4, bigEndian: true))
+            }
+        }
+        guard let requirementStart,
+              requirementStart + 12 <= blob.start + blob.length,
+              readUInt32(bytes, at: requirementStart, bigEndian: true)
+                  == 0xFADE_0C00
+        else { return nil }
+        let requirementLength = Int(
+            readUInt32(bytes, at: requirementStart + 4, bigEndian: true)
+        )
+        let end = min(
+            requirementStart + requirementLength, blob.start + blob.length
+        )
+        var cursor = requirementStart + 12 // magic, length, exprForm
+
+        func word() -> UInt32? {
+            guard cursor + 4 <= end else { return nil }
+            defer { cursor += 4 }
+            return readUInt32(bytes, at: cursor, bigEndian: true)
+        }
+        func countedString() -> String? {
+            guard let length = word() else { return nil }
+            let count = Int(length)
+            guard cursor + count <= end else { return nil }
+            let string = String(
+                decoding: bytes[cursor..<cursor + count], as: UTF8.self
+            )
+            cursor += count + (4 - count % 4) % 4
+            return string
+        }
+        func countedOID() -> String? {
+            guard let length = word() else { return nil }
+            let count = Int(length)
+            guard count > 0, cursor + count <= end else { return nil }
+            let content = Array(bytes[cursor..<cursor + count])
+            cursor += count + (4 - count % 4) % 4
+            var arcs = [Int(content[0]) / 40, Int(content[0]) % 40]
+            var value = 0
+            for byte in content.dropFirst() {
+                value = value << 7 | Int(byte & 0x7F)
+                if byte & 0x80 == 0 {
+                    arcs.append(value)
+                    value = 0
+                }
+            }
+            return arcs.map(String.init).joined(separator: ".")
+        }
+        func matchSuffix() -> String? {
+            guard let match = word() else { return nil }
+            switch match {
+            case 0: return " exists"
+            case 1: return countedString().map { " = \"\($0)\"" }
+            case 2: return countedString().map { " ~ \"\($0)\"" }
+            case 3: return countedString().map { " < \"\($0)\"" }
+            case 4: return countedString().map { " > \"\($0)\"" }
+            case 5: return countedString().map { " <= \"\($0)\"" }
+            case 6: return countedString().map { " >= \"\($0)\"" }
+            default: return nil
+            }
+        }
+        func slotName(_ slot: UInt32) -> String {
+            switch slot {
+            case 0: return "leaf"
+            case 0xFFFF_FFFF: return "anchor"
+            default: return "\(slot)"
+            }
+        }
+        func expression() -> String? {
+            guard let opcode = word() else { return nil }
+            switch opcode {
+            case 0: return "false"
+            case 1: return "true"
+            case 2: // opIdent
+                return countedString().map { "identifier \"\($0)\"" }
+            case 3: return "anchor apple"
+            case 6: // opAnd
+                guard let lhs = expression(), let rhs = expression()
+                else { return nil }
+                return "\(lhs) and \(rhs)"
+            case 7: // opOr
+                guard let lhs = expression(), let rhs = expression()
+                else { return nil }
+                return "(\(lhs) or \(rhs))"
+            case 8: // opCDHash
+                guard let length = word() else { return nil }
+                cursor += Int(length) + (4 - Int(length) % 4) % 4
+                return "cdhash"
+            case 9: return "!" + (expression() ?? "?")
+            case 11: // opCertField
+                guard let slot = word(), let field = countedString(),
+                      let suffix = matchSuffix()
+                else { return nil }
+                return "certificate \(slotName(slot))[\(field)]\(suffix)"
+            case 14: // opCertGeneric
+                guard let slot = word(), let oid = countedOID(),
+                      let suffix = matchSuffix()
+                else { return nil }
+                return "certificate \(slotName(slot))[field.\(oid)]\(suffix)"
+            case 15: return "anchor apple generic"
+            default: return "op\(opcode)"
+            }
+        }
+        return expression()
     }
 
     private static func derString(_ element: DERElement, bytes: [UInt8]) -> String? {
