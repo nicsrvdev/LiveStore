@@ -1477,7 +1477,8 @@ _prov = (ROOT / "Network/MinimuxerLoopbackProvider.swift").read_text(encoding="u
 check("配对导入立即应用 + 已应用状态（P8-011）",
       "try await connect()" in _prov
       and "isPairingFileApplied" in (ROOT / "Features/NetworkCenter/NetworkCenterStore.swift").read_text(encoding="utf-8")
-      and "loopback.pairing.applied" in (ROOT / "UI/Views/LoopbackConfigView.swift").read_text(encoding="utf-8")
+      and "loopback.pairing.applied" in (ROOT / "UI/Views/SettingsSubpages.swift").read_text(encoding="utf-8")
+      and "loopback.pairing" not in (ROOT / "UI/Views/LoopbackConfigView.swift").read_text(encoding="utf-8")
       # 端口模板已改 %2$@（避千分位），调用处必须传 String(port)，
       # 传 Int 给 %@ 会 segv（Build 48245724512 三测试崩溃）。
       and 'LocalizedText.string("loopback.error.invalidEndpoint", endpoint.host, String(endpoint.port))' in _prov)
@@ -1610,12 +1611,14 @@ check("客人裸签形态防回潮（P8-022）",
       all(token not in _guest_signer_text for token in (
           "MAIN_BINARY", "CSSLOT_ENTITLEMENTS", "CSSLOT_DER_ENTITLEMENTS",
           "CSSLOT_INFOSLOT", "CSSLOT_RESOURCEDIR", "CodeResourcesBuilder",
-          "embedded.mobileprovision", "GuestEntitlementsBuilder"))
+          "GuestEntitlementsBuilder"))
       and "execSegFlags: 0" in _guest_signer_text
       and "execSegBase: 0" in _guest_signer_text
       and "hostBundleIdentifier" in _guest_signer_text
       and "Bundle.main.bundleIdentifier" in _adapter_text
-      and "resolvingSymlinksInPath" in _guest_signer_text)
+      and "resolvingSymlinksInPath" in _guest_signer_text
+      and "removeStaleSigningArtifacts" in _guest_signer_text
+      and "_CodeSignature" in _guest_signer_text)
 check("活动证书团队取证书本体 OU（P8-022）",
       "certificate.organizationalUnit" in _cert_service_text
       and "teamIdentifier: configuration.lcCertificateTeamId"
