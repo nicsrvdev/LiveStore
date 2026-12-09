@@ -1438,6 +1438,27 @@ check("数据库错误上横幅（databaseError + detail 文案）",
       "databaseError" in _dc and "container.databaseError" in _crv
       and "app.database.unavailable.detail" in _crv)
 
+# P8-009 防重犯：Anisette 客户端配置同步（Fetch v3/client_info +
+# Save as Overrides）与 Reset adi.pb 两入口必须存在，且登录路径
+# 必须用覆盖构造请求头与 Xcode 版本，不得退回硬编码。
+_cc = (ROOT / "Features/SigningCenter/AnisetteClientConfiguration.swift").read_text(encoding="utf-8") \
+    if (ROOT / "Features/SigningCenter/AnisetteClientConfiguration.swift").exists() else ""
+_vm = (ROOT / "Features/Settings/SettingsDetailViewModel.swift").read_text(encoding="utf-8")
+_ui = (ROOT / "UI/Views/SettingsSubpages.swift").read_text(encoding="utf-8")
+_acct = (ROOT / "Features/SigningCenter/AccountSessionService.swift").read_text(encoding="utf-8")
+check("Anisette 客户端配置同步入口存在（P8-009）",
+      "client_info" in _vm and "fetchAnisetteClientConfiguration" in _vm
+      and "saveFetchedAnisetteOverrides" in _vm
+      and "settings.anisette.clientconfig.fetch" in _ui
+      and "settings.anisette.clientconfig.save" in _ui)
+check("Reset adi.pb 入口存在（P8-009）",
+      "resetAnisetteProvisioning" in _acct and "resetAdiPb" in _vm
+      and "settings.anisette.reset.adi" in _ui)
+check("登录用客户端配置覆盖构造请求头与 Xcode 版本（P8-009）",
+      "makeRequestHeaders()" in _acct
+      and "resolvedXcodeVersion" in _acct
+      and "merging(serverHeaders:" in _cc)
+
 # ---------------------------------------------------------------- 总结
 print(f"\n{len(PASS)} 通过，{len(FAIL)} 失败"
       + (f"，{len(SKIP)} 跳过" if SKIP else ""))

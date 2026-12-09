@@ -7,6 +7,9 @@
 //
 
 import Foundation
+// AnisetteRequestHeaders 等类型出现在 SideSign 公开 API 签名中
+// （fetchAnisetteData(headers:)），再导出供宿主命名（P8-009）。
+@_exported import AnisetteKit
 #if !canImport(Darwin)
 @_exported import FoundationNetworking
 

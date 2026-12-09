@@ -10561,6 +10561,310 @@
         }
       }
     },
+    "settings.anisette.clientconfig.title": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Anisette Client Configuration"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Anisette 客户端配置"
+          }
+        }
+      }
+    },
+    "settings.anisette.clientconfig.status": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Current Configuration"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "当前配置"
+          }
+        }
+      }
+    },
+    "settings.anisette.clientconfig.default": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Default"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "默认"
+          }
+        }
+      }
+    },
+    "settings.anisette.clientconfig.overridden": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Overridden"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已覆盖"
+          }
+        }
+      }
+    },
+    "settings.anisette.clientconfig.xcode": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Xcode Version"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Xcode 版本"
+          }
+        }
+      }
+    },
+    "settings.anisette.clientconfig.fetch": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fetch from Server"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "从服务器拉取（Fetch）"
+          }
+        }
+      }
+    },
+    "settings.anisette.clientconfig.save": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Save as Overrides"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "保存为覆盖（Save as Overrides）"
+          }
+        }
+      }
+    },
+    "settings.anisette.clientconfig.reset": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restore Default Configuration"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "恢复默认配置"
+          }
+        }
+      }
+    },
+    "settings.anisette.clientconfig.footnote": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Select a server first, then fetch its client configuration and save it as overrides; sign-in will use the overridden values."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "先选一台服务器，再拉取其客户端配置并保存为覆盖；登录时将使用覆盖值。"
+          }
+        }
+      }
+    },
+    "settings.anisette.clientconfig.no.server": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No Anisette server selected. Select or enter a server address above first."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "尚未选择 Anisette 服务器，请先在上方选择或填写服务器地址。"
+          }
+        }
+      }
+    },
+    "settings.anisette.clientconfig.fetch.failed": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Failed to fetch client configuration (HTTP %lld)."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "拉取客户端配置失败（HTTP %lld）。"
+          }
+        }
+      }
+    },
+    "settings.anisette.clientconfig.invalid.response": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The server returned an invalid client configuration."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "服务器返回的客户端配置无效。"
+          }
+        }
+      }
+    },
+    "settings.anisette.clientconfig.fetched": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fetched server configuration. Tap Save as Overrides to apply it."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已拉取服务器配置，点「保存为覆盖」生效。"
+          }
+        }
+      }
+    },
+    "settings.anisette.clientconfig.nothing.fetched": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nothing fetched yet. Tap Fetch from Server first."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "还没有拉取到配置，请先点「从服务器拉取」。"
+          }
+        }
+      }
+    },
+    "settings.anisette.clientconfig.saved": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saved as overrides. It will apply on next sign-in."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已保存为覆盖，下次登录生效。"
+          }
+        }
+      }
+    },
+    "settings.anisette.clientconfig.reset.done": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Client configuration restored to defaults."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "客户端配置已恢复默认。"
+          }
+        }
+      }
+    },
+    "settings.anisette.reset.adi": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reset adi.pb"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reset adi.pb"
+          }
+        }
+      }
+    },
+    "settings.anisette.reset.adi.confirm": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This will sign you out of Apple ID and clear the provisioned adi.pb data; it will be re-provisioned on next sign-in. Your signing certificate will be preserved."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这将退出 Apple ID 登录并清除已 provisioning 的 adi.pb 数据，下次登录重新申请。签名证书会保留。"
+          }
+        }
+      }
+    },
+    "settings.anisette.reset.adi.done": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cleared adi.pb and signed out. Certificate preserved."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已清除 adi.pb 并退出登录，证书保留。"
+          }
+        }
+      }
+    },
     "settings.anisette.custom.url": {
       "localizations": {
         "en": {

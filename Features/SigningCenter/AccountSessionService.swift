@@ -63,12 +63,14 @@ extension DeveloperPortal: AccountPortalOperations {}
 @MainActor
 public final class AccountSessionService: ObservableObject, SigningCenterStore, PortalSessionProvider {
 
-    /// Anisette 获取接缝（测试注入替身，不真联网）。
+    /// Anisette 获取接缝（测试注入替身，不真联网）。请求头由
+    /// 客户端配置覆盖构造（P8-009，与 SideStore makeRequestHeaders
+    /// 同语义），不再回放上次登录保存的 Anisette 头。
     typealias AnisetteFetcher = @Sendable (
         _ mode: SideSign.AnisetteMode,
         _ identifier: UUID,
         _ existingAdiBlob: Data?,
-        _ retainedHeaders: SideSign.AnisetteData?
+        _ headers: AnisetteRequestHeaders
     ) async throws -> (data: SideSign.AnisetteData, newAdiBlob: Data?)
 
     @Published public private(set) var snapshot: SigningCenterSnapshot
@@ -86,12 +88,12 @@ public final class AccountSessionService: ObservableObject, SigningCenterStore, 
             configuration: configuration,
             storage: KeychainAccountSessionStorage(logger: logger),
             portal: DeveloperPortal.shared,
-            anisetteFetcher: { mode, identifier, existingAdiBlob, retainedHeaders in
+            anisetteFetcher: { mode, identifier, existingAdiBlob, headers in
                 try await AnisetteDataManager.shared.fetchAnisetteData(
                     mode: mode,
                     identifier: identifier,
                     existingAdiBlob: existingAdiBlob,
-                    headers: retainedHeaders?.toRequestHeaders()
+                    headers: headers
                 )
             },
             logger: logger
@@ -149,10 +151,13 @@ public final class AccountSessionService: ObservableObject, SigningCenterStore, 
             let mode = try Self.resolveAnisetteMode(configuration: configuration)
             let identifier = try resolveAnisetteIdentifier()
             let existingBlob = try storage.loadAdiBlob()
-            let retainedHeaders = try storage.loadAnisetteHeaders()
+            let clientConfiguration = AnisetteClientConfiguration(
+                configuration: configuration
+            )
 
             let (anisetteData, newAdiBlob) = try await anisetteFetcher(
-                mode, identifier, existingBlob, retainedHeaders
+                mode, identifier, existingBlob,
+                clientConfiguration.makeRequestHeaders()
             )
             // ADI blob / 头在 provisioning 成功后立即持久化（与 base 一致），
             // 即使后续认证失败也保留，避免重复 provisioning。
@@ -165,7 +170,7 @@ public final class AccountSessionService: ObservableObject, SigningCenterStore, 
                 appleID: trimmedID,
                 password: password,
                 anisetteData: anisetteData,
-                xcodeVersion: "26.0 (26A242)",
+                xcodeVersion: clientConfiguration.resolvedXcodeVersion,
                 machinePassword: nil,
                 accountRepairHandler: DeveloperPortal.defaultAccountRepairHandler,
                 verificationHandler: { request in
@@ -237,6 +242,29 @@ public final class AccountSessionService: ObservableObject, SigningCenterStore, 
             throw firstError
         }
         logger.info("Apple ID 已退出登录。", category: .signing)
+    }
+
+    /// Reset adi.pb（P8-009，与 SideStore 同语义）：无条件清 ADI
+    /// blob + Anisette 标识 + 保存的 Anisette 头并登出，下次登录
+    /// 重新 provisioning；签名证书存独立 Keychain，不受影响。
+    public func resetAnisetteProvisioning() async throws {
+        var firstError: Error?
+        func attempt(_ operation: () throws -> Void) {
+            do { try operation() } catch { if firstError == nil { firstError = error } }
+        }
+        attempt { try storage.deleteAdiBlob() }
+        attempt { try storage.deleteAnisetteIdentifier() }
+        attempt { try storage.deleteAnisetteHeaders() }
+        attempt { try storage.deleteRecord() }
+        configuration.accountDisplayName = nil
+        configuration.accountEmail = nil
+        configuration.accountTeamID = nil
+        AnisetteDataManager.shared.clearCache()
+        snapshot = Self.makeSnapshot(record: (try? storage.loadRecord()) ?? nil)
+        if let firstError {
+            throw firstError
+        }
+        logger.info("已重置 adi.pb 并退出登录（证书保留）。", category: .signing)
     }
 
     public func switchTeam(teamIdentifier: String) async throws {

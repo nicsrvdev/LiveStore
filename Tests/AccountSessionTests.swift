@@ -308,6 +308,42 @@ final class AccountSessionTests: XCTestCase {
         XCTAssertNil(try storage.loadAnisetteHeaders())
     }
 
+    // MARK: - P8-009 客户端配置覆盖与 Reset adi.pb
+
+    @MainActor
+    func testSignInUsesClientConfigurationOverrides() async throws {
+        portal.teams = [SideSign.Team(identifier: "FREE1", name: "Free", type: .free)]
+        configuration.anisetteClientInfoOverride = "client-override"
+        configuration.anisetteXcodeVersionOverride = "26.1 (26B1)"
+        var capturedClientInfo: String?
+        let service = makeService(anisetteFetcher: { _, _, _, headers in
+            capturedClientInfo = headers.clientInfo
+            return (data: makeAnisetteData(), newAdiBlob: Data([0x01]))
+        })
+        try await signIn(service)
+        XCTAssertEqual(capturedClientInfo, "client-override")
+        let session = try await service.currentPortalSession()
+        XCTAssertEqual(session?.session.xcodeVersion, "26.1 (26B1)")
+    }
+
+    @MainActor
+    func testResetAnisetteProvisioningClearsAdiAndSignsOut() async throws {
+        portal.teams = [SideSign.Team(identifier: "FREE1", name: "Free", type: .free)]
+        // 默认 keep 开关为开，Reset 仍必须无条件清（与 signOut 不同）。
+        let service = makeService()
+        try await signIn(service)
+        XCTAssertNotNil(try storage.loadAdiBlob())
+
+        try await service.resetAnisetteProvisioning()
+
+        XCTAssertNil(try storage.loadRecord())
+        XCTAssertNil(try storage.loadAdiBlob())
+        XCTAssertNil(try storage.loadAnisetteIdentifier())
+        XCTAssertNil(try storage.loadAnisetteHeaders())
+        XCTAssertNil(configuration.accountEmail)
+        XCTAssertFalse(service.snapshot.isSignedIn)
+    }
+
     // MARK: - Anisette 模式决策
 
     @MainActor

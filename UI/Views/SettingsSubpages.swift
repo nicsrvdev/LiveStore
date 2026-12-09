@@ -169,6 +169,7 @@ struct AnisetteServerView: View {
     private let configuration: Configuration
     @State private var offline: Bool
     @State private var onDevice: Bool
+    @State private var showResetAdiConfirm = false
 
     init(viewModel: SettingsDetailViewModel, configuration: Configuration) {
         self.viewModel = viewModel
@@ -274,9 +275,84 @@ struct AnisetteServerView: View {
             if viewModel.anisetteServers.isEmpty {
                 AppFootnote(LS("settings.anisette.servers.empty"))
             }
+            AppSectionTitle(LS("settings.anisette.clientconfig.title"))
+            AppGroupCard {
+                AppListRow(
+                    title: LS("settings.anisette.clientconfig.status"),
+                    style: .keyValue,
+                    trailing: .value(
+                        viewModel.anisetteClientConfiguration.hasOverrides
+                            ? LS("settings.anisette.clientconfig.overridden")
+                            : LS("settings.anisette.clientconfig.default")
+                    ),
+                    showsDivider: true
+                )
+                AppListRow(
+                    title: LS("settings.anisette.clientconfig.xcode"),
+                    style: .keyValue,
+                    trailing: .value(
+                        viewModel.anisetteClientConfiguration.resolvedXcodeVersion
+                    ),
+                    showsDivider: true
+                )
+                AppListRow(
+                    title: LS("settings.anisette.clientconfig.fetch"),
+                    style: .link,
+                    trailing: .none,
+                    isDisabled: viewModel.isBusy,
+                    showsDivider: true
+                ) {
+                    Task { await viewModel.fetchAnisetteClientConfiguration() }
+                }
+                AppListRow(
+                    title: LS("settings.anisette.clientconfig.save"),
+                    style: .link,
+                    trailing: .none,
+                    isDisabled: viewModel.fetchedAnisetteHeaders.isEmpty,
+                    showsDivider: true
+                ) {
+                    viewModel.saveFetchedAnisetteOverrides()
+                }
+                AppListRow(
+                    title: LS("settings.anisette.clientconfig.reset"),
+                    style: .link,
+                    trailing: .none
+                ) {
+                    viewModel.resetAnisetteClientConfiguration()
+                }
+            }
+            AppFootnote(LS("settings.anisette.clientconfig.footnote"))
+            AppGroupCard {
+                AppListRow(
+                    title: LS("settings.anisette.reset.adi"),
+                    style: .link,
+                    trailing: .none,
+                    isDisabled: viewModel.isBusy
+                ) {
+                    showResetAdiConfirm = true
+                }
+            }
+            .padding(.top, 12)
+            if let status = viewModel.anisetteStatusMessage {
+                AppFootnote(status)
+            }
             SettingsErrorRow(message: viewModel.errorMessage)
             AppFootnote(LS("settings.anisette.footnote"))
         }
+        .appConfirmationDialog(
+            title: LS("settings.anisette.reset.adi"),
+            isPresented: $showResetAdiConfirm,
+            message: LS("settings.anisette.reset.adi.confirm"),
+            actions: [
+                AppAlertAction(
+                    title: LS("settings.anisette.reset.adi"),
+                    role: .destructive
+                ) {
+                    Task { await viewModel.resetAdiPb() }
+                },
+                AppAlertAction(title: LS("common.cancel"), role: .cancel),
+            ]
+        )
     }
 }
 

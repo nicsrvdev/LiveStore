@@ -181,6 +181,10 @@ public final class SettingsDetailViewModel: ObservableObject {
     // Anisette
     @Published public private(set) var anisetteServers: [AnisetteServerItem] = []
     @Published public var customAnisetteURLText: String
+    /// Remote Server Sync 最近一次 Fetch 到的服务器配置（未保存为覆盖）。
+    @Published public private(set) var fetchedAnisetteHeaders: [String: String] = [:]
+    /// 最近一次 Anisette 配置动作的结果提示（成功文案，错误走 errorMessage）。
+    @Published public private(set) var anisetteStatusMessage: String?
 
     // 描述文件 / 门户 / 已装应用
     @Published public private(set) var profiles: [ProvisioningProfileInfo] = []
@@ -316,6 +320,98 @@ public final class SettingsDetailViewModel: ObservableObject {
         objectWillChange.send()
     }
 
+    // MARK: - Anisette 客户端配置（P8-009）
+
+    /// 当前生效的客户端配置覆盖。
+    public var anisetteClientConfiguration: AnisetteClientConfiguration {
+        AnisetteClientConfiguration(configuration: configuration)
+    }
+
+    /// Remote Server Sync · Fetch：对当前自定义/所选服务器
+    /// GET v3/client_info。无服务器地址时明确报错，不静默回落。
+    public func fetchAnisetteClientConfiguration() async {
+        await run {
+            guard let base = self.configuration.customAnisetteURL?
+                .trimmingCharacters(in: .whitespacesAndNewlines),
+                !base.isEmpty,
+                let serverURL = URL(string: base), serverURL.host != nil
+            else {
+                throw AppError.validation(
+                    reason: NSLocalizedString("settings.anisette.clientconfig.no.server", comment: "")
+                )
+            }
+            let url = serverURL
+                .appendingPathComponent("v3")
+                .appendingPathComponent("client_info")
+            var request = URLRequest(url: url)
+            request.timeoutInterval = 10
+            let (data, response) = try await URLSession.shared.data(for: request)
+            if let http = response as? HTTPURLResponse, http.statusCode != 200 {
+                throw AppError.network(
+                    reason: String(
+                        format: NSLocalizedString("settings.anisette.clientconfig.fetch.failed", comment: ""),
+                        http.statusCode
+                    )
+                )
+            }
+            guard let json = try JSONSerialization.jsonObject(with: data) as? [String: String],
+                  !json.isEmpty
+            else {
+                throw AppError.network(
+                    reason: NSLocalizedString("settings.anisette.clientconfig.invalid.response", comment: "")
+                )
+            }
+            self.fetchedAnisetteHeaders = json
+            self.anisetteStatusMessage = NSLocalizedString(
+                "settings.anisette.clientconfig.fetched", comment: ""
+            )
+        }
+    }
+
+    /// Remote Server Sync · Save as Overrides：把 Fetch 到的配置
+    /// 按别名键映射保存为覆盖（未 Fetch 时明确报错）。
+    public func saveFetchedAnisetteOverrides() {
+        guard !fetchedAnisetteHeaders.isEmpty else {
+            errorMessage = NSLocalizedString(
+                "settings.anisette.clientconfig.nothing.fetched", comment: ""
+            )
+            return
+        }
+        anisetteClientConfiguration
+            .merging(serverHeaders: fetchedAnisetteHeaders)
+            .apply(to: configuration)
+        errorMessage = nil
+        anisetteStatusMessage = NSLocalizedString(
+            "settings.anisette.clientconfig.saved", comment: ""
+        )
+        objectWillChange.send()
+    }
+
+    /// 客户端配置恢复默认（清全部覆盖）。
+    public func resetAnisetteClientConfiguration() {
+        AnisetteClientConfiguration().apply(to: configuration)
+        fetchedAnisetteHeaders = [:]
+        errorMessage = nil
+        anisetteStatusMessage = NSLocalizedString(
+            "settings.anisette.clientconfig.reset.done", comment: ""
+        )
+        objectWillChange.send()
+    }
+
+    /// Reset adi.pb：清 provisioning 数据并登出，保留证书。
+    public func resetAdiPb() async {
+        guard let accountSessionService else {
+            errorMessage = NSLocalizedString("settings.portal.not.wired", comment: "")
+            return
+        }
+        await run {
+            try await accountSessionService.resetAnisetteProvisioning()
+            self.anisetteStatusMessage = NSLocalizedString(
+                "settings.anisette.reset.adi.done", comment: ""
+            )
+        }
+    }
+
     /// 恢复默认：清自定义、关离线、本机 ODA 开（base 默认）。
     public func restoreDefaultAnisette() {
         configuration.customAnisetteURL = nil
@@ -376,6 +472,15 @@ public final class SettingsDetailViewModel: ObservableObject {
         ("customAnisetteURL", { .string($0.customAnisetteURL ?? "") }, { c, v in if case .string(let s) = v { c.customAnisetteURL = s.isEmpty ? nil : s } }),
         ("useOnDeviceAnisette", { .bool($0.useOnDeviceAnisette) }, { c, v in if case .bool(let b) = v { c.useOnDeviceAnisette = b } }),
         ("isAnisetteOfflineMode", { .bool($0.isAnisetteOfflineMode) }, { c, v in if case .bool(let b) = v { c.isAnisetteOfflineMode = b } }),
+        ("anisetteClientInfoOverride", { .string($0.anisetteClientInfoOverride ?? "") }, { c, v in if case .string(let s) = v { c.anisetteClientInfoOverride = s.isEmpty ? nil : s } }),
+        ("anisetteUserAgentOverride", { .string($0.anisetteUserAgentOverride ?? "") }, { c, v in if case .string(let s) = v { c.anisetteUserAgentOverride = s.isEmpty ? nil : s } }),
+        ("anisetteDeviceIDOverride", { .string($0.anisetteDeviceIDOverride ?? "") }, { c, v in if case .string(let s) = v { c.anisetteDeviceIDOverride = s.isEmpty ? nil : s } }),
+        ("anisetteLocalUserIDOverride", { .string($0.anisetteLocalUserIDOverride ?? "") }, { c, v in if case .string(let s) = v { c.anisetteLocalUserIDOverride = s.isEmpty ? nil : s } }),
+        ("anisetteLocaleOverride", { .string($0.anisetteLocaleOverride ?? "") }, { c, v in if case .string(let s) = v { c.anisetteLocaleOverride = s.isEmpty ? nil : s } }),
+        ("anisetteTimeZoneOverride", { .string($0.anisetteTimeZoneOverride ?? "") }, { c, v in if case .string(let s) = v { c.anisetteTimeZoneOverride = s.isEmpty ? nil : s } }),
+        ("anisetteXcodeVersionOverride", { .string($0.anisetteXcodeVersionOverride ?? "") }, { c, v in if case .string(let s) = v { c.anisetteXcodeVersionOverride = s.isEmpty ? nil : s } }),
+        ("anisetteSerialNumberOverride", { .string($0.anisetteSerialNumberOverride ?? "") }, { c, v in if case .string(let s) = v { c.anisetteSerialNumberOverride = s.isEmpty ? nil : s } }),
+        ("anisetteRoutingInfoOverride", { .string($0.anisetteRoutingInfoOverride ?? "") }, { c, v in if case .string(let s) = v { c.anisetteRoutingInfoOverride = s.isEmpty ? nil : s } }),
         ("isBetaUpdatesEnabled", { .bool($0.isBetaUpdatesEnabled) }, { c, v in if case .bool(let b) = v { c.isBetaUpdatesEnabled = b } }),
         ("betaUdpatesTrack", { .string($0.betaUdpatesTrack) }, { c, v in if case .string(let s) = v { c.betaUdpatesTrack = s } }),
         ("remoteServerIp", { .string($0.remoteServerIp) }, { c, v in if case .string(let s) = v { c.remoteServerIp = s } }),

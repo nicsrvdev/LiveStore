@@ -293,6 +293,17 @@ public final class Configuration: @unchecked Sendable {
         public static let useOnDeviceAnisette = "useOnDeviceAnisette"
         public static let isAnisetteOfflineMode = "isAnisetteOfflineMode"
         public static let disableAnisetteRotation = "disableAnisetteRotation"
+        // Anisette 客户端配置覆盖（Phase 8 P8-009；与 SideStore
+        // AnisetteConfig 字段一一对应，空 = 回落 SideSign 默认值）。
+        public static let anisetteClientInfoOverride = "anisetteClientInfoOverride"
+        public static let anisetteUserAgentOverride = "anisetteUserAgentOverride"
+        public static let anisetteDeviceIDOverride = "anisetteDeviceIDOverride"
+        public static let anisetteLocalUserIDOverride = "anisetteLocalUserIDOverride"
+        public static let anisetteLocaleOverride = "anisetteLocaleOverride"
+        public static let anisetteTimeZoneOverride = "anisetteTimeZoneOverride"
+        public static let anisetteXcodeVersionOverride = "anisetteXcodeVersionOverride"
+        public static let anisetteSerialNumberOverride = "anisetteSerialNumberOverride"
+        public static let anisetteRoutingInfoOverride = "anisetteRoutingInfoOverride"
         // 账号非敏感元数据（Phase 7 Wave 1b 新增；会话本体只在 Keychain）。
         public static let accountDisplayName = "accountDisplayName"
         public static let accountEmail = "accountEmail"
@@ -651,6 +662,61 @@ public final class Configuration: @unchecked Sendable {
         get { bool(Keys.disableAnisetteRotation, in: standard, default: false) }
         set { standard.set(newValue, forKey: Keys.disableAnisetteRotation) }
     }
+
+    /// Anisette 客户端配置覆盖：clientInfo（空回落默认）。
+    public var anisetteClientInfoOverride: String? {
+        get { standard.string(forKey: Keys.anisetteClientInfoOverride) }
+        set { standard.set(newValue, forKey: Keys.anisetteClientInfoOverride) }
+    }
+
+    /// Anisette 客户端配置覆盖：userAgent（空回落默认）。
+    public var anisetteUserAgentOverride: String? {
+        get { standard.string(forKey: Keys.anisetteUserAgentOverride) }
+        set { standard.set(newValue, forKey: Keys.anisetteUserAgentOverride) }
+    }
+
+    /// Anisette 客户端配置覆盖：deviceID。
+    public var anisetteDeviceIDOverride: String? {
+        get { standard.string(forKey: Keys.anisetteDeviceIDOverride) }
+        set { standard.set(newValue, forKey: Keys.anisetteDeviceIDOverride) }
+    }
+
+    /// Anisette 客户端配置覆盖：localUserID。
+    public var anisetteLocalUserIDOverride: String? {
+        get { standard.string(forKey: Keys.anisetteLocalUserIDOverride) }
+        set { standard.set(newValue, forKey: Keys.anisetteLocalUserIDOverride) }
+    }
+
+    /// Anisette 客户端配置覆盖：locale。
+    public var anisetteLocaleOverride: String? {
+        get { standard.string(forKey: Keys.anisetteLocaleOverride) }
+        set { standard.set(newValue, forKey: Keys.anisetteLocaleOverride) }
+    }
+
+    /// Anisette 客户端配置覆盖：timeZone。
+    public var anisetteTimeZoneOverride: String? {
+        get { standard.string(forKey: Keys.anisetteTimeZoneOverride) }
+        set { standard.set(newValue, forKey: Keys.anisetteTimeZoneOverride) }
+    }
+
+    /// Anisette 客户端配置覆盖：Xcode 版本头（空回落默认）。
+    public var anisetteXcodeVersionOverride: String? {
+        get { standard.string(forKey: Keys.anisetteXcodeVersionOverride) }
+        set { standard.set(newValue, forKey: Keys.anisetteXcodeVersionOverride) }
+    }
+
+    /// Anisette 客户端配置覆盖：serialNumber。
+    public var anisetteSerialNumberOverride: String? {
+        get { standard.string(forKey: Keys.anisetteSerialNumberOverride) }
+        set { standard.set(newValue, forKey: Keys.anisetteSerialNumberOverride) }
+    }
+
+    /// Anisette 客户端配置覆盖：routingInfo。
+    public var anisetteRoutingInfoOverride: String? {
+        get { standard.string(forKey: Keys.anisetteRoutingInfoOverride) }
+        set { standard.set(newValue, forKey: Keys.anisetteRoutingInfoOverride) }
+    }
+
 
     /// 已登录账号显示名（非敏感元数据；会话本体只在 Keychain）。
     public var accountDisplayName: String? {
