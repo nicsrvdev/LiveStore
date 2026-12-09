@@ -70,4 +70,13 @@ public protocol ContainerService: AnyObject, Sendable {
     /// - Throws: 查询失败时抛出 Core 的 `AppError`。
     func containerStorageSize(containerID: String) async throws -> Int64
 
+    /// 列出指定应用的容器（LCContainers 顺序，首个为当前容器）。
+    func containers(forApp bundleID: String) async throws -> [ContainerInfo]
+
+    /// 指定应用的当前容器；无容器时为 nil。
+    func currentContainer(forApp bundleID: String) async throws -> ContainerInfo?
+
+    /// 保证应用至少有一个容器：无容器时建默认容器并指定（幂等）。
+    func ensureDefaultContainer(forApp bundleID: String) async throws -> ContainerInfo
+
 }

@@ -1504,6 +1504,27 @@ check("设置动作就近反馈（P8-013）",
       and "busyActionID == .saveEndpoint" in _lb
       and "busyActionID == .probe" in _lb)
 
+
+# P8-015/016/008 防重犯：导入后列表自动重载（保存通知触发）、
+# 导入/启动保证默认容器 + 长按容器菜单、Reset 不删 identifier。
+_reload = (ROOT / "UI/Views/InstalledAppsReload.swift").read_text(encoding="utf-8")
+_inst = (ROOT / "Services/InstallationServiceImpl.swift").read_text(encoding="utf-8")
+_runtime = (ROOT / "Runtime/RuntimeServiceImpl.swift").read_text(encoding="utf-8")
+_menu = (ROOT / "UI/Views/AppMenuActions.swift").read_text(encoding="utf-8")
+_acct = (ROOT / "Features/SigningCenter/AccountSessionService.swift").read_text(encoding="utf-8")
+_reset_body = _acct.split("func resetAnisetteProvisioning", 1)[1].split("func switchTeam", 1)[0]
+check("导入后列表自动重载（P8-015）",
+      "NSManagedObjectContextDidSave" in _reload
+      and "installedAppsDidChange" in _reload)
+check("导入与启动保证默认容器 + 容器菜单（P8-016）",
+      "GuestContainerProvisioner.ensureDefaultContainer" in _inst
+      and "GuestContainerProvisioner.ensureDefaultContainer" in _runtime
+      and "case containers" in _menu)
+check("Reset adi.pb 保留 identifier（P8-008）",
+      "deleteAdiBlob" in _reset_body
+      and "deleteIdentifier" not in _reset_body
+      and "withAppleDetail" in _acct)
+
 # ---------------------------------------------------------------- 总结
 print(f"\n{len(PASS)} 通过，{len(FAIL)} 失败"
       + (f"，{len(SKIP)} 跳过" if SKIP else ""))

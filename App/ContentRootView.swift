@@ -121,7 +121,8 @@ public struct ContentRootView: View {
             database: container.databaseStack,
             configuration: container.configuration,
             accountViewModel: container.accountViewModel,
-            settingsViewModel: container.settingsDetailViewModel
+            settingsViewModel: container.settingsDetailViewModel,
+            containerService: container.containerService
         )
     }
 

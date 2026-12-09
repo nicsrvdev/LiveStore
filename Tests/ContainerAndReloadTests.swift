@@ -59,6 +59,27 @@ private final class FakeContainerService: ContainerService,
     ) async throws -> Int64 {
         sizes[containerID] ?? 0
     }
+
+    func containers(forApp bundleID: String) async throws -> [ContainerInfo] {
+        containers.filter { $0.appIdentifiers.contains(bundleID) }
+    }
+
+    func currentContainer(
+        forApp bundleID: String
+    ) async throws -> ContainerInfo? {
+        try await containers(forApp: bundleID).first
+    }
+
+    func ensureDefaultContainer(
+        forApp bundleID: String
+    ) async throws -> ContainerInfo {
+        if let current = try await currentContainer(forApp: bundleID) {
+            return current
+        }
+        let info = try await createContainer(name: bundleID)
+        try await moveApp(bundleID: bundleID, toContainer: info.id)
+        return info
+    }
 }
 
 final class ContainerAndReloadTests: XCTestCase {
