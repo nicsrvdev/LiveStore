@@ -20896,6 +20896,86 @@
           }
         }
       }
+    },
+    "notification.install.success.title": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "App Installed"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "应用安装完成"
+          }
+        }
+      }
+    },
+    "notification.install.success.body": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ has been installed."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 已安装完成。"
+          }
+        }
+      }
+    },
+    "notification.install.failure.title": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Installation Failed"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "应用安装失败"
+          }
+        }
+      }
+    },
+    "notification.install.failure.body": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ failed to install: %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 安装失败：%@"
+          }
+        }
+      }
+    },
+    "account.error.sessionExpiredAfterRetry": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The session expired even after an automatic retry with fresh Anisette data. The sign-in session has likely truly expired; please sign in again. (%@)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "现拉 Anisette 头自动重试后仍报会话过期，登录会话可能真的已过期，请重新登录。（%@）"
+          }
+        }
+      }
     }
   },
   "version": "1.0"
