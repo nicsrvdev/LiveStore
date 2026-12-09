@@ -1681,6 +1681,17 @@ check("automation 调度失败降噪（P8-023）",
       "shouldScheduleExpiryWarnings" in _notif
       and "isBenignSchedulingError" in _bgtask
       and "BGTaskSchedulerErrorDomain" not in _bgtask.replace("`BGTaskSchedulerErrorDomain`", ""))
+# BGTask 注册防回潮：plist 标识必须精确（通配符不被系统
+# 认，恒错误 3），代码标识按运行时 Bundle ID 派生（重签
+# 后与签名管线改写的 plist 条目对齐），注册返回值必须看，
+# 良性调度错误真正静默（不许再写「静默跳过」却落日志）。
+_info_plist = (ROOT / "Resources/Info.plist").read_text(encoding="utf-8")
+check("BGTask 标识精确且按 Bundle ID 派生",
+      "<string>com.livestore.app.bgtask.refresh</string>" in _info_plist
+      and "bgtask.*" not in _info_plist
+      and "refreshTaskIdentifier(bundleIdentifier: Bundle.main.bundleIdentifier)" in _bgtask
+      and "let registered = BGTaskScheduler.shared.register(" in _bgtask
+      and "静默跳过" not in _bgtask)
 
 # P8-026 防回潮：App ID 只以重签 ID 新建（原始 ID 被原
 # 开发者团队占用必然被拒，1.0 (16) 导入 Reloc 现场）；
