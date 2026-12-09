@@ -5,7 +5,7 @@ import UIKit
 // MARK: - HomeView（首页 / Dashboard）
 //
 // 原型：SCREEN_INVENTORY Screen 1（home）。
-// 结构：顶部栏（＋ / SS 图标 / 健康药丸 / 布局切换 / 排序 / 齿轮）、
+// 结构：顶部栏（＋ / SS 图标 / 健康药丸 / 布局与排序菜单 / 齿轮）、
 // 搜索框、下载细线、证书横幅、提示行、「应用」分区头 +「模块 ›」、
 // 应用卡列表、底部计数、下载圆圈。
 // 导航：＋ → 安装底部 sheet（detents）；SS 图标 → 我的应用；
@@ -19,8 +19,11 @@ import UIKit
 // - 应用列表：数据库 guest 记录 + bundle 图标 / plist 显隐
 //   合并（`GuestAppFiles`）；隐藏应用默认不显示，三击底部
 //   计数经设备主人验证后显示、再三击隐藏（P8-018）；
-//   计数为总数（搜索不影响）+ 隐藏数；
-// - 布局 / 排序 / 提示行关闭持久化（Configuration）；
+//   计数只显示总数（搜索不影响，不写隐藏数，srv UI 清单 7）；
+// - 布局 / 排序合并为顶栏单个菜单（srv UI 清单 5）：布局
+//   列表 / 卡片网格 / LC 式图标网格（清单 6）三选，排序为
+//   既有全部能力——按名称升序 / 降序（核实无其他排序维度）；
+//   选择持久化（Configuration 既有键，布局值新增 "icons"）；
 // - 卡片点按启动客人应用，长按菜单只放真动作
 //   （`AppMenuAvailability`）；
 // - 下载细线 / 圆圈：`AppState.downloadProgressByTask` 真实
@@ -128,7 +131,11 @@ final class HomeViewModel: ObservableObject {
     ) {
         self.configuration = configuration
         self.authenticator = authenticator
-        self.layout = configuration.homeAppLayout == "grid" ? .grid : .list
+        switch configuration.homeAppLayout {
+        case "grid": self.layout = .grid
+        case "icons": self.layout = .icons
+        default: self.layout = .list
+        }
         self.sortAscending = configuration.homeSortAscending
         self.isHintVisible = !configuration.homeHiddenAppsHintDismissed
     }
@@ -142,19 +149,25 @@ final class HomeViewModel: ObservableObject {
         )
     }
 
-    /// 底部计数总数（全部客人应用，搜索 / 显隐不影响）。
+    /// 底部计数总数（全部客人应用，搜索 / 显隐不影响；
+    /// 不显示隐藏数，srv UI 清单 7）。
     var totalCount: Int { apps.count }
-    /// 隐藏应用数。
-    var hiddenCount: Int { HomeAppListFilter.hiddenCount(apps) }
 
-    func toggleLayout() {
-        layout = layout == .list ? .grid : .list
-        configuration.homeAppLayout = layout == .grid ? "grid" : "list"
+    /// 设置布局并持久化（既有 homeAppLayout 键，值
+    /// "list" / "grid" / "icons"，旧值兼容）。
+    func setLayout(_ newLayout: AppCard.Layout) {
+        layout = newLayout
+        switch newLayout {
+        case .list: configuration.homeAppLayout = "list"
+        case .grid: configuration.homeAppLayout = "grid"
+        case .icons: configuration.homeAppLayout = "icons"
+        }
     }
 
-    func toggleSort() {
-        sortAscending.toggle()
-        configuration.homeSortAscending = sortAscending
+    /// 设置名称排序方向并持久化（既有 homeSortAscending 键）。
+    func setSortAscending(_ ascending: Bool) {
+        sortAscending = ascending
+        configuration.homeSortAscending = ascending
     }
 
     func dismissHint() {
@@ -507,11 +520,9 @@ struct HomeView: View {
                         }
                         appsSectionHeader
                         appsList
-                        // 底部计数：总数 + 隐藏数；三击显隐隐藏应用。
-                        AppBottomCount(
-                            visibleCount: viewModel.totalCount,
-                            hiddenCount: viewModel.hiddenCount
-                        )
+                        // 底部计数：只显示总数（清单 7）；
+                        // 三击显隐隐藏应用手势保留。
+                        AppBottomCount(visibleCount: viewModel.totalCount)
                         .padding(.top, 8)
                         .contentShape(Rectangle())
                         .onTapGesture(count: 3) {
@@ -648,12 +659,7 @@ struct HomeView: View {
                         .accessibilityLabel(LS("home.topbar.myapps"))
                 }
                 Spacer()
-                AppGlassRoundButton(systemImage: viewModel.layout == .list ? "square.grid.2x2" : "list.bullet", accessibilityLabel: LS("home.topbar.layout")) {
-                    viewModel.toggleLayout()
-                }
-                AppGlassRoundButton(systemImage: "arrow.up.arrow.down", accessibilityLabel: LS("home.topbar.sort")) {
-                    viewModel.toggleSort()
-                }
+                arrangeMenu
                 NavigationLink(destination: SettingsView(
                     certificateService: certificateService,
                     accountViewModel: accountViewModel,
@@ -688,6 +694,63 @@ struct HomeView: View {
             }
             .buttonStyle(.plain)
         }
+    }
+
+    /// 布局与排序合并菜单（srv UI 清单 5）：顶栏只留一个
+    /// 图标（随当前布局变化），菜单内布局三选（列表 /
+    /// 卡片网格 / 图标网格，清单 6）与排序二选（名称升序 /
+    /// 降序——核实既有排序能力仅此维度，全部保留），
+    /// 当前项带勾选，选择即持久化。
+    private var arrangeMenu: some View {
+        Menu {
+            Picker(selection: layoutBinding) {
+                Label(LS("home.arrange.layout.list"), systemImage: "list.bullet")
+                    .tag(AppCard.Layout.list)
+                Label(LS("home.arrange.layout.grid"), systemImage: "square.grid.2x2")
+                    .tag(AppCard.Layout.grid)
+                Label(LS("home.arrange.layout.icons"), systemImage: "square.grid.3x3")
+                    .tag(AppCard.Layout.icons)
+            } label: {
+                Text(LS("home.arrange.layout"))
+            }
+            .pickerStyle(.inline)
+            Picker(selection: sortBinding) {
+                Label(LS("home.arrange.sort.name.ascending"), systemImage: "arrow.up")
+                    .tag(true)
+                Label(LS("home.arrange.sort.name.descending"), systemImage: "arrow.down")
+                    .tag(false)
+            } label: {
+                Text(LS("home.arrange.sort"))
+            }
+            .pickerStyle(.inline)
+        } label: {
+            glassIcon(arrangeMenuIcon, label: LS("home.topbar.arrange"))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(LS("home.topbar.arrange"))
+    }
+
+    /// 合并菜单图标随当前布局变化，一眼可辨当前排列。
+    private var arrangeMenuIcon: String {
+        switch viewModel.layout {
+        case .list: return "list.bullet"
+        case .grid: return "square.grid.2x2"
+        case .icons: return "square.grid.3x3"
+        }
+    }
+
+    private var layoutBinding: Binding<AppCard.Layout> {
+        Binding(
+            get: { viewModel.layout },
+            set: { viewModel.setLayout($0) }
+        )
+    }
+
+    private var sortBinding: Binding<Bool> {
+        Binding(
+            get: { viewModel.sortAscending },
+            set: { viewModel.setSortAscending($0) }
+        )
     }
 
     /// 健康药丸圆点颜色：按 `AppState.healthVerdict` 的真实结论；
@@ -773,13 +836,28 @@ struct HomeView: View {
             ForEach(viewModel.filteredApps) { app in
                 appCard(app, layout: .list)
             }
-        } else {
+        } else if viewModel.layout == .grid {
             LazyVGrid(
                 columns: [GridItem(.flexible()), GridItem(.flexible())],
                 spacing: 12
             ) {
                 ForEach(viewModel.filteredApps) { app in
                     appCard(app, layout: .grid)
+                }
+            }
+        } else {
+            // LC 式图标网格（清单 6）：五列、列距 16、行距 12，
+            // 与 LC 默认网格观感一致；点按启动 / 长按菜单 /
+            // 隐藏半透明与列表、卡片网格共用 appCard 外层。
+            LazyVGrid(
+                columns: Array(
+                    repeating: GridItem(.flexible(), spacing: 16),
+                    count: 5
+                ),
+                spacing: 12
+            ) {
+                ForEach(viewModel.filteredApps) { app in
+                    appCard(app, layout: .icons)
                 }
             }
         }

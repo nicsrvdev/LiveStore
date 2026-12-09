@@ -200,6 +200,40 @@ final class Phase7Wave3Tests: XCTestCase {
         XCTAssertFalse(configuration.showCertificateExpiryBanner)
     }
 
+    /// srv UI 清单 5/6：布局三选（含 LC 式图标网格）与
+    /// 名称升 / 降序经合并菜单设置后持久化，旧值兼容，
+    /// 未知布局值回退列表。
+    func testHomeArrangeMenuLayoutAndSortPersist() {
+        let configuration = makeConfiguration()
+        // 默认列表 + 升序。
+        var viewModel = HomeViewModel(configuration: configuration)
+        XCTAssertEqual(viewModel.layout, .list)
+        XCTAssertTrue(viewModel.sortAscending)
+        // 图标网格选择落盘，重进首页仍为图标网格。
+        viewModel.setLayout(.icons)
+        XCTAssertEqual(configuration.homeAppLayout, "icons")
+        viewModel = HomeViewModel(configuration: configuration)
+        XCTAssertEqual(viewModel.layout, .icons)
+        // 卡片网格 / 列表旧值仍可读。
+        viewModel.setLayout(.grid)
+        XCTAssertEqual(
+            HomeViewModel(configuration: configuration).layout, .grid
+        )
+        viewModel.setLayout(.list)
+        XCTAssertEqual(configuration.homeAppLayout, "list")
+        // 未知值回退列表，不崩。
+        configuration.homeAppLayout = "bogus"
+        XCTAssertEqual(
+            HomeViewModel(configuration: configuration).layout, .list
+        )
+        // 降序选择落盘。
+        viewModel.setSortAscending(false)
+        XCTAssertFalse(configuration.homeSortAscending)
+        XCTAssertFalse(
+            HomeViewModel(configuration: configuration).sortAscending
+        )
+    }
+
     // MARK: 待安装请求队列
 
     @MainActor

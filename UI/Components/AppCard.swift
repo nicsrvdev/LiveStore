@@ -7,6 +7,10 @@ import SwiftUI
 // （渐变底 + 28pt 白图标）；名称 16.5/600（单行省略）；副标题 13pt 次要文字；
 // 右侧剩余天数徽章（AppDaysBadge）。
 // 网格变体：两列网格，卡片改纵向排列（图标在上、文字在下）。
+// 图标网格变体（srv UI 清单 6，LC 式排列）：无卡片底，
+// 图标占满格宽（圆角约边长 1/4），下方居中名称
+// （footnote、最多两行、预留两行高对齐），不显示副标题
+// 与天数徽章；点按 / 长按仍由调用方挂在外层。
 // Phase 7 Wave 3：点按启动与长按菜单由调用方以手势 /
 // contextMenu 挂在本组件外层；图标优先真实图标数据
 // （客人 bundle 图标文件 / 数据库 iconData），缺失才占位。
@@ -15,6 +19,8 @@ struct AppCard: View {
     enum Layout {
         case list
         case grid
+        /// LC 式图标网格：图标 + 名称，无卡片。
+        case icons
     }
 
     let name: String
@@ -50,7 +56,7 @@ struct AppCard: View {
         switch layout {
         case .list:
             HStack(spacing: 12) {
-                appIcon
+                appIcon(flexible: false)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(name)
                         .font(.system(size: 16.5, weight: .semibold))
@@ -71,7 +77,7 @@ struct AppCard: View {
             .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         case .grid:
             VStack(alignment: .leading, spacing: 8) {
-                appIcon
+                appIcon(flexible: false)
                 Text(name)
                     .font(.system(size: 16.5, weight: .semibold))
                     .foregroundStyle(AppColors.label)
@@ -88,27 +94,46 @@ struct AppCard: View {
             .padding(12)
             .background(AppColors.groupBackground)
             .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        case .icons:
+            VStack(spacing: 6) {
+                appIcon(flexible: true)
+                Text(name)
+                    .font(.footnote)
+                    .foregroundStyle(AppColors.label)
+                    .lineLimit(2)
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: .infinity, minHeight: 34, alignment: .top)
+            }
+            .frame(maxWidth: .infinity)
         }
     }
 
+    /// 应用图标：列表 / 卡片网格固定 52pt；图标网格占满
+    /// 格宽保持正方形（圆角随之放大，约边长 1/4，LC 观感）。
     @ViewBuilder
-    private var appIcon: some View {
-        if let iconData, let uiImage = UIImage(data: iconData) {
-            Image(uiImage: uiImage)
-                .resizable()
-                .scaledToFill()
-                .frame(width: 52, height: 52)
-                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-        } else {
-            placeholderIcon
+    private func appIcon(flexible: Bool) -> some View {
+        Group {
+            if let iconData, let uiImage = UIImage(data: iconData) {
+                Image(uiImage: uiImage)
+                    .resizable()
+                    .scaledToFill()
+            } else {
+                placeholderIcon
+            }
         }
+        .frame(width: flexible ? nil : 52, height: flexible ? nil : 52)
+        .frame(maxWidth: flexible ? .infinity : nil)
+        .aspectRatio(1, contentMode: .fit)
+        .clipShape(RoundedRectangle(
+            cornerRadius: flexible ? 15 : 12, style: .continuous
+        ))
     }
 
     private var placeholderIcon: some View {
         Image(systemName: iconSystemImage)
             .font(.system(size: 28))
             .foregroundStyle(.white)
-            .frame(width: 52, height: 52)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(
                 LinearGradient(
                     colors: iconGradient.count > 1 ? iconGradient : [iconGradient[0], iconGradient[0]],
@@ -116,6 +141,5 @@ struct AppCard: View {
                     endPoint: .bottomTrailing
                 )
             )
-            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
     }
 }
