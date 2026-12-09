@@ -15,7 +15,8 @@ import UniformTypeIdentifiers
 //
 // 真实接线：
 // - ID 签名安装列表：数据库 InstalledApp 记录中 target == sideloaded 的行，
-//   每行显示名称、版本与证书剩余天数，刷新按钮接单应用刷新；
+//   每行显示名称、版本与剩余时间逐秒倒计时（不取整天数，
+//   见 RemainingCountdown），刷新按钮接单应用刷新；
 //   宿主自条目（HostSelfEntry 读 embedded 描述文件生成）
 //   置顶显示并可刷新自续签，不可停用 / 删除（原版语义）。
 // - 刷新头（Phase 7 Wave 2）：读刷新历史头（上次刷新 · 方式 ·
@@ -131,7 +132,7 @@ final class MyAppsViewModel: ObservableObject {
 
     /// 加载 ID 签名安装列表。数据库未注入时列表保持空态。
     /// 加载前确保宿主自条目记录存在（读 embedded 描述文件
-    /// 到期日生成，见 HostSelfEntry），宿主行置顶、天数与
+    /// 到期日生成，见 HostSelfEntry），宿主行置顶、倒计时与
     /// 普通条目同源（数据库过期日）；生成失败记日志但不
     /// 拖垮列表，其余条目照常显示。
     /// P8-015：经 ReloadGate 合并重复触发。
@@ -589,7 +590,8 @@ struct MyAppsView: View {
                 ForEach(Array(viewModel.signedApps.enumerated()), id: \.element.id) { index, app in
                     MyAppRow(
                         name: app.name,
-                        subtitle: signedAppSubtitle(for: app),
+                        subtitle: app.subtitle,
+                        expirationDate: app.expirationDate,
                         iconData: app.iconData,
                         isRefreshing: viewModel.refreshingBundleIDs.contains(app.id),
                         isRefreshDisabled: !refreshCenter.canRefresh || viewModel.isRefreshing
@@ -615,14 +617,6 @@ struct MyAppsView: View {
                 }
             }
         }
-    }
-
-    /// 已安装应用行副标题：版本 + 证书剩余天数（真实值，无到期日时只显示版本）。
-    private func signedAppSubtitle(for app: InstalledAppListItem) -> String {
-        let base = app.subtitle
-        guard let days = app.daysRemaining else { return base }
-        let daysText = LS("myapps.app.days.remaining").replacingOccurrences(of: "%lld", with: "\(days)")
-        return "\(base) · \(daysText)"
     }
 
     // MARK: - 长按菜单（只放真动作，判定见 AppMenuAvailability）

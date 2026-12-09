@@ -6,12 +6,17 @@ import SwiftUI
 // AppCard 的紧凑版，不是另一个卡片组件；两者共享图标渐变与徽章组件。
 // 分组内行：图标 44×44pt 圆角 10pt；名称 15.5/600；
 // 副标题 12.5pt 次要文字；右侧圆形刷新按钮（蓝底 13% 圆，刷新箭头图标）。
-// 接线点（Phase 2+）：onRefresh 接 Refresh 单应用刷新；
-// 副标题文案由真实剩余天数与刷新状态派生，不得写死演示文案。
+// 接线点（Phase 2+）：onRefresh 接 Refresh 单应用刷新。
+// 副标题为版本号（或 Bundle ID）；到期日非 nil 时其后
+// 内联逐秒倒计时（RemainingCountdownText，srv
+// 2026-12-10：不取整天数，宿主自条目与普通条目同一行
+// 组件、同一口径），无到期日只显示副标题，不编造剩余。
 
 struct MyAppRow: View {
     let name: String
     let subtitle: String
+    /// 描述文件到期日；nil 时不显示倒计时。
+    let expirationDate: Date?
     let iconGradient: [Color]
     let iconSystemImage: String
     /// 真实应用图标数据（数据库 iconData）；nil 时占位。
@@ -23,6 +28,7 @@ struct MyAppRow: View {
     init(
         name: String,
         subtitle: String,
+        expirationDate: Date? = nil,
         iconGradient: [Color] = [AppColors.accent],
         iconSystemImage: String = "app.fill",
         iconData: Data? = nil,
@@ -32,6 +38,7 @@ struct MyAppRow: View {
     ) {
         self.name = name
         self.subtitle = subtitle
+        self.expirationDate = expirationDate
         self.iconGradient = iconGradient
         self.iconSystemImage = iconSystemImage
         self.iconData = iconData
@@ -48,10 +55,22 @@ struct MyAppRow: View {
                     .font(AppFont.bodySmallSemibold())
                     .foregroundStyle(AppColors.label)
                     .lineLimit(1)
-                Text(subtitle)
-                    .font(AppFont.small())
-                    .foregroundStyle(AppColors.secondaryLabel)
-                    .lineLimit(1)
+                HStack(spacing: 0) {
+                    Text(subtitle)
+                        .font(AppFont.small())
+                        .foregroundStyle(AppColors.secondaryLabel)
+                        .lineLimit(1)
+                    if let expirationDate {
+                        Text(" · ")
+                            .font(AppFont.small())
+                            .foregroundStyle(AppColors.secondaryLabel)
+                        // 倒计时优先完整显示（秒数不能被截断），
+                        // 宽度不足时先截断副标题、再整体缩字。
+                        RemainingCountdownText(expirationDate: expirationDate)
+                            .layoutPriority(1)
+                    }
+                }
+                .minimumScaleFactor(0.75)
             }
             Spacer()
             Button(action: onRefresh) {
