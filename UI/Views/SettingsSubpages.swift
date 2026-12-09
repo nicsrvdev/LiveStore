@@ -205,8 +205,9 @@ struct AnisetteServerView: View {
     @State private var offline: Bool
     @State private var onDevice: Bool
     @State private var showResetAdiConfirm = false
-    /// 服务器列表默认展开直接显示；点标题行手动收起 / 展开。
-    @State private var isServerListExpanded = true
+    /// 服务器列表：已有选中默认收起显示当前选中，点开才
+    /// 展开；无选中默认展开。点标题行手动收起 / 展开。
+    @State private var isServerListExpanded: Bool
     /// 页面生命周期内只自动加载 + 测延迟一次（不频繁 ping）；
     /// 从子页返回时 .task 重跑也靠此标记跳过。
     @State private var didPrepareServers = false
@@ -216,6 +217,9 @@ struct AnisetteServerView: View {
         self.configuration = configuration
         _offline = State(initialValue: configuration.isAnisetteOfflineMode)
         _onDevice = State(initialValue: configuration.useOnDeviceAnisette)
+        _isServerListExpanded = State(
+            initialValue: configuration.customAnisetteURL == nil
+        )
     }
 
     private var modeText: String {
