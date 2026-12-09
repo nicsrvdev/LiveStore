@@ -382,7 +382,7 @@ public final class SettingsDetailViewModel: ObservableObject {
             NSLocalizedString(
                 "settings.anisette.servers.loaded", comment: ""
             ).replacingOccurrences(
-                of: "%lld", with: "\(anisetteServers.count)"
+                of: "%lld", with: "\(self.anisetteServers.count)"
             )
         }) {
             let data = try await AnisetteDataManager.shared.fetchServerList(
@@ -827,7 +827,7 @@ public final class SettingsDetailViewModel: ObservableObject {
     public func clearCache() async -> Int64 {
         var freed: Int64 = 0
         await run(action: .clearCache, successMessage: {
-            guard let bytes = lastCacheClearedBytes else { return nil }
+            guard let bytes = self.lastCacheClearedBytes else { return nil }
             return NSLocalizedString(
                 "settings.storage.cleared", comment: ""
             ).replacingOccurrences(
