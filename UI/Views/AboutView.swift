@@ -21,20 +21,17 @@ struct AboutView: View {
     @State private var showLicense = false
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 0) {
-                HStack(spacing: 10) {
-                    AppGlassRoundButton(systemImage: "chevron.left", accessibilityLabel: LS("common.back")) {
-                        dismiss()
-                    }
-                    Text(LS("about.title"))
-                        .font(AppFont.title2())
-                        .foregroundStyle(AppColors.label)
-                    Spacer()
+        VStack(spacing: 0) {
+            // 固定居中标题头（不随滚动，防上划叠字越界）。
+            AppSettingsHeader(title: LS("about.title")) {
+                AppGlassRoundButton(systemImage: "chevron.left", accessibilityLabel: LS("common.back")) {
+                    dismiss()
                 }
-                .padding(.bottom, 4)
+            }
+            ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
                 AppAboutHeader(appName: "LiveStore", versionText: AppVersionText.current)
-                AppSectionTitle(LS("about.section.credits"))
+                AppSectionTitle(LS("about.section.credits"), centered: true)
                 AppGroupCard {
                     AppListRow(
                         title: LS("about.credits.livecontainer"),
@@ -67,7 +64,7 @@ struct AboutView: View {
                     }
                 }
                 AppFootnote(LS("about.disclaimer"))
-                AppSectionTitle(LS("about.section.project"))
+                AppSectionTitle(LS("about.section.project"), centered: true)
                 AppGroupCard {
                     AppListRow(
                         title: LS("about.bundle.id"),
@@ -82,6 +79,7 @@ struct AboutView: View {
                 }
             }
             .padding(.init(top: 4, leading: 16, bottom: 28, trailing: 16))
+            }
         }
         .background(AppColors.pageBackground)
         .toolbar(.hidden, for: .navigationBar)

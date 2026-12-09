@@ -1,10 +1,11 @@
 import SwiftUI
-import UniformTypeIdentifiers
 
 // MARK: - LoopbackConfigView（回环连接，最小可用配置入口，Phase 4，P1-2）
 //
-// 回环 IP 编辑 + 就绪探针结果显示 + 配对文件导入/状态/删除
-//（Phase 7 Wave 1a）+ 错误文案。
+// 回环 IP 编辑 + 就绪探针结果显示 + 错误文案。
+// 本页不显示任何配对文件相关项（状态/导入/删除，srv UI 清单
+// 第 9 条）；配对文件导入/导出/删除入口在高级 → 配对文件管理
+//（PairingFileManagementView），后端能力保留不动。
 // ViewModel 由依赖容器持有，经 `.environmentObject` 从根视图注入
 //（UI 文件只认 ViewModel，不直接认 Store）。
 
@@ -64,60 +65,10 @@ struct LoopbackConfigView: View {
                 )
             }
             .padding(.top, 12)
-            AppGroupCard {
-                AppListRow(
-                    title: LS("loopback.pairing.title"),
-                    style: .keyValue,
-                    trailing: .value(
-                        !viewModel.hasPairingFile
-                            ? LS("loopback.pairing.notImported")
-                            : viewModel.isPairingFileApplied
-                                ? LS("loopback.pairing.applied")
-                                : LS("loopback.pairing.importedNotApplied")
-                    ),
-                    showsDivider: true
-                )
-                AppListRow(
-                    title: LS("loopback.pairing.import"),
-                    style: .link,
-                    trailing: .none,
-                    isDisabled: viewModel.isPairingFileBusy,
-                    isBusy: viewModel.busyActionID == .pairingImport,
-                    showsDivider: viewModel.hasPairingFile
-                ) {
-                    viewModel.showPairingFileImporter = true
-                }
-                if viewModel.hasPairingFile {
-                    AppListRow(
-                        title: LS("loopback.pairing.delete"),
-                        style: .danger,
-                        trailing: .none,
-                        isDisabled: viewModel.isPairingFileBusy,
-                        isBusy: viewModel.busyActionID == .pairingDelete
-                    ) {
-                        Task { await viewModel.deletePairingFile() }
-                    }
-                }
-            }
-            .padding(.top, 12)
-            feedbackRow(actions: [.pairingImport, .pairingDelete])
             AppFootnote(LS("loopback.footnote"))
         }
         .task {
             await viewModel.probe()
-        }
-        .fileImporter(
-            isPresented: $viewModel.showPairingFileImporter,
-            allowedContentTypes: [.propertyList, .data],
-            allowsMultipleSelection: false
-        ) { result in
-            switch result {
-            case .success(let urls):
-                guard let url = urls.first else { return }
-                Task { await viewModel.importPairingFile(from: url) }
-            case .failure(let error):
-                viewModel.reportPairingImportFailure(error)
-            }
         }
     }
 

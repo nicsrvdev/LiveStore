@@ -10,31 +10,29 @@ import UniformTypeIdentifiers
 // 免 JIT 诊断、诊断（开发者选项 / 实验性功能）。
 // 数据与动作经 SettingsDetailViewModel；开关直绑 Configuration。
 
-/// 子页脚手架：圆形返回 + 标题 + 滚动内容（与分类详情同款）。
+/// 子页脚手架：固定居中标题头（圆形返回在左）+ 滚动内容（与分类详情同款）。
 struct SettingsSubpageScaffold<Content: View>: View {
     let title: String
     @Environment(\.dismiss) private var dismiss
     @ViewBuilder var content: () -> Content
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 0) {
-                HStack(spacing: 10) {
-                    AppGlassRoundButton(
-                        systemImage: "chevron.left",
-                        accessibilityLabel: LS("common.back")
-                    ) {
-                        dismiss()
-                    }
-                    Text(title)
-                        .font(AppFont.title2())
-                        .foregroundStyle(AppColors.label)
-                    Spacer()
+        VStack(spacing: 0) {
+            // 固定居中标题头（不随滚动，防上划叠字越界）。
+            AppSettingsHeader(title: title) {
+                AppGlassRoundButton(
+                    systemImage: "chevron.left",
+                    accessibilityLabel: LS("common.back")
+                ) {
+                    dismiss()
                 }
-                .padding(.bottom, 4)
-                content()
             }
-            .padding(.init(top: 4, leading: 16, bottom: 28, trailing: 16))
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    content()
+                }
+                .padding(.init(top: 4, leading: 16, bottom: 28, trailing: 16))
+            }
         }
         .background(AppColors.pageBackground)
         .toolbar(.hidden, for: .navigationBar)
@@ -120,9 +118,11 @@ struct PairingFileManagementView: View {
                     title: LS("settings.pairing.status"),
                     style: .keyValue,
                     trailing: .value(
-                        viewModel.hasPairingFile
-                            ? LS("settings.pairing.imported")
-                            : LS("settings.pairing.not.imported")
+                        !viewModel.hasPairingFile
+                            ? LS("loopback.pairing.notImported")
+                            : viewModel.isPairingFileApplied
+                                ? LS("loopback.pairing.applied")
+                                : LS("loopback.pairing.importedNotApplied")
                     ),
                     showsDivider: true
                 )
@@ -284,7 +284,7 @@ struct AnisetteServerView: View {
                 viewModel: viewModel,
                 actions: [.anisetteSaveCustom, .anisetteRestoreDefault]
             )
-            AppSectionTitle(LS("settings.anisette.servers"))
+            AppSectionTitle(LS("settings.anisette.servers"), centered: true)
             AppGroupCard {
                 AppListRow(
                     title: LS("settings.anisette.load.servers"),
@@ -319,7 +319,7 @@ struct AnisetteServerView: View {
             if viewModel.anisetteServers.isEmpty {
                 AppFootnote(LS("settings.anisette.servers.empty"))
             }
-            AppSectionTitle(LS("settings.anisette.clientconfig.title"))
+            AppSectionTitle(LS("settings.anisette.clientconfig.title"), centered: true)
             AppGroupCard {
                 AppListRow(
                     title: LS("settings.anisette.clientconfig.status"),
@@ -419,7 +419,7 @@ struct ProfilesManagementView: View {
 
     var body: some View {
         SettingsSubpageScaffold(title: LS("cat.advanced.profiles")) {
-            AppSectionTitle(LS("settings.profiles.installed"))
+            AppSectionTitle(LS("settings.profiles.installed"), centered: true)
             if viewModel.isBusy && !viewModel.profilesLoaded {
                 ProgressView()
                     .frame(maxWidth: .infinity)
@@ -463,7 +463,7 @@ struct ProfilesManagementView: View {
                 viewModel: viewModel,
                 actions: [.profilesRefresh, .profileDelete]
             )
-            AppSectionTitle(LS("settings.profiles.apps"))
+            AppSectionTitle(LS("settings.profiles.apps"), centered: true)
             if viewModel.installedApps.isEmpty {
                 AppFootnote(LS("settings.profiles.apps.empty"))
             } else {
@@ -583,7 +583,7 @@ struct DeveloperPortalView: View {
             .padding(.top, 12)
             SettingsFeedbackRow(viewModel: viewModel, actions: [.portalLoad])
             if let overview = viewModel.portalOverview {
-                AppSectionTitle(LS("settings.portal.appids"))
+                AppSectionTitle(LS("settings.portal.appids"), centered: true)
                 if overview.appIDs.isEmpty {
                     AppFootnote(LS("settings.portal.empty"))
                 } else {
@@ -600,7 +600,7 @@ struct DeveloperPortalView: View {
                         }
                     }
                 }
-                AppSectionTitle(LS("settings.portal.devices"))
+                AppSectionTitle(LS("settings.portal.devices"), centered: true)
                 if overview.devices.isEmpty {
                     AppFootnote(LS("settings.portal.empty"))
                 } else {
@@ -1047,7 +1047,7 @@ struct StorageManagementView: View {
 
     var body: some View {
         SettingsSubpageScaffold(title: LS("cat.storage.manage")) {
-            AppSectionTitle(LS("settings.storage.usage"))
+            AppSectionTitle(LS("settings.storage.usage"), centered: true)
             AppGroupCard {
                 ForEach(
                     Array(viewModel.storageUsage.enumerated()), id: \.element.id
@@ -1085,7 +1085,7 @@ struct DataManagementView: View {
 
     var body: some View {
         SettingsSubpageScaffold(title: LS("cat.storage.data.manage")) {
-            AppSectionTitle(LS("settings.storage.guest.apps"))
+            AppSectionTitle(LS("settings.storage.guest.apps"), centered: true)
             if viewModel.guestStorage.isEmpty {
                 AppFootnote(LS("settings.storage.guest.empty"))
             } else {
@@ -1653,7 +1653,7 @@ struct JITLessDiagnoseView: View {
             }
             AppFootnote(LS("settings.jitless.footnote"))
 
-            AppSectionTitle(LS("settings.jitless.guest.check.title"))
+            AppSectionTitle(LS("settings.jitless.guest.check.title"), centered: true)
             AppGroupCard {
                 AppListRow(
                     title: LS("settings.jitless.guest.active.team"),
@@ -1685,7 +1685,7 @@ struct JITLessDiagnoseView: View {
                     trailing: .value(lastVerifyText)
                 )
             }
-            AppSectionTitle(LS("settings.jitless.guest.structure.title"))
+            AppSectionTitle(LS("settings.jitless.guest.structure.title"), centered: true)
             AppGroupCard {
                 AppListRow(
                     title: LS("settings.jitless.guest.structure.identifier"),

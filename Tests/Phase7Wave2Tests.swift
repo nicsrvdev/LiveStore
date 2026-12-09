@@ -291,27 +291,7 @@ final class Phase7Wave2Tests: XCTestCase {
         )
     }
 
-    // MARK: 设置折叠持久化 / 单行内联判定
-
-    func testSettingsExpansionPersistence() throws {
-        let suite = "Phase7Wave2Tests.\(UUID().uuidString)"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
-        // 无记录默认展开。
-        XCTAssertTrue(SettingsExpansionStore.isExpanded(
-            key: SettingsExpansionStore.containerKey, defaults: defaults))
-        SettingsExpansionStore.setExpanded(
-            false, key: SettingsExpansionStore.containerKey, defaults: defaults)
-        XCTAssertFalse(SettingsExpansionStore.isExpanded(
-            key: SettingsExpansionStore.containerKey, defaults: defaults))
-        // 两大类互不影响。
-        XCTAssertTrue(SettingsExpansionStore.isExpanded(
-            key: SettingsExpansionStore.signingKey, defaults: defaults))
-        SettingsExpansionStore.setExpanded(
-            true, key: SettingsExpansionStore.containerKey, defaults: defaults)
-        XCTAssertTrue(SettingsExpansionStore.isExpanded(
-            key: SettingsExpansionStore.containerKey, defaults: defaults))
-    }
+    // MARK: 单行内联判定（两大类不支持折叠，始终展开）
 
     func testSingleRowInlineJudgement() {
         // 15 分类行数表完整；当前无单行子分类（核实结果）。

@@ -11,8 +11,11 @@ import UIKit
 // 子分类行 → 设置详情（CategoryDetailView，动态单屏）；
 // 「关于 LiveStore」行 → 关于。
 //
-// Phase 7 Wave 2 设置壳：两大类可折叠，展开状态持久化
-//（默认展开，与原型一致）；大类头换 LC/SS 真实图标；
+// 两大类不支持折叠、始终展开（srv UI 清单第 4 条，推翻
+// Phase 7 Wave 2 的可折叠 + 展开状态持久化）；大类头换 LC/SS
+// 真实图标并居中；标题头固定居中不随滚动（清单第 2/3 条）；
+// 设置首页支持边缘右划返回（清单第 1 条，推翻 P8-014 主设置页
+// 禁用决定）；
 // 单行子分类（详情只有一个设置项）在总览直接内联渲染
 //（与详情共用 CategoryDetailContentView，不进详情页）——
 // 当前 15 分类经核实均非单行（见 settingRowCount），
@@ -21,30 +24,8 @@ import UIKit
 // 切换显示（解锁态持久化 Configuration.diagnosticsUnlocked）；
 // 子页 ViewModel 透传详情页。
 
-/// 设置大类展开状态持久化（UI 状态，存标准 UserDefaults）。
-enum SettingsExpansionStore {
-    static let containerKey = "settings.category.container.expanded"
-    static let signingKey = "settings.category.signing.expanded"
-
-    /// 读展开状态；无记录时默认展开。
-    static func isExpanded(key: String, defaults: UserDefaults = .standard) -> Bool {
-        defaults.object(forKey: key) as? Bool ?? true
-    }
-
-    static func setExpanded(_ expanded: Bool, key: String, defaults: UserDefaults = .standard) {
-        defaults.set(expanded, forKey: key)
-    }
-}
-
 struct SettingsView: View {
     @Environment(\.dismiss) private var dismiss
-    @State private var containerExpanded = SettingsExpansionStore.isExpanded(
-        key: SettingsExpansionStore.containerKey
-    )
-    @State private var signingExpanded = SettingsExpansionStore.isExpanded(
-        key: SettingsExpansionStore.signingKey
-    )
-
     private let certificateService: (any CertificateService)?
     private let accountViewModel: AccountViewModel?
     private let configuration: Configuration
@@ -72,51 +53,26 @@ struct SettingsView: View {
     }
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 0) {
-                // 原型 `.navhead`：文字返回「‹ 首页」+ 左对齐大标题「设置」20/700。
-                HStack(spacing: 10) {
-                    AppTextBack(parentTitle: LS("nav.parent.home")) {
-                        dismiss()
-                    }
-                    Text(LS("settings.title"))
-                        .font(AppFont.title2())
-                        .foregroundStyle(AppColors.label)
-                    Spacer()
+        VStack(spacing: 0) {
+            // 固定居中标题头（不随滚动）：文字返回「‹ 首页」在左，
+            // 大标题「设置」居中，两侧对称留白防叠字。
+            AppSettingsHeader(title: LS("settings.title")) {
+                AppTextBack(parentTitle: LS("nav.parent.home")) {
+                    dismiss()
                 }
-                .padding(.bottom, 4)
+            }
+            ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
                 AppCategoryHeader(
                     title: LS("settings.category.container"),
-                    imageName: "LCAppIcon",
-                    isExpanded: containerExpanded
-                ) {
-                    withAnimation(.easeInOut(duration: 0.2)) {
-                        containerExpanded.toggle()
-                    }
-                    SettingsExpansionStore.setExpanded(
-                        containerExpanded,
-                        key: SettingsExpansionStore.containerKey
-                    )
-                }
-                if containerExpanded {
-                    categoryGroup(kinds: CategoryDetailKind.containerKinds)
-                }
+                    imageName: "LCAppIcon"
+                )
+                categoryGroup(kinds: CategoryDetailKind.containerKinds)
                 AppCategoryHeader(
                     title: LS("settings.category.signing"),
-                    imageName: "SSAppIcon",
-                    isExpanded: signingExpanded
-                ) {
-                    withAnimation(.easeInOut(duration: 0.2)) {
-                        signingExpanded.toggle()
-                    }
-                    SettingsExpansionStore.setExpanded(
-                        signingExpanded,
-                        key: SettingsExpansionStore.signingKey
-                    )
-                }
-                if signingExpanded {
-                    categoryGroup(kinds: visibleSigningKinds)
-                }
+                    imageName: "SSAppIcon"
+                )
+                categoryGroup(kinds: visibleSigningKinds)
                 AppGroupCard {
                     NavigationLink(destination: AboutView()) {
                         AppListRow(title: LS("settings.about.row"))
@@ -133,12 +89,12 @@ struct SettingsView: View {
                     .padding(.top, 12)
             }
             .padding(.init(top: 4, leading: 16, bottom: 28, trailing: 16))
+            }
         }
         .background(AppColors.pageBackground)
         .toolbar(.hidden, for: .navigationBar)
-        // P8-014：主设置页禁用边缘右划返回，只能点左上角；
-        // 其下各级子页右划回上一级（判定见 InteractivePopGesture）。
-        .interactivePopGestureDisabled()
+        // 设置首页与各级子页一样支持边缘右划返回（清单第 1 条，
+        // 推翻 P8-014 主设置页禁用决定；判定见 InteractivePopGesture）。
         .background(
             ThreeFingerSwipeUpView {
                 if unlockMachine.registerSwipe() {

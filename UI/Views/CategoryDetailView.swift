@@ -38,7 +38,7 @@ enum CategoryDetailKind: String, CaseIterable {
     /// 详情页设置行数（Wave 4a 更新；不含脚注 / 分区标题 / 空态，
     /// 动态内容取最少行数）：证书 ≥5、续签 5、多任务 19、JIT 8、
     /// 外观 3、静默 2、存储 3、开发者 12、账户 ≥7、自动刷新 4、
-    /// 技术 4、Beta 3、高级 11、诊断 3、回环 ≥7。
+    /// 技术 4、Beta 3、高级 10、诊断 3、回环 5。
     /// 当前无单行子分类；行数变化时同步更新本表。
     var settingRowCount: Int {
         switch self {
@@ -54,9 +54,9 @@ enum CategoryDetailKind: String, CaseIterable {
         case .autorefresh: return 4
         case .tech: return 4
         case .beta: return 3
-        case .advanced: return 11
+        case .advanced: return 10
         case .diag: return 3
-        case .connection: return 7
+        case .connection: return 5
         }
     }
 
@@ -352,21 +352,18 @@ struct CategoryDetailView: View {
     }
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 0) {
-                HStack(spacing: 10) {
-                    AppGlassRoundButton(
-                        systemImage: "chevron.left",
-                        accessibilityLabel: LS("common.back")
-                    ) {
-                        dismiss()
-                    }
-                    Text(kind.title)
-                        .font(AppFont.title2())
-                        .foregroundStyle(AppColors.label)
-                    Spacer()
+        VStack(spacing: 0) {
+            // 固定居中标题头（不随滚动，防上划叠字越界）。
+            AppSettingsHeader(title: kind.title) {
+                AppGlassRoundButton(
+                    systemImage: "chevron.left",
+                    accessibilityLabel: LS("common.back")
+                ) {
+                    dismiss()
                 }
-                .padding(.bottom, 4)
+            }
+            ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
                 CategoryDetailContentView(
                     kind: kind,
                     certificateService: certificateService,
@@ -376,6 +373,7 @@ struct CategoryDetailView: View {
                 )
             }
             .padding(.init(top: 4, leading: 16, bottom: 28, trailing: 16))
+            }
         }
         .background(AppColors.pageBackground)
         .toolbar(.hidden, for: .navigationBar)
@@ -645,7 +643,7 @@ struct CategoryDetailContentView: View {
                     MultitaskTutorialView()
                 }
             }
-            AppSectionTitle(LS("cat.multi.keepalive"))
+            AppSectionTitle(LS("cat.multi.keepalive"), centered: true)
             AppGroupCard {
                 AppListRow(
                     title: LS("cat.multi.keepalive.enabled"),
@@ -698,7 +696,7 @@ struct CategoryDetailContentView: View {
                 )
             }
             AppFootnote(LS("cat.jit.footnote"))
-            AppSectionTitle(LS("cat.jit.available.tools"))
+            AppSectionTitle(LS("cat.jit.available.tools"), centered: true)
             AppGroupCard {
                 ForEach(Array(jitToolNames.enumerated()), id: \.offset) { index, name in
                     AppListRow(
@@ -710,7 +708,7 @@ struct CategoryDetailContentView: View {
                     }
                 }
             }
-            AppSectionTitle(LS("cat.jit.servers"))
+            AppSectionTitle(LS("cat.jit.servers"), centered: true)
             if configuration.lcSideJITServerAddress.isEmpty {
                 AppEmptyState(
                     title: LS("cat.jit.servers.empty.title"),
@@ -1159,11 +1157,6 @@ struct CategoryDetailContentView: View {
                 navRow(LS("cat.advanced.profiles")) {
                     ProfilesManagementView(viewModel: settingsViewModel)
                 }
-                navRow(LS("cat.advanced.certmgmt")) {
-                    SettingsSubpageScaffold(title: LS("cat.advanced.certmgmt")) {
-                        certContent
-                    }
-                }
                 navRow(LS("cat.advanced.backup")) {
                     BackupRestoreView(viewModel: settingsViewModel)
                 }
@@ -1337,6 +1330,31 @@ final class CertManagementViewModel: ObservableObject {
         }
     }
 
+    /// 从已登录的 Apple ID 获取证书（后端 generateCertificate：
+    /// 经门户为当前团队申请开发证书、存 Keychain 并设为活动；
+    /// 未登录时后端明确报 sessionRequired，不伪造成功）。
+    /// 门户已有证书的私钥不在本机、无法直接加载，故走申请新证
+    /// 这一条真实路径（达上限时后端如实报错）。
+    @MainActor
+    func loadFromAppleID(certificateService: (any CertificateService)?) async {
+        guard let certificateService else { return }
+        isLoading = true
+        busyAction = "generate"
+        statusMessage = nil
+        do {
+            _ = try await certificateService.generateCertificate()
+            await load(
+                certificateService: certificateService,
+                action: "generate",
+                successMessage: LS("cert.generate.done")
+            )
+        } catch {
+            isLoading = false
+            busyAction = nil
+            fail(with: error)
+        }
+    }
+
     /// 删除活动证书，成功后重读列表。
     @MainActor
     func deleteActive(certificateService: (any CertificateService)?) async {
@@ -1411,6 +1429,20 @@ struct CertManagementSection: View {
                 }
             }
             AppGroupCard {
+                AppListRow(
+                    title: LS("cert.generate.title"),
+                    style: .link,
+                    trailing: .none,
+                    isDisabled: viewModel.isLoading,
+                    isBusy: viewModel.busyAction == "generate",
+                    showsDivider: true
+                ) {
+                    Task {
+                        await viewModel.loadFromAppleID(
+                            certificateService: certificateService
+                        )
+                    }
+                }
                 AppListRow(
                     title: LS("cert.import.title"),
                     style: .link,

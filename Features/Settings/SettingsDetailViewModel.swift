@@ -318,6 +318,9 @@ public final class SettingsDetailViewModel: ObservableObject {
 
     // 配对文件
     @Published public private(set) var hasPairingFile: Bool
+    /// 配对文件是否已应用到 core（P8-011；回环页不再显示配对项后，
+    /// 已应用/未应用状态在高级 → 配对文件管理页显示）。
+    @Published public private(set) var isPairingFileApplied: Bool
 
     // Anisette
     @Published public private(set) var anisetteServers: [AnisetteServerItem] = []
@@ -383,6 +386,7 @@ public final class SettingsDetailViewModel: ObservableObject {
         self.certificateService = certificateService
         self.paths = paths
         self.hasPairingFile = pairingFileStore.hasPairingFile
+        self.isPairingFileApplied = loopbackProvider.isPairingFileLoaded
         self.customAnisetteURLText = configuration.customAnisetteURL ?? ""
         self.logMinimumLevel = configuration.logMinimumLevel
     }
@@ -464,6 +468,7 @@ public final class SettingsDetailViewModel: ObservableObject {
 
     public func refreshPairingState() {
         hasPairingFile = pairingFileStore.hasPairingFile
+        isPairingFileApplied = loopbackProvider.isPairingFileLoaded
     }
 
     public func importPairingFile(from url: URL) async {
