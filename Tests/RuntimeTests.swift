@@ -611,16 +611,15 @@ final class RuntimeTests: XCTestCase {
 
     func testExistingGuestLaunchDecisionMatrix() {
         typealias Decision = RuntimeServiceImpl.ExistingGuestLaunchDecision
-        let decide = RuntimeServiceImpl.existingGuestLaunchDecision
-        XCTAssertEqual(decide(state: .launching, isContainerRegistered: true), Decision.waitForLaunch)
-        XCTAssertEqual(decide(state: .launching, isContainerRegistered: false), Decision.waitForLaunch)
-        XCTAssertEqual(decide(state: .running, isContainerRegistered: true), Decision.tryRestore)
-        XCTAssertEqual(decide(state: .running, isContainerRegistered: false), Decision.tryRestore)
-        XCTAssertEqual(decide(state: .suspended, isContainerRegistered: true), Decision.tryRestore)
-        XCTAssertEqual(decide(state: .notRunning, isContainerRegistered: true), Decision.tryRestore)
-        XCTAssertEqual(decide(state: .notRunning, isContainerRegistered: false), Decision.freshLaunch)
-        XCTAssertEqual(decide(state: .terminated, isContainerRegistered: true), Decision.tryRestore)
-        XCTAssertEqual(decide(state: .terminated, isContainerRegistered: false), Decision.freshLaunch)
+        XCTAssertEqual(RuntimeServiceImpl.existingGuestLaunchDecision(state: .launching, isContainerRegistered: true), Decision.waitForLaunch)
+        XCTAssertEqual(RuntimeServiceImpl.existingGuestLaunchDecision(state: .launching, isContainerRegistered: false), Decision.waitForLaunch)
+        XCTAssertEqual(RuntimeServiceImpl.existingGuestLaunchDecision(state: .running, isContainerRegistered: true), Decision.tryRestore)
+        XCTAssertEqual(RuntimeServiceImpl.existingGuestLaunchDecision(state: .running, isContainerRegistered: false), Decision.tryRestore)
+        XCTAssertEqual(RuntimeServiceImpl.existingGuestLaunchDecision(state: .suspended, isContainerRegistered: true), Decision.tryRestore)
+        XCTAssertEqual(RuntimeServiceImpl.existingGuestLaunchDecision(state: .notRunning, isContainerRegistered: true), Decision.tryRestore)
+        XCTAssertEqual(RuntimeServiceImpl.existingGuestLaunchDecision(state: .notRunning, isContainerRegistered: false), Decision.freshLaunch)
+        XCTAssertEqual(RuntimeServiceImpl.existingGuestLaunchDecision(state: .terminated, isContainerRegistered: true), Decision.tryRestore)
+        XCTAssertEqual(RuntimeServiceImpl.existingGuestLaunchDecision(state: .terminated, isContainerRegistered: false), Decision.freshLaunch)
     }
 
     /// Minimized guest: second tap restores the existing
