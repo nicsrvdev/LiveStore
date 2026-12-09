@@ -1775,7 +1775,8 @@ check("首页 ID签药丸与模块入口（2026-12-10 改版）",
       and "home.topbar.idsign" in _home2
       and "home.topbar.modules" in _home2
       and "puzzlepiece.extension.fill" in _home2
-      and "HealthStatusPill(" in _home2
+      and "HomeIDSignPill(" in _home2
+      and "ModuleSheetView(" in _home2
       and "MyAppsView(" in _home2
       and "SSAppIcon" in _settings2
       and "home.section.apps" not in _xc
