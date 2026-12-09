@@ -4,10 +4,10 @@ import SwiftUI
 //
 // 原型：COMPONENT_GUIDELINES §3.3，类名 `.stepper`。
 // 内嵌灰底圆角 8pt；− / ＋ 按钮各 42×30pt，17pt 次要文字；中间 1pt 分割线。
-// 仅续签通知页「每 N 天续签一次」。
+// 续签通知页「应用剩余小于 N 天」步进器使用。
 // ⚠️ 原型步进器无数字显示位（只有 − / ＋，天数写在行标题里）；
 // Phase 1 补数字显示（中间显示当前值 + 单位），不要照搬无数字的步进器。
-// 接线点（Phase 2+）：value 绑定真实续签间隔，onChange 做持久化与校验。
+// 接线点：value 绑定剩余天数阈值，onChange 做持久化与校验。
 
 struct AppStepper: View {
     @Binding var value: Int

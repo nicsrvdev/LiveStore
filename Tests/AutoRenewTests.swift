@@ -1,10 +1,11 @@
-// AutoRenewTests.swift — LiveStore Phase 5 Wave 4 / srv 2026-12-10 双条件方案测试
+// AutoRenewTests.swift — LiveStore Phase 5 Wave 4 / srv 2026-12-10 简化方案测试
 //
-// 覆盖：双条件状态机（未满间隔、满间隔全 > 阈值跳过只记
-// 一次且跨阈值可触发、满 + ≤ 阈值 + Wi-Fi 执行、满 + ≤ 阈值
-// + 蜂窝只提醒、确认转跳、取消不重复弹窗、切回 Wi-Fi 自动
-// 执行）、间隔/阈值独立设定与夹取、失败退避、让路、步进卡
-// 步序与阶段映射、后台任务状态持久化恢复。
+// 覆盖：剩余天数单条件状态机（无间隔条件：最近成功也照常
+// 按剩余判定；全部 ≥ 阈值不执行不记记录且跨阈值可触发；
+// 恰等于阈值不触发、严格小于才触发；< 阈值 + Wi-Fi 执行、
+// 同到期日成功后不重复、< 阈值 + 蜂窝只提醒、确认转跳、
+// 取消不重复弹窗、切回 Wi-Fi 自动执行）、阈值夹取、失败
+// 退避、让路、步进卡步序与阶段映射、后台任务状态恢复。
 
 import Foundation
 import XCTest
@@ -41,11 +42,10 @@ private final class FakeToggler2: CellularDataToggling, @unchecked Sendable {
     func restoreDataIfLeftOff() async {}
 }
 
-/// 可变过期日列表 + 跳过记录收集（状态机注入替身）。
+/// 可变过期日列表（状态机注入替身）。
 private final class AutoRenewFakes: @unchecked Sendable {
     private let lock = NSLock()
     private var expirations: [Date?]
-    private(set) var skipDetails: [String] = []
     private(set) var confirmedRuns = 0
 
     init(expirations: [Date?]) { self.expirations = expirations }
@@ -56,10 +56,6 @@ private final class AutoRenewFakes: @unchecked Sendable {
 
     var expirationDatesProvider: @Sendable () async -> [Date?] {
         { [self] in lock.withLock { expirations } }
-    }
-
-    var skipHistoryRecorder: @Sendable (String, Date) async -> Void {
-        { [self] detail, _ in lock.withLock { skipDetails.append(detail) } }
     }
 
     func noteConfirmedRun() {
@@ -75,8 +71,7 @@ final class AutoRenewTests: XCTestCase {
         return (Configuration(standard: suite, appGroup: suite), suiteName)
     }
 
-    /// 默认：开启、间隔 6、阈值 3、从未成功（已满间隔）、
-    /// Wi-Fi、一个剩余 1 天的应用（≤ 阈值）。
+    /// 默认：阈值 3、Wi-Fi、一个剩余 1 天的应用（< 阈值）。
     private func makeService(
         configuration: Configuration,
         refresh: FakeRefreshService = FakeRefreshService(),
@@ -89,8 +84,7 @@ final class AutoRenewTests: XCTestCase {
             configuration: configuration,
             refreshService: refresh,
             toggler: toggler,
-            expirationDatesProvider: fakes.expirationDatesProvider,
-            skipHistoryRecorder: fakes.skipHistoryRecorder
+            expirationDatesProvider: fakes.expirationDatesProvider
         )
     }
 
@@ -107,30 +101,29 @@ final class AutoRenewTests: XCTestCase {
         XCTAssertEqual(service.currentReminderState, .none)
     }
 
-    // 未满间隔：即使有应用剩余 ≤ 阈值也不执行、不提醒。
-    func testNotDueWithinInterval() async {
+    // 无间隔条件：昨天刚成功过，只要仍有应用剩余 < 阈值，
+    // 打开照常触发（不再等满间隔）。
+    func testRecentSuccessDoesNotBlock() async {
         let (configuration, suiteName) = makeConfiguration()
         defer { cleanup(suiteName) }
         configuration.lcAutoRefreshEnabled = true
-        configuration.lcAutoRefreshIntervalDays = 6
-        configuration.lcAutoRefreshLastSuccess = Date().addingTimeInterval(-2 * 24 * 3600)
+        configuration.lcAutoRefreshLastSuccess = Date().addingTimeInterval(-24 * 3600)
         let refresh = FakeRefreshService()
         let service = makeService(configuration: configuration, refresh: refresh)
         let outcome = await service.checkAndRunIfDue()
-        XCTAssertEqual(outcome, .notDue)
-        XCTAssertTrue(refresh.refreshAllMethods.isEmpty)
-        XCTAssertEqual(service.currentReminderState, .none)
+        XCTAssertEqual(outcome, .succeeded)
+        XCTAssertEqual(refresh.refreshAllMethods, [.autoRefresh])
     }
 
-    // 满间隔 + 全部剩余 > 阈值：跳过、只记一次（同轮复查
-    // 不重记），不记成功/尝试；剩余跨过阈值后照常触发。
-    func testSkippedAllFreshRecordsOnceAndLaterTriggers() async {
+    // 全部剩余 ≥ 阈值：不执行、不记跳过记录、不记成功/尝试；
+    // 剩余跨过阈值后照常触发。恰等于阈值也不触发（严格小于）。
+    func testSkippedAllFreshAndLaterTriggers() async {
         let (configuration, suiteName) = makeConfiguration()
         defer { cleanup(suiteName) }
         configuration.lcAutoRefreshEnabled = true
         configuration.lcAutoRefreshRemainingThresholdDays = 3
         let refresh = FakeRefreshService()
-        // 全部剩余 5 天 > 阈值 3。
+        // 全部剩余 5 天 ≥ 阈值 3。
         let fakes = AutoRenewFakes(
             expirations: [Date().addingTimeInterval(5 * 24 * 3600)]
         )
@@ -138,17 +131,15 @@ final class AutoRenewTests: XCTestCase {
             configuration: configuration, refresh: refresh, fakes: fakes
         )
         let first = await service.checkAndRunIfDue()
-        XCTAssertEqual(first, .skippedAllFresh(recorded: true))
-        XCTAssertEqual(fakes.skipDetails.count, 1)
-        XCTAssertTrue(refresh.refreshAllMethods.isEmpty, "跳过不跑管线")
+        XCTAssertEqual(first, .skippedAllFresh)
+        XCTAssertTrue(refresh.refreshAllMethods.isEmpty, "不跑管线")
         XCTAssertNil(configuration.lcAutoRefreshLastSuccess)
         XCTAssertNil(configuration.lcAutoRefreshLastAttempt)
-        // 同轮后续打开仍复查，但不重复记。
+        // 每次打开仍复查，但不执行（也不写跳过记录刷历史）。
         let second = await service.checkAndRunIfDue()
-        XCTAssertEqual(second, .skippedAllFresh(recorded: false))
-        XCTAssertEqual(fakes.skipDetails.count, 1, "同一轮只记一次")
-        // 剩余跨过阈值（2 天 ≤ 3）+ Wi-Fi：照常触发执行，
-        // 不被跳过标记永久吞掉。
+        XCTAssertEqual(second, .skippedAllFresh)
+        XCTAssertTrue(refresh.refreshAllMethods.isEmpty)
+        // 剩余跨过阈值（2 天 < 3）+ Wi-Fi：照常触发执行。
         fakes.setExpirations([Date().addingTimeInterval(2 * 24 * 3600)])
         let third = await service.checkAndRunIfDue()
         XCTAssertEqual(third, .succeeded)
@@ -156,24 +147,35 @@ final class AutoRenewTests: XCTestCase {
         XCTAssertNotNil(configuration.lcAutoRefreshLastSuccess)
     }
 
-    // 满间隔 + 有 ≤ 阈值 + Wi-Fi：直接后台执行并记成功；
-    // 成功后未满新间隔，复查不重复执行。
+    // 有剩余 < 阈值 + Wi-Fi：直接后台执行并记成功；成功后
+    // 同一到期日仍 < 阈值不重复执行，到期日变化（新一轮，
+    // 仍 < 阈值）照常再触发。
     func testDueWiFiRunsAndStampsSuccess() async {
         let (configuration, suiteName) = makeConfiguration()
         defer { cleanup(suiteName) }
         configuration.lcAutoRefreshEnabled = true
         let refresh = FakeRefreshService()
-        let service = makeService(configuration: configuration, refresh: refresh)
+        let fakes = AutoRenewFakes(
+            expirations: [Date().addingTimeInterval(24 * 3600)]
+        )
+        let service = makeService(
+            configuration: configuration, refresh: refresh, fakes: fakes
+        )
         let outcome = await service.checkAndRunIfDue()
         XCTAssertEqual(outcome, .succeeded)
         XCTAssertEqual(refresh.refreshAllMethods, [.autoRefresh])
         XCTAssertNotNil(configuration.lcAutoRefreshLastSuccess)
         let second = await service.checkAndRunIfDue()
-        XCTAssertEqual(second, .notDue)
-        XCTAssertEqual(refresh.refreshAllMethods.count, 1, "不重复执行")
+        XCTAssertEqual(second, .alreadyHandled)
+        XCTAssertEqual(refresh.refreshAllMethods.count, 1, "同到期日不重复执行")
+        // 新一轮到期日（手动刷新后仍 < 阈值）：照常触发。
+        fakes.setExpirations([Date().addingTimeInterval(2 * 24 * 3600)])
+        let third = await service.checkAndRunIfDue()
+        XCTAssertEqual(third, .succeeded)
+        XCTAssertEqual(refresh.refreshAllMethods.count, 2)
     }
 
-    // 满间隔 + 有 ≤ 阈值 + 蜂窝：只提醒（黄色态），不自动
+    // 有剩余 < 阈值 + 蜂窝：只提醒（黄色态），不自动
     // 转跳、不跑管线、不记时间；复查仍只提醒。
     func testCellularOnlyReminds() async {
         let (configuration, suiteName) = makeConfiguration()
@@ -279,8 +281,8 @@ final class AutoRenewTests: XCTestCase {
         XCTAssertEqual(service.currentReminderState, .none)
     }
 
-    // 蜂窝提醒中剩余变为全部 > 阈值（如手动刷新后）：
-    // 切 Wi-Fi 复查恢复正常并按跳过规则记一条，不执行。
+    // 蜂窝提醒中剩余变为全部 ≥ 阈值（如手动刷新后）：
+    // 切 Wi-Fi 复查恢复正常，不执行、不记记录。
     func testReminderClearsWhenAllFreshAgain() async {
         let (configuration, suiteName) = makeConfiguration()
         defer { cleanup(suiteName) }
@@ -300,7 +302,7 @@ final class AutoRenewTests: XCTestCase {
         fakes.setExpirations([Date().addingTimeInterval(6 * 24 * 3600)])
         toggler.env = RefreshEnvironment(isWiFiSatisfied: true)
         let outcome = await service.checkAndRunIfDue()
-        XCTAssertEqual(outcome, .skippedAllFresh(recorded: true))
+        XCTAssertEqual(outcome, .skippedAllFresh)
         XCTAssertEqual(service.currentReminderState, .none)
         XCTAssertTrue(refresh.refreshAllMethods.isEmpty)
     }
@@ -313,7 +315,7 @@ final class AutoRenewTests: XCTestCase {
         configuration.lcAutoRefreshLastAttempt = Date().addingTimeInterval(-3600)
         let service = makeService(configuration: configuration)
         let outcome = await service.checkAndRunIfDue()
-        XCTAssertEqual(outcome, .notDue)
+        XCTAssertEqual(outcome, .backoff)
     }
 
     func testYieldsToManualRefresh() async {
@@ -344,40 +346,49 @@ final class AutoRenewTests: XCTestCase {
         XCTAssertEqual(service.currentReminderState, .none)
     }
 
-    // 间隔与阈值独立设定、各自夹取（1–6，0 按默认
-    // 间隔 6 / 阈值 3）。
-    func testIntervalAndThresholdClamping() {
+    // 阈值夹取（1–6，0 按默认 3）；无间隔设定。
+    func testThresholdClamping() {
         let (configuration, suiteName) = makeConfiguration()
         defer { cleanup(suiteName) }
         let service = makeService(configuration: configuration)
         XCTAssertEqual(service.remainingThresholdDays, 3, "阈值默认 3")
-        configuration.lcAutoRefreshIntervalDays = 0
-        XCTAssertEqual(service.intervalDays, 6)
-        configuration.lcAutoRefreshIntervalDays = 99
-        XCTAssertEqual(service.intervalDays, 6)
-        configuration.lcAutoRefreshIntervalDays = 3
-        XCTAssertEqual(service.intervalDays, 3)
         configuration.lcAutoRefreshRemainingThresholdDays = 0
         XCTAssertEqual(service.remainingThresholdDays, 3)
         configuration.lcAutoRefreshRemainingThresholdDays = 99
         XCTAssertEqual(service.remainingThresholdDays, 6)
         configuration.lcAutoRefreshRemainingThresholdDays = 1
         XCTAssertEqual(service.remainingThresholdDays, 1)
-        XCTAssertEqual(service.intervalDays, 3, "阈值不影响间隔")
     }
 
-    // 剩余判定边界：恰等于阈值算 ≤；未知过期日算需要
-    // 续签；无应用不触发。
+    // 剩余判定边界：严格小于才触发，恰等于阈值不触发；
+    // 未知过期日算需要续签；无应用不触发；轮次标识为触发
+    // 应用的最早到期日。
     func testHasExpiringAppBoundaries() {
         let now = Date()
-        XCTAssertTrue(AutoRenewService.hasExpiringApp(
+        XCTAssertFalse(AutoRenewService.hasExpiringApp(
             expirations: [now.addingTimeInterval(3 * 24 * 3600)],
             thresholdDays: 3, asOf: now
-        ))
+        ), "恰等于阈值不触发")
+        XCTAssertTrue(AutoRenewService.hasExpiringApp(
+            expirations: [now.addingTimeInterval(3 * 24 * 3600 - 60)],
+            thresholdDays: 3, asOf: now
+        ), "严格小于触发")
         XCTAssertFalse(AutoRenewService.hasExpiringApp(
             expirations: [now.addingTimeInterval(3 * 24 * 3600 + 60)],
             thresholdDays: 3, asOf: now
         ))
+        XCTAssertEqual(
+            AutoRenewService.triggerRoundKey(
+                expirations: [
+                    now.addingTimeInterval(2 * 24 * 3600),
+                    now.addingTimeInterval(24 * 3600),
+                    now.addingTimeInterval(6 * 24 * 3600),
+                ],
+                thresholdDays: 3, asOf: now
+            ),
+            now.addingTimeInterval(24 * 3600),
+            "轮次标识取最早到期日"
+        )
         XCTAssertTrue(AutoRenewService.hasExpiringApp(
             expirations: [nil], thresholdDays: 3, asOf: now
         ))
@@ -387,7 +398,7 @@ final class AutoRenewTests: XCTestCase {
         XCTAssertTrue(AutoRenewService.hasExpiringApp(
             expirations: [now.addingTimeInterval(-3600)],
             thresholdDays: 3, asOf: now
-        ), "已过期算 ≤ 阈值")
+        ), "已过期算 < 阈值")
     }
 
     // MARK: 步进卡

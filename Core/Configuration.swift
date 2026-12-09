@@ -325,18 +325,18 @@ public final class Configuration: @unchecked Sendable {
 
         // MARK: - App Group suite：自动刷新
         public static let lcAutoRefreshEnabled = "LCAutoRefreshEnabled"
-        public static let lcAutoRefreshIntervalDays = "LCAutoRefreshIntervalDays"
-        /// 应用剩余天数阈值（独立于续签间隔，srv 2026-12-10）：
-        /// 满间隔检查时，至少一个应用剩余 ≤ 本值才执行续签。
+        /// 应用剩余天数阈值（唯一触发条件，srv 2026-12-10 简化，
+        /// 已取消续签间隔）：打开 App 时任一应用剩余严格小于
+        /// 本值才执行续签。
         public static let lcAutoRefreshRemainingThresholdDays = "LCAutoRefreshRemainingThresholdDays"
         public static let lcAutoRefreshLastSuccess = "LCAutoRefreshLastSuccess"
         public static let lcAutoRefreshLastAttempt = "LCAutoRefreshLastAttempt"
-        /// 「全部剩余 > 阈值」跳过记录已为哪一轮（到期时刻）写过：
-        /// 同一轮只记一次，后续打开仍复查，跨过阈值照常触发。
-        public static let lcAutoRefreshSkipRecordedForDueSince = "LCAutoRefreshSkipRecordedForDueSince"
-        /// 蜂窝确认弹窗已为哪一轮（到期时刻）取消过：本轮不反复
-        /// 弹窗，药丸保留黄色提醒，切回 Wi-Fi 按规则自动执行。
-        public static let lcAutoRefreshPromptDismissedForDueSince = "LCAutoRefreshPromptDismissedForDueSince"
+        /// 已成功续签的轮次标识（触发应用的最早到期日）：同一
+        /// 到期日仍小于阈值时不重复执行，到期日变化照常触发。
+        public static let lcAutoRefreshHandledExpiration = "LCAutoRefreshHandledExpiration"
+        /// 蜂窝确认弹窗已为哪一轮（最早到期日）取消过：本轮不
+        /// 反复弹窗，药丸保留黄色提醒，切回 Wi-Fi 自动执行。
+        public static let lcAutoRefreshPromptDismissedForExpiration = "LCAutoRefreshPromptDismissedForExpiration"
 
         // MARK: - App Group suite：JIT / 保活 / 多任务
         public static let lcJITEnablerType = "LCJITEnablerType"
@@ -819,12 +819,6 @@ public final class Configuration: @unchecked Sendable {
         set { appGroup.set(newValue, forKey: Keys.lcAutoRefreshEnabled) }
     }
 
-    /// 自动刷新间隔天数，默认 6 天。
-    public var lcAutoRefreshIntervalDays: Int {
-        get { integer(Keys.lcAutoRefreshIntervalDays, in: appGroup, default: 6) }
-        set { appGroup.set(newValue, forKey: Keys.lcAutoRefreshIntervalDays) }
-    }
-
     /// 上次自动刷新成功时间。D-12 全新安装时为空，首次打开按全新安装语义
     /// 处理（无上次成功记录），不依赖任何旧数据保留。
     public var lcAutoRefreshLastSuccess: Date? {
@@ -838,24 +832,24 @@ public final class Configuration: @unchecked Sendable {
     }
 
     /// 应用剩余天数阈值，默认 3 天（范围 1–6，生效值夹取见
-    /// `AutoRenewService.remainingThresholdDays`）。与续签间隔
-    /// 是两个独立设定：间隔决定满多少天检查，本值决定检查时
-    /// 应用剩余不超过多少天才真的续签（srv 2026-12-10）。
+    /// `AutoRenewService.remainingThresholdDays`）。唯一触发
+    /// 条件：打开 App 时任一应用剩余严格小于本值才续签
+    /// （srv 2026-12-10 简化，已取消续签间隔）。
     public var lcAutoRefreshRemainingThresholdDays: Int {
         get { integer(Keys.lcAutoRefreshRemainingThresholdDays, in: appGroup, default: 3) }
         set { appGroup.set(newValue, forKey: Keys.lcAutoRefreshRemainingThresholdDays) }
     }
 
-    /// 跳过记录已写入的轮次到期时刻；nil = 本轮尚未记过。
-    public var lcAutoRefreshSkipRecordedForDueSince: Date? {
-        get { appGroup.object(forKey: Keys.lcAutoRefreshSkipRecordedForDueSince) as? Date }
-        set { appGroup.set(newValue, forKey: Keys.lcAutoRefreshSkipRecordedForDueSince) }
+    /// 已成功续签的轮次最早到期日；nil = 尚未成功过。
+    public var lcAutoRefreshHandledExpiration: Date? {
+        get { appGroup.object(forKey: Keys.lcAutoRefreshHandledExpiration) as? Date }
+        set { appGroup.set(newValue, forKey: Keys.lcAutoRefreshHandledExpiration) }
     }
 
-    /// 蜂窝确认已取消的轮次到期时刻；nil = 本轮未取消过。
-    public var lcAutoRefreshPromptDismissedForDueSince: Date? {
-        get { appGroup.object(forKey: Keys.lcAutoRefreshPromptDismissedForDueSince) as? Date }
-        set { appGroup.set(newValue, forKey: Keys.lcAutoRefreshPromptDismissedForDueSince) }
+    /// 蜂窝确认已取消的轮次最早到期日；nil = 本轮未取消过。
+    public var lcAutoRefreshPromptDismissedForExpiration: Date? {
+        get { appGroup.object(forKey: Keys.lcAutoRefreshPromptDismissedForExpiration) as? Date }
+        set { appGroup.set(newValue, forKey: Keys.lcAutoRefreshPromptDismissedForExpiration) }
     }
 
     // MARK: - JIT / 保活 / 多任务（App Group suite）

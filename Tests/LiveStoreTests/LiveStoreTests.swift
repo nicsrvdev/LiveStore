@@ -139,7 +139,7 @@ final class LiveStoreTests: XCTestCase {
         XCTAssertEqual(config.turnOffDataShortcutName, "TurnOffData")
         XCTAssertEqual(config.turnOnDataShortcutName, "TurnOnData")
         XCTAssertTrue(config.isRenewalNotificationEnabled)
-        XCTAssertEqual(config.lcAutoRefreshIntervalDays, 6)
+        XCTAssertEqual(config.lcAutoRefreshRemainingThresholdDays, 3)
         XCTAssertFalse(config.lcAutoRefreshEnabled)
     }
 
@@ -154,8 +154,8 @@ final class LiveStoreTests: XCTestCase {
         let fallback = Configuration(standard: suite, appGroup: nil)
         XCTAssertFalse(fallback.isAppGroupSuiteAvailable)
         // 回落时 App Group 侧键仍可读写（落标准 suite），不崩溃、不静默丢弃。
-        fallback.lcAutoRefreshIntervalDays = 3
-        XCTAssertEqual(fallback.lcAutoRefreshIntervalDays, 3)
+        fallback.lcAutoRefreshRemainingThresholdDays = 2
+        XCTAssertEqual(fallback.lcAutoRefreshRemainingThresholdDays, 2)
     }
 
     // MARK: - AppError

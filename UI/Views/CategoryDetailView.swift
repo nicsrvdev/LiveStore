@@ -528,17 +528,11 @@ struct CategoryDetailContentView: View {
                     trailing: .toggle(viewModel.boolBinding(\.lcAutoRefreshEnabled)),
                     showsDivider: true
                 )
-                AppListRow(
-                    title: LS("cat.renew.interval"),
-                    trailing: .stepper(
-                        viewModel.intBinding(\.lcAutoRefreshIntervalDays),
-                        1 ... 6,
-                        LS("common.unit.day")
-                    ),
-                    showsDivider: true
-                )
-                // 剩余天数阈值（独立于续签间隔，srv 2026-12-10）：
-                // 满间隔检查时，应用剩余不超过本值才续签。
+                // 剩余天数阈值（唯一触发条件，srv 2026-12-10
+                // 简化，已删续签间隔行）：打开 App 时任一应用
+                // 剩余严格小于本值才续签。行标题文案键
+                // cat.renew.remaining.threshold 待字符串批次
+                // 改为「应用剩余小于」。
                 AppListRow(
                     title: LS("cat.renew.remaining.threshold"),
                     trailing: .stepper(

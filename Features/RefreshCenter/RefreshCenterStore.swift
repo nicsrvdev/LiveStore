@@ -32,7 +32,7 @@
 // - FEATURE_INVENTORY §2 Refresh · 刷新进度查询 / 取消 / 任务分组
 // - FEATURE_INVENTORY §2 Refresh · 安装描述文件有界重试（仅 device socket io failed，最多 3 次）
 // - FEATURE_INVENTORY §2 Refresh · 刷新失败处理 / 错误映射与日志
-// - FEATURE_INVENTORY §2 Refresh · [FORK] LC 自动续签（打开 LC 时按间隔自动刷新，蜂窝需数据开关时跳过并提示）
+// - FEATURE_INVENTORY §2 Refresh · [FORK] LC 自动续签（打开时剩余小于设定天数自动刷新，蜂窝黄色提醒点按确认转跳）
 
 import Combine
 import Foundation
