@@ -1199,9 +1199,25 @@ struct EmulatorSelectionView: View {
 
 // MARK: - 错误日志 / 存储浏览器
 
+/// 日志级别显示名（P8-023；rawValue 仍用于导出文本）。
+func logLevelDisplayName(_ level: LogLevel) -> String {
+    switch level {
+    case .debug: return LS("settings.tech.log.level.debug")
+    case .info: return LS("settings.tech.log.level.info")
+    case .notice: return LS("settings.tech.log.level.notice")
+    case .warning: return LS("settings.tech.log.level.warning")
+    case .error: return LS("settings.tech.log.level.error")
+    case .fault: return LS("settings.tech.log.level.fault")
+    }
+}
+
 struct ErrorLogView: View {
     @ObservedObject var viewModel: SettingsDetailViewModel
     @State private var logURL: URL?
+
+    private var groups: [ErrorLogGroup] {
+        viewModel.displayedErrorLogGroups
+    }
 
     var body: some View {
         SettingsSubpageScaffold(title: LS("cat.tech.error.log")) {
@@ -1235,23 +1251,154 @@ struct ErrorLogView: View {
                     .buttonStyle(.plain)
                 }
             }
-            if viewModel.errorLogLoaded && viewModel.errorLogText.isEmpty {
-                AppFootnote(LS("settings.tech.log.empty"))
-            } else if !viewModel.errorLogText.isEmpty {
-                Text(viewModel.errorLogText)
-                    .font(.system(size: 11, design: .monospaced))
-                    .foregroundStyle(AppColors.secondaryLabel)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.top, 12)
-                    .textSelection(.enabled)
-            }
             SettingsFeedbackRow(
                 viewModel: viewModel,
                 actions: [.errorLogRefresh, .errorLogExport]
             )
+
+            // 最低日志级别设置（P8-023）：四档单选，点选即
+            // 持久化并就近反馈（P8-013）。
+            AppGroupCard {
+                AppListRow(
+                    title: LS("settings.tech.log.minimum.title"),
+                    style: .keyValue,
+                    trailing: .value(
+                        logLevelDisplayName(viewModel.logMinimumLevel)
+                    ),
+                    showsDivider: true
+                )
+                ForEach(
+                    Array(
+                        SettingsDetailViewModel.logMinimumLevelOptions
+                            .enumerated()
+                    ),
+                    id: \.offset
+                ) { index, level in
+                    AppListRow(
+                        title: logLevelDisplayName(level),
+                        trailing: .check(
+                            viewModel.logMinimumLevel == level
+                        ),
+                        showsDivider: index
+                            < SettingsDetailViewModel
+                                .logMinimumLevelOptions.count - 1
+                    ) {
+                        viewModel.setLogMinimumLevel(level)
+                    }
+                }
+            }
+            .padding(.top, 16)
+            SettingsFeedbackRow(
+                viewModel: viewModel, actions: [.logMinimumLevel]
+            )
+            AppFootnote(LS("settings.tech.log.minimum.footnote"))
+
+            // 级别筛选（P8-023）：全部 / 各级别精确匹配，
+            // 与下方去重折叠列表联动，导出同为筛选后内容。
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(
+                        ErrorLogLevelFilter.allCases, id: \.rawValue
+                    ) { filter in
+                        filterChip(filter)
+                    }
+                }
+                .padding(.vertical, 2)
+            }
+            .padding(.top, 16)
+            if viewModel.errorLogLoaded {
+                AppFootnote(String(
+                    format: LS("settings.tech.log.summary"),
+                    groups.count, viewModel.errorLogEntries.count
+                ))
+            }
+            if viewModel.errorLogLoaded
+                && viewModel.errorLogEntries.isEmpty {
+                AppFootnote(LS("settings.tech.log.empty"))
+            } else if viewModel.errorLogLoaded && groups.isEmpty {
+                AppFootnote(LS("settings.tech.log.filter.empty"))
+            } else if !groups.isEmpty {
+                VStack(alignment: .leading, spacing: 10) {
+                    ForEach(groups) { group in
+                        logGroupRow(group)
+                    }
+                }
+                .padding(.top, 12)
+            }
             AppFootnote(LS("settings.tech.log.footnote"))
         }
         .task { await viewModel.loadErrorLog() }
+    }
+
+    private func filterChip(_ filter: ErrorLogLevelFilter) -> some View {
+        let selected = viewModel.errorLogLevelFilter == filter
+        let title = filter.level.map(logLevelDisplayName)
+            ?? LS("settings.tech.log.filter.all")
+        return Button {
+            viewModel.errorLogLevelFilter = filter
+        } label: {
+            Text(title)
+                .font(AppFont.secondary())
+                .fontWeight(selected ? .semibold : .regular)
+                .foregroundStyle(
+                    selected ? Color.white : AppColors.secondaryLabel
+                )
+                .padding(.horizontal, 12)
+                .padding(.vertical, 6)
+                .background(
+                    selected
+                        ? AppColors.accent : AppColors.insetBackground
+                )
+                .clipShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? [.isSelected] : [])
+    }
+
+    /// 折叠行：最近时间 + 分类 / 级别 + 消息，重复次数
+    /// 以「×N」徽标显示（P8-023），不再逐行刷屏。
+    private func logGroupRow(_ group: ErrorLogGroup) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            HStack(spacing: 6) {
+                Text(group.latestDate, format: .iso8601)
+                    .font(.system(size: 11, design: .monospaced))
+                    .foregroundStyle(AppColors.tertiaryLabel)
+                Text("[\(group.category)]")
+                    .font(.system(size: 11, design: .monospaced))
+                    .foregroundStyle(AppColors.tertiaryLabel)
+                if let level = group.level {
+                    Text("[\(level.rawValue)]")
+                        .font(.system(size: 11, design: .monospaced))
+                        .foregroundStyle(levelColor(level))
+                }
+                if group.count > 1 {
+                    Text("×\(group.count)")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(AppColors.accent)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 1)
+                        .background(AppColors.accent.opacity(0.12))
+                        .clipShape(Capsule())
+                }
+                Spacer()
+            }
+            Text(group.message)
+                .font(.system(size: 11, design: .monospaced))
+                .foregroundStyle(AppColors.secondaryLabel)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .textSelection(.enabled)
+        }
+    }
+
+    private func levelColor(_ level: LogLevel) -> Color {
+        switch level {
+        case .debug, .info, .notice:
+            return AppColors.tertiaryLabel
+        case .warning:
+            return AppColors.warning
+        case .error, .fault:
+            return AppColors.danger
+        }
     }
 }
 

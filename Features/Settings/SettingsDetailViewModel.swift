@@ -104,6 +104,102 @@ public struct StorageBrowserEntry: Identifiable, Equatable, Sendable {
     }
 }
 
+/// 错误日志单条（P8-023）：OSLogStore 条目的结构化形态。
+/// `level` 优先解析 UnifiedLogger 写入的 `[分类] [级别] 消息`
+/// 前缀——os_log 本身分不清 warning 与 error（两者同为
+/// error 类型），只有前缀能还原真实级别；无前缀时回落
+/// OSLogEntryLog.level，仍未知为 nil（只在「全部」筛选下出现）。
+public struct ErrorLogEntry: Equatable, Sendable {
+    public var date: Date
+    public var category: String
+    public var level: LogLevel?
+    /// 去掉 `[分类] [级别] ` 前缀后的消息本体（无前缀时为原文）。
+    public var message: String
+    public init(date: Date, category: String, level: LogLevel?, message: String) {
+        self.date = date
+        self.category = category
+        self.level = level
+        self.message = message
+    }
+
+    /// 解析 composedMessage 的级别前缀并剥离（纯函数，可单测）。
+    /// 形如 `[signing] [warning] 正文`；分类段与条目 category
+    /// 不要求一致（以消息自带为准），级别段必须是合法 rawValue。
+    public static func parse(
+        date: Date, category: String, composedMessage: String,
+        osLogLevel: LogLevel?
+    ) -> ErrorLogEntry {
+        if composedMessage.hasPrefix("["),
+           let firstClose = composedMessage.firstIndex(of: "]") {
+            let rest = composedMessage[composedMessage.index(after: firstClose)...]
+            if rest.hasPrefix(" ["),
+               let secondClose = rest.firstIndex(of: "]") {
+                let levelRaw = String(
+                    rest[rest.index(rest.startIndex, offsetBy: 2)..<secondClose]
+                )
+                if let level = LogLevel(rawValue: levelRaw) {
+                    var message = String(rest[rest.index(after: secondClose)...])
+                    if message.hasPrefix(" ") { message.removeFirst() }
+                    return ErrorLogEntry(
+                        date: date, category: category,
+                        level: level, message: message
+                    )
+                }
+            }
+        }
+        return ErrorLogEntry(
+            date: date, category: category,
+            level: osLogLevel, message: composedMessage
+        )
+    }
+}
+
+/// 去重折叠后的日志组（P8-023）：同分类 + 同级别 + 同消息
+/// 合并为一行，保留最近一次时间与总次数，重复刷屏不再占满整页。
+public struct ErrorLogGroup: Identifiable, Equatable, Sendable {
+    public var latestDate: Date
+    public var category: String
+    public var level: LogLevel?
+    public var message: String
+    public var count: Int
+    public var id: String {
+        "\(category)|\(level?.rawValue ?? "-")|\(message)"
+    }
+    public init(
+        latestDate: Date, category: String,
+        level: LogLevel?, message: String, count: Int
+    ) {
+        self.latestDate = latestDate
+        self.category = category
+        self.level = level
+        self.message = message
+        self.count = count
+    }
+}
+
+/// 日志页级别筛选（P8-023）：全部，或只看某一级别（精确匹配）。
+/// notice / fault 虽不在最低级别设置四档内，日志里真实存在，
+/// 筛选项一并提供，避免这两级只能混在「全部」里找。
+public enum ErrorLogLevelFilter: String, CaseIterable, Equatable, Sendable {
+    case all
+    case debug
+    case info
+    case notice
+    case warning
+    case error
+    case fault
+
+    /// 本筛选项对应的级别（`.all` 为 nil，表示不过滤）。
+    public var level: LogLevel? {
+        LogLevel(rawValue: rawValue)
+    }
+
+    public func matches(_ entryLevel: LogLevel?) -> Bool {
+        guard let level else { return true }
+        return entryLevel == level
+    }
+}
+
 /// 备份文件格式（配置 + 配对文件；证书不进备份——.p12 带密码
 /// 单独导出，见备份页说明）。
 public struct SettingsBackup: Codable, Sendable {
@@ -194,6 +290,7 @@ public enum SettingsActionID: String, Equatable, Sendable {
     case guestDataDelete
     case errorLogRefresh
     case errorLogExport
+    case logMinimumLevel
     case clearNotifications
 }
 
@@ -248,6 +345,12 @@ public final class SettingsDetailViewModel: ObservableObject {
     // 错误日志
     @Published public private(set) var errorLogText: String = ""
     @Published public private(set) var errorLogLoaded = false
+    /// 结构化原始条目（最新在前，未筛选未去重）。
+    @Published public private(set) var errorLogEntries: [ErrorLogEntry] = []
+    /// 日志页级别筛选（P8-023，精确匹配；默认全部）。
+    @Published public var errorLogLevelFilter: ErrorLogLevelFilter = .all
+    /// 当前最低日志级别（P8-023，与 Configuration 同步）。
+    @Published public private(set) var logMinimumLevel: LogLevel
 
     public let configuration: Configuration
     private let pairingFileStore: PairingFileStore
@@ -281,6 +384,7 @@ public final class SettingsDetailViewModel: ObservableObject {
         self.paths = paths
         self.hasPairingFile = pairingFileStore.hasPairingFile
         self.customAnisetteURLText = configuration.customAnisetteURL ?? ""
+        self.logMinimumLevel = configuration.logMinimumLevel
     }
 
     public func clearError() { errorMessage = nil }
@@ -631,6 +735,7 @@ public final class SettingsDetailViewModel: ObservableObject {
         ("lcMultitaskMode", { .int($0.lcMultitaskMode ?? 0) }, { c, v in if case .int(let i) = v { c.lcMultitaskMode = i } }),
         ("lcDockWidth", { .double($0.lcDockWidth) }, { c, v in if case .double(let d) = v { c.lcDockWidth = d } }),
         ("lcBreathingLightColor", { .string($0.lcBreathingLightColor) }, { c, v in if case .string(let s) = v { c.lcBreathingLightColor = s } }),
+        ("logMinimumLevel", { .string($0.logMinimumLevel.rawValue) }, { c, v in if case .string(let s) = v, let level = LogLevel(rawValue: s) { c.logMinimumLevel = level } }),
     ]
 
     /// 组装备份（纯组装，可单测往返）。
@@ -687,6 +792,7 @@ public final class SettingsDetailViewModel: ObservableObject {
                 try await loopbackProvider.importPairingFile(content: pairing)
             }
             customAnisetteURLText = configuration.customAnisetteURL ?? ""
+            logMinimumLevel = configuration.logMinimumLevel
             refreshPairingState()
             objectWillChange.send()
         }
@@ -917,42 +1023,161 @@ public final class SettingsDetailViewModel: ObservableObject {
 
     // MARK: - 错误日志（OSLogStore 本进程）
 
-    /// 读本进程 os_log（UnifiedLogger 子系统），最新在前，
-    /// 最多 500 条。日志只走 os_log、无落盘文件（核实
-    /// Core/Logging.swift），故从 OSLogStore 读。
+    /// 最低日志级别可选四档（P8-023）：debug / info /
+    /// warning / error。notice 在 info 与 warning 之间、
+    /// fault 在 error 之上，作为「最低」门槛无实际区分度，
+    /// 不进设置选项（存量值仍可读，见 Configuration）。
+    public static let logMinimumLevelOptions: [LogLevel] = [
+        .debug, .info, .warning, .error,
+    ]
+
+    /// 设置最低日志级别（P8-023）：持久化到 Configuration
+    /// 并就近反馈（P8-013）。
+    ///
+    /// 记录侧对接（接口需求，工人 E1 在 Logging 层补）：
+    /// UnifiedLogger 需提供可注入的 `logMinimumLevel`
+    /// （如 `UnifiedLogger.shared.logMinimumLevel = level`，
+    /// 线程安全、低于该级别直接丢弃），并在 App 启动时
+    /// 以 `configuration.logMinimumLevel` 初始化、本方法与
+    /// 备份导入后同步更新。接口落地前本方法只持久化，
+    /// 不假装已影响记录——反馈文案据此写「已保存」而非
+    /// 「已生效」之外的承诺，协调者合入时在此补一行注入。
+    public func setLogMinimumLevel(_ level: LogLevel) {
+        configuration.logMinimumLevel = level
+        logMinimumLevel = level
+        report(
+            .logMinimumLevel,
+            NSLocalizedString("settings.tech.log.minimum.saved", comment: "")
+                .replacingOccurrences(of: "%@", with: level.rawValue)
+        )
+    }
+
+    /// 当前筛选 + 去重折叠后的日志组（最新在前，P8-023）。
+    public var displayedErrorLogGroups: [ErrorLogGroup] {
+        Self.groupedErrorLogEntries(
+            errorLogEntries, filter: errorLogLevelFilter
+        )
+    }
+
+    /// 筛选 + 去重（纯函数，可单测）：先按级别精确筛选，
+    /// 再把同分类 / 同级别 / 同消息合并计数，保留最近
+    /// 时间；结果按最近时间倒序，同刻按消息字典序定序。
+    public nonisolated static func groupedErrorLogEntries(
+        _ entries: [ErrorLogEntry], filter: ErrorLogLevelFilter
+    ) -> [ErrorLogGroup] {
+        var groups: [String: ErrorLogGroup] = [:]
+        for entry in entries where filter.matches(entry.level) {
+            let key = "\(entry.category)|\(entry.level?.rawValue ?? "-")|\(entry.message)"
+            if var group = groups[key] {
+                group.count += 1
+                if entry.date > group.latestDate {
+                    group.latestDate = entry.date
+                }
+                groups[key] = group
+            } else {
+                groups[key] = ErrorLogGroup(
+                    latestDate: entry.date, category: entry.category,
+                    level: entry.level, message: entry.message, count: 1
+                )
+            }
+        }
+        return groups.values.sorted {
+            if $0.latestDate != $1.latestDate {
+                return $0.latestDate > $1.latestDate
+            }
+            return $0.id < $1.id
+        }
+    }
+
+    /// 日志组渲染为纯文本行（导出用，与页面所见一致）：
+    /// `时间 [分类] [级别] 消息 ×N`，单次不带次数后缀。
+    public nonisolated static func errorLogText(
+        for groups: [ErrorLogGroup]
+    ) -> String {
+        let formatter = ISO8601DateFormatter()
+        return groups.map { group in
+            var line = "\(formatter.string(from: group.latestDate))"
+                + " [\(group.category)]"
+            if let level = group.level {
+                line += " [\(level.rawValue)]"
+            }
+            line += " \(group.message)"
+            if group.count > 1 {
+                line += " ×\(group.count)"
+            }
+            return line
+        }.joined(separator: "\n")
+    }
+
+    /// OSLogEntryLog.level → LogLevel（warning 在 os_log 里
+    /// 与 error 同型，此处只能回落 error；真实 warning 靠
+    /// 消息前缀还原，见 ErrorLogEntry.parse）。
+    nonisolated static func logLevel(
+        from osLogLevel: OSLogEntryLog.Level
+    ) -> LogLevel? {
+        switch osLogLevel {
+        case .debug: return .debug
+        case .info: return .info
+        case .notice: return .notice
+        case .error: return .error
+        case .fault: return .fault
+        case .undefined: return nil
+        @unknown default: return nil
+        }
+    }
+
+    /// 读本进程 os_log（UnifiedLogger 子系统），最新在前。
+    /// 日志只走 os_log、无落盘文件（核实 Core/Logging.swift），
+    /// 故从 OSLogStore 读。原始条目上限由 500 提到 2000：
+    /// 去重折叠后展示行数远少于原始条数，重复刷屏不应把
+    /// 更早的有用条目挤出窗口。
     public func loadErrorLog() async {
         await run(action: .errorLogRefresh, successMessage: {
             NSLocalizedString("settings.tech.log.refreshed", comment: "")
         }) {
-            errorLogText = try await Task.detached(priority: .utility) {
+            let loaded: [ErrorLogEntry] = try await Task.detached(
+                priority: .utility
+            ) {
                 let store = try OSLogStore(scope: .currentProcessIdentifier)
-                let position = store.position(date: Date().addingTimeInterval(-24 * 3600))
+                let position = store.position(
+                    date: Date().addingTimeInterval(-24 * 3600)
+                )
                 let entries = try store.getEntries(
                     at: position,
                     matching: NSPredicate(
                         format: "subsystem == %@", "com.livestore.app"
                     )
                 )
-                let formatter = ISO8601DateFormatter()
-                var lines: [String] = []
+                var parsed: [ErrorLogEntry] = []
                 for entry in entries {
-                    guard let logEntry = entry as? OSLogEntryLog else { continue }
-                    lines.append(
-                        "\(formatter.string(from: logEntry.date)) [\(logEntry.category)] \(logEntry.composedMessage)"
-                    )
+                    guard let logEntry = entry as? OSLogEntryLog else {
+                        continue
+                    }
+                    parsed.append(ErrorLogEntry.parse(
+                        date: logEntry.date,
+                        category: logEntry.category,
+                        composedMessage: logEntry.composedMessage,
+                        osLogLevel: Self.logLevel(from: logEntry.level)
+                    ))
                 }
-                return lines.suffix(500).reversed().joined(separator: "\n")
+                return Array(parsed.suffix(2000).reversed())
             }.value
+            errorLogEntries = loaded
+            errorLogText = Self.errorLogText(
+                for: Self.groupedErrorLogEntries(loaded, filter: .all)
+            )
             errorLogLoaded = true
         }
     }
 
-    /// 错误日志导出文件（分享用）。
+    /// 错误日志导出文件（分享用）：导出当前筛选 + 去重后
+    /// 页面所见内容，而非未筛选原文。
     public func exportErrorLogFile() -> URL? {
         let url = FileManager.default.temporaryDirectory
             .appendingPathComponent("LiveStore-ErrorLog.txt")
         do {
-            try errorLogText.write(to: url, atomically: true, encoding: .utf8)
+            try Self.errorLogText(for: displayedErrorLogGroups)
+                .write(to: url, atomically: true, encoding: .utf8)
             report(
                 .errorLogExport,
                 NSLocalizedString("settings.tech.log.export.done", comment: "")

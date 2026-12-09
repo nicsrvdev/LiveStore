@@ -314,6 +314,8 @@ public final class Configuration: @unchecked Sendable {
         /// 注意：键名拼写错误 `Udpates` 是 base 的原样，迁移时必须保留。
         public static let betaUdpatesTrack = "betaUdpatesTrack"
         public static let isDebugModeEnabled = "isDebugModeEnabled"
+        /// 最低日志级别（P8-023，标准 suite；存 `LogLevel` rawValue）。
+        public static let logMinimumLevel = "logMinimumLevel"
 
         // MARK: - App Group suite：自动刷新
         public static let lcAutoRefreshEnabled = "LCAutoRefreshEnabled"
@@ -752,6 +754,29 @@ public final class Configuration: @unchecked Sendable {
     public var isDebugModeEnabled: Bool {
         get { bool(Keys.isDebugModeEnabled, in: standard, default: false) }
         set { standard.set(newValue, forKey: Keys.isDebugModeEnabled) }
+    }
+
+    /// 最低日志级别（P8-023）：低于此级别的日志不记录，
+    /// 方便排查时调低（debug 看全量）或调高（只留问题）。
+    /// 默认 `.info`——与现行行为一致（debug 本就不进
+    /// OSLogStore 的持久化读取范围，默认开 debug 只会刷屏
+    /// 并挤掉有用条目）；排查时由用户在日志页临时调低。
+    /// 设置 UI 只提供 debug / info / warning / error 四档；
+    /// 存量 / 备份里出现 notice / fault 等合法 rawValue 时
+    /// 原样保留读取，不静默改写，非法值回落 `.info`。
+    /// 记录侧消费：UnifiedLogger 需提供可注入的同名
+    /// `logMinimumLevel`（工人 E1 在 Logging 层补），启动与
+    /// 设置变更时由调用方把本值注入；本层只做持久化。
+    public var logMinimumLevel: LogLevel {
+        get {
+            LogLevel(
+                rawValue: string(
+                    Keys.logMinimumLevel, in: standard,
+                    default: LogLevel.info.rawValue
+                )
+            ) ?? .info
+        }
+        set { standard.set(newValue.rawValue, forKey: Keys.logMinimumLevel) }
     }
 
     // MARK: - 自动刷新（App Group suite）
