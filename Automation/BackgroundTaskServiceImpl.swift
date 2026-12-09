@@ -148,11 +148,12 @@ public final class BackgroundTaskServiceImpl: BackgroundTaskService, @unchecked 
     /// 请求过多）仍记 warning，相同文案由日志层去重限频。
     public static func isBenignSchedulingError(_ error: Error) -> Bool {
         let nsError = error as NSError
-        guard nsError.domain == BGTaskSchedulerErrorDomain else {
+        guard nsError.domain == BGTaskScheduler.errorDomain else {
             return false
         }
-        return nsError.code == BGTaskScheduler.ErrorCode.notPermitted.rawValue
-            || nsError.code == BGTaskScheduler.ErrorCode.unavailable.rawValue
+        // BGTaskSchedulerErrorCode: unavailable = 1, notPermitted = 3
+        // (Swift overlay has no ErrorCode type in this SDK).
+        return nsError.code == 3 || nsError.code == 1
     }
 
     /// 调度下一次后台刷新（开关关时不调度）。实际时机由 iOS 决定。

@@ -1621,7 +1621,8 @@ check("日志分级过滤与去重（P8-023）",
       and "logMinimumLevel" in (ROOT / "Core/Configuration.swift").read_text(encoding="utf-8"))
 check("automation 调度失败降噪（P8-023）",
       "shouldScheduleExpiryWarnings" in _notif
-      and "isBenignSchedulingError" in _bgtask)
+      and "isBenignSchedulingError" in _bgtask
+      and "BGTaskSchedulerErrorDomain" not in _bgtask.replace("`BGTaskSchedulerErrorDomain`", ""))
 
 # ---------------------------------------------------------------- 总结
 print(f"\n{len(PASS)} 通过，{len(FAIL)} 失败"
