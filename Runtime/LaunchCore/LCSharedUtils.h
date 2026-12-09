@@ -15,6 +15,9 @@
 + (NSString *)appGroupID;
 + (NSURL*) appGroupPath;
 + (NSString *)certificatePassword;
+// P8-021: JITLess diagnose backend state (readability only, no values).
++ (BOOL)certificatePasswordItemReadable;
++ (NSDictionary *)certificateKeychainDiagnostics;
 + (BOOL)launchToGuestAppWithClassicMode:(NSUInteger)classicMode;
 + (BOOL)launchToGuestAppWithURL:(NSURL *)url;
 + (void)setWebPageUrlForNextLaunch:(NSString*)urlString;

@@ -34,6 +34,29 @@ bool isSharedBundle = false;
 bool isSideStore = false;
 bool sideStoreExist = false;
 
+// P8-021: launch-gate errors are localized through the same
+// Localizable table as LS() in the UI layer. In the LiveProcess
+// appex the main bundle is the appex, which may not carry the
+// table, so also try the host app bundle two levels up; if the key
+// resolves nowhere (strings not yet merged), fall back to the
+// English literal instead of showing the raw key.
+static NSString *LCLocalized(NSString *key, NSString *fallback) {
+    NSString *value = [NSBundle.mainBundle localizedStringForKey:key
+                                                           value:nil
+                                                           table:nil];
+    if (![value isEqualToString:key]) {
+        return value;
+    }
+    NSURL *hostURL = NSBundle.mainBundle.bundleURL
+        .URLByDeletingLastPathComponent.URLByDeletingLastPathComponent;
+    NSBundle *hostBundle = [NSBundle bundleWithURL:hostURL];
+    value = [hostBundle localizedStringForKey:key value:nil table:nil];
+    if (value && ![value isEqualToString:key]) {
+        return value;
+    }
+    return fallback;
+}
+
 @implementation NSUserDefaults(LiveContainer)
 + (instancetype)lcUserDefaults {
     return lcUserDefaults;
@@ -296,7 +319,8 @@ NSString *LCRunGuestExtension(NSDictionary *request, int argc, char *argv[], cha
     if (!LCSharedUtils.certificatePassword && !isSideStore) {
 #if !TARGET_OS_SIMULATOR
         if(@available(iOS 26.0 ,*))  {
-            return @"JITLess mode is required since iOS 26. Please set it up in settings. \nPlease go to LiveStore settings -> tap \"Import Certificate\"";
+            return LCLocalized(@"runtime.error.jitlessRequired",
+                @"JITLess mode is required since iOS 26. Please set it up in settings. \nPlease go to LiveStore settings -> tap \"Import Certificate\"");
         }
 #endif
         if (checkJITEnabled()) init_bypassDyldLibValidation();
@@ -337,7 +361,8 @@ static NSString* invokeAppMain(NSString *selectedApp, NSString *selectedContaine
     if (!LCSharedUtils.certificatePassword && !isSideStore) {
 #if !TARGET_OS_SIMULATOR
         if(@available(iOS 26.0 ,*))  {
-            return @"JITLess mode is required since iOS 26. Please set it up in settings. \nPlease go to LiveStore settings -> tap \"Import Certificate\"";
+            return LCLocalized(@"runtime.error.jitlessRequired",
+                @"JITLess mode is required since iOS 26. Please set it up in settings. \nPlease go to LiveStore settings -> tap \"Import Certificate\"");
         }
 #endif
         // First of all, let's check if we have JIT
@@ -345,7 +370,8 @@ static NSString* invokeAppMain(NSString *selectedApp, NSString *selectedContaine
             usleep(1000*100);
         }
         if (!checkJITEnabled()) {
-            appError = @"JIT was not enabled. If you want to use LiveStore without JIT, setup JITLess mode in settings.";
+            appError = LCLocalized(@"runtime.error.jitNotEnabled",
+                @"JIT was not enabled. If you want to use LiveStore without JIT, setup JITLess mode in settings.");
             return appError;
         }
     }

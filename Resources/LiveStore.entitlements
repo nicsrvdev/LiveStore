@@ -153,6 +153,7 @@
 		<string>$(AppIdentifierPrefix)com.nicsrvdev.livestore.shared.126</string>
 		<string>$(AppIdentifierPrefix)com.nicsrvdev.livestore.shared.127</string>
 		<string>$(AppIdentifierPrefix)com.nicsrvdev.livestore</string>
+		<string>$(AppIdentifierPrefix)com.livestore.app</string>
 	</array>
 </dict>
 </plist>

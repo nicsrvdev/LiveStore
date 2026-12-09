@@ -2,8 +2,12 @@
 //
 // 账号会话存储：SideSign.AuthSession + 团队列表 + 选中团队、ADI blob、
 // Anisette 标识与上次 Anisette 头，分条目存宿主专属 Keychain
-//（仿 KeychainCertificateStore：generic password、
-// WhenUnlockedThisDeviceOnly、不设访问组落入宿主专属组）。
+//（generic password、WhenUnlockedThisDeviceOnly）。
+// 访问组（P8-021）：规范组 `<TEAM>.com.nicsrvdev.livestore`（仅主 App
+// 授权，见 Core/KeychainAccessGroups.swift）。此前不设访问组，条目实际
+// 落入 entitlements 首项 shared 组——客人 keychain 组 0 可读会话令牌，
+// 与「宿主专属」的注释不符。读时规范组未命中则无组全查历史条目并迁移，
+// 存量登录态自愈，不要求重新登录。
 // 密码绝不落盘；会话令牌只进 Keychain，不进 UserDefaults / 文件。
 //
 // 分条目的原因：signOut 按 keepAnisetteDataAfterLogout /
@@ -48,7 +52,7 @@ protocol AccountSessionStorage: Sendable {
 final class KeychainAccountSessionStorage: AccountSessionStorage, Sendable {
 
     /// 独立 service 名，与证书条目（com.livestore.certificates）分开。
-    private let service = "com.livestore.account-session"
+    private let service = KeychainAccessGroups.accountSessionService
 
     private enum ItemAccount: String {
         case record = "auth-session"
@@ -57,12 +61,37 @@ final class KeychainAccountSessionStorage: AccountSessionStorage, Sendable {
         case anisetteHeaders = "anisette-headers"
     }
 
-    private let accessGroup: String?
+    /// 显式规范组覆盖（测试注入）；为 nil 时按 team ID 解析。
+    private let accessGroupOverride: String?
+    private let teamIdentifierProvider: @Sendable () -> String?
     private let logger: UnifiedLogger
 
-    init(accessGroup: String? = nil, logger: UnifiedLogger = .shared) {
-        self.accessGroup = accessGroup
+    init(
+        accessGroup: String? = nil,
+        teamIdentifierProvider: @escaping @Sendable () -> String? = {
+            LCSharedUtils.teamIdentifier()
+        },
+        logger: UnifiedLogger = .shared
+    ) {
+        self.accessGroupOverride = accessGroup
+        self.teamIdentifierProvider = teamIdentifierProvider
         self.logger = logger
+    }
+
+    /// 规范访问组（仅主 App 授权）；team 未知时为 nil，走无组读写。
+    private var canonicalGroup: String? {
+        if let accessGroupOverride { return accessGroupOverride }
+        return KeychainAccessGroups.hostPrivateGroup(
+            teamIdentifier: teamIdentifierProvider()
+        )
+    }
+
+    /// 历史条目所在 shared 组（迁移 / 删除旧副本用）。
+    private var legacyGroup: String? {
+        guard accessGroupOverride == nil else { return nil }
+        return KeychainAccessGroups.legacySharedGroup(
+            teamIdentifier: teamIdentifierProvider()
+        )
     }
 
     // MARK: - AccountSessionStorage
@@ -146,7 +175,9 @@ final class KeychainAccountSessionStorage: AccountSessionStorage, Sendable {
 
     // MARK: - SecItem 封装
 
-    private func baseQuery(account: ItemAccount) -> [String: Any] {
+    /// `accessGroup` 为 nil 时不写该键，即搜索全部已授权组
+    /// （历史 shared 组条目自愈命中靠这一档）。
+    private func baseQuery(account: ItemAccount, accessGroup: String?) -> [String: Any] {
         var query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
@@ -159,7 +190,29 @@ final class KeychainAccountSessionStorage: AccountSessionStorage, Sendable {
     }
 
     private func saveItem(data: Data, account: ItemAccount) throws {
-        var attributes = baseQuery(account: account)
+        let group = canonicalGroup
+        var status = addOrUpdate(data: data, account: account, accessGroup: group)
+        if status == errSecMissingEntitlement, group != nil {
+            // 重签描述文件裁掉规范组：回落无组写入，功能不中断。
+            status = addOrUpdate(data: data, account: account, accessGroup: nil)
+        }
+        guard status == errSecSuccess else {
+            logger.debug("账号会话 Keychain 写入失败：OSStatus \(status)", category: .signing)
+            throw AppError.storage(reason: LocalizedText.string("account.session.error.saveFailed"))
+        }
+        if let legacyGroup, legacyGroup != group {
+            _ = SecItemDelete(
+                baseQuery(account: account, accessGroup: legacyGroup) as CFDictionary
+            )
+        }
+    }
+
+    private func addOrUpdate(
+        data: Data,
+        account: ItemAccount,
+        accessGroup: String?
+    ) -> OSStatus {
+        var attributes = baseQuery(account: account, accessGroup: accessGroup)
         attributes[kSecValueData as String] = data
         attributes[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
 
@@ -169,35 +222,76 @@ final class KeychainAccountSessionStorage: AccountSessionStorage, Sendable {
                 kSecValueData as String: data,
                 kSecAttrAccessible as String: kSecAttrAccessibleWhenUnlockedThisDeviceOnly,
             ]
-            status = SecItemUpdate(baseQuery(account: account) as CFDictionary, update as CFDictionary)
+            status = SecItemUpdate(
+                baseQuery(account: account, accessGroup: accessGroup) as CFDictionary,
+                update as CFDictionary
+            )
         }
-        guard status == errSecSuccess else {
-            logger.debug("账号会话 Keychain 写入失败：OSStatus \(status)", category: .signing)
-            throw AppError.storage(reason: LocalizedText.string("account.session.error.saveFailed"))
-        }
+        return status
     }
 
     /// 读回一条目；不存在返回 nil（未登录是正常状态，不是错误）。
+    /// 规范组未命中时无组全查历史 shared 组条目，命中则迁移自愈。
     private func loadItem(account: ItemAccount) throws -> Data? {
-        var query = baseQuery(account: account)
+        if let group = canonicalGroup,
+           let found = try copyItem(account: account, accessGroup: group) {
+            return found.data
+        }
+        guard let found = try copyItem(account: account, accessGroup: nil) else {
+            return nil
+        }
+        if KeychainAccessGroups.shouldMigrate(
+            foundGroup: found.accessGroup,
+            canonicalGroup: canonicalGroup
+        ), let canonicalGroup {
+            let status = addOrUpdate(
+                data: found.data, account: account, accessGroup: canonicalGroup
+            )
+            if status == errSecSuccess, let fromGroup = found.accessGroup {
+                _ = SecItemDelete(
+                    baseQuery(account: account, accessGroup: fromGroup) as CFDictionary
+                )
+            }
+        }
+        return found.data
+    }
+
+    /// 读一条目（数据 + 实际所在组）；未命中返回 nil，其余错误抛出。
+    private func copyItem(
+        account: ItemAccount,
+        accessGroup: String?
+    ) throws -> (data: Data, accessGroup: String?)? {
+        var query = baseQuery(account: account, accessGroup: accessGroup)
         query[kSecReturnData as String] = true
+        query[kSecReturnAttributes as String] = true
         query[kSecMatchLimit as String] = kSecMatchLimitOne
 
         var result: CFTypeRef?
         let status = SecItemCopyMatching(query as CFDictionary, &result)
-        if status == errSecItemNotFound {
+        if status == errSecItemNotFound || status == errSecMissingEntitlement {
             return nil
         }
-        guard status == errSecSuccess, let data = result as? Data else {
+        guard status == errSecSuccess,
+              let attributes = result as? [String: Any],
+              let data = attributes[kSecValueData as String] as? Data else {
             logger.debug("账号会话 Keychain 读取失败：OSStatus \(status)", category: .signing)
             throw AppError.storage(reason: LocalizedText.string("account.session.error.readFailed"))
         }
-        return data
+        return (data, attributes[kSecAttrAccessGroup as String] as? String)
     }
 
     private func deleteItem(account: ItemAccount) throws {
-        let status = SecItemDelete(baseQuery(account: account) as CFDictionary)
-        guard status == errSecSuccess || status == errSecItemNotFound else {
+        // 规范组、历史组、无组全查各删一遍，历史副本不残留。
+        var status = errSecSuccess
+        for group in [canonicalGroup, legacyGroup, nil] {
+            let result = SecItemDelete(
+                baseQuery(account: account, accessGroup: group) as CFDictionary
+            )
+            if result != errSecSuccess, result != errSecItemNotFound {
+                status = result
+            }
+        }
+        guard status == errSecSuccess else {
             logger.debug("账号会话 Keychain 删除失败：OSStatus \(status)", category: .signing)
             throw AppError.storage(reason: LocalizedText.string("account.session.error.clearFailed"))
         }

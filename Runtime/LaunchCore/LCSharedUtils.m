@@ -12,6 +12,65 @@ extern NSBundle *lcMainBundle;
 NSString* FBSOpenApplicationOptionKeyActivateAsClassic = @"__ActivateAsClassic";
 NSString* FBSOpenApplicationOptionKeyPayloadURL = @"__PayloadURL";
 
+// LiveStore (P8-021): certificate keychain access-group contract,
+// mirrored in Core/KeychainAccessGroups.swift. The canonical group
+// <TEAM>.com.livestore.app is entitled in BOTH the host app and the
+// LiveProcess appex, and the guest SecItem redirect (shared /
+// shared.N) never points at it. Items written before P8-021 had no
+// explicit group and landed in the first entitled group,
+// <TEAM>.com.nicsrvdev.livestore.shared — the old reader queried
+// com.livestore.app explicitly, which the host app was not even
+// entitled to (errSecMissingEntitlement) and where no item lived in
+// the appex either, so an imported certificate was misread as
+// "JITLess not set up". Reads therefore try, in order: canonical
+// group, then no-group (all entitled groups, self-heals legacy
+// items), then certificate-item presence.
+static NSString *LCCertificateCanonicalGroup(void) {
+    NSString *teamID = [LCSharedUtils teamIdentifier];
+    if (!teamID) {
+        return nil;
+    }
+    return [teamID stringByAppendingString:@".com.livestore.app"];
+}
+
+static NSData *LCCopyKeychainItemData(NSString *service, NSString *accessGroup) {
+    NSMutableDictionary *query = [@{
+        (__bridge NSString *)kSecClass: (__bridge NSString *)kSecClassGenericPassword,
+        (__bridge NSString *)kSecAttrService: service,
+        (__bridge NSString *)kSecReturnData: (__bridge NSNumber *)kCFBooleanTrue,
+        (__bridge NSString *)kSecMatchLimit: (__bridge NSString *)kSecMatchLimitOne,
+    } mutableCopy];
+    if (accessGroup) {
+        query[(__bridge NSString *)kSecAttrAccessGroup] = accessGroup;
+    }
+    CFTypeRef result = NULL;
+    OSStatus status = SecItemCopyMatching((__bridge CFDictionaryRef)query, &result);
+    if (status != errSecSuccess || !result) {
+        return nil;
+    }
+    return (__bridge_transfer NSData *)result;
+}
+
+// Attributes-only probe: returns the item's actual access group, or
+// @"" when the item exists but the group is unreadable, or nil when
+// no item is readable. Never reads the secret value.
+static NSString *LCKeychainItemAccessGroup(NSString *service) {
+    NSDictionary *query = @{
+        (__bridge NSString *)kSecClass: (__bridge NSString *)kSecClassGenericPassword,
+        (__bridge NSString *)kSecAttrService: service,
+        (__bridge NSString *)kSecReturnAttributes: (__bridge NSNumber *)kCFBooleanTrue,
+        (__bridge NSString *)kSecMatchLimit: (__bridge NSString *)kSecMatchLimitOne,
+    };
+    CFTypeRef result = NULL;
+    OSStatus status = SecItemCopyMatching((__bridge CFDictionaryRef)query, &result);
+    if (status != errSecSuccess || !result) {
+        return nil;
+    }
+    NSDictionary *attributes = (__bridge_transfer NSDictionary *)result;
+    NSString *group = attributes[(__bridge NSString *)kSecAttrAccessGroup];
+    return group ?: @"";
+}
+
 @implementation LCSharedUtils
 
 + (NSString*) teamIdentifier {
@@ -144,36 +203,71 @@ NSString* FBSOpenApplicationOptionKeyPayloadURL = @"__PayloadURL";
     // presence ("is a JITLess certificate configured?"), so returning
     // the first stored password is exact in the normal single-cert
     // case and sufficient for the presence check otherwise.
-    NSDictionary *query = @{
-        (__bridge NSString *)kSecClass: (__bridge NSString *)kSecClassGenericPassword,
-        (__bridge NSString *)kSecAttrService: @"com.livestore.certificate-passwords",
-        (__bridge NSString *)kSecReturnData: (__bridge NSNumber *)kCFBooleanTrue,
-        (__bridge NSString *)kSecMatchLimit: (__bridge NSString *)kSecMatchLimitOne,
+    //
+    // P8-021: a successful read is cached for the process lifetime.
+    // Once the guest SecItem hooks are installed they redirect every
+    // SecItem query to the guest's shared group (and block the
+    // host-private services outright), so a later uncached read in
+    // the same process — e.g. the hookDlopen decision after
+    // SecItemGuestHooksInit — would falsely report "no certificate".
+    // The pre-hook warm-up call in LCRunGuestExtension primes this.
+    // A nil result is never cached: importing a certificate later in
+    // the same process must be seen.
+    static NSString *cached = nil;
+    if (cached) {
+        return cached;
+    }
+    NSData *data = LCCopyKeychainItemData(
+        @"com.livestore.certificate-passwords", LCCertificateCanonicalGroup());
+    if (!data) {
+        // Legacy self-heal: pre-P8-021 items live in the shared group;
+        // a no-group query searches every entitled group and finds
+        // them without requiring a re-import. The Swift store migrates
+        // them to the canonical group on its next list/load.
+        data = LCCopyKeychainItemData(
+            @"com.livestore.certificate-passwords", nil);
+    }
+    if (data) {
+        cached = [[NSString alloc] initWithData:data
+                                       encoding:NSUTF8StringEncoding] ?: @"";
+        return cached;
+    }
+    if (LCKeychainItemAccessGroup(@"com.livestore.certificates")) {
+        // Password item missing but a certificate item is present:
+        // JITLess counts as configured (guest may launch); the
+        // signing layer surfaces the missing password with its own
+        // error instead of this gate claiming nothing was imported.
+        // Empty string is the presence sentinel — callers only test
+        // nil-ness, and an empty-password certificate reads the same.
+        cached = @"";
+        return cached;
+    }
+    return nil;
+}
+
++ (BOOL)certificatePasswordItemReadable {
+    return LCKeychainItemAccessGroup(
+        @"com.livestore.certificate-passwords") != nil;
+}
+
++ (NSDictionary *)certificateKeychainDiagnostics {
+    // P8-021: backend state for the JITLess diagnose page. Reports
+    // only whether the items are readable and which group the
+    // password item lives in — never any secret value.
+    NSString *passwordGroup = LCKeychainItemAccessGroup(
+        @"com.livestore.certificate-passwords");
+    NSString *certificateGroup = LCKeychainItemAccessGroup(
+        @"com.livestore.certificates");
+    NSString *canonical = LCCertificateCanonicalGroup();
+    return @{
+        @"passwordItemReadable": @(passwordGroup != nil),
+        @"certificateItemReadable": @(certificateGroup != nil),
+        @"passwordItemAccessGroup": passwordGroup ?: [NSNull null],
+        @"canonicalAccessGroup": canonical ?: [NSNull null],
+        @"passwordItemInCanonicalGroup":
+            @(passwordGroup && canonical &&
+              [passwordGroup isEqualToString:canonical]),
     };
-    // LiveStore (Wave L, L2): the LiveProcess extension reads the same
-    // password through this method, but an extension only sees keychain
-    // items in the access groups listed in ITS entitlements. Name the
-    // host's default group explicitly so the appex (whose entitlements
-    // list com.livestore.app first) can read it. The host writes without
-    // an explicit group, which lands items in exactly this group, so
-    // host behavior is unchanged. teamIdentifier is nil on an unsigned
-    // simulator build — omit the group then, as before. True device
-    // verification of the appex read is still pending (no device build
-    // yet); the group wiring is the part this change can do.
-    NSMutableDictionary *mutableQuery = [query mutableCopy];
-    NSString *teamID = [self teamIdentifier];
-    if (teamID) {
-        mutableQuery[(__bridge NSString *)kSecAttrAccessGroup] =
-            [teamID stringByAppendingString:@".com.livestore.app"];
-    }
-    query = mutableQuery;
-    CFTypeRef result = NULL;
-    OSStatus status = SecItemCopyMatching((__bridge CFDictionaryRef)query, &result);
-    if (status != errSecSuccess || !result) {
-        return nil;
-    }
-    NSData *data = (__bridge_transfer NSData *)result;
-    return [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding];
 }
 
 + (BOOL)launchToGuestAppWithClassicMode:(NSUInteger)classicMode {

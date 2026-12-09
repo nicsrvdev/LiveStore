@@ -3,8 +3,12 @@
 // 钥匙串组注册表（审计 S5 修复）。
 // 映射表（Bundle ID → 钥匙串组 ID）存放在 App Group 内的宿主私有目录
 // HostPrivate/KeychainGroups.json 中，每次写入都用 HMAC-SHA256 签名，
-// 签名密钥只存在宿主钥匙串中（生成一次，ThisDeviceOnly，不可同步，
-// 不设访问组——即只属于宿主应用本身）。
+// 签名密钥只存在宿主钥匙串中（生成一次，ThisDeviceOnly，不可同步）。
+// 访问组（P8-021）：规范组 `<TEAM>.com.nicsrvdev.livestore`（仅主 App
+// 授权，见 Core/KeychainAccessGroups.swift）。此前不设访问组，密钥实际
+// 落入 entitlements 首项 shared 组，客人 keychain 组 0 可读——拿到 HMAC
+// 密钥即可伪造组映射，与本文件防篡改目的相悖。读时规范组未命中则无组
+// 全查历史密钥并迁移，存量映射不失效。
 //
 // 旧版访客可写的容器信息 plist 里的组 ID 值永不作为权威来源读取：
 // 调用方如需沿用旧值，只能把它当作提示传给 register(bundleID:groupID:)
@@ -20,7 +24,7 @@ import Security
 public final class KeychainGroupRegistry: @unchecked Sendable {
 
     /// 默认钥匙串服务名（HMAC 密钥条目）。
-    public static let defaultKeychainService = "com.livestore.app.keychain-group-registry"
+    public static let defaultKeychainService = KeychainAccessGroups.keychainGroupRegistryService
     /// 默认钥匙串账户名（HMAC 密钥条目）。
     public static let defaultKeychainAccount = "hmac-signing-key"
     /// 注册表文件名。
@@ -166,14 +170,64 @@ public final class KeychainGroupRegistry: @unchecked Sendable {
 
     // MARK: - HMAC 密钥（宿主钥匙串）
 
+    /// 规范访问组（仅主 App 授权）；team 未知时为 nil，走无组读写。
+    /// 测试注入专属 service 时仍按同一规则解析，组名与生产一致。
+    private var canonicalGroup: String? {
+        KeychainAccessGroups.hostPrivateGroup(
+            teamIdentifier: LCSharedUtils.teamIdentifier()
+        )
+    }
+
+    /// 历史密钥所在 shared 组（迁移后删除旧副本用）。
+    private var legacyGroup: String? {
+        KeychainAccessGroups.legacySharedGroup(
+            teamIdentifier: LCSharedUtils.teamIdentifier()
+        )
+    }
+
     /// 只读已有的 HMAC 密钥；不存在时返回 nil（不生成）。
+    /// 规范组未命中时无组全查历史 shared 组密钥，命中则迁移自愈
+    /// （密钥值不变，已签名映射继续有效）。
     private func existingSigningKey() -> SymmetricKey? {
+        if let group = canonicalGroup,
+           let found = copyKeyItem(accessGroup: group) {
+            return found.key
+        }
+        guard let found = copyKeyItem(accessGroup: nil) else { return nil }
+        if KeychainAccessGroups.shouldMigrate(
+            foundGroup: found.accessGroup,
+            canonicalGroup: canonicalGroup
+        ), let canonicalGroup {
+            let status = addKeyItem(data: found.data, accessGroup: canonicalGroup)
+            if status == errSecSuccess, let fromGroup = found.accessGroup {
+                _ = SecItemDelete(
+                    keyQuery(accessGroup: fromGroup) as CFDictionary
+                )
+            }
+        }
+        return found.key
+    }
+
+    /// 读密钥条目（密钥 + 原始字节 + 实际所在组）；未命中 / 长度
+    /// 不对返回 nil。
+    private func copyKeyItem(
+        accessGroup: String?
+    ) -> (key: SymmetricKey, data: Data, accessGroup: String?)? {
+        var query = keyQuery(accessGroup: accessGroup)
+        query[kSecReturnData as String] = true
+        query[kSecReturnAttributes as String] = true
+        query[kSecMatchLimit as String] = kSecMatchLimitOne
         var item: CFTypeRef?
-        let status = SecItemCopyMatching(keyQuery as CFDictionary, &item)
+        let status = SecItemCopyMatching(query as CFDictionary, &item)
         guard status == errSecSuccess,
-              let data = item as? Data,
+              let attributes = item as? [String: Any],
+              let data = attributes[kSecValueData as String] as? Data,
               data.count == 32 else { return nil }
-        return SymmetricKey(data: data)
+        return (
+            SymmetricKey(data: data),
+            data,
+            attributes[kSecAttrAccessGroup as String] as? String
+        )
     }
 
     /// 读取已有的 HMAC 密钥，不存在时生成 32 字节随机密钥并存入钥匙串。
@@ -186,11 +240,11 @@ public final class KeychainGroupRegistry: @unchecked Sendable {
             throw AppError.storage(reason: LocalizedText.string("keychain.error.generateSigningKeyFailed"))
         }
         let keyData = Data(bytes)
-        var addQuery = keyQuery
-        addQuery[kSecValueData as String] = keyData
-        addQuery[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
-        addQuery[kSecAttrSynchronizable as String] = false
-        let status = SecItemAdd(addQuery as CFDictionary, nil)
+        var status = addKeyItem(data: keyData, accessGroup: canonicalGroup)
+        if status == errSecMissingEntitlement, canonicalGroup != nil {
+            // 重签描述文件裁掉规范组：回落无组写入，功能不中断。
+            status = addKeyItem(data: keyData, accessGroup: nil)
+        }
         if status == errSecDuplicateItem {
             // 并发创建：重新读取已落盘的密钥。
             guard let key = existingSigningKey() else {
@@ -201,17 +255,32 @@ public final class KeychainGroupRegistry: @unchecked Sendable {
         guard status == errSecSuccess else {
             throw AppError.storage(reason: LocalizedText.string("keychain.error.saveSigningKeyFailed", Int(status)))
         }
+        if let legacyGroup, legacyGroup != canonicalGroup {
+            _ = SecItemDelete(keyQuery(accessGroup: legacyGroup) as CFDictionary)
+        }
         return SymmetricKey(data: keyData)
     }
 
-    /// 钥匙串查询字典（不含访问组——密钥只属于宿主应用本身）。
-    private var keyQuery: [String: Any] {
-        [
+    private func addKeyItem(data: Data, accessGroup: String?) -> OSStatus {
+        var addQuery = keyQuery(accessGroup: accessGroup)
+        addQuery[kSecValueData as String] = data
+        addQuery[kSecAttrAccessible as String] =
+            kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+        addQuery[kSecAttrSynchronizable as String] = false
+        return SecItemAdd(addQuery as CFDictionary, nil)
+    }
+
+    /// 钥匙串查询字典。`accessGroup` 为 nil 时不写该键，即搜索全部
+    /// 已授权组（历史 shared 组密钥自愈命中靠这一档）。
+    private func keyQuery(accessGroup: String?) -> [String: Any] {
+        var query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: keychainService,
             kSecAttrAccount as String: keychainAccount,
-            kSecReturnData as String: true,
-            kSecMatchLimit as String: kSecMatchLimitOne,
         ]
+        if let accessGroup {
+            query[kSecAttrAccessGroup as String] = accessGroup
+        }
+        return query
     }
 }

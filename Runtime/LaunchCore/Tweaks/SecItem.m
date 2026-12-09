@@ -25,7 +25,39 @@ OSStatus (*orig_SecKeyGeneratePair)(CFDictionaryRef query, SecKeyRef *publicKey,
 NSString* accessGroup = nil;
 NSString* containerId = nil;
 
+// LiveStore (P8-021): host-private keychain services (certificate,
+// certificate password, account session, keychain-group registry
+// HMAC key — mirror of KeychainAccessGroups.hostPrivateServices in
+// Core/KeychainAccessGroups.swift). Guest code runs in the host /
+// LiveProcess process with the host's entitlements; the redirect
+// below would otherwise let a guest in keychain group 0 (shared
+// base group, where pre-P8-021 host items landed) read them, and a
+// guest naming the canonical group explicitly could too. Block
+// these services outright in the guest hooks: guests get
+// item-not-found, host code reads them before hooks are installed
+// (LCSharedUtils.certificatePassword caches its first read).
+static BOOL LCIsHostPrivateKeychainService(NSDictionary *dict) {
+    NSString *service = dict[(__bridge id)kSecAttrService];
+    if (![service isKindOfClass:NSString.class]) {
+        return NO;
+    }
+    static NSSet<NSString *> *hostPrivateServices;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        hostPrivateServices = [NSSet setWithArray:@[
+            @"com.livestore.certificates",
+            @"com.livestore.certificate-passwords",
+            @"com.livestore.account-session",
+            @"com.livestore.app.keychain-group-registry",
+        ]];
+    });
+    return [hostPrivateServices containsObject:service];
+}
+
 OSStatus new_SecItemAdd(CFDictionaryRef attributes, CFTypeRef *result) {
+    if (LCIsHostPrivateKeychainService((__bridge NSDictionary *)attributes)) {
+        return errSecItemNotFound;
+    }
     NSMutableDictionary *attributesCopy = ((__bridge NSDictionary *)attributes).mutableCopy;
     attributesCopy[(__bridge id)kSecAttrAccessGroup] = accessGroup;
     // for keychain deletion in LCUI
@@ -40,6 +72,9 @@ OSStatus new_SecItemAdd(CFDictionaryRef attributes, CFTypeRef *result) {
 }
 
 OSStatus new_SecItemCopyMatching(CFDictionaryRef query, CFTypeRef *result) {
+    if (LCIsHostPrivateKeychainService((__bridge NSDictionary *)query)) {
+        return errSecItemNotFound;
+    }
     NSMutableDictionary *queryCopy = ((__bridge NSDictionary *)query).mutableCopy;
     queryCopy[(__bridge id)kSecAttrAccessGroup] = accessGroup;
     OSStatus status = orig_SecItemCopyMatching((__bridge CFDictionaryRef)queryCopy, result);
@@ -52,6 +87,9 @@ OSStatus new_SecItemCopyMatching(CFDictionaryRef query, CFTypeRef *result) {
 }
 
 OSStatus new_SecItemUpdate(CFDictionaryRef query, CFDictionaryRef attributesToUpdate) {
+    if (LCIsHostPrivateKeychainService((__bridge NSDictionary *)query)) {
+        return errSecItemNotFound;
+    }
     NSMutableDictionary *queryCopy = ((__bridge NSDictionary *)query).mutableCopy;
     queryCopy[(__bridge id)kSecAttrAccessGroup] = accessGroup;
     
@@ -68,6 +106,9 @@ OSStatus new_SecItemUpdate(CFDictionaryRef query, CFDictionaryRef attributesToUp
 }
 
 OSStatus new_SecItemDelete(CFDictionaryRef query){
+    if (LCIsHostPrivateKeychainService((__bridge NSDictionary *)query)) {
+        return errSecItemNotFound;
+    }
     NSMutableDictionary *queryCopy = ((__bridge NSDictionary *)query).mutableCopy;
     queryCopy[(__bridge id)kSecAttrAccessGroup] = accessGroup;
     OSStatus status = orig_SecItemDelete((__bridge CFDictionaryRef)queryCopy);
