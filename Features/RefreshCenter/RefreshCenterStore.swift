@@ -75,7 +75,9 @@ public protocol RefreshCenterStore: AnyObject, ObservableObject {
     ///
     /// - Returns: 全部应用刷新的汇总结果。
     /// - Throws: 整体无法启动时抛出 Core 的 `AppError`。
-    func refreshAll() async throws -> RefreshAllResult
+    func refreshAll(
+        method: RefreshMethod
+    ) async throws -> RefreshAllResult
 
     /// 取消一个正在进行的刷新任务。
     ///

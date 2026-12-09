@@ -1844,6 +1844,13 @@ _await_hits = [
 check("await 不在 &&/|| 右侧", not _await_hits, str(_await_hits[:3]))
 
 
+# RefreshCenterStore 协议 refreshAll 带 method（CI 48423339008）
+_rcs = (ROOT / "Features/RefreshCenter/RefreshCenterStore.swift").read_text(
+    encoding="utf-8", errors="ignore")
+check("RefreshCenterStore.refreshAll 带 method",
+      "method: RefreshMethod" in _rcs
+      and "func refreshAll() async" not in _rcs)
+
 # ---------------------------------------------------------------- 总结
 print(f"\n{len(PASS)} 通过，{len(FAIL)} 失败"
       + (f"，{len(SKIP)} 跳过" if SKIP else ""))
