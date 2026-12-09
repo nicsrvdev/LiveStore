@@ -100,8 +100,13 @@ final class HomeViewModel: ObservableObject {
     @Published var actionError: String? = nil
     /// 待确认删除的客人应用；nil 表示无确认框。
     @Published var pendingDelete: InstalledAppListItem? = nil
+    /// 待打开容器管理 sheet 的客人应用（P8-016）；nil 表示无。
+    @Published var pendingContainerApp: InstalledAppListItem? = nil
     /// 是否展示安装底部 sheet。
     @Published var showInstallSheet: Bool = false
+    /// 列表加载合并门（P8-015）：多路重载触发合并，
+    /// 不并发、不丢最后一次。仅 MainActor 上访问。
+    private var reloadGate = ReloadGate()
 
     private let configuration: Configuration
 
@@ -143,8 +148,26 @@ final class HomeViewModel: ObservableObject {
 
     /// 加载首页数据：证书横幅 + guest 应用列表（图标与 plist
     /// 显隐在后台扫描 bundle 后合并，数据库图标优先）。
+    /// P8-015：经 ReloadGate 合并——加载中再来的重载请求
+    /// （安装完成通知 / 回前台 / sheet 关闭等）只补跑一次。
     @MainActor
     func load(
+        database: DatabaseStack?,
+        certificateService: (any CertificateService)?,
+        appStateExpiry: Date?
+    ) async {
+        guard reloadGate.request() else { return }
+        repeat {
+            await loadOnce(
+                database: database,
+                certificateService: certificateService,
+                appStateExpiry: appStateExpiry
+            )
+        } while reloadGate.finish()
+    }
+
+    @MainActor
+    private func loadOnce(
         database: DatabaseStack?,
         certificateService: (any CertificateService)?,
         appStateExpiry: Date?
@@ -253,6 +276,10 @@ struct HomeView: View {
     private let configuration: Configuration
     private let accountViewModel: AccountViewModel?
     private let settingsViewModel: SettingsDetailViewModel?
+    /// 容器服务（P8-016 长按菜单容器管理）；可选注入，
+    /// 未注入时菜单不出现容器项，不破坏现有调用点。
+    /// 接线：ContentRootView 传 container.containerService。
+    private let containerService: (any ContainerService)?
 
     /// 创建首页视图。服务均为可选注入；未注入时各业务区显示
     /// 真实空态，对应菜单动作不出现，不填演示数据。
@@ -263,7 +290,8 @@ struct HomeView: View {
         database: DatabaseStack? = nil,
         configuration: Configuration = Configuration(),
         accountViewModel: AccountViewModel? = nil,
-        settingsViewModel: SettingsDetailViewModel? = nil
+        settingsViewModel: SettingsDetailViewModel? = nil,
+        containerService: (any ContainerService)? = nil
     ) {
         self.certificateService = certificateService
         self.installationService = installationService
@@ -272,6 +300,7 @@ struct HomeView: View {
         self.configuration = configuration
         self.accountViewModel = accountViewModel
         self.settingsViewModel = settingsViewModel
+        self.containerService = containerService
         _viewModel = StateObject(wrappedValue: HomeViewModel(configuration: configuration))
     }
 
@@ -347,7 +376,13 @@ struct HomeView: View {
         // P8-014：根页为主导航栈安装边缘右划返回判定
         //（主设置页除外，见 SettingsView）。
         .interactivePopGestureInstalled()
-        .sheet(isPresented: $viewModel.showInstallSheet) {
+        // P8-015：安装 sheet 关闭即重载（sheet 内装完的
+        // 应用立即出现，不等重启）；与安装完成通知 /
+        // 数据库保存触发互为冗余，ReloadGate 合并。
+        .sheet(
+            isPresented: $viewModel.showInstallSheet,
+            onDismiss: { reloadApps() }
+        ) {
             NavigationStack {
                 InstallView(
                     installationService: installationService,
@@ -356,6 +391,14 @@ struct HomeView: View {
                     configuration: configuration
                 )
             }
+            .presentationDetents([.medium, .large])
+            .presentationDragIndicator(.visible)
+        }
+        // P8-016：长按菜单「容器」→ 容器管理 sheet。
+        .sheet(item: $viewModel.pendingContainerApp) { app in
+            ContainerManagementView(
+                app: app, containerService: containerService
+            )
             .presentationDetents([.medium, .large])
             .presentationDragIndicator(.visible)
         }
@@ -396,7 +439,16 @@ struct HomeView: View {
                 Text(LS("home.delete.confirm.message").replacingOccurrences(of: "%@", with: app.name))
             }
         }
-        .task {
+        // P8-015：首次出现 / 从子页返回 / 回前台 / 安装
+        // 完成通知 / InstalledApp 落盘，任一触发即重载
+        //（覆盖文件 / 源 / 链接 / 深链 / 快捷指令全部
+        // 安装入口，见 InstalledAppsReload 文件头）。
+        .onInstalledAppsMayHaveChanged { reloadApps() }
+    }
+
+    /// 重载首页列表（合并并发，见 ReloadGate）。
+    private func reloadApps() {
+        Task {
             await viewModel.load(
                 database: database,
                 certificateService: certificateService,
@@ -603,7 +655,8 @@ struct HomeView: View {
             isActive: app.isActive,
             canLaunch: runtimeService != nil,
             canRefresh: refreshCenter.canRefresh,
-            canModify: database != nil
+            canModify: database != nil,
+            canManageContainers: containerService != nil
         )
     }
 
@@ -636,6 +689,12 @@ struct HomeView: View {
                 }
             }) {
                 Label(LS("home.menu.refresh"), systemImage: "arrow.clockwise")
+            }
+        case .containers:
+            Button(action: {
+                viewModel.pendingContainerApp = app
+            }) {
+                Label(LS("home.menu.containers"), systemImage: "shippingbox")
             }
         case .hide, .unhide:
             Button(action: {

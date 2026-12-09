@@ -61,16 +61,25 @@ final class MyAppsViewModel: ObservableObject {
     /// 刷新头点按 → 刷新记录（真实导航栈跳转）。
     @Published var showHistory: Bool = false
 
+    /// 列表加载合并门（P8-015）：多路重载触发合并，
+    /// 不并发、不丢最后一次。仅 MainActor 上访问。
+    private var reloadGate = ReloadGate()
+
     /// 加载 ID 签名安装列表。数据库未注入时列表保持空态。
+    /// P8-015：经 ReloadGate 合并重复触发。
     @MainActor
     func loadApps(database: DatabaseStack?) async {
-        guard let database else { return }
-        do {
-            signedApps = try await fetchInstalledApps(database: database, target: .sideloaded)
-            appsLoadError = nil
-        } catch {
-            appsLoadError = error.localizedDescription
-        }
+        guard reloadGate.request() else { return }
+        repeat {
+            if let database {
+                do {
+                    signedApps = try await fetchInstalledApps(database: database, target: .sideloaded)
+                    appsLoadError = nil
+                } catch {
+                    appsLoadError = error.localizedDescription
+                }
+            }
+        } while reloadGate.finish()
     }
 
     /// 刷新全部应用（经刷新中心，出步进卡），完成后重读列表。
@@ -174,6 +183,9 @@ final class MyAppsViewModel: ObservableObject {
                 InstallationRequest(sourceURL: fileURL, target: target)
             )
             refreshCenter.finishDownloadCard(success: true)
+            // P8-015：广播安装完成，首页列表同步重载
+            //（客人目标时本页列表不变、首页出现新应用）。
+            InstalledAppsReload.notifyChanged()
             await loadApps(database: database)
         } catch is CancellationError {
             refreshCenter.finishDownloadCard(success: false)
@@ -343,9 +355,14 @@ struct MyAppsView: View {
             )
             .presentationDetents([.medium])
         }
-        .task {
-            await viewModel.loadApps(database: database)
-            await refreshCenter.reloadHistory()
+        // P8-015：首次出现 / 返回本页 / 回前台 / 安装完成
+        // 通知 / InstalledApp 落盘，任一触发即重载列表与
+        // 刷新头（覆盖全部安装入口，见 InstalledAppsReload）。
+        .onInstalledAppsMayHaveChanged {
+            Task {
+                await viewModel.loadApps(database: database)
+                await refreshCenter.reloadHistory()
+            }
         }
         .fileImporter(
             isPresented: $viewModel.showImporter,
@@ -552,7 +569,7 @@ struct MyAppsView: View {
             }) {
                 Label(LS("myapps.menu.delete.record"), systemImage: "trash")
             }
-        case .launch, .hide, .unhide, .deleteGuest:
+        case .launch, .containers, .hide, .unhide, .deleteGuest:
             // 客人动作不在侧载菜单出现（判定函数保证）。
             EmptyView()
         }

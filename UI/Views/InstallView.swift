@@ -122,6 +122,9 @@ final class InstallViewModel: ObservableObject {
                 InstallationRequest(sourceURL: sourceURL, target: target)
             )
             refreshCenter.finishDownloadCard(success: true)
+            // P8-015：广播安装完成，首页 / 我的应用列表
+            // 立即重载（文件与链接入口共用此汇合点）。
+            InstalledAppsReload.notifyChanged()
             phase = .succeeded(record)
         } catch is CancellationError {
             refreshCenter.finishDownloadCard(success: false)
