@@ -60,6 +60,13 @@ public actor InstallationServiceImpl: InstallationService {
     /// 记录后调用一次，DI 接到小组件数据发布；失败 / 取消不调用。
     private var installCompletionHandler: (@Sendable () async -> Void)?
 
+    /// 安装结果回调（通知接线）：整条管线成功报
+    /// (应用名, nil)，失败（非用户取消）报 (应用名?, 失败
+    /// 文案)；用户取消不报（不发噪音通知）。DI 接到
+    /// RenewalNotificationService.handleInstallOutcome。
+    private var installOutcomeHandler:
+        (@Sendable (String?, String?) async -> Void)?
+
     /// 导入前自动获取证书回调（P8-027）：ID 签名检查发现
     /// 无可用活动证书时调用，DI 接到账户 VM 的
     /// `ensureCertificateIfNeeded(.beforeInstall)`；返回
@@ -173,6 +180,13 @@ public actor InstallationServiceImpl: InstallationService {
         installCompletionHandler = handler
     }
 
+    /// 设置安装结果回调（成功 / 失败各一次；取消不调用）。
+    public func setInstallOutcomeHandler(
+        _ handler: (@Sendable (String?, String?) async -> Void)?
+    ) {
+        installOutcomeHandler = handler
+    }
+
 
     private func emitStage(_ stage: String) async {
         await stageHandler?(stage)
@@ -276,6 +290,9 @@ public actor InstallationServiceImpl: InstallationService {
             await emitStage("finishing")
             await downloadProgressHandler?(task.id, nil)
             await installCompletionHandler?()
+            await installOutcomeHandler?(
+                activeMetadata?.displayName ?? record.bundleIdentifier, nil
+            )
             return record
         } catch {
             await downloadProgressHandler?(task.id, nil)
@@ -291,6 +308,10 @@ public actor InstallationServiceImpl: InstallationService {
             // 日志（含错误码，P8-023；此前安装失败不进日志页）。
             logger.error(appError, context: "安装失败", category: .core)
             await taskManager.setFailure(id: task.id, errorCode: appError.code, message: appError.message)
+            await installOutcomeHandler?(
+                activeMetadata?.displayName ?? activeMetadata?.bundleIdentifier,
+                appError.message
+            )
             throw appError
         }
     }

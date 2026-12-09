@@ -190,6 +190,27 @@ final class CategoryDetailViewModel: ObservableObject {
         )
     }
 
+    /// 续签通知总开关：打开时按需请求系统通知权限（未决定
+    /// 才弹窗，已拒绝不反复弹）。临时实例只做权限请求，
+    /// 通知中心代理仍是 DI 的单例实例，不受影响。
+    var notificationEnabledBinding: Binding<Bool> {
+        Binding(
+            get: { self.configuration.isRenewalNotificationEnabled },
+            set: {
+                self.configuration.isRenewalNotificationEnabled = $0
+                self.revision += 1
+                if $0 {
+                    let configuration = self.configuration
+                    Task {
+                        await RenewalNotificationService(
+                            configuration: configuration
+                        ).requestAuthorizationIfNeeded()
+                    }
+                }
+            }
+        )
+    }
+
     /// 续签通知方式分段（0 全部 / 1 仅失败）。
     var notificationModeBinding: Binding<Int> {
         Binding(
@@ -518,9 +539,7 @@ struct CategoryDetailContentView: View {
                 )
                 AppListRow(
                     title: LS("cat.renew.notification.enabled"),
-                    trailing: .toggle(
-                        viewModel.boolBinding(\.isRenewalNotificationEnabled)
-                    ),
+                    trailing: .toggle(viewModel.notificationEnabledBinding),
                     showsDivider: true
                 )
                 AppListRow(

@@ -23,7 +23,9 @@ public final class RenewalNotificationService: NSObject, @unchecked Sendable {
     public static let completionIdentifierPrefix = "livestore.renewal.completion"
     /// 到期警告标识前缀。
     public static let expiryIdentifierPrefix = "livestore.renewal.expiry"
-    /// 点按通知打开的目标深链（刷新记录页）。
+    /// 安装完成通知标识前缀。
+    public static let installIdentifierPrefix = "livestore.install.completion"
+    /// 点按通知打开的目标深链（我的应用页，路由 .apps）。
     public static let tapDeepLink = "livestore://apps"
 
     private let configuration: Configuration
@@ -50,11 +52,46 @@ public final class RenewalNotificationService: NSObject, @unchecked Sendable {
         center.delegate = self
     }
 
-    /// 请求通知权限（未决定时系统弹窗；已拒绝返回 false）。
+    /// 是否应请求通知权限（纯决策，可单测）：仅开关开且系统
+    /// 状态未决定时请求一次。已授权无需再请；已拒绝时系统
+    /// 不再弹窗、反复调用也无用，只记 debug 诚实说明，不骚扰
+    /// 用户（恢复授权只能去系统设置）。
+    public static func shouldRequestAuthorization(
+        enabled: Bool,
+        authorizationStatus: UNAuthorizationStatus
+    ) -> Bool {
+        enabled && authorizationStatus == .notDetermined
+    }
+
+    /// 按需请求通知权限：启动时（开关默认开）与用户在设置里
+    /// 打开续签通知开关时调用。未决定才弹系统框；已拒绝 /
+    /// 开关关时静默返回当前授权态，绝不反复弹窗。
+    /// 返回是否已授权（authorized / provisional / ephemeral）。
     @discardableResult
-    public func requestAuthorization() async -> Bool {
+    public func requestAuthorizationIfNeeded() async -> Bool {
+        let settings = await center.notificationSettings()
+        guard Self.shouldRequestAuthorization(
+            enabled: configuration.isRenewalNotificationEnabled,
+            authorizationStatus: settings.authorizationStatus
+        ) else {
+            if configuration.isRenewalNotificationEnabled,
+               settings.authorizationStatus == .denied {
+                logger.debug(
+                    "通知权限已被拒绝，不再弹窗；需在系统设置中恢复",
+                    category: .automation
+                )
+            }
+            return Self.isAuthorized(settings.authorizationStatus)
+        }
         do {
-            return try await center.requestAuthorization(options: [.alert, .sound, .badge])
+            let granted = try await center.requestAuthorization(
+                options: [.alert, .sound, .badge]
+            )
+            logger.info(
+                granted ? "通知权限已授予" : "通知权限被用户拒绝",
+                category: .automation
+            )
+            return granted
         } catch {
             logger.warning("通知权限请求失败：\(error.localizedDescription)", category: .automation)
             return false
@@ -121,6 +158,72 @@ public final class RenewalNotificationService: NSObject, @unchecked Sendable {
         let content = Self.completionContent(summary: summary)
         await post(
             identifier: "\(Self.completionIdentifierPrefix).\(UUID().uuidString)",
+            title: content.title,
+            body: content.body
+        )
+    }
+
+    // MARK: - 安装完成通知
+
+    /// 是否应为本次安装发通知（纯决策，可单测）：与续签同
+    /// 口径——总开关关全不发；方式 all 成功失败都发；
+    /// failuresOnly 只发失败（失败必达，不被方式吞掉）。
+    /// 用户主动取消不走此入口（管线不报结果），不发噪音。
+    public static func shouldNotifyInstall(
+        enabled: Bool,
+        mode: RenewalNotificationMode,
+        isSuccess: Bool
+    ) -> Bool {
+        guard enabled else { return false }
+        switch mode {
+        case .all:
+            return true
+        case .failuresOnly:
+            return !isSuccess
+        }
+    }
+
+    /// 安装通知标题/正文（本地化；新键待补 xcstrings，
+    /// 见汇报清单：notification.install.*）。
+    public static func installContent(
+        appName: String?,
+        errorMessage: String?
+    ) -> (title: String, body: String) {
+        let name = appName ?? ""
+        if let errorMessage {
+            return (
+                NSLocalizedString("notification.install.failure.title", comment: ""),
+                String(
+                    format: NSLocalizedString("notification.install.failure.body", comment: ""),
+                    name, Self.truncatedReason(errorMessage)
+                )
+            )
+        }
+        return (
+            NSLocalizedString("notification.install.success.title", comment: ""),
+            String(
+                format: NSLocalizedString("notification.install.success.body", comment: ""),
+                name
+            )
+        )
+    }
+
+    /// 安装管线结果入口（接
+    /// `InstallationServiceImpl.setInstallOutcomeHandler`；
+    /// 下载与安装是同一条管线，只在整条完成 / 失败时发一次，
+    /// 下载单独完成不发，避免双响）。
+    public func handleInstallOutcome(appName: String?, errorMessage: String?) async {
+        let mode = RenewalNotificationMode(
+            rawValue: configuration.renewalNotificationMode
+        ) ?? .all
+        guard Self.shouldNotifyInstall(
+            enabled: configuration.isRenewalNotificationEnabled,
+            mode: mode,
+            isSuccess: errorMessage == nil
+        ) else { return }
+        let content = Self.installContent(appName: appName, errorMessage: errorMessage)
+        await post(
+            identifier: "\(Self.installIdentifierPrefix).\(UUID().uuidString)",
             title: content.title,
             body: content.body
         )
