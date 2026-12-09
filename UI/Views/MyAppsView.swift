@@ -4,11 +4,14 @@ import UniformTypeIdentifiers
 // MARK: - MyAppsView（我的应用）
 //
 // 原型：SCREEN_INVENTORY Screen 2（apps）。
-// 结构：顶部三段式导航（文字返回「‹ 应用」+ 居中标题「我的应用」+
-// 右侧蓝色实心 pill「全部刷新」）、刷新头、步骤卡、
+// 结构：顶部三段式导航（文字返回「‹ 应用」+ 居中「健康检查」
+// 状态药丸 + 右侧蓝色实心 pill「全部刷新」）、刷新头、步骤卡、
 // 「ID 签名安装」分组、导入 pill + 门控说明、「更新」区空态。
 // 导航（NAVIGATION_MAP #6–#8）：文字返回 → 首页（真实导航栈回退）；
-// 刷新头整块 → 刷新记录；「全部刷新」触发刷新流程（屏内步骤卡内展示进度）。
+// 顶部健康药丸点击下拉半屏状态详情（HealthStatusSheet，
+// srv 2026-12-10；呼吸灯颜色与首页「ID签」药丸同源
+// AppState.healthVerdict）；刷新头整块 → 刷新记录；
+// 「全部刷新」触发刷新流程（屏内步骤卡内展示进度）。
 //
 // 真实接线：
 // - ID 签名安装列表：数据库 InstalledApp 记录中 target == sideloaded 的行，
@@ -241,6 +244,8 @@ struct MyAppsView: View {
     @EnvironmentObject private var sourceManager: SourceManagerViewModel
     @StateObject private var viewModel = MyAppsViewModel()
     @Environment(\.dismiss) private var dismiss
+    /// 是否展示健康状态半屏（顶部药丸点击下拉）。
+    @State private var showHealthSheet: Bool = false
 
     private let database: DatabaseStack?
     private let installationService: (any InstallationService)?
@@ -342,9 +347,24 @@ struct MyAppsView: View {
                 }
             }
             ToolbarItem(placement: .principal) {
-                Text(LS("myapps.title"))
-                    .font(AppFont.centeredNavTitle())
-                    .foregroundStyle(AppColors.label)
+                // 顶部中间健康检查药丸：呼吸灯颜色随健康结论
+                //（与首页「ID签」药丸同源），点击下拉半屏
+                // 状态详情。
+                Button(action: { showHealthSheet = true }) {
+                    HealthStatusPill(
+                        title: LS("health.title"),
+                        verdict: appState.healthVerdict,
+                        isChecking: appState.isHealthChecking,
+                        showsChevron: true
+                    )
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(
+                    LS("health.title") + ", "
+                        + appState.healthVerdict.statusText(
+                            isChecking: appState.isHealthChecking
+                        )
+                )
             }
             ToolbarItem(placement: .navigationBarTrailing) {
                 AppPillButton(
@@ -369,6 +389,16 @@ struct MyAppsView: View {
                 onCancel: { sourceManager.cancelInstallChoice() }
             )
             .presentationDetents([.medium])
+        }
+        // 健康状态半屏：底部 sheet 半屏（与首页 ＋ 安装 sheet
+        // 同形态）；不设 interactiveDismissDisabled，下拉
+        // 手势与点击上半屏（sheet 外区域）均可收起，半屏
+        // 左上角返回亦可关闭。打开触发一次真检查（见
+        // HealthStatusSheet，与整页健康页进页行为一致）。
+        .sheet(isPresented: $showHealthSheet) {
+            HealthStatusSheet()
+                .presentationDetents([.medium])
+                .presentationDragIndicator(.visible)
         }
         // P8-015：首次出现 / 返回本页 / 回前台 / 安装完成
         // 通知 / InstalledApp 落盘，任一触发即重载列表与

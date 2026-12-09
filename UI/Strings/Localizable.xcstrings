@@ -7073,34 +7073,18 @@
         }
       }
     },
-    "home.section.apps": {
+    "home.topbar.idsign": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Apps"
+            "value": "ID Sign"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "应用"
-          }
-        }
-      }
-    },
-    "home.section.modules": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Modules"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "模块"
+            "value": "ID签"
           }
         }
       }
@@ -7121,6 +7105,22 @@
         }
       }
     },
+    "home.topbar.modules": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Modules"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "模块"
+          }
+        }
+      }
+    },
     "home.topbar.layout": {
       "localizations": {
         "en": {
@@ -7133,22 +7133,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "切换布局"
-          }
-        }
-      }
-    },
-    "home.topbar.myapps": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "My Apps"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "我的应用"
           }
         }
       }

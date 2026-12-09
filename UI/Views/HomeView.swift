@@ -5,16 +5,19 @@ import UIKit
 // MARK: - HomeView（首页 / Dashboard）
 //
 // 原型：SCREEN_INVENTORY Screen 1（home）。
-// 结构：顶部栏（＋ / SS 图标 / 健康药丸 / 布局与排序菜单 / 齿轮）、
-// 搜索框、下载细线、证书横幅、提示行、「应用」分区头 +「模块 ›」、
-// 应用卡列表、底部计数、下载圆圈。
-// 导航：＋ → 安装底部 sheet（detents）；SS 图标 → 我的应用；
-// 健康药丸 → 健康；齿轮 → 设置；「模块 ›」→ 安装全页。
+// 结构：顶部栏（＋ / 模块图标 / 居中「ID签」状态药丸 /
+// 布局与排序菜单 / 齿轮）、搜索框、下载细线、证书横幅、
+// 提示行、应用卡列表、底部计数、下载圆圈（无分区头字样）。
+// 导航：＋ → 安装底部 sheet（detents）；模块图标 → 安装全页
+//（原「模块 ›」去向）；居中「ID签」药丸 → ID 签页
+//（MyAppsView，药丸呼吸灯颜色随健康结论）；齿轮 → 设置。
 //
 // 真实接线（Phase 7 Wave 2 + Wave 3）：
-// - 健康药丸：`AppState.healthVerdict`，顶栏固定置顶；
-//   P8-017 自动检测（启动/前台/网络变化）更新结论，
-//   检查中转圈指示、保留旧结论不闪烁；
+// - 「ID签」药丸：呼吸灯颜色随 `AppState.healthVerdict`
+//   四色（unknown 灰，不假绿），顶栏固定置顶；P8-017
+//   自动检测（启动/前台/网络变化）更新结论，检查中转圈
+//   指示、保留旧结论不闪烁；健康详情在 ID 签页顶部
+//   药丸下拉半屏（HealthStatusSheet）；
 // - 证书横幅：真实到期日，无数据隐藏；
 // - 应用列表：数据库 guest 记录 + bundle 图标 / plist 显隐
 //   合并（`GuestAppFiles`）；隐藏应用默认不显示，三击底部
@@ -497,7 +500,7 @@ struct HomeView: View {
     var body: some View {
         ZStack {
             VStack(spacing: 0) {
-                // 顶栏（含健康药丸）固定置顶，不随内容滚动。
+                // 顶栏（含「ID签」药丸）固定置顶，不随内容滚动。
                 topBar
                     .padding(.init(top: 4, leading: 16, bottom: 8, trailing: 16))
                 ScrollView {
@@ -518,7 +521,6 @@ struct HomeView: View {
                                 viewModel.dismissHint()
                             }
                         }
-                        appsSectionHeader
                         appsList
                         // 底部计数：只显示总数（清单 7）；
                         // 三击显隐隐藏应用手势保留。
@@ -633,7 +635,7 @@ struct HomeView: View {
         }
     }
 
-    // MARK: - 顶部栏（原型 §1.1：自由排列圆按钮 + 居中健康药丸）
+    // MARK: - 顶部栏（自由排列圆按钮 + 居中「ID签」状态药丸）
 
     private var topBar: some View {
         ZStack {
@@ -643,21 +645,18 @@ struct HomeView: View {
                     glassIcon("plus", label: LS("home.topbar.install"))
                 }
                 .buttonStyle(.plain)
-                NavigationLink(destination: MyAppsView(
-                    database: database,
+                // 模块：原「模块 ›」去向（安装全页，参数不变），
+                // 图标与另三个圆按钮同 glassIcon 风格。
+                NavigationLink(destination: InstallView(
                     installationService: installationService,
-                    configuration: configuration,
-                    accountViewModel: accountViewModel
+                    certificateService: certificateService,
+                    database: database,
+                    configuration: configuration
                 )) {
-                    // SideStore 跳转图标：真实 SS 图标 asset。
-                    Image("SSAppIcon")
-                        .resizable()
-                        .scaledToFill()
-                        .frame(width: 30, height: 30)
-                        .clipShape(Circle())
-                        .overlay(Circle().stroke(Color.white.opacity(0.6), lineWidth: 0.5))
-                        .shadow(color: Color.black.opacity(0.16), radius: 8, x: 0, y: 8)
-                        .accessibilityLabel(LS("home.topbar.myapps"))
+                    glassIcon(
+                        "puzzlepiece.extension.fill",
+                        label: LS("home.topbar.modules")
+                    )
                 }
                 Spacer()
                 arrangeMenu
@@ -670,30 +669,29 @@ struct HomeView: View {
                     glassIcon("gearshape.fill", label: LS("home.topbar.settings"))
                 }
             }
-            NavigationLink(destination: HealthView()) {
-                HStack(spacing: 6) {
-                    // P8-017：检查中以转圈替代圆点（颜色仍按
-                    // 当前结论）；有旧结论时文字保留旧结论，
-                    // 只叠加检查中指示，不闪烁、不假绿。
-                    if appState.isHealthChecking {
-                        ProgressView()
-                            .controlSize(.mini)
-                            .tint(healthDotColor)
-                            .frame(width: 8, height: 8)
-                    } else {
-                        Circle()
-                            .fill(healthDotColor)
-                            .frame(width: 8, height: 8)
-                    }
-                    Text(healthPillText)
-                        .font(AppFont.pill())
-                        .foregroundStyle(AppColors.label)
-                }
-                .padding(.horizontal, 14)
-                .frame(height: 30)
-                .background(.ultraThinMaterial, in: Capsule())
+            // 居中「ID签」状态药丸（原健康药丸位置）：呼吸灯
+            // 颜色随健康结论，点击进 ID 签页（原 SS 图标
+            // destination 与参数不变）；健康详情改在 ID 签页
+            // 顶部药丸下拉半屏。
+            NavigationLink(destination: MyAppsView(
+                database: database,
+                installationService: installationService,
+                configuration: configuration,
+                accountViewModel: accountViewModel
+            )) {
+                HealthStatusPill(
+                    title: LS("home.topbar.idsign"),
+                    verdict: appState.healthVerdict,
+                    isChecking: appState.isHealthChecking
+                )
             }
             .buttonStyle(.plain)
+            .accessibilityLabel(
+                LS("home.topbar.idsign") + ", "
+                    + appState.healthVerdict.statusText(
+                        isChecking: appState.isHealthChecking
+                    )
+            )
         }
     }
 
@@ -754,33 +752,6 @@ struct HomeView: View {
         )
     }
 
-    /// 健康药丸圆点颜色：按 `AppState.healthVerdict` 的真实结论；
-    /// 未评估时为灰色，绝不默认绿灯。
-    private var healthDotColor: Color {
-        switch appState.healthVerdict {
-        case .healthy: return AppColors.success
-        case .degraded: return AppColors.warning
-        case .unhealthy: return AppColors.danger
-        case .unknown: return Color(.tertiaryLabel)
-        }
-    }
-
-    /// 健康药丸文字：按 `AppState.healthVerdict` 的真实结论。
-    /// 首次检查中（尚无结论）显示「检查中」而非「待检查」；
-    /// 已有结论时重检保留旧文字，检查中由转圈指示（P8-017，
-    /// 复用健康页既有检查中文案，不新增 i18n 键）。
-    private var healthPillText: String {
-        switch appState.healthVerdict {
-        case .healthy: return LS("home.health.pill")
-        case .degraded: return LS("home.health.pill.degraded")
-        case .unhealthy: return LS("home.health.pill.unhealthy")
-        case .unknown:
-            return appState.isHealthChecking
-                ? LS("health.status.checking")
-                : LS("home.health.pill.unknown")
-        }
-    }
-
     private func glassIcon(_ systemImage: String, label: String) -> some View {
         Image(systemName: systemImage)
             .font(.system(size: 17, weight: .semibold))
@@ -790,34 +761,6 @@ struct HomeView: View {
             .overlay(Circle().stroke(Color.white.opacity(0.6), lineWidth: 0.5))
             .shadow(color: Color.black.opacity(0.16), radius: 8, x: 0, y: 8)
             .accessibilityLabel(label)
-    }
-
-    // MARK: - 「应用」分区头 +「模块 ›」
-
-    private var appsSectionHeader: some View {
-        HStack {
-            Text(LS("home.section.apps"))
-                .font(AppFont.title1())
-                .foregroundStyle(AppColors.label)
-            Spacer()
-            NavigationLink(destination: InstallView(
-                installationService: installationService,
-                certificateService: certificateService,
-                database: database,
-                configuration: configuration
-            )) {
-                HStack(spacing: 2) {
-                    Text(LS("home.section.modules"))
-                        .font(AppFont.value())
-                        .foregroundStyle(AppColors.accent)
-                    Image(systemName: "chevron.right")
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(AppColors.accent)
-                }
-            }
-            .buttonStyle(.plain)
-        }
-        .padding(.top, 8)
     }
 
     // MARK: - 应用卡列表（点按启动 + 长按菜单 + 真实图标）

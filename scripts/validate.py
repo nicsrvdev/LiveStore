@@ -1745,6 +1745,45 @@ check("已登录空库自动获取证书（P8-027）",
           "install.error.noCertificateWithReason")))
 
 
+# 首页改版防回潮（srv 2026-12-10）：居中「ID签」呼吸灯
+# 药丸进 ID 签页、原 SS 图标位改模块图标进安装全页、
+# 「应用」/「模块」分区头字样取消；ID 签页顶部健康药丸
+# 下拉半屏（medium、无 interactiveDismissDisabled，
+# 下拉/点上半屏/左上角返回均可收起，右上角重新检查），
+# 状态详情整页与半屏共用一份；设置分类头 SS 图标不动。
+_home2 = (ROOT / "UI/Views/HomeView.swift").read_text(encoding="utf-8")
+_myapps2 = (ROOT / "UI/Views/MyAppsView.swift").read_text(encoding="utf-8")
+_health2 = (ROOT / "UI/Views/HealthView.swift").read_text(encoding="utf-8")
+_settings2 = (ROOT / "UI/Views/SettingsView.swift").read_text(encoding="utf-8")
+check("首页 ID签药丸与模块入口（2026-12-10 改版）",
+      "SSAppIcon" not in _home2
+      and "HealthView()" not in _home2
+      and "home.section.apps" not in _home2
+      and "home.section.modules" not in _home2
+      and "appsSectionHeader" not in _home2
+      and "home.topbar.idsign" in _home2
+      and "home.topbar.modules" in _home2
+      and "puzzlepiece.extension.fill" in _home2
+      and "HealthStatusPill(" in _home2
+      and "MyAppsView(" in _home2
+      and "SSAppIcon" in _settings2
+      and "home.section.apps" not in _xc
+      and "home.section.modules" not in _xc
+      and all(k in _xc for k in (
+          "home.topbar.idsign", "home.topbar.modules")))
+check("ID签页健康半屏与呼吸灯（2026-12-10 改版）",
+      "HealthStatusSheet" in _myapps2
+      and "showHealthSheet" in _myapps2
+      and ".interactiveDismissDisabled(" not in _myapps2
+      and ".interactiveDismissDisabled(" not in _health2
+      and _health2.count("HealthDetailContent(") >= 2
+      and "BreathingHealthDot" in _health2
+      and "repeatForever" in _health2
+      and "health.recheck" in _health2
+      and _health2.count("runHealthCheck()") >= 3
+      and ".myApps" in _myapps2)
+
+
 # 脱敏占位符不得落进源码（曾把测试密码字面量改坏致编译失败）
 _redacted_hits = [
     str(f.relative_to(ROOT)) for f in ROOT.rglob("*.swift")
