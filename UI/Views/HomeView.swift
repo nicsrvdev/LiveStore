@@ -27,8 +27,10 @@ import UIKit
 //   列表 / 卡片网格 / LC 式图标网格（清单 6）三选，排序为
 //   既有全部能力——按名称升序 / 降序（核实无其他排序维度）；
 //   选择持久化（Configuration 既有键，布局值新增 "icons"）；
-// - 卡片点按启动客人应用，长按菜单只放真动作
-//   （`AppMenuAvailability`）；
+// - 卡片点按启动客人应用，长按菜单对齐原版 fork
+//   （容器单选组 / 数据文件夹 / 三种启动模式 / 添加到
+//   主屏幕子菜单 / 设置 / 隐藏 / 删除两段确认，显隐见
+//   `GuestMenuVisibility`）；
 // - 下载细线 / 圆圈：`AppState.downloadProgressByTask` 真实
 //   进度，圆圈可拖动吸附、位置持久化、× 真取消；
 // - 真实扇形在 dock 内（`LCFanQuickSwitch`），首页不再有
@@ -112,10 +114,24 @@ final class HomeViewModel: ObservableObject {
     @Published var appsLoadError: String? = nil
     /// 长按菜单动作失败说明（弹窗）；nil 表示未失败。
     @Published var actionError: String? = nil
-    /// 待确认删除的客人应用；nil 表示无确认框。
+    /// 待确认删除的客人应用（第一段确认）；nil 表示无确认框。
     @Published var pendingDelete: InstalledAppListItem? = nil
-    /// 待打开容器管理 sheet 的客人应用（P8-016）；nil 表示无。
-    @Published var pendingContainerApp: InstalledAppListItem? = nil
+    /// 待确认是否删数据的客人应用（第二段确认，原版
+    /// uninstall 的 deleteData 段）；nil 表示无确认框。
+    @Published var pendingDeleteData: InstalledAppListItem? = nil
+    /// 客人菜单快照（Bundle ID → bundle / 共享 / 容器），
+    /// 加载时扫描填充，菜单构建只读它做显隐（见
+    /// GuestMenuVisibility）。
+    @Published var guestMenuInfo: [String: GuestAppMenuInfo] = [:]
+    /// 待打开客人设置 sheet 的应用；nil 表示无。
+    @Published var pendingSettingsApp: InstalledAppListItem? = nil
+    /// 待选图标样式的请求（保存图标 / 创建 App Clip，
+    /// iOS 18+）；nil 表示无弹窗。
+    @Published var pendingIconStyleRequest: GuestIconStyleRequest? = nil
+    /// 待导出的图标文件（UIDocumentPicker sheet）。
+    @Published var iconExportFile: GuestIconExportFile? = nil
+    /// 待经 Safari 安装的 App Clip 描述文件。
+    @Published var webClipInstall: GuestWebClipInstall? = nil
     /// 是否展示安装底部 sheet。
     @Published var showInstallSheet: Bool = false
     /// 列表加载合并门（P8-015）：多路重载触发合并，
@@ -282,16 +298,41 @@ final class HomeViewModel: ObservableObject {
         do {
             var items = try await fetchInstalledApps(database: database, target: .guest)
             let bundleInfo = await Task.detached(priority: .userInitiated) {
-                // 一次扫描同时取显隐与锁定（P8-018），
-                // 与 GuestAppFiles.guestHiddenStates 同口径。
+                // 一次扫描同时取显隐、锁定（P8-018）与长按
+                // 菜单快照（共享 / 容器），与
+                // GuestAppFiles.guestHiddenStates 同口径。
+                // 同 Bundle ID 私有与共享 bundle 并存时菜单
+                // 快照取私有（可卸载 / 可开数据文件夹）。
                 var hidden: [String: Bool] = [:]
                 var locked: [String: Bool] = [:]
+                var menuInfo: [String: GuestAppMenuInfo] = [:]
                 for record in GuestAppRecord.scanAll(paths: .standard) {
                     hidden[record.id] = (hidden[record.id] ?? false) || record.isHidden
                     locked[record.id] = (locked[record.id] ?? false) || record.isLocked
+                    if menuInfo[record.id] == nil
+                        || (menuInfo[record.id]?.isShared == true
+                            && !record.isShared) {
+                        menuInfo[record.id] = GuestAppMenuInfo(
+                            bundlePath: record.bundlePath,
+                            isShared: record.isShared,
+                            containers: record.containers.map {
+                                GuestMenuContainer(
+                                    id: $0.folderName,
+                                    name: $0.name,
+                                    isShared: $0.isShared
+                                )
+                            }
+                        )
+                    }
                 }
-                return (icons: GuestAppFiles.guestIcons(), hidden: hidden, locked: locked)
+                return (
+                    icons: GuestAppFiles.guestIcons(),
+                    hidden: hidden,
+                    locked: locked,
+                    menuInfo: menuInfo
+                )
             }.value
+            guestMenuInfo = bundleInfo.menuInfo
             for index in items.indices {
                 if items[index].iconData == nil {
                     items[index].iconData = bundleInfo.icons[items[index].id]
@@ -308,15 +349,12 @@ final class HomeViewModel: ObservableObject {
         }
     }
 
-    /// 启动客人应用（经典重启动 + 签名，RuntimeService 真路径）。
+    /// 启动客人应用（点按卡片，经典重启动 + 签名，
+    /// RuntimeService 真路径；无 mode 调用保持兼容）。
     @MainActor
     func launch(_ app: InstalledAppListItem, runtimeService: (any RuntimeService)?) async {
         guard let runtimeService else { return }
-        // P8-018：锁定应用启动前验证（原版 banner / 网格
-        // 同口径）；隐藏应用只在已验证显示后可达。
-        if app.isLocked {
-            guard await authenticateForHiddenAccess() else { return }
-        }
+        guard await authenticateIfLocked(app) else { return }
         do {
             try await runtimeService.launchGuest(bundleID: app.id)
         } catch {
@@ -324,6 +362,154 @@ final class HomeViewModel: ObservableObject {
             // 此处只弹窗呈现（P8-023）。
             actionError = error.localizedDescription
         }
+    }
+
+    /// 按指定模式启动客人应用（长按菜单单任务 / 多任务 /
+    /// 小窗口，原版 runApp 的模式项）。
+    @MainActor
+    func launch(
+        _ app: InstalledAppListItem,
+        mode: GuestLaunchMode,
+        runtimeService: (any RuntimeService)?
+    ) async {
+        guard let runtimeService else { return }
+        guard await authenticateIfLocked(app) else { return }
+        do {
+            try await runtimeService.launchGuest(
+                bundleID: app.id, mode: mode
+            )
+        } catch {
+            actionError = error.localizedDescription
+        }
+    }
+
+    /// P8-018：锁定应用启动前验证（原版 banner / 网格
+    /// 同口径）；隐藏应用只在已验证显示后可达。
+    @MainActor
+    private func authenticateIfLocked(
+        _ app: InstalledAppListItem
+    ) async -> Bool {
+        guard app.isLocked else { return true }
+        return await authenticateForHiddenAccess()
+    }
+
+    /// 容器单选组切换当前容器（>1 个容器时，原版
+    /// uiSelectedContainer）：重排 LCContainers 置首，
+    /// 成功后就地更新菜单快照打勾；失败如实弹窗。
+    @MainActor
+    func selectContainer(
+        _ app: InstalledAppListItem,
+        folderName: String
+    ) async {
+        guard let info = guestMenuInfo[app.id],
+              info.currentContainer?.id != folderName else { return }
+        do {
+            try await Task.detached(priority: .userInitiated) {
+                try GuestHomeScreenActions.selectContainer(
+                    bundlePath: info.bundlePath,
+                    folderName: folderName
+                )
+            }.value
+            var updated = info
+            if let index = updated.containers.firstIndex(
+                where: { $0.id == folderName }
+            ) {
+                let selected = updated.containers.remove(at: index)
+                updated.containers.insert(selected, at: 0)
+                guestMenuInfo[app.id] = updated
+            }
+        } catch {
+            UnifiedLogger.shared.error(
+                error,
+                context: "切换客人容器失败（\(app.id)）",
+                category: .runtime
+            )
+            actionError = error.localizedDescription
+        }
+    }
+
+    /// 添加到主屏幕的保存图标 / 创建 App Clip 入口：
+    /// iOS 18+ 先弹样式选择（浅 / 深 / 原始，原版同），
+    /// 以下直接浅色执行。
+    func requestIconStyle(
+        _ app: InstalledAppListItem,
+        purpose: GuestIconStylePurpose
+    ) {
+        let request = GuestIconStyleRequest(app: app, purpose: purpose)
+        if #available(iOS 18.0, *) {
+            pendingIconStyleRequest = request
+        } else {
+            performIconStyleRequest(request, style: .Light)
+        }
+    }
+
+    /// 按所选样式执行保存图标（生成 PNG → 文档选择器
+    /// 导出）或创建 App Clip（生成描述文件 → Safari
+    /// 安装）。bundle 不在磁盘 / 生成失败如实弹窗。
+    func performIconStyleRequest(
+        _ request: GuestIconStyleRequest,
+        style: GeneratedIconStyle
+    ) {
+        pendingIconStyleRequest = nil
+        let app = request.app
+        guard let info = guestMenuInfo[app.id] else {
+            let message = request.purpose == .saveIcon
+                ? String(localized: "Could not save the app icon")
+                : String(localized: "Could not create the App Clip")
+            UnifiedLogger.shared.warning(
+                presentedMessage: message,
+                context: "客人 bundle 不在磁盘（\(app.id)）",
+                category: .runtime
+            )
+            actionError = message
+            return
+        }
+        do {
+            // 样式弹窗关闭动画结束后再呈现导出 / Safari，
+            // 同一轮呈现会被 SwiftUI 吞掉。
+            switch request.purpose {
+            case .saveIcon:
+                let fileURL = try GuestHomeScreenActions
+                    .writeIconExportFile(
+                        bundlePath: info.bundlePath,
+                        displayName: app.name,
+                        style: style
+                    )
+                Task { @MainActor in
+                    try? await Task.sleep(nanoseconds: 350_000_000)
+                    iconExportFile = GuestIconExportFile(url: fileURL)
+                }
+            case .createAppClip:
+                let url = try GuestHomeScreenActions
+                    .webClipInstallURL(
+                        bundlePath: info.bundlePath,
+                        containerFolderName: info.currentContainer?.id,
+                        style: style
+                    )
+                Task { @MainActor in
+                    try? await Task.sleep(nanoseconds: 350_000_000)
+                    webClipInstall = GuestWebClipInstall(url: url)
+                }
+            }
+        } catch {
+            UnifiedLogger.shared.error(
+                error,
+                context: "添加到主屏幕失败（\(app.id)）",
+                category: .runtime
+            )
+            actionError = error.localizedDescription
+        }
+    }
+
+    /// 图标导出结束（完成 / 取消 / sheet 关闭）：清理
+    /// 临时目录并关闭选择器。
+    func finishIconExport() {
+        if let file = iconExportFile {
+            try? FileManager.default.removeItem(
+                at: file.url.deletingLastPathComponent()
+            )
+        }
+        iconExportFile = nil
     }
 
     /// 打开数据文件夹（P8-019，原版 openDataFolder）：
@@ -421,27 +607,67 @@ final class HomeViewModel: ObservableObject {
         }
     }
 
-    /// 删除客人应用：删 bundle 本体 + 数据库记录（容器数据
-    /// 保留，与 base 口径一致）。bundle 删除失败不删记录。
+    /// 删除客人应用（原版 uninstall）：删 bundle 本体 +
+    /// 数据库记录；deleteData 为 true 时再经容器服务删
+    /// 全部容器数据文件夹（第二段确认选「删除」）。
+    /// bundle 删除失败不删记录、不删数据；数据删除失败
+    /// 时应用已删，如实弹窗说明，不假装全部完成。
     @MainActor
     func deleteGuest(
         _ app: InstalledAppListItem,
+        deleteData: Bool,
+        containerService: (any ContainerService)?,
         database: DatabaseStack?,
         certificateService: (any CertificateService)?,
         appStateExpiry: Date?
     ) async {
         guard let database else { return }
+        // 容器清单须在删 bundle 前取（菜单快照）。
+        let containerIDs = deleteData
+            ? (guestMenuInfo[app.id]?.containers.map(\.id) ?? [])
+            : []
         do {
             _ = try GuestAppFiles.deleteGuestBundles(bundleID: app.id)
             _ = try await database.deleteInstalledApp(bundleID: app.id)
-            await load(
-                database: database,
-                certificateService: certificateService,
-                appStateExpiry: appStateExpiry
-            )
         } catch {
             UnifiedLogger.shared.error(error, context: "首页应用操作失败（\(app.id)）", category: .runtime)
             actionError = error.localizedDescription
+            return
+        }
+        var dataError: Error? = nil
+        if deleteData, let containerService {
+            for containerID in containerIDs {
+                // 文件夹已不在磁盘的容器跳过（服务会对
+                // 不存在目录抛 notFound，那不是删除失败）。
+                let paths = RuntimePaths.standard
+                let exists = [paths.dataPath, paths.lcGroupDataPath]
+                    .contains {
+                        FileManager.default.fileExists(
+                            atPath: $0.appendingPathComponent(containerID).path
+                        )
+                    }
+                guard exists else { continue }
+                do {
+                    try await containerService.deleteContainer(
+                        containerID: containerID, deleteData: true
+                    )
+                } catch {
+                    dataError = dataError ?? error
+                }
+            }
+        }
+        await load(
+            database: database,
+            certificateService: certificateService,
+            appStateExpiry: appStateExpiry
+        )
+        if let dataError {
+            UnifiedLogger.shared.error(
+                dataError,
+                context: "删除客人数据失败（\(app.id)）",
+                category: .runtime
+            )
+            actionError = dataError.localizedDescription
         }
     }
 }
@@ -457,8 +683,9 @@ struct HomeView: View {
     private let configuration: Configuration
     private let accountViewModel: AccountViewModel?
     private let settingsViewModel: SettingsDetailViewModel?
-    /// 容器服务（P8-016 长按菜单容器管理）；可选注入，
-    /// 未注入时菜单不出现容器项，不破坏现有调用点。
+    /// 容器服务（长按菜单数据文件夹 / 删数据 / 客人设置
+    /// sheet）；可选注入，未注入时对应菜单项不出现，
+    /// 不破坏现有调用点。
     /// 接线：ContentRootView 传 container.containerService。
     private let containerService: (any ContainerService)?
 
@@ -572,13 +799,63 @@ struct HomeView: View {
             .presentationDetents([.medium, .large])
             .presentationDragIndicator(.visible)
         }
-        // P8-016：长按菜单「容器」→ 容器管理 sheet。
-        .sheet(item: $viewModel.pendingContainerApp) { app in
-            ContainerManagementView(
-                app: app, containerService: containerService
+        // 长按菜单「设置」→ 客人设置 sheet（原版
+        // LCAppSettingsView 入口）。
+        .sheet(item: $viewModel.pendingSettingsApp) { app in
+            GuestAppSettingsView(
+                app: app,
+                containerService: containerService,
+                runtimeService: runtimeService
             )
             .presentationDetents([.medium, .large])
             .presentationDragIndicator(.visible)
+        }
+        // 保存应用图标：UIDocumentPicker 导出生成的 PNG。
+        .sheet(
+            item: $viewModel.iconExportFile,
+            onDismiss: { viewModel.finishIconExport() }
+        ) { file in
+            GuestDocumentExporterView(fileURL: file.url) {
+                viewModel.finishIconExport()
+            }
+            .ignoresSafeArea()
+        }
+        // 创建 App Clip：Safari 打开描述文件 data URL 安装
+        // （原版 installMdm 全屏 Safari 同款）。
+        .fullScreenCover(item: $viewModel.webClipInstall) { install in
+            GuestSafariView(url: install.url)
+                .ignoresSafeArea()
+        }
+        // 图标样式选择（iOS 18+，原版
+        // promptForGeneratedIconStyle：浅 / 深 / 原始）。
+        .confirmationDialog(
+            String(localized: "Choose Icon Style"),
+            isPresented: Binding(
+                get: { viewModel.pendingIconStyleRequest != nil },
+                set: { if !$0 { viewModel.pendingIconStyleRequest = nil } }
+            ),
+            titleVisibility: .visible
+        ) {
+            if let request = viewModel.pendingIconStyleRequest {
+                Button(String(localized: "Light")) {
+                    viewModel.performIconStyleRequest(
+                        request, style: .Light
+                    )
+                }
+                Button(String(localized: "Dark")) {
+                    viewModel.performIconStyleRequest(
+                        request, style: .Dark
+                    )
+                }
+                Button(String(localized: "Original")) {
+                    viewModel.performIconStyleRequest(
+                        request, style: .Original
+                    )
+                }
+            }
+            Button(LS("common.cancel"), role: .cancel) {
+                viewModel.pendingIconStyleRequest = nil
+            }
         }
         .appAlert(
             title: LS("home.action.failed.title"),
@@ -588,6 +865,9 @@ struct HomeView: View {
             ),
             message: viewModel.actionError
         )
+        // 删除第一段确认（原版 uninstall 的
+        // confirmUninstall）：确认后有容器数据且容器服务
+        // 可达时进第二段问是否删数据，否则直接删。
         .confirmationDialog(
             LS("home.delete.confirm.title"),
             isPresented: Binding(
@@ -599,13 +879,17 @@ struct HomeView: View {
             if let app = viewModel.pendingDelete {
                 Button(LS("home.menu.delete"), role: .destructive) {
                     viewModel.pendingDelete = nil
-                    Task {
-                        await viewModel.deleteGuest(
-                            app,
-                            database: database,
-                            certificateService: certificateService,
-                            appStateExpiry: await appState.certificateExpiryDate
-                        )
+                    if menuVisibility(for: app).showsDeleteDataPrompt {
+                        // 等第一段弹窗关闭动画结束再呈现
+                        // 第二段，同一轮呈现会被吞掉。
+                        Task { @MainActor in
+                            try? await Task.sleep(
+                                nanoseconds: 350_000_000
+                            )
+                            viewModel.pendingDeleteData = app
+                        }
+                    } else {
+                        deleteGuest(app, deleteData: false)
                     }
                 }
             }
@@ -614,7 +898,42 @@ struct HomeView: View {
             }
         } message: {
             if let app = viewModel.pendingDelete {
-                Text(LS("home.delete.confirm.message").replacingOccurrences(of: "%@", with: app.name))
+                Text(String(
+                    format: String(
+                        localized: "Delete %@ from LiveStore?"
+                    ),
+                    app.name
+                ))
+            }
+        }
+        // 删除第二段确认（原版 deleteData）：删数据 /
+        // 保留数据二选一；下滑关闭则整段删除取消。
+        .confirmationDialog(
+            String(localized: "Delete App Data?"),
+            isPresented: Binding(
+                get: { viewModel.pendingDeleteData != nil },
+                set: { if !$0 { viewModel.pendingDeleteData = nil } }
+            ),
+            titleVisibility: .visible
+        ) {
+            if let app = viewModel.pendingDeleteData {
+                Button(LS("settings.common.delete"), role: .destructive) {
+                    viewModel.pendingDeleteData = nil
+                    deleteGuest(app, deleteData: true)
+                }
+                Button(String(localized: "Keep Data"), role: .cancel) {
+                    viewModel.pendingDeleteData = nil
+                    deleteGuest(app, deleteData: false)
+                }
+            }
+        } message: {
+            if let app = viewModel.pendingDeleteData {
+                Text(String(
+                    format: String(
+                        localized: "Also delete the data folders of %@? This cannot be undone."
+                    ),
+                    app.name
+                ))
             }
         }
         // P8-015：首次出现 / 从子页返回 / 回前台 / 安装
@@ -622,6 +941,23 @@ struct HomeView: View {
         //（覆盖文件 / 源 / 链接 / 深链 / 快捷指令全部
         // 安装入口，见 InstalledAppsReload 文件头）。
         .onInstalledAppsMayHaveChanged { reloadApps() }
+    }
+
+    /// 两段确认落定后执行删除（deleteData 为第二段选择）。
+    private func deleteGuest(
+        _ app: InstalledAppListItem,
+        deleteData: Bool
+    ) {
+        Task {
+            await viewModel.deleteGuest(
+                app,
+                deleteData: deleteData,
+                containerService: containerService,
+                database: database,
+                certificateService: certificateService,
+                appStateExpiry: await appState.certificateExpiryDate
+            )
+        }
     }
 
     /// 重载首页列表（合并并发，见 ReloadGate）。
@@ -824,9 +1160,7 @@ struct HomeView: View {
             Task { await viewModel.launch(app, runtimeService: runtimeService) }
         }
         .contextMenu {
-            ForEach(menuActions(for: app), id: \.self) { action in
-                menuButton(action, app: app)
-            }
+            guestContextMenu(app)
         }
         .accessibilityLabel(app.name)
         .accessibilityHint(LS("home.card.launch.hint"))
@@ -851,31 +1185,42 @@ struct HomeView: View {
         return palette[abs(hash) % palette.count]
     }
 
-    private func menuActions(for app: InstalledAppListItem) -> [AppMenuAction] {
-        AppMenuAvailability.actions(
-            target: .guest,
-            isHidden: app.isHidden,
-            isActive: app.isActive,
+    /// 客人长按菜单显隐（构建时按加载快照判定，见
+    /// GuestMenuVisibility；对齐原版 makeContextMenu）。
+    private func menuVisibility(
+        for app: InstalledAppListItem
+    ) -> GuestMenuVisibility {
+        GuestMenuVisibility(
+            info: viewModel.guestMenuInfo[app.id],
             canLaunch: runtimeService != nil,
-            // 客人无刷新（P8-019）：canRefresh 对客人恒忽略，
-            // 传 false 明示本菜单不接刷新中心。
-            canRefresh: false,
             canModify: database != nil,
-            canManageContainers: containerService != nil,
-            canCopyLaunchURL: true
+            canManageContainers: containerService != nil
         )
     }
 
+    /// 客人长按菜单（对齐原版 fork 顺序）：容器单选组
+    /// （>1 时）→ 打开数据文件夹 → 单任务 / 多任务 /
+    /// 小窗口启动 → 添加到主屏幕子菜单 → 设置 →
+    /// 隐藏 / 取消隐藏 → 删除（红色）。
     @ViewBuilder
-    private func menuButton(_ action: AppMenuAction, app: InstalledAppListItem) -> some View {
-        switch action {
-        case .launch:
-            Button(action: {
-                Task { await viewModel.launch(app, runtimeService: runtimeService) }
-            }) {
-                Label(LS("home.menu.launch"), systemImage: "play.fill")
+    private func guestContextMenu(
+        _ app: InstalledAppListItem
+    ) -> some View {
+        let visibility = menuVisibility(for: app)
+        let info = viewModel.guestMenuInfo[app.id]
+        if visibility.showsContainerPicker, let info {
+            Picker(
+                selection: containerSelectionBinding(app, info: info)
+            ) {
+                ForEach(info.containers) { container in
+                    Text(container.name).tag(container.id)
+                }
+            } label: {
+                Text(LS("home.menu.containers"))
             }
-        case .openDataFolder:
+            .pickerStyle(.inline)
+        }
+        if visibility.showsOpenDataFolder {
             Button(action: {
                 Task {
                     await viewModel.openDataFolder(
@@ -888,24 +1233,98 @@ struct HomeView: View {
                     systemImage: "folder"
                 )
             }
-        case .copyLaunchURL:
+        }
+        if visibility.showsLaunchModes {
             Button(action: {
-                Task { await viewModel.copyLaunchURL(app) }
+                Task {
+                    await viewModel.launch(
+                        app, mode: .single,
+                        runtimeService: runtimeService
+                    )
+                }
             }) {
-                Label(LS("home.menu.copy.launch.url"), systemImage: "link")
+                Label(
+                    String(localized: "Launch in Single Task"),
+                    systemImage: "play.fill"
+                )
             }
-        case .containers:
             Button(action: {
-                viewModel.pendingContainerApp = app
+                Task {
+                    await viewModel.launch(
+                        app, mode: .multitask,
+                        runtimeService: runtimeService
+                    )
+                }
             }) {
-                Label(LS("home.menu.containers"), systemImage: "shippingbox")
+                Label(
+                    String(localized: "Launch in Multitask"),
+                    systemImage: "macwindow.badge.plus"
+                )
             }
-        case .hide, .unhide:
+            Button(action: {
+                Task {
+                    await viewModel.launch(
+                        app, mode: .smallWindow,
+                        runtimeService: runtimeService
+                    )
+                }
+            }) {
+                Label(
+                    String(localized: "Launch in Small Window"),
+                    systemImage: "macwindow"
+                )
+            }
+        }
+        if visibility.showsAddToHomeScreen {
+            Menu {
+                Button(action: {
+                    Task { await viewModel.copyLaunchURL(app) }
+                }) {
+                    Label(
+                        LS("home.menu.copy.launch.url"),
+                        systemImage: "link"
+                    )
+                }
+                Button(action: {
+                    viewModel.requestIconStyle(
+                        app, purpose: .saveIcon
+                    )
+                }) {
+                    Label(
+                        String(localized: "Save App Icon"),
+                        systemImage: "square.and.arrow.down"
+                    )
+                }
+                Button(action: {
+                    viewModel.requestIconStyle(
+                        app, purpose: .createAppClip
+                    )
+                }) {
+                    Label(
+                        String(localized: "Create App Clip"),
+                        systemImage: "appclip"
+                    )
+                }
+            } label: {
+                Label(
+                    String(localized: "Add to Home Screen"),
+                    systemImage: "plus.app"
+                )
+            }
+        }
+        if visibility.showsSettings {
+            Button(action: {
+                viewModel.pendingSettingsApp = app
+            }) {
+                Label(LS("settings.title"), systemImage: "gearshape")
+            }
+        }
+        if visibility.showsHideToggle {
             Button(action: {
                 Task {
                     await viewModel.setHidden(
                         app,
-                        hidden: action == .hide,
+                        hidden: !app.isHidden,
                         database: database,
                         certificateService: certificateService,
                         appStateExpiry: await appState.certificateExpiryDate
@@ -913,20 +1332,37 @@ struct HomeView: View {
                 }
             }) {
                 Label(
-                    LS(action == .hide ? "home.menu.hide" : "home.menu.unhide"),
-                    systemImage: action == .hide ? "eye.slash" : "eye"
+                    LS(app.isHidden
+                        ? "home.menu.unhide" : "home.menu.hide"),
+                    systemImage: app.isHidden ? "eye" : "eye.slash"
                 )
             }
-        case .deleteGuest:
+        }
+        if visibility.showsDelete {
             Button(role: .destructive, action: {
                 viewModel.pendingDelete = app
             }) {
                 Label(LS("home.menu.delete"), systemImage: "trash")
             }
-        case .refresh, .deactivate, .activate, .deleteRecord:
-            // 侧载动作不在客人菜单出现（判定函数保证；
-            // 客人无刷新，P8-019）。
-            EmptyView()
         }
     }
+
+    /// 容器单选组绑定：当前容器打勾，改选即切换
+    /// （重排 LCContainers 置首，见 ViewModel）。
+    private func containerSelectionBinding(
+        _ app: InstalledAppListItem,
+        info: GuestAppMenuInfo
+    ) -> Binding<String> {
+        Binding(
+            get: { info.currentContainer?.id ?? "" },
+            set: { folderName in
+                Task {
+                    await viewModel.selectContainer(
+                        app, folderName: folderName
+                    )
+                }
+            }
+        )
+    }
+
 }
