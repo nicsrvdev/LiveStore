@@ -101,7 +101,7 @@ public final class PermissionCenter: ObservableObject {
 
     // MARK: - 通知状态映射（纯函数，可单测）
 
-    public static func status(
+    public nonisolated static func status(
         for authorizationStatus: UNAuthorizationStatus
     ) -> PermissionStatus {
         switch authorizationStatus {

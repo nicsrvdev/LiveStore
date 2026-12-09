@@ -1851,6 +1851,12 @@ check("RefreshCenterStore.refreshAll 带 method",
       "method: RefreshMethod" in _rcs
       and "func refreshAll() async" not in _rcs)
 
+# PermissionCenter.status 纯映射须 nonisolated（CI 48431217965）
+_pc = (ROOT / "Automation/PermissionCenter.swift").read_text(
+    encoding="utf-8", errors="ignore")
+check("PermissionCenter.status nonisolated",
+      "nonisolated static func status(" in _pc)
+
 # ---------------------------------------------------------------- 总结
 print(f"\n{len(PASS)} 通过，{len(FAIL)} 失败"
       + (f"，{len(SKIP)} 跳过" if SKIP else ""))
