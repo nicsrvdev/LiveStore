@@ -129,7 +129,24 @@ final class HomeViewModel: ObservableObject {
     /// MultitaskRunningAppsChanged 通知刷新。
     @Published var runningContainerIDs: Set<String> = []
     /// 待打开客人设置 sheet 的应用；nil 表示无。
-    @Published var pendingSettingsApp: InstalledAppListItem? = nil
+    @Published var pendingSettingsApp: GuestAppRecord? = nil
+
+    /// 打开客人设置：列表行是 InstalledAppListItem，设置页
+    /// 需要 GuestAppRecord——经菜单快照的 bundlePath 实读
+    /// 记录（快照缺失时全扫描兜底），读不到不打开。
+    func openGuestSettings(_ app: InstalledAppListItem) {
+        if let info = guestMenuInfo[app.id],
+           let record = GuestAppRecord.load(
+               bundlePath: info.bundlePath,
+               isShared: info.isShared,
+               paths: .standard
+           ) {
+            pendingSettingsApp = record
+            return
+        }
+        pendingSettingsApp = GuestAppRecord.scanAll(paths: .standard)
+            .first { $0.id == app.id }
+    }
     /// 待选图标样式的请求（保存图标 / 创建 App Clip，
     /// iOS 18+）；nil 表示无弹窗。
     @Published var pendingIconStyleRequest: GuestIconStyleRequest? = nil
@@ -1378,7 +1395,7 @@ struct HomeView: View {
         }
         if visibility.showsSettings {
             Button(action: {
-                viewModel.pendingSettingsApp = app
+                viewModel.openGuestSettings(app)
             }) {
                 Label(LS("settings.title"), systemImage: "gearshape")
             }
