@@ -275,7 +275,7 @@ final class InstallationTests: XCTestCase {
             ))
             XCTFail("无证书时应拒绝 ID 签名安装")
         } catch let error as AppError {
-            XCTAssertTrue(error.message.contains("Apple ID") || error.message.contains("登录"))
+            XCTAssertTrue(error.message.contains("证书") || error.message.lowercased().contains("certificate"))
         }
     }
 
