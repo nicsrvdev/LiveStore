@@ -8,12 +8,13 @@ import UIKit
 // 结构：顶部栏（＋ / 模块图标 / 居中「ID签」状态药丸 /
 // 布局与排序菜单 / 齿轮）、搜索框、下载细线、证书横幅、
 // 提示行、应用卡列表、底部计数、下载圆圈（无分区头字样）。
-// 导航：＋ → 安装底部 sheet（detents）；模块图标 → 安装全页
-//（原「模块 ›」去向）；居中「ID签」药丸 → ID 签页
-//（MyAppsView，药丸呼吸灯颜色随健康结论）；齿轮 → 设置。
+// 导航：＋ → 安装底部 sheet（detents）；模块图标 → 模块
+// 管理半屏（ModuleSheetView，srv 2026-12-10）；居中
+// 「ID签」药丸 → ID 签页（MyAppsView，整个药丸呼吸、
+// 颜色随健康结论）；齿轮 → 设置。
 //
 // 真实接线（Phase 7 Wave 2 + Wave 3）：
-// - 「ID签」药丸：呼吸灯颜色随 `AppState.healthVerdict`
+// - 「ID签」药丸：整丸呼吸颜色随 `AppState.healthVerdict`
 //   四色（unknown 灰，不假绿），顶栏固定置顶；P8-017
 //   自动检测（启动/前台/网络变化）更新结论，检查中转圈
 //   指示、保留旧结论不闪烁；健康详情在 ID 签页顶部
@@ -156,6 +157,9 @@ final class HomeViewModel: ObservableObject {
     @Published var webClipInstall: GuestWebClipInstall? = nil
     /// 是否展示安装底部 sheet。
     @Published var showInstallSheet: Bool = false
+    /// 是否展示模块半屏（srv 2026-12-10：模块图标不再
+    /// 打开安装页，改模块管理半屏 ModuleSheetView）。
+    @Published var showModuleSheet: Bool = false
     /// 列表加载合并门（P8-015）：多路重载触发合并，
     /// 不并发、不丢最后一次。仅 MainActor 上访问。
     private var reloadGate = ReloadGate()
@@ -864,6 +868,14 @@ struct HomeView: View {
             .presentationDetents([.medium, .large])
             .presentationDragIndicator(.visible)
         }
+        // 模块半屏（srv 2026-12-10）：与健康半屏 / 安装
+        // sheet 同形态，下拉或点上半屏收起；右上角
+        // 「签名模块」在 ModuleSheetView 内。
+        .sheet(isPresented: $viewModel.showModuleSheet) {
+            ModuleSheetView()
+                .presentationDetents([.medium, .large])
+                .presentationDragIndicator(.visible)
+        }
         // 长按菜单「设置」→ 客人设置 sheet（原版
         // LCAppSettingsView 入口）。
         .sheet(item: $viewModel.pendingSettingsApp) { app in
@@ -1046,19 +1058,16 @@ struct HomeView: View {
                     glassIcon("plus", label: LS("home.topbar.install"))
                 }
                 .buttonStyle(.plain)
-                // 模块：原「模块 ›」去向（安装全页，参数不变），
-                // 图标与另三个圆按钮同 glassIcon 风格。
-                NavigationLink(destination: InstallView(
-                    installationService: installationService,
-                    certificateService: certificateService,
-                    database: database,
-                    configuration: configuration
-                )) {
+                // 模块：打开模块管理半屏（srv 2026-12-10，
+                // 不再错接安装页），图标与另三个圆按钮同
+                // glassIcon 风格。
+                Button(action: { viewModel.showModuleSheet = true }) {
                     glassIcon(
                         "puzzlepiece.extension.fill",
                         label: LS("home.topbar.modules")
                     )
                 }
+                .buttonStyle(.plain)
                 Spacer()
                 arrangeMenu
                 NavigationLink(destination: SettingsView(
@@ -1070,17 +1079,18 @@ struct HomeView: View {
                     glassIcon("gearshape.fill", label: LS("home.topbar.settings"))
                 }
             }
-            // 居中「ID签」状态药丸（原健康药丸位置）：呼吸灯
-            // 颜色随健康结论，点击进 ID 签页（原 SS 图标
-            // destination 与参数不变）；健康详情改在 ID 签页
-            // 顶部药丸下拉半屏。
+            // 居中「ID签」状态药丸（原健康药丸位置）：整个
+            // 药丸呼吸（背景 / 描边 / 光晕随健康结论四色，
+            // srv 2026-12-10，不再只是圆点呼吸），点击进
+            // ID 签页（destination 与参数不变）；健康详情
+            // 在 ID 签页顶部药丸下拉半屏。
             NavigationLink(destination: MyAppsView(
                 database: database,
                 installationService: installationService,
                 configuration: configuration,
                 accountViewModel: accountViewModel
             )) {
-                HealthStatusPill(
+                HomeIDSignPill(
                     title: LS("home.topbar.idsign"),
                     verdict: appState.healthVerdict,
                     isChecking: appState.isHealthChecking
@@ -1446,4 +1456,71 @@ struct HomeView: View {
         )
     }
 
+}
+
+/// 首页居中「ID签」药丸（srv 2026-12-10）：整个药丸呼吸，
+/// 不是单独一个点——背景色晕、描边、光晕阴影与轻微缩放
+/// 一起明暗缓动，颜色随健康结论四色（unknown 灰，不假绿）。
+/// 圆点只作静态色标；检查中以转圈替代圆点，药丸照常呼吸
+/// （保留旧结论颜色不闪烁，P8-017）。系统「减弱动态效果」
+/// 开启时静止显示。ID 签页顶部健康药丸仍用
+/// HealthStatusPill，本药丸只用于首页。
+struct HomeIDSignPill: View {
+    let title: String
+    let verdict: HealthVerdict
+    let isChecking: Bool
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var isBreathing = false
+
+    var body: some View {
+        HStack(spacing: 6) {
+            if isChecking {
+                ProgressView()
+                    .controlSize(.mini)
+                    .tint(verdict.dotColor)
+                    .frame(width: 8, height: 8)
+            } else {
+                Circle()
+                    .fill(verdict.dotColor)
+                    .frame(width: 8, height: 8)
+            }
+            Text(title)
+                .font(AppFont.pill())
+                .foregroundStyle(AppColors.label)
+        }
+        .padding(.horizontal, 14)
+        .frame(height: 30)
+        .background {
+            ZStack {
+                Capsule().fill(.ultraThinMaterial)
+                // 健康色晕随呼吸明暗：整丸一起亮 / 暗。
+                Capsule().fill(
+                    verdict.dotColor.opacity(isBreathing ? 0.28 : 0.10)
+                )
+            }
+        }
+        .overlay(
+            Capsule().stroke(
+                verdict.dotColor.opacity(isBreathing ? 0.9 : 0.35),
+                lineWidth: 1
+            )
+        )
+        .shadow(
+            color: verdict.dotColor.opacity(isBreathing ? 0.45 : 0.15),
+            radius: isBreathing ? 12 : 6,
+            x: 0,
+            y: 4
+        )
+        .scaleEffect(isBreathing ? 1.04 : 1)
+        .animation(.easeInOut(duration: 0.3), value: verdict)
+        .onAppear {
+            guard !reduceMotion else { return }
+            withAnimation(
+                .easeInOut(duration: 1.6).repeatForever(autoreverses: true)
+            ) {
+                isBreathing = true
+            }
+        }
+    }
 }
