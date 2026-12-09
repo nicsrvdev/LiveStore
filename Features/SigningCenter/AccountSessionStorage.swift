@@ -6,8 +6,8 @@
 // 访问组（P8-021）：规范组 `<TEAM>.com.nicsrvdev.livestore`（仅主 App
 // 授权，见 Core/KeychainAccessGroups.swift）。此前不设访问组，条目实际
 // 落入 entitlements 首项 shared 组——客人 keychain 组 0 可读会话令牌，
-// 与「宿主专属」的注释不符。读时规范组未命中则无组全查历史条目并迁移，
-// 存量登录态自愈，不要求重新登录。
+// 与「宿主专属」的注释不符。读 / 写 / 删都只认规范组，显式带组查询，
+// 不搜索其它组；仅 team ID 未知（未签名构建）时组名为 nil，查询不带组键。
 // 密码绝不落盘；会话令牌只进 Keychain，不进 UserDefaults / 文件。
 //
 // 分条目的原因：signOut 按 keepAnisetteDataAfterLogout /
@@ -82,14 +82,6 @@ final class KeychainAccountSessionStorage: AccountSessionStorage, Sendable {
     private var canonicalGroup: String? {
         if let accessGroupOverride { return accessGroupOverride }
         return KeychainAccessGroups.hostPrivateGroup(
-            teamIdentifier: teamIdentifierProvider()
-        )
-    }
-
-    /// 历史条目所在 shared 组（迁移 / 删除旧副本用）。
-    private var legacyGroup: String? {
-        guard accessGroupOverride == nil else { return nil }
-        return KeychainAccessGroups.legacySharedGroup(
             teamIdentifier: teamIdentifierProvider()
         )
     }
@@ -175,8 +167,8 @@ final class KeychainAccountSessionStorage: AccountSessionStorage, Sendable {
 
     // MARK: - SecItem 封装
 
-    /// `accessGroup` 为 nil 时不写该键，即搜索全部已授权组
-    /// （历史 shared 组条目自愈命中靠这一档）。
+    /// `accessGroup` 为 nil 时不写该键——只发生在 team ID 未知、
+    /// 没有规范组可带时（未签名构建）。
     private func baseQuery(account: ItemAccount, accessGroup: String?) -> [String: Any] {
         var query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
@@ -190,20 +182,11 @@ final class KeychainAccountSessionStorage: AccountSessionStorage, Sendable {
     }
 
     private func saveItem(data: Data, account: ItemAccount) throws {
-        let group = canonicalGroup
-        var status = addOrUpdate(data: data, account: account, accessGroup: group)
-        if status == errSecMissingEntitlement, group != nil {
-            // 重签描述文件裁掉规范组：回落无组写入，功能不中断。
-            status = addOrUpdate(data: data, account: account, accessGroup: nil)
-        }
+        // 只写规范组；规范组未授权（重签裁组）时直接报错，不改写其它组。
+        let status = addOrUpdate(data: data, account: account, accessGroup: canonicalGroup)
         guard status == errSecSuccess else {
             logger.debug("账号会话 Keychain 写入失败：OSStatus \(status)", category: .signing)
             throw AppError.storage(reason: LocalizedText.string("account.session.error.saveFailed"))
-        }
-        if let legacyGroup, legacyGroup != group {
-            _ = SecItemDelete(
-                baseQuery(account: account, accessGroup: legacyGroup) as CFDictionary
-            )
         }
     }
 
@@ -230,40 +213,18 @@ final class KeychainAccountSessionStorage: AccountSessionStorage, Sendable {
         return status
     }
 
-    /// 读回一条目；不存在返回 nil（未登录是正常状态，不是错误）。
-    /// 规范组未命中时无组全查历史 shared 组条目，命中则迁移自愈。
+    /// 从规范组读回一条目；不存在返回 nil（未登录是正常状态，不是错误）。
     private func loadItem(account: ItemAccount) throws -> Data? {
-        if let group = canonicalGroup,
-           let found = try copyItem(account: account, accessGroup: group) {
-            return found.data
-        }
-        guard let found = try copyItem(account: account, accessGroup: nil) else {
-            return nil
-        }
-        if KeychainAccessGroups.shouldMigrate(
-            foundGroup: found.accessGroup,
-            canonicalGroup: canonicalGroup
-        ), let canonicalGroup {
-            let status = addOrUpdate(
-                data: found.data, account: account, accessGroup: canonicalGroup
-            )
-            if status == errSecSuccess, let fromGroup = found.accessGroup {
-                _ = SecItemDelete(
-                    baseQuery(account: account, accessGroup: fromGroup) as CFDictionary
-                )
-            }
-        }
-        return found.data
+        try copyItem(account: account, accessGroup: canonicalGroup)
     }
 
-    /// 读一条目（数据 + 实际所在组）；未命中返回 nil，其余错误抛出。
+    /// 读一条目数据；未命中返回 nil，其余错误抛出。
     private func copyItem(
         account: ItemAccount,
         accessGroup: String?
-    ) throws -> (data: Data, accessGroup: String?)? {
+    ) throws -> Data? {
         var query = baseQuery(account: account, accessGroup: accessGroup)
         query[kSecReturnData as String] = true
-        query[kSecReturnAttributes as String] = true
         query[kSecMatchLimit as String] = kSecMatchLimitOne
 
         var result: CFTypeRef?
@@ -271,27 +232,21 @@ final class KeychainAccountSessionStorage: AccountSessionStorage, Sendable {
         if status == errSecItemNotFound || status == errSecMissingEntitlement {
             return nil
         }
-        guard status == errSecSuccess,
-              let attributes = result as? [String: Any],
-              let data = attributes[kSecValueData as String] as? Data else {
+        guard status == errSecSuccess, let data = result as? Data else {
             logger.debug("账号会话 Keychain 读取失败：OSStatus \(status)", category: .signing)
             throw AppError.storage(reason: LocalizedText.string("account.session.error.readFailed"))
         }
-        return (data, attributes[kSecAttrAccessGroup as String] as? String)
+        return data
     }
 
     private func deleteItem(account: ItemAccount) throws {
-        // 规范组、历史组、无组全查各删一遍，历史副本不残留。
-        var status = errSecSuccess
-        for group in [canonicalGroup, legacyGroup, nil] {
-            let result = SecItemDelete(
-                baseQuery(account: account, accessGroup: group) as CFDictionary
-            )
-            if result != errSecSuccess, result != errSecItemNotFound {
-                status = result
-            }
-        }
-        guard status == errSecSuccess else {
+        // 只删规范组条目。
+        let status = SecItemDelete(
+            baseQuery(account: account, accessGroup: canonicalGroup) as CFDictionary
+        )
+        // 规范组未授权时条目本就不可达，按已删除处理（不阻断登出清理）。
+        guard status == errSecSuccess || status == errSecItemNotFound
+                || status == errSecMissingEntitlement else {
             logger.debug("账号会话 Keychain 删除失败：OSStatus \(status)", category: .signing)
             throw AppError.storage(reason: LocalizedText.string("account.session.error.clearFailed"))
         }

@@ -16,15 +16,10 @@ NSString* FBSOpenApplicationOptionKeyPayloadURL = @"__PayloadURL";
 // mirrored in Core/KeychainAccessGroups.swift. The canonical group
 // <TEAM>.com.livestore.app is entitled in BOTH the host app and the
 // LiveProcess appex, and the guest SecItem redirect (shared /
-// shared.N) never points at it. Items written before P8-021 had no
-// explicit group and landed in the first entitled group,
-// <TEAM>.com.nicsrvdev.livestore.shared — the old reader queried
-// com.livestore.app explicitly, which the host app was not even
-// entitled to (errSecMissingEntitlement) and where no item lived in
-// the appex either, so an imported certificate was misread as
-// "JITLess not set up". Reads therefore try, in order: canonical
-// group, then no-group (all entitled groups, self-heals legacy
-// items), then certificate-item presence.
+// shared.N) never points at it. Reads query the canonical group
+// explicitly and never search other groups; only when the team ID
+// is unknown (unsigned build) is the group nil and the query
+// carries no group key.
 static NSString *LCCertificateCanonicalGroup(void) {
     NSString *teamID = [LCSharedUtils teamIdentifier];
     if (!teamID) {
@@ -51,16 +46,21 @@ static NSData *LCCopyKeychainItemData(NSString *service, NSString *accessGroup) 
     return (__bridge_transfer NSData *)result;
 }
 
-// Attributes-only probe: returns the item's actual access group, or
-// @"" when the item exists but the group is unreadable, or nil when
-// no item is readable. Never reads the secret value.
+// Attributes-only probe scoped to the canonical group: returns the
+// item's actual access group, or @"" when the item exists but the
+// group is unreadable, or nil when no item is readable there. Never
+// reads the secret value.
 static NSString *LCKeychainItemAccessGroup(NSString *service) {
-    NSDictionary *query = @{
+    NSMutableDictionary *query = [@{
         (__bridge NSString *)kSecClass: (__bridge NSString *)kSecClassGenericPassword,
         (__bridge NSString *)kSecAttrService: service,
         (__bridge NSString *)kSecReturnAttributes: (__bridge NSNumber *)kCFBooleanTrue,
         (__bridge NSString *)kSecMatchLimit: (__bridge NSString *)kSecMatchLimitOne,
-    };
+    } mutableCopy];
+    NSString *canonical = LCCertificateCanonicalGroup();
+    if (canonical) {
+        query[(__bridge NSString *)kSecAttrAccessGroup] = canonical;
+    }
     CFTypeRef result = NULL;
     OSStatus status = SecItemCopyMatching((__bridge CFDictionaryRef)query, &result);
     if (status != errSecSuccess || !result) {
@@ -217,16 +217,9 @@ static NSString *LCKeychainItemAccessGroup(NSString *service) {
     if (cached) {
         return cached;
     }
+    // Canonical group only: items in any other group do not count.
     NSData *data = LCCopyKeychainItemData(
         @"com.livestore.certificate-passwords", LCCertificateCanonicalGroup());
-    if (!data) {
-        // Legacy self-heal: pre-P8-021 items live in the shared group;
-        // a no-group query searches every entitled group and finds
-        // them without requiring a re-import. The Swift store migrates
-        // them to the canonical group on its next list/load.
-        data = LCCopyKeychainItemData(
-            @"com.livestore.certificate-passwords", nil);
-    }
     if (data) {
         cached = [[NSString alloc] initWithData:data
                                        encoding:NSUTF8StringEncoding] ?: @"";

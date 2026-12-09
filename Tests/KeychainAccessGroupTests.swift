@@ -2,12 +2,12 @@ import Security
 import XCTest
 @testable import LiveStore
 
-/// P8-021：Keychain 访问组读写一致性与存量自愈判定。
+/// P8-021：Keychain 访问组读写一致性。
 ///
 /// 根因回归：证书导入无组写入落入 entitlements 首项 shared 组，
 /// LCSharedUtils 却显式查主 App 未授权的 com.livestore.app 组，
-/// 已导入证书被误判未设置 JITLess。这里钉住规范组后缀、迁移判定
-/// 与 JITLess 存在性判定；真实 Keychain 往返在签名宿主上跑，
+/// 已导入证书被误判未设置 JITLess。这里钉住规范组后缀、规范组
+/// 独占读写与 JITLess 存在性判定；真实 Keychain 往返在签名宿主上跑，
 /// 未签名 CI 宿主按 requireKeychainAvailable 跳过（环境限制）。
 final class KeychainAccessGroupTests: XCTestCase {
 
@@ -18,10 +18,6 @@ final class KeychainAccessGroupTests: XCTestCase {
         // 改后缀必须同步改那三处与 validate 检查。
         XCTAssertEqual(KeychainAccessGroups.certificateGroupSuffix, "com.livestore.app")
         XCTAssertEqual(KeychainAccessGroups.hostPrivateGroupSuffix, "com.nicsrvdev.livestore")
-        XCTAssertEqual(
-            KeychainAccessGroups.legacySharedGroupSuffix,
-            "com.nicsrvdev.livestore.shared"
-        )
     }
 
     func testGroupComposition() {
@@ -32,10 +28,6 @@ final class KeychainAccessGroupTests: XCTestCase {
         XCTAssertEqual(
             KeychainAccessGroups.hostPrivateGroup(teamIdentifier: "ABCDE12345"),
             "ABCDE12345.com.nicsrvdev.livestore"
-        )
-        XCTAssertEqual(
-            KeychainAccessGroups.legacySharedGroup(teamIdentifier: "ABCDE12345"),
-            "ABCDE12345.com.nicsrvdev.livestore.shared"
         )
         XCTAssertNil(KeychainAccessGroups.certificateGroup(teamIdentifier: nil))
         XCTAssertNil(KeychainAccessGroups.certificateGroup(teamIdentifier: ""))
@@ -51,25 +43,6 @@ final class KeychainAccessGroupTests: XCTestCase {
                 "com.livestore.app.keychain-group-registry",
             ]
         )
-    }
-
-    // MARK: - 迁移判定（存量自愈）
-
-    func testShouldMigrateMatrix() {
-        let canonical = "ABCDE12345.com.livestore.app"
-        let legacy = "ABCDE12345.com.nicsrvdev.livestore.shared"
-        XCTAssertTrue(KeychainAccessGroups.shouldMigrate(
-            foundGroup: legacy, canonicalGroup: canonical
-        ))
-        XCTAssertFalse(KeychainAccessGroups.shouldMigrate(
-            foundGroup: canonical, canonicalGroup: canonical
-        ))
-        XCTAssertFalse(KeychainAccessGroups.shouldMigrate(
-            foundGroup: nil, canonicalGroup: canonical
-        ))
-        XCTAssertFalse(KeychainAccessGroups.shouldMigrate(
-            foundGroup: legacy, canonicalGroup: nil
-        ))
     }
 
     // MARK: - JITLess 存在性判定
@@ -105,22 +78,22 @@ final class KeychainAccessGroupTests: XCTestCase {
     }
 
     func testDiagnosticsPresenceAndCanonicalFlag() {
-        let legacy = CertificateKeychainDiagnostics(
+        let otherGroup = CertificateKeychainDiagnostics(
             passwordItemReadable: true,
             certificateItemReadable: true,
             passwordItemAccessGroup: "ABCDE12345.com.nicsrvdev.livestore.shared",
             canonicalAccessGroup: "ABCDE12345.com.livestore.app"
         )
-        XCTAssertEqual(legacy.presence, .passwordItem)
-        XCTAssertFalse(legacy.passwordItemInCanonicalGroup)
+        XCTAssertEqual(otherGroup.presence, .passwordItem)
+        XCTAssertFalse(otherGroup.passwordItemInCanonicalGroup)
 
-        let migrated = CertificateKeychainDiagnostics(
+        let canonical = CertificateKeychainDiagnostics(
             passwordItemReadable: true,
             certificateItemReadable: true,
             passwordItemAccessGroup: "ABCDE12345.com.livestore.app",
             canonicalAccessGroup: "ABCDE12345.com.livestore.app"
         )
-        XCTAssertTrue(migrated.passwordItemInCanonicalGroup)
+        XCTAssertTrue(canonical.passwordItemInCanonicalGroup)
 
         let certOnly = CertificateKeychainDiagnostics(
             passwordItemReadable: false,
@@ -166,17 +139,17 @@ final class KeychainAccessGroupTests: XCTestCase {
         XCTAssertFalse(afterDelete.contains(identifier))
     }
 
-    /// 存量自愈：历史无组写入的密码条目（shared 组落点）在规范组
-    /// 查询未命中时仍被全查命中，不要求重新导入。
-    func testLegacyNoGroupPasswordItemIsFoundByFallback() async throws {
+    /// 规范组独占：规范组外的密码条目（无组写入落入默认组）不被
+    /// 读取、诊断也报不可读——不搜索其它组。
+    func testPasswordItemOutsideCanonicalGroupIsNotRead() async throws {
         try requireKeychainAvailable()
         let identifier = "test-\(UUID().uuidString)"
-        // 模拟 P8-021 前的写入：不设访问组。
+        // 无组写入：条目落在默认组，不在下面的规范组里。
         let addQuery: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: KeychainAccessGroups.certificatePasswordService,
             kSecAttrAccount as String: identifier,
-            kSecValueData as String: Data("legacy-pw".utf8),
+            kSecValueData as String: Data("outside-pw".utf8),
             kSecAttrAccessible as String:
                 kSecAttrAccessibleWhenUnlockedThisDeviceOnly,
         ]
@@ -191,14 +164,18 @@ final class KeychainAccessGroupTests: XCTestCase {
             SecItemDelete(deleteQuery as CFDictionary)
         }
 
-        // 规范组指向一个不存在的 team 组：规范查询必然未命中，
-        // 只能靠无组全查命中历史条目（迁移会失败但读必须成功）。
+        // 规范组指向一个不存在的 team 组：只查规范组必然未命中，
+        // 不得靠搜索其它组命中上面的条目。
         let store = KeychainCertificateStore(
             teamIdentifierProvider: { "ZZZZZ99999" }
         )
-        let password = try await store.loadCertificatePassword(identifier: identifier)
-        XCTAssertEqual(password, "legacy-pw")
-        XCTAssertTrue(store.diagnostics().passwordItemReadable)
+        do {
+            _ = try await store.loadCertificatePassword(identifier: identifier)
+            XCTFail("规范组外条目不应被读到")
+        } catch {
+            XCTAssertTrue(error is AppError)
+        }
+        XCTAssertFalse(store.diagnostics().passwordItemReadable)
         XCTAssertFalse(store.diagnostics().passwordItemInCanonicalGroup)
     }
 }

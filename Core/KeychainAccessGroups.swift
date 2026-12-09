@@ -17,9 +17,9 @@
 // - 宿主私有条目（账号会话、钥匙串组注册表 HMAC 密钥）：规范组
 //   `<TEAM>.com.nicsrvdev.livestore`，只有主 App entitlements 含此组，
 //   LiveProcess / 客人重定向都够不到。
-// - 历史条目（P8-021 前无组写入）落在首项 shared 组：读取时先查规范组，
-//   未命中再无组全查（覆盖全部已授权组），命中后迁移到规范组并删除
-//   shared 组副本——存量数据自愈，不要求重新导入 / 重新登录。
+// - 读写只认规范组：查询 / 写入 / 删除都显式带规范组，不搜索其它组。
+//   仅 team ID 未知（未签名模拟器 / 测试宿主）时组名为 nil，查询不带
+//   组键——那是没有规范组可带，不是规范组未命中后的回退。
 // - ObjC 侧镜像：Runtime/LaunchCore/LCSharedUtils.m 的
 //   certificatePassword 与 Runtime/LaunchCore/Tweaks/SecItem.m 的
 //   宿主私有 service 名单。改 service 名 / 组后缀时三处一起改，
@@ -34,9 +34,6 @@ public enum KeychainAccessGroups {
     public static let certificateGroupSuffix = "com.livestore.app"
     /// 宿主私有条目规范组后缀（仅主 App 授权）。
     public static let hostPrivateGroupSuffix = "com.nicsrvdev.livestore"
-    /// 历史无组写入的落点后缀（entitlements 首项，客人隔离共享组）。
-    public static let legacySharedGroupSuffix = "com.nicsrvdev.livestore.shared"
-
     /// 证书 P12 条目 service 名。
     public static let certificateService = "com.livestore.certificates"
     /// 证书密码条目 service 名。
@@ -55,8 +52,8 @@ public enum KeychainAccessGroups {
         keychainGroupRegistryService,
     ]
 
-    /// 拼完整访问组名；team ID 缺失 / 为空时返回 nil（调用方回落无组
-    /// 查询，即未签名模拟器 / 测试宿主的历史行为）。
+    /// 拼完整访问组名；team ID 缺失 / 为空时返回 nil（未签名模拟器 /
+    /// 测试宿主没有规范组可带，查询不带组键）。
     public static func group(teamIdentifier: String?, suffix: String) -> String? {
         guard let teamIdentifier, !teamIdentifier.isEmpty else { return nil }
         return "\(teamIdentifier).\(suffix)"
@@ -70,18 +67,6 @@ public enum KeychainAccessGroups {
     /// 宿主私有条目规范组。
     public static func hostPrivateGroup(teamIdentifier: String?) -> String? {
         group(teamIdentifier: teamIdentifier, suffix: hostPrivateGroupSuffix)
-    }
-
-    /// 历史条目所在的 shared 组。
-    public static func legacySharedGroup(teamIdentifier: String?) -> String? {
-        group(teamIdentifier: teamIdentifier, suffix: legacySharedGroupSuffix)
-    }
-
-    /// 条目命中组与规范组不一致时需要迁移（自愈）；任一未知时不迁移
-    /// （无组查询命中但读不到组名、或 team ID 未知时保持原地可读）。
-    public static func shouldMigrate(foundGroup: String?, canonicalGroup: String?) -> Bool {
-        guard let foundGroup, let canonicalGroup else { return false }
-        return foundGroup != canonicalGroup
     }
 }
 
