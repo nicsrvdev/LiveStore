@@ -367,7 +367,7 @@ final class AccountSessionTests: XCTestCase {
     func testPortalRetryRecoversFromTransientSessionExpired() async throws {
         let probe = RetryProbe()
         let value = try await PortalSessionExpiredRetry.run(
-            attempt: {
+            attempt: { () async throws -> Int in
                 probe.record("attempt")
                 throw self.sessionExpiredError()
             },
@@ -402,7 +402,7 @@ final class AccountSessionTests: XCTestCase {
         var mappedAfterFreshRetry: Bool?
         do {
             _ = try await PortalSessionExpiredRetry.run(
-                attempt: {
+                attempt: { () async throws -> Int in
                     probe.record("attempt")
                     throw ServerError.underlyingError(
                         code: 37,
