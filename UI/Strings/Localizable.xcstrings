@@ -20736,6 +20736,214 @@
           }
         }
       }
+    },
+    "Import Module": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Import Module"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "导入模块"
+          }
+        }
+      }
+    },
+    "No Modules": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No Modules"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "暂无模块"
+          }
+        }
+      }
+    },
+    "Import a .dylib module to get started.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Import a .dylib module to get started."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "导入一个 .dylib 模块开始使用。"
+          }
+        }
+      }
+    },
+    "Delete Module?": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Delete Module?"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "删除模块？"
+          }
+        }
+      }
+    },
+    "Deleted %@.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deleted %@."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已删除 %@。"
+          }
+        }
+      }
+    },
+    "Imported %@. Tap Sign Modules to sign it.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Imported %@. Tap Sign Modules to sign it."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已导入 %@，点「签名模块」签名。"
+          }
+        }
+      }
+    },
+    "Imported %lld modules. Tap Sign Modules to sign them.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Imported %lld modules. Tap Sign Modules to sign them."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已导入 %lld 个模块，点「签名模块」签名。"
+          }
+        }
+      }
+    },
+    "Signing finished. %lld of %lld modules are signed.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Signing finished. %lld of %lld modules are signed."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "签名完成，%lld/%lld 个模块已签名。"
+          }
+        }
+      }
+    },
+    "There are no modules to sign.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "There are no modules to sign."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "没有可签名的模块。"
+          }
+        }
+      }
+    },
+    "No certificate is available, so modules were not signed. Import a certificate in Settings first.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No certificate is available, so modules were not signed. Import a certificate in Settings first."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无可用证书，模块未签名。请先在设置中导入证书。"
+          }
+        }
+      }
+    },
+    "Modules in the global Tweaks folder load into guest apps. Sign modules after importing or changing certificates.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Modules in the global Tweaks folder load into guest apps. Sign modules after importing or changing certificates."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "全局 Tweaks 文件夹中的模块会加载到客人应用。导入或更换证书后请签名模块。"
+          }
+        }
+      }
+    },
+    "“%@” is not a module file. Import a .dylib file.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“%@” is not a module file. Import a .dylib file."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "「%@」不是模块文件，请导入 .dylib 文件。"
+          }
+        }
+      }
+    },
+    "The signing service is not ready yet. Try again after restarting LiveStore.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The signing service is not ready yet. Try again after restarting LiveStore."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "签名服务尚未就绪，请重启 LiveStore 后重试。"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

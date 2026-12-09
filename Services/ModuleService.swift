@@ -49,11 +49,11 @@ public enum ModuleServiceError: LocalizedError, Sendable {
         switch self {
         case .unsupportedFile(let name):
             return String(
-                format: "“%@” is not a module file. Import a .dylib file.",
+                format: String(localized: "“%@” is not a module file. Import a .dylib file."),
                 name
             )
         case .signingBridgeNotWired:
-            return "The signing service is not ready yet. Try again after restarting LiveStore."
+            return String(localized: "The signing service is not ready yet. Try again after restarting LiveStore.")
         }
     }
 }

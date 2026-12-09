@@ -63,11 +63,11 @@ final class ModuleSheetViewModel: ObservableObject {
             statusIsError = false
             statusMessage = imported.count == 1
                 ? String(
-                    format: "Imported %@. Tap Sign Modules to sign it.",
+                    format: String(localized: "Imported %@. Tap Sign Modules to sign it."),
                     imported[0]
                 )
                 : String(
-                    format: "Imported %lld modules. Tap Sign Modules to sign them.",
+                    format: String(localized: "Imported %lld modules. Tap Sign Modules to sign them."),
                     imported.count
                 )
         } else {
@@ -88,7 +88,7 @@ final class ModuleSheetViewModel: ObservableObject {
             let outcome = try await ModuleService.signModules()
             await load()
             if outcome.skippedNoCertificate {
-                let message = "No certificate is available, so modules were not signed. Import a certificate in Settings first."
+                let message = String(localized: "No certificate is available, so modules were not signed. Import a certificate in Settings first.")
                 UnifiedLogger.shared.warning(
                     presentedMessage: message,
                     context: "签名模块跳过：无证书",
@@ -98,7 +98,7 @@ final class ModuleSheetViewModel: ObservableObject {
                 statusMessage = message
             } else if outcome.noFiles {
                 statusIsError = false
-                statusMessage = "There are no modules to sign."
+                statusMessage = String(localized: "There are no modules to sign.")
             } else {
                 let signed = modules.filter(\.isSigned).count
                 UnifiedLogger.shared.info(
@@ -107,7 +107,7 @@ final class ModuleSheetViewModel: ObservableObject {
                 )
                 statusIsError = false
                 statusMessage = String(
-                    format: "Signing finished. %lld of %lld modules are signed.",
+                    format: String(localized: "Signing finished. %lld of %lld modules are signed."),
                     signed, modules.count
                 )
             }
@@ -130,7 +130,7 @@ final class ModuleSheetViewModel: ObservableObject {
             }.value
             await load()
             statusIsError = false
-            statusMessage = String(format: "Deleted %@.", entry.name)
+            statusMessage = String(format: String(localized: "Deleted %@."), entry.name)
         } catch {
             UnifiedLogger.shared.error(
                 error,
@@ -228,7 +228,7 @@ struct ModuleSheetView: View {
         } message: {
             if let entry = viewModel.pendingDelete {
                 Text(String(
-                    format: "Delete %@? Guest apps will no longer load it.",
+                    format: String(localized: "Delete %@? Guest apps will no longer load it."),
                     entry.name
                 ))
             }
@@ -352,7 +352,7 @@ struct ModuleSheetView: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel(
-                String(format: "Delete %@", entry.name)
+                String(format: String(localized: "Delete %@"), entry.name)
             )
         }
         .padding(.init(top: 9, leading: 14, bottom: 9, trailing: 14))
