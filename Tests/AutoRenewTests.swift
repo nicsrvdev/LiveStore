@@ -192,6 +192,37 @@ final class AutoRenewTests: XCTestCase {
 
     // MARK: 后台任务状态
 
+    func testBackgroundRefreshTaskIdentifierDerivation() {
+        // 未重签：与 Info.plist 精确条目一致（通配符条目
+        // 系统不认，注册 / 调度恒错误 3）。
+        XCTAssertEqual(
+            BackgroundTaskServiceImpl.refreshTaskIdentifier(
+                bundleIdentifier: "com.livestore.app"
+            ),
+            "com.livestore.app.bgtask.refresh"
+        )
+        // 重签后 Bundle ID 带团队后缀，plist 条目被签名管线
+        // 按前缀同步改写，代码侧派生必须跟上。
+        XCTAssertEqual(
+            BackgroundTaskServiceImpl.refreshTaskIdentifier(
+                bundleIdentifier: "com.livestore.app.ABCDE12345"
+            ),
+            "com.livestore.app.ABCDE12345.bgtask.refresh"
+        )
+        XCTAssertEqual(
+            BackgroundTaskServiceImpl.refreshTaskIdentifier(
+                bundleIdentifier: nil
+            ),
+            "com.livestore.app.bgtask.refresh"
+        )
+        XCTAssertEqual(
+            BackgroundTaskServiceImpl.refreshTaskIdentifier(
+                bundleIdentifier: ""
+            ),
+            "com.livestore.app.bgtask.refresh"
+        )
+    }
+
     func testBackgroundTaskStatePersistence() async throws {
         let (configuration, suiteName) = makeConfiguration()
         defer { UserDefaults(suiteName: suiteName)?.removePersistentDomain(forName: suiteName) }
