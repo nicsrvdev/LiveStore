@@ -19,6 +19,10 @@ struct mach_header_64 *LCGetLoadedImageHeader(int i0, const char* name);
 NSString* getEntitlementXML(struct mach_header_64* header, void** entitlementXMLPtrOut);
 NSString* getExecutableEntitlementXML(NSString* path);
 bool checkCodeSignature(const char* path);
+// Detailed variant (P8-022): returns nil when valid, otherwise a
+// human-readable failure reason (stage + errno / F_CHECK_LV message)
+// so callers can surface the real cause instead of a bare key.
+NSString* checkCodeSignatureDetailed(const char* path, bool* validOut);
 
 // Private dyld SPI: the SDK version a Mach-O image was built against.
 // Base declared it in `LCUtils.h:14`, which is NOT vendored (D-10);

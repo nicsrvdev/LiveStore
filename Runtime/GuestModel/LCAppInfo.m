@@ -16,6 +16,7 @@
 #import "utils.h"
 #import "LCSharedUtils.h"
 #import "LCGuestSigningAdapter.h"
+#import "Localization.h"
 
 
 @implementation LCAppInfo
@@ -311,7 +312,7 @@
     NSMutableDictionary *infoPlist = _infoPlist;
     if (!info) {
         [NSUserDefaults.standardUserDefaults removeObjectForKey:@"SigningInProgress"];
-        completetionHandler(NO, @"Info.plist not found");
+        completetionHandler(NO, @"lc.signer.infoPlistNotFound".loc);
         return;
     }
     NSFileManager* fm = NSFileManager.defaultManager;
@@ -349,7 +350,7 @@
         });
         is32bit = !has64bitSlice;
         if (isEncrypted) {
-            error = @"The app you tried to install is encrypted. Please provide decrypted app.";
+            error = @"lc.signer.encryptedApp".loc;
         }
         if (error) {
             [NSUserDefaults.standardUserDefaults removeObjectForKey:@"SigningInProgress"];
@@ -407,11 +408,20 @@
             if(!success) {
                 completetionHandler(NO, error.localizedDescription);
             } else {
-                bool signatureValid = checkCodeSignature(executablePath.UTF8String);
+                bool signatureValid = false;
+                NSString* reason = checkCodeSignatureDetailed(executablePath.UTF8String, &signatureValid);
+                // Persist the last guest signature check for the
+                // JITLess diagnostics page (P8-022).
+                [NSUserDefaults.standardUserDefaults setObject:@{
+                    @"date": NSDate.date,
+                    @"bundleID": infoPlist[@"CFBundleIdentifier"] ?: @"",
+                    @"valid": @(signatureValid),
+                    @"reason": reason ?: @"",
+                } forKey:@"LiveStoreLastGuestSignatureCheck"];
                 if(signatureValid) {
                     completetionHandler(YES, [error localizedDescription]);
                 } else {
-                    completetionHandler(NO, @"lc.signer.latestCertificateInvalidErr");
+                    completetionHandler(NO, [NSString stringWithFormat:@"lc.signer.latestCertificateInvalidErr".loc, reason ?: @""]);
                 }
             }
         });
@@ -420,7 +430,7 @@
         if (!hasCertificate) {
             dispatch_async(dispatch_get_main_queue(), ^{
                 [NSUserDefaults.standardUserDefaults removeObjectForKey:@"SigningInProgress"];
-                completetionHandler(NO, @"lc.signer.noCertificateFoundErr");
+                completetionHandler(NO, @"cert.error.noActive".loc);
             });
             return;
         }

@@ -530,17 +530,19 @@ NSString* getEntitlementXML(struct mach_header_64* header, void** entitlementXML
     return ans;
 }
 
-bool checkCodeSignature(const char* path) {
+NSString* checkCodeSignatureDetailed(const char* path, bool* validOut) {
     __block bool checked = false;
     __block bool ans = false;
+    __block NSString* reason = @"no arm64 slice found";
     LCParseMachO(path, true, ^(const char *path, struct mach_header_64 *header, int fd, void *filePtr) {
         if(checked || header->cputype != CPU_TYPE_ARM64) {
             return;
         }
         checked = true;
-        
+
         struct code_signature_command* codeSignatureCommand = findSignatureCommand(header);
         if(!codeSignatureCommand) {
+            reason = @"no code signature command";
             return;
         }
         off_t sliceOffset = (void*)header - filePtr;
@@ -551,9 +553,10 @@ bool checkCodeSignature(const char* path) {
         int addFileSigsReault = fcntl(fd, F_ADDFILESIGS_RETURN, &siginfo);
         if ( addFileSigsReault == -1 ) {
             ans = false;
+            reason = [NSString stringWithFormat:@"F_ADDFILESIGS_RETURN failed: errno %d (%s)", errno, strerror(errno)];
             return;
         }
-        
+
         fchecklv_t checkInfo;
         char     messageBuffer[512];
         messageBuffer[0]                = '\0';
@@ -561,16 +564,26 @@ bool checkCodeSignature(const char* path) {
         checkInfo.lv_error_message      = messageBuffer;
         checkInfo.lv_file_start= sliceOffset;
         int checkLVresult = fcntl(fd, F_CHECK_LV, &checkInfo);
-        
+
         if (checkLVresult == 0) {
             ans = true;
+            reason = nil;
             return;
         } else {
             ans = false;
+            reason = [NSString stringWithFormat:@"F_CHECK_LV failed: errno %d (%s)%s%s", errno, strerror(errno),
+                      messageBuffer[0] ? ": " : "", messageBuffer];
             return;
         }
     });
-    return ans;
+    if (validOut) *validOut = ans;
+    return ans ? nil : (reason ?: @"unknown signature check failure");
+}
+
+bool checkCodeSignature(const char* path) {
+    bool valid = false;
+    checkCodeSignatureDetailed(path, &valid);
+    return valid;
 }
 
 NSString* getExecutableEntitlementXML(NSString* path) {

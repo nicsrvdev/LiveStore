@@ -1532,9 +1532,7 @@ struct JITLessDiagnoseView: View {
                 AppListRow(
                     title: LS("settings.jitless.guest.last.verify"),
                     style: .keyValue,
-                    trailing: .value(
-                        LS("settings.jitless.guest.last.verify.none")
-                    )
+                    trailing: .value(lastVerifyText)
                 )
             }
             AppGroupCard {
@@ -1572,6 +1570,21 @@ struct JITLessDiagnoseView: View {
     }
 
     // MARK: - 客人签名自检取值
+
+    private var lastVerifyText: String {
+        guard let record = UserDefaults.standard.dictionary(
+            forKey: "LiveStoreLastGuestSignatureCheck"
+        ) else {
+            return LS("settings.jitless.guest.last.verify.none")
+        }
+        let valid = (record["valid"] as? NSNumber)?.boolValue ?? false
+        let bundleID = record["bundleID"] as? String ?? ""
+        let reason = record["reason"] as? String ?? ""
+        if valid {
+            return String(format: LS("settings.jitless.guest.last.verify.ok"), bundleID)
+        }
+        return String(format: LS("settings.jitless.guest.last.verify.failed"), bundleID, reason)
+    }
 
     private var activeTeamText: String {
         guard let hasActiveCertificate else { return "—" }

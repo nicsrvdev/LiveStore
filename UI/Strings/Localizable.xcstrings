@@ -16640,6 +16640,454 @@
           }
         }
       }
+    },
+    "lc.common.cancel": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cancel"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "取消"
+          }
+        }
+      }
+    },
+    "lc.guestTweak.appSwitchTip %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open %1$@ in LiveStore?"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "要在 LiveStore 中打开 %1$@ 吗？"
+          }
+        }
+      }
+    },
+    "lc.guestTweak.error.bundleNotFound %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "App not found: %1$@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未找到应用：%1$@"
+          }
+        }
+      }
+    },
+    "lc.guestTweak.openInCurrentApp": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open in current app"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在当前应用中打开"
+          }
+        }
+      }
+    },
+    "lc.guestTweak.openInLc %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open in %1$@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在 %1$@ 中打开"
+          }
+        }
+      }
+    },
+    "lc.guestTweak.openWebPageTip": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open this web page in LiveStore?"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "要在 LiveStore 中打开此网页吗？"
+          }
+        }
+      }
+    },
+    "lc.guestTweak.restartToInstall": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Please restart LiveStore to install."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请重启 LiveStore 后再安装。"
+          }
+        }
+      }
+    },
+    "lc.signer.encryptedApp": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This app is encrypted. Please provide a decrypted app."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此应用已加密，请提供解密后的应用。"
+          }
+        }
+      }
+    },
+    "lc.signer.infoPlistNotFound": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "App info (Info.plist) not found. Reinstall this app."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未找到应用信息（Info.plist），请重新安装此应用。"
+          }
+        }
+      }
+    },
+    "lc.signer.latestCertificateInvalidErr": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Signing finished, but the app signature is still invalid: %1$@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "签名已完成，但应用签名仍然无效：%1$@"
+          }
+        }
+      }
+    },
+    "lc.utils.requireAuthentication": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Authentication is required"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "需要验证身份"
+          }
+        }
+      }
+    },
+    "settings.jitless.guest.active.team": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Active Certificate Team"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "活动证书团队"
+          }
+        }
+      }
+    },
+    "settings.jitless.guest.check.title": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Guest Signing Self-Check"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "客人签名自检"
+          }
+        }
+      }
+    },
+    "settings.jitless.guest.footnote": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Guest apps are signed with the active certificate and the host profile. If the teams differ, the signature check after signing fails."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "客人应用用活动证书与宿主描述文件签名；两边团队不一致时，签名后的校验会失败。"
+          }
+        }
+      }
+    },
+    "settings.jitless.guest.host.appid": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "application-identifier"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "application-identifier"
+          }
+        }
+      }
+    },
+    "settings.jitless.guest.host.profile.missing": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No Host Profile"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无宿主描述文件"
+          }
+        }
+      }
+    },
+    "settings.jitless.guest.host.team": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Host Profile Team"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "宿主描述文件团队"
+          }
+        }
+      }
+    },
+    "settings.jitless.guest.last.verify": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Last Guest Signature Check"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "最近客人签名校验"
+          }
+        }
+      }
+    },
+    "settings.jitless.guest.last.verify.failed": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Invalid (%1$@): %2$@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无效（%1$@）：%2$@"
+          }
+        }
+      }
+    },
+    "settings.jitless.guest.last.verify.none": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not Checked"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未检测"
+          }
+        }
+      }
+    },
+    "settings.jitless.guest.last.verify.ok": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Valid (%1$@)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "有效（%1$@）"
+          }
+        }
+      }
+    },
+    "settings.jitless.guest.refreshed": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Refreshed %1$@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已刷新 %1$@"
+          }
+        }
+      }
+    },
+    "settings.jitless.guest.team.match": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Team Match"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "团队一致性"
+          }
+        }
+      }
+    },
+    "settings.jitless.guest.team.match.no": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mismatch"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "不一致"
+          }
+        }
+      }
+    },
+    "settings.jitless.guest.team.match.yes": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Match"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "一致"
+          }
+        }
+      }
+    },
+    "signing.error.guestBundleInvalid": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The guest app bundle is invalid and cannot be signed."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "客人应用包无效，无法签名。"
+          }
+        }
+      }
+    },
+    "signing.error.guestCertificateTeamMissing": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The signing certificate has no team identifier, so the guest app cannot be signed."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "签名证书缺少团队标识，无法为客人应用签名。"
+          }
+        }
+      }
+    },
+    "signing.error.guestTeamMismatch": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Certificate team (%1$@) does not match the host app team (%2$@); the guest app would fail system signature validation."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "证书团队（%1$@）与宿主应用团队（%2$@）不一致，客人应用无法通过系统签名校验。"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

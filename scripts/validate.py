@@ -1581,6 +1581,35 @@ check("深链受保护验证门 + 客人刷新客人入口（P8-018/020）",
       "deviceOwnerAuthentication" in _auto
       and "signGuestAppBundle" in _refresh)
 
+
+# P8-022 防重犯：客人专用签名器 + 校验详情带真实原因 + 裸键本地化；
+# 钥匙串迁移代码已去除（srv 2026-12-09，证书已迁移，只留规范组）。
+_guest_signer = ROOT / "Packages/SideSign/Sources/CodeSigning/GuestBundleSigner.swift"
+_macho = (ROOT / "Runtime/LaunchCore/LCMachOUtils.m").read_text(encoding="utf-8")
+_appinfo = (ROOT / "Runtime/GuestModel/LCAppInfo.m").read_text(encoding="utf-8")
+_xc = json.loads((ROOT / "UI/Strings/Localizable.xcstrings").read_text(encoding="utf-8"))["strings"]
+check("客人专用签名器与校验详情（P8-022）",
+      _guest_signer.exists()
+      and "checkCodeSignatureDetailed" in _macho
+      and "F_CHECK_LV failed" in _macho
+      and "LiveStoreLastGuestSignatureCheck" in _appinfo)
+check("lc 裸键全部本地化（P8-022）",
+      all(k in _xc for k in (
+          "lc.signer.latestCertificateInvalidErr", "lc.signer.infoPlistNotFound",
+          "lc.signer.encryptedApp", "lc.common.cancel",
+          "lc.guestTweak.openWebPageTip", "lc.utils.requireAuthentication"))
+      and '@"lc.signer.latestCertificateInvalidErr")' not in _appinfo
+      and "lc.signer.noCertificateFoundErr" not in _appinfo)
+_mig_files = ("Core/KeychainAccessGroups.swift",
+              "Signing/KeychainCertificateStore.swift",
+              "Features/SigningCenter/AccountSessionStorage.swift",
+              "Runtime/KeychainGroupRegistry.swift",
+              "Runtime/LaunchCore/LCSharedUtils.m")
+check("钥匙串迁移代码已去除（P8-021 后续）",
+      all(not any(t in (ROOT / f).read_text(encoding="utf-8") for t in
+                  ("legacySharedGroup", "shouldMigrate", "migrateItemIfNeeded"))
+          for f in _mig_files))
+
 # ---------------------------------------------------------------- 总结
 print(f"\n{len(PASS)} 通过，{len(FAIL)} 失败"
       + (f"，{len(SKIP)} 跳过" if SKIP else ""))
