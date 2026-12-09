@@ -47,11 +47,17 @@ public enum SecureArchive {
         }
 
         // 第一遍：验证全部条目并算出各自的目标路径，任一非法即中止（尚未写盘）。
-        let basePath = destinationURL.standardizedFileURL.path
+        // 基准目录先解析符号链接再标准化（P8-010）：真机上目标目录
+        // 已存在，standardizedFileURL 会把 /var 解析成 /private/var，
+        // 而尚不存在的子路径不解析，前缀断言不对称会误杀合法条目
+        // （Payload/）。子路径一律拼在解析后的基准上再校验。
+        let resolvedBase = destinationURL
+            .resolvingSymlinksInPath()
+            .standardizedFileURL
         var destinations: [URL] = []
         destinations.reserveCapacity(entries.count)
         for entry in entries {
-            destinations.append(try validatedDestination(for: entry, basePath: basePath, destinationURL: destinationURL))
+            destinations.append(try validatedDestination(for: entry, resolvedBase: resolvedBase))
         }
 
         // 第二遍：按同一顺序逐条写出。
@@ -78,8 +84,7 @@ public enum SecureArchive {
     /// 校验单一条目并算出其目标路径。
     private static func validatedDestination(
         for entry: Archive.Entry,
-        basePath: String,
-        destinationURL: URL
+        resolvedBase: URL
     ) throws -> URL {
         let filename = entry.filename
         guard !filename.isEmpty else {
@@ -103,9 +108,16 @@ public enum SecureArchive {
         if mode != 0 && mode != 0o100000 && mode != 0o040000 {
             throw AppError.validation(reason: LocalizedText.string("archive.error.unsupportedEntryType", filename))
         }
-        let destination = destinationURL.appendingPathComponent(filename)
+        let basePath = resolvedBase.path
+        let destination = resolvedBase.appendingPathComponent(filename)
         let standardized = destination.standardizedFileURL.path
         guard standardized == basePath || standardized.hasPrefix(basePath + "/") else {
+            throw AppError.validation(reason: LocalizedText.string("archive.error.entryEscapesDirectory", filename))
+        }
+        // 目标路径中已存在的部分若含符号链接，解析后仍须在基准内
+        // （防预置符号链接子目录把写出引到目录外）。
+        let resolved = destination.resolvingSymlinksInPath().standardizedFileURL.path
+        guard resolved == basePath || resolved.hasPrefix(basePath + "/") else {
             throw AppError.validation(reason: LocalizedText.string("archive.error.entryEscapesDirectory", filename))
         }
         return destination

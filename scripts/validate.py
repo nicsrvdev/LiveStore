@@ -1459,6 +1459,13 @@ check("登录用客户端配置覆盖构造请求头与 Xcode 版本（P8-009）
       and "resolvedXcodeVersion" in _acct
       and "merging(serverHeaders:" in _cc)
 
+# P8-010 防重犯：SecureArchive 基准目录必须先解析符号链接再拼接
+# 子路径校验，不得退回 standardizedFileURL 前缀不对称断言
+# （真机 /var → /private/var 误杀 Payload/ 合法条目）。
+_sa = (ROOT / "Services/SecureArchive.swift").read_text(encoding="utf-8")
+check("SecureArchive 基准先解析符号链接（P8-010）",
+      "resolvingSymlinksInPath" in _sa and "resolvedBase" in _sa)
+
 # ---------------------------------------------------------------- 总结
 print(f"\n{len(PASS)} 通过，{len(FAIL)} 失败"
       + (f"，{len(SKIP)} 跳过" if SKIP else ""))

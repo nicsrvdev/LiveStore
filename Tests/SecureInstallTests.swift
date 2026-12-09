@@ -121,6 +121,44 @@ final class SecureInstallTests: XCTestCase {
         XCTAssertTrue(isDirectory.boolValue)
     }
 
+    /// P8-010 回归：IPA 形态的目录条目 Payload/ 与嵌套文件不得被
+    /// 路径标准化不对称误杀（真机 /var → /private/var）。
+    func testSecureArchiveExtractsPayloadDirectoryEntries() async throws {
+        let zipURL = tmpDir.appendingPathComponent("payload.ipa")
+        try TestZipWriter.write(entries: [
+            TestZipWriter.Entry(name: "Payload/", data: Data(), externalAttributes: 0o040755 << 16),
+            TestZipWriter.Entry(name: "Payload/Example.app/", data: Data(), externalAttributes: 0o040755 << 16),
+            TestZipWriter.Entry(name: "Payload/Example.app/Info.plist", data: Data("plist".utf8)),
+        ], to: zipURL)
+        let destination = tmpDir.appendingPathComponent("out-payload", isDirectory: true)
+        try await SecureArchive.extract(archiveURL: zipURL, to: destination)
+        XCTAssertEqual(
+            try Data(contentsOf: destination.appendingPathComponent("Payload/Example.app/Info.plist")),
+            Data("plist".utf8)
+        )
+    }
+
+    /// P8-010 回归：目标目录本身是符号链接时，合法条目应解压到
+    /// 链接指向的真实目录，而不是被前缀断言拒绝。
+    func testSecureArchiveExtractsIntoSymlinkedDestination() async throws {
+        let realDestination = tmpDir.appendingPathComponent("real-out", isDirectory: true)
+        try FileManager.default.createDirectory(at: realDestination, withIntermediateDirectories: true)
+        let linkedDestination = tmpDir.appendingPathComponent("linked-out", isDirectory: true)
+        try FileManager.default.createSymbolicLink(
+            at: linkedDestination, withDestinationURL: realDestination
+        )
+        let zipURL = tmpDir.appendingPathComponent("linked.zip")
+        try TestZipWriter.write(entries: [
+            TestZipWriter.Entry(name: "Payload/", data: Data(), externalAttributes: 0o040755 << 16),
+            TestZipWriter.Entry(name: "Payload/hello.txt", data: Data("hello".utf8)),
+        ], to: zipURL)
+        try await SecureArchive.extract(archiveURL: zipURL, to: linkedDestination)
+        XCTAssertEqual(
+            try Data(contentsOf: realDestination.appendingPathComponent("Payload/hello.txt")),
+            Data("hello".utf8)
+        )
+    }
+
     // MARK: - IPAServiceImpl
 
     func testParseIPAReadsMetadata() async throws {
