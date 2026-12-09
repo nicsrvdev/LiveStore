@@ -6625,6 +6625,54 @@
         }
       }
     },
+    "home.auth.cancelled": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Authentication cancelled. Hidden apps remain hidden."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "验证已取消，隐藏应用仍保持隐藏。"
+          }
+        }
+      }
+    },
+    "home.auth.failed": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Authentication failed. Hidden apps remain hidden."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "验证失败，隐藏应用仍保持隐藏。"
+          }
+        }
+      }
+    },
+    "home.auth.reason": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verify your identity to show hidden apps"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "验证身份以显示隐藏应用"
+          }
+        }
+      }
+    },
     "home.bottom.count": {
       "localizations": {
         "en": {

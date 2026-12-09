@@ -1525,6 +1525,19 @@ check("Reset adi.pb 保留 identifier（P8-008）",
       and "deleteIdentifier" not in _reset_body
       and "withAppleDetail" in _acct)
 
+
+# P8-017/018 防重犯：药丸自动检测（NWPathMonitor）与隐藏应用验证。
+_pill = (ROOT / "Features/RefreshCenter/HealthAutoCheck.swift").read_text(encoding="utf-8")
+_home = (ROOT / "UI/Views/HomeView.swift").read_text(encoding="utf-8")
+_auth = (ROOT / "Core/DeviceOwnerAuthenticator.swift").read_text(encoding="utf-8")
+_plist = (ROOT / "Resources/Info.plist").read_text(encoding="utf-8")
+check("健康药丸自动检测 + 网络变化重检（P8-017）",
+      "NWPathMonitor" in _pill and "isHealthChecking" in _home or "health.status.checking" in _home)
+check("隐藏应用显示前设备验证（P8-018）",
+      "deviceOwnerAuthentication" in _auth
+      and "NSFaceIDUsageDescription" in _plist
+      and "home.auth.reason" in _home)
+
 # ---------------------------------------------------------------- 总结
 print(f"\n{len(PASS)} 通过，{len(FAIL)} 失败"
       + (f"，{len(SKIP)} 跳过" if SKIP else ""))
