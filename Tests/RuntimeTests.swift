@@ -478,8 +478,15 @@ final class RuntimeTests: XCTestCase {
     private final class GuestSignerRecorder: @unchecked Sendable {
         private let lock = NSLock()
         private var bundleIDs: [String] = []
-        func sign(record: GuestAppRecord) async throws {
-            lock.withLock { bundleIDs.append(record.id) }
+        private var forces: [Bool] = []
+        func sign(record: GuestAppRecord, force: Bool) async throws {
+            lock.withLock {
+                bundleIDs.append(record.id)
+                forces.append(force)
+            }
+        }
+        func forceSnapshot() -> [Bool] {
+            lock.withLock { forces }
         }
         func snapshot() -> [String] {
             lock.withLock { bundleIDs }
@@ -597,7 +604,7 @@ final class RuntimeTests: XCTestCase {
         // 注入空签名器只验容器自愈，不碰真实签名文件。
         let (service, _) = makeRuntimeService(
             classicRelauncher: recorder.relaunch,
-            guestSigner: { _ in }
+            guestSigner: { _, _ in }
         )
         try await service.launchGuest(bundleID: "com.example.guest")
         XCTAssertEqual(recorder.snapshot(), [0])

@@ -69,6 +69,19 @@ public enum ContainerState: String, Sendable, Equatable, CaseIterable {
     case terminated
 }
 
+/// Guest 启动模式（长按菜单启动方式，W1/W2 按此契约调用）。
+public enum GuestLaunchMode: String, Sendable, Equatable, CaseIterable {
+    /// 单任务（经典）启动：不进多任务舞台。
+    case single
+    /// 多任务舞台启动：窗口最大化与否跟随全局
+    /// `LCLaunchMultitaskMaximized`。
+    case multitask
+    /// 小窗口启动：多任务舞台 + 一次性非最大化覆盖
+    /// （`LCNextLaunchMaximizedOverride` = false，30 秒过期、
+    /// 建窗时消费，与 fork 语义一致）。
+    case smallWindow
+}
+
 /// 容器运行时服务协议。
 ///
 /// 封装 Guest 的启动 / 退出 / 状态查询；启动方式（经典单任务 dlopen 跳入 main、
@@ -79,6 +92,24 @@ public protocol RuntimeService: AnyObject, Sendable {
     /// - Parameter bundleID: 待启动应用的 Bundle ID。
     /// - Throws: 启动失败时抛出 Core 的 `AppError`。
     func launchGuest(bundleID: String) async throws
+
+    /// 按指定模式启动一个 Guest 应用。
+    ///
+    /// - Parameters:
+    ///   - bundleID: 待启动应用的 Bundle ID。
+    ///   - mode: 启动模式；`.multitask` / `.smallWindow` 对
+    ///     classic-only 应用或多任务未接线时诚实抛错，不静默
+    ///     降级经典启动。应用已在运行时为无操作（与原版
+    ///     `runApp` 一致），不写小窗口覆盖。
+    /// - Throws: 启动失败时抛出 Core 的 `AppError`。
+    func launchGuest(bundleID: String, mode: GuestLaunchMode) async throws
+
+    /// 强制重签一个 Guest 应用（本体 + tweak 文件夹）。
+    ///
+    /// - Parameter bundleID: 待重签应用的 Bundle ID。
+    /// - Throws: 应用运行中、已设为不签名、无证书或签名失败时
+    ///   抛出 Core 的 `AppError`；错误同时记入日志。
+    func forceResignGuest(bundleID: String) async throws
 
     /// 退出一个正在运行的 Guest 应用。
     ///

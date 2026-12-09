@@ -79,4 +79,46 @@ public protocol ContainerService: AnyObject, Sendable {
     /// 保证应用至少有一个容器：无容器时建默认容器并指定（幂等）。
     func ensureDefaultContainer(forApp bundleID: String) async throws -> ContainerInfo
 
+
+    /// 重命名容器：更新 `LCContainerInfo.plist` 的 `name`，并同步
+    /// 所有引用该容器的应用 `LCContainers` 条目名。
+    func renameContainer(containerID: String, name: String) async throws
+
+    /// 更新容器的 App Group 隔离开关（`isolateAppGroup`）。
+    func setIsolateAppGroup(_ value: Bool, containerID: String) async throws
+
+    /// 更新容器的 identifierForVendor 伪装开关
+    /// （`spoofIdentifierForVendor`）；开启且尚无伪装标识时
+    /// 生成一个新的 UUID 写入 `spoofedIdentifierForVendor`
+    /// （原版 `LCContainer` didSet 语义），关闭时保留已有标识。
+    func setSpoofIdentifierForVendor(_ value: Bool, containerID: String) async throws
+
+    /// 解绑：从应用的 `LCContainers` 移除该容器，数据保留在
+    /// 磁盘上。若解绑的是当前/默认容器，`LCDataUUID` 改指
+    /// 剩余首个容器；无剩余容器时移除 `LCDataUUID`。
+    func unbindContainer(bundleID: String, containerID: String) async throws
+
+    /// 删除容器数据：清空容器文件夹内容，保留文件夹本身与
+    /// `LCContainerInfo.plist`（原版「删除数据」语义）。
+    func deleteContainerData(containerID: String) async throws
+
+    /// 清除该容器的钥匙串条目（以容器文件夹名为 label 的五类
+    /// 条目，原版 `LCUtils.removeAppKeychain(dataUUID:)` 语义）。
+    /// 任一类删除失败（非成功/不存在）时抛错，不静默吞掉。
+    func clearKeychain(containerID: String) async throws
+
+    /// 导入外部容器文件夹（安全作用域书签）：把文件夹登记为
+    /// 应用的一个容器。已有 `LCContainerInfo.plist` 时沿用其
+    /// 名称；没有时写入新 plist 并分配未占用钥匙串组。
+    /// - Returns: 导入后的容器信息（id 为文件夹名）。
+    func importExternalContainer(bundleID: String, folderURL: URL) async throws -> ContainerInfo
+
+    /// 扫描未使用容器：数据根下未被任何应用 `LCContainers`
+    /// 引用的容器文件夹（私有与共享根都扫）。
+    func unusedContainers() async throws -> [ContainerInfo]
+
+    /// 把一个未使用容器绑定到应用（追加到 `LCContainers`；
+    /// 钥匙串组缺失/无效时分配未占用组）。容器已被其它应用
+    /// 引用时抛错；已绑定到本应用时为无操作。
+    func bindContainer(bundleID: String, containerID: String) async throws
 }

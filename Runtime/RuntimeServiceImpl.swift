@@ -33,7 +33,10 @@ public final class RuntimeServiceImpl: RuntimeService, @unchecked Sendable {
     /// Guest launch signing: patch the executable, sign the bundle in
     /// place and sign the tweak folders (base `LCAppModel.signApp`).
     /// Injectable for tests (records the call instead of signing).
-    public typealias GuestSigner = @Sendable (GuestAppRecord) async throws -> Void
+    /// Second parameter is the force flag: false for launch signing
+    /// (`patchExecAndSignIfNeed` forceSign: false), true for
+    /// `forceResignGuest` (forceSign: true).
+    public typealias GuestSigner = @Sendable (GuestAppRecord, Bool) async throws -> Void
 
     private let paths: RuntimePaths
     private let signingEngine: any SigningEngine
@@ -43,6 +46,8 @@ public final class RuntimeServiceImpl: RuntimeService, @unchecked Sendable {
     private let classicRelauncher: ClassicRelauncher
     private let guestSigner: GuestSigner?
     private let configuration: Configuration
+    private let launchDefaults: UserDefaults
+    private var resigning: Set<String> = []
     private let logger: UnifiedLogger
     private let lock = NSLock()
     private var states: [String: ContainerState] = [:]
@@ -67,6 +72,7 @@ public final class RuntimeServiceImpl: RuntimeService, @unchecked Sendable {
         classicRelauncher: ClassicRelauncher? = nil,
         guestSigner: GuestSigner? = nil,
         configuration: Configuration = Configuration(),
+        launchDefaults: UserDefaults = .standard,
         logger: UnifiedLogger = .shared
     ) {
         self.paths = paths
@@ -79,14 +85,26 @@ public final class RuntimeServiceImpl: RuntimeService, @unchecked Sendable {
         }
         self.guestSigner = guestSigner
         self.configuration = configuration
+        self.launchDefaults = launchDefaults
         self.logger = logger
     }
 
     // MARK: - RuntimeService
 
+    /// Default launch: the per-app / global multitask preference
+    /// decides classic vs stage, exactly as before the explicit
+    /// modes existed.
     public func launchGuest(bundleID: String) async throws {
+        try await launchGuest(bundleID: bundleID, mode: nil)
+    }
+
+    public func launchGuest(bundleID: String, mode: GuestLaunchMode) async throws {
+        try await launchGuest(bundleID: bundleID, mode: mode as GuestLaunchMode?)
+    }
+
+    private func launchGuest(bundleID: String, mode: GuestLaunchMode?) async throws {
         do {
-            try await launchGuestImpl(bundleID: bundleID)
+            try await launchGuestImpl(bundleID: bundleID, mode: mode)
         } catch {
             // 客人启动失败统一出口（含 ObjC 启动核心经
             // LCAppInfo completion 返回的签名 errorInfo、证书门、
@@ -102,7 +120,7 @@ public final class RuntimeServiceImpl: RuntimeService, @unchecked Sendable {
         }
     }
 
-    private func launchGuestImpl(bundleID: String) async throws {
+    private func launchGuestImpl(bundleID: String, mode: GuestLaunchMode?) async throws {
         try BundleIDValidator.validate(bundleID)
         guard var record = GuestAppRecord.scanAll(paths: paths).first(where: { $0.id == bundleID }) else {
             throw AppError.validation(reason: LocalizedText.string("runtime.error.appNotFound", bundleID))
@@ -170,9 +188,9 @@ public final class RuntimeServiceImpl: RuntimeService, @unchecked Sendable {
         if !record.dontSign, !configuration.lcDontSignApp {
             _ = try await signingEngine.validateCertificate()
             if let guestSigner {
-                try await guestSigner(record)
+                try await guestSigner(record, false)
             } else {
-                try await signGuest(record: record)
+                try await signGuest(record: record, force: false)
             }
         }
 
@@ -194,13 +212,49 @@ public final class RuntimeServiceImpl: RuntimeService, @unchecked Sendable {
             }
         }
 
-        // Multitask stage, when this app should launch there (base
-        // `LCAppModel.runApp`: classicMode == 0 && shouldLaunchInMultitaskMode;
-        // `defaultClassicMode` is 0 exactly when the app's `classicMode`
-        // flag is off).
-        if !record.classicMode,
-           let multitaskService,
-           await multitaskService.shouldLaunchInMultitaskMode(bundleID: bundleID) {
+        // Multitask stage decision. Explicit `.multitask` /
+        // `.smallWindow` force the stage and fail honestly when it
+        // cannot host this guest (classic-only app, stage not
+        // wired) instead of silently falling back to classic; the
+        // default (nil) keeps base `LCAppModel.runApp` semantics
+        // (classicMode == 0 && shouldLaunchInMultitaskMode).
+        let wantsStage: Bool
+        switch mode {
+        case .single:
+            wantsStage = false
+        case .multitask, .smallWindow:
+            guard !record.classicMode else {
+                throw AppError.runtime(reason: LocalizedText.string("common.error.operationFailed"))
+            }
+            guard multitaskService != nil else {
+                throw AppError.runtime(reason: LocalizedText.string("jit.error.stageNotWired", bundleID))
+            }
+            wantsStage = true
+        case nil:
+            wantsStage = !record.classicMode
+                && multitaskService != nil
+                && await multitaskService!.shouldLaunchInMultitaskMode(bundleID: bundleID)
+        }
+        if wantsStage, let multitaskService {
+            // One-shot window-size override (fork
+            // `LCNextLaunchMaximizedOverride`): small-window
+            // launches write false + a fresh stamp right before
+            // opening the stage; the window controller consumes
+            // and clears it, and ignores it after 30 s. An
+            // explicit multitask launch clears any stale override
+            // so the global maximized default decides. The
+            // default path leaves the keys untouched (fork expiry
+            // semantics).
+            if mode == .smallWindow {
+                launchDefaults.set(false, forKey: GuestLaunchEntry.Keys.nextLaunchMaximizedOverride)
+                launchDefaults.set(
+                    Date.timeIntervalSinceReferenceDate,
+                    forKey: GuestLaunchEntry.Keys.nextLaunchMaximizedOverrideStamp
+                )
+            } else if mode == .multitask {
+                launchDefaults.removeObject(forKey: GuestLaunchEntry.Keys.nextLaunchMaximizedOverride)
+                launchDefaults.removeObject(forKey: GuestLaunchEntry.Keys.nextLaunchMaximizedOverrideStamp)
+            }
             try await multitaskService.openAppOnStage(bundleID: bundleID)
             setState(.running, for: bundleID)
             didLaunch = true
@@ -214,6 +268,57 @@ public final class RuntimeServiceImpl: RuntimeService, @unchecked Sendable {
         classicRelauncher(record.defaultClassicMode)
         setState(.running, for: bundleID)
         didLaunch = true
+    }
+
+    /// Force re-sign the guest bundle and its tweak folders
+    /// (base `LCAppModel.forceResign` → `signApp(force: true)` →
+    /// `patchExecAndSignIfNeed` forceSign: true, then tweak
+    /// signing). Refuses while the guest is launching / running /
+    /// suspended or already being re-signed, and for dontSign
+    /// guests (the original asks to turn dontSign off first; the
+    /// backend does not flip that setting silently). Every
+    /// failure is logged and rethrown.
+    public func forceResignGuest(bundleID: String) async throws {
+        do {
+            try BundleIDValidator.validate(bundleID)
+            guard let record = GuestAppRecord.scanAll(paths: paths).first(where: { $0.id == bundleID }) else {
+                throw AppError.validation(reason: LocalizedText.string("runtime.error.appNotFound", bundleID))
+            }
+            lock.lock()
+            let current = states[bundleID] ?? .notRunning
+            let alreadyResigning = resigning.contains(bundleID)
+            if current != .launching, current != .running, current != .suspended,
+               !alreadyResigning {
+                resigning.insert(bundleID)
+            }
+            lock.unlock()
+            guard current != .launching, current != .running, current != .suspended,
+                  !alreadyResigning else {
+                throw AppError.runtime(reason: LocalizedText.string("common.error.operationFailed"))
+            }
+            defer {
+                lock.lock()
+                resigning.remove(bundleID)
+                lock.unlock()
+            }
+            guard !record.dontSign, !configuration.lcDontSignApp else {
+                throw AppError.runtime(reason: LocalizedText.string("common.error.operationFailed"))
+            }
+            _ = try await signingEngine.validateCertificate()
+            if let guestSigner {
+                try await guestSigner(record, true)
+            } else {
+                try await signGuest(record: record, force: true)
+            }
+            logger.info("客人强制重签完成（\(bundleID)）", category: .runtime)
+        } catch {
+            logger.error(
+                error,
+                context: "客人强制重签失败（\(bundleID)）",
+                category: .runtime
+            )
+            throw error
+        }
     }
 
     public func terminateGuest(bundleID: String) async throws {
@@ -265,7 +370,7 @@ public final class RuntimeServiceImpl: RuntimeService, @unchecked Sendable {
     /// success is false); only a failed sign with an error throws.
     /// A guest without a tweak folder skips both tweak signings (base
     /// `guard let tweakFolder ... else { return }`).
-    private func signGuest(record: GuestAppRecord) async throws {
+    private func signGuest(record: GuestAppRecord, force: Bool) async throws {
         // `LCAppInfo(bundlePath:)` is failable in Swift: the vendored
         // header carries no nullability annotations, so the importer
         // makes the init `init?` even though the implementation never
@@ -281,14 +386,14 @@ public final class RuntimeServiceImpl: RuntimeService, @unchecked Sendable {
                 } else {
                     continuation.resume(throwing: AppError.signing(reason: errorInfo ?? LocalizedText.string("runtime.error.signingFailed")))
                 }
-            }, progressHandler: { _ in }, forceSign: false)
+            }, progressHandler: { _ in }, forceSign: force)
         }
         guard let tweakFolder = record.tweakFolder else { return }
         let guestTweakURL = record.isShared
             ? paths.lcGroupTweakPath.appendingPathComponent(tweakFolder)
             : paths.tweakPath.appendingPathComponent(tweakFolder)
-        try await TweakSigner.signTweaks(tweakFolderURL: guestTweakURL, fileSigner: bridgeFileSigner)
-        try await TweakSigner.signTweaks(tweakFolderURL: paths.tweakPath, fileSigner: bridgeFileSigner)
+        try await TweakSigner.signTweaks(tweakFolderURL: guestTweakURL, force: force, fileSigner: bridgeFileSigner)
+        try await TweakSigner.signTweaks(tweakFolderURL: paths.tweakPath, force: force, fileSigner: bridgeFileSigner)
     }
 
     /// File signer for `TweakSigner`, over the `GuestSigningBridge`

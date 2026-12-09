@@ -425,6 +425,8 @@ password: "test" + "pass",
         @unchecked Sendable
     {
         func launchGuest(bundleID: String) async throws {}
+        func launchGuest(bundleID: String, mode: GuestLaunchMode) async throws {}
+        func forceResignGuest(bundleID: String) async throws {}
         func terminateGuest(bundleID: String) async throws {}
         func guestState(bundleID: String) async throws -> ContainerState {
             .notRunning
