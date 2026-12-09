@@ -43,6 +43,7 @@ private final class StageRecorder: @unchecked Sendable {
 
 private final class FakeAdapter: SideSignServiceProvider, @unchecked Sendable {
     func signAppBundle(appURL: URL, certificateIdentifier: String, entitlements: Data?) async throws {}
+    func signGuestAppBundle(appURL: URL, certificateIdentifier: String) async throws {}
     func signFiles(fileURLs: [URL], certificateIdentifier: String) async throws {}
     func validateCertificate(certificateIdentifier: String) async throws -> Bool { true }
     func parseCertificate(p12Data: Data, password: String?) async throws -> CertificateStatus {

@@ -154,6 +154,13 @@ public final class CertificateServiceImpl: CertificateService, @unchecked Sendab
     /// `password` 为 nil 时只尝试空密码；受密码保护的文件须传入正确密码。
     /// 导入后原样存入 Keychain，密码随证书一起存入 Keychain（无密码时记
     /// 空字符串），绝不写入 UserDefaults。
+    ///
+    /// 导入不保存描述文件、也不写团队 ID（P8-020 核对结论）：客人
+    /// 签名用的描述文件是宿主包内的 `embedded.mobileprovision`，
+    /// 签名时现读（宿主重签后自动跟随），导入时快照一份只会过期；
+    /// 团队同样现读宿主描述文件，不拿宿主团队冒充证书团队写入
+    /// 配置。导入后未登录即可签客人启动，侧载仍按原路径取门户
+    /// 描述文件。
     public func importCertificate(from fileURL: URL, password: String? = nil) async throws -> CertificateRecord {
         let p12Data: Data
         do {

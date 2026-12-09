@@ -22,6 +22,9 @@ private final class FakeAdapter: SideSignServiceProvider, @unchecked Sendable {
     func signAppBundle(appURL: URL, certificateIdentifier: String, entitlements: Data?) async throws {
         lock.withLock { signedBundles.append(appURL) }
     }
+    func signGuestAppBundle(appURL: URL, certificateIdentifier: String) async throws {
+        lock.withLock { signedBundles.append(appURL) }
+    }
     func signFiles(fileURLs: [URL], certificateIdentifier: String) async throws {}
     func validateCertificate(certificateIdentifier: String) async throws -> Bool { true }
     func parseCertificate(p12Data: Data, password: String?) async throws -> CertificateStatus {

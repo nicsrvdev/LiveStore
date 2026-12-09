@@ -260,4 +260,363 @@ final class SigningTests: XCTestCase {
             XCTAssertTrue(error is AppError)
         }
     }
+
+    // MARK: - P8-020 客人签名（未登录 + 导入证书）
+
+    /// 内存证书存储替身：只记标识 → 字节，不碰 Keychain。
+    private final class InMemoryCertificateStore: CertificateStore, @unchecked Sendable {
+        private let lock = NSLock()
+        private var certificates: [String: Data] = [:]
+        private var passwords: [String: String] = [:]
+
+        func saveCertificate(p12Data: Data, password: String, identifier: String) async throws {
+            lock.withLock {
+                certificates[identifier] = p12Data
+                passwords[identifier] = password
+            }
+        }
+
+        func loadCertificate(identifier: String) async throws -> Data {
+            guard let data = lock.withLock({ certificates[identifier] }) else {
+                throw AppError.storage(reason: "no such certificate")
+            }
+            return data
+        }
+
+        func loadCertificatePassword(identifier: String) async throws -> String {
+            guard let password = lock.withLock({ passwords[identifier] }) else {
+                throw AppError.storage(reason: "no such certificate")
+            }
+            return password
+        }
+
+        func deleteCertificate(identifier: String) async throws {
+            lock.withLock {
+                certificates.removeValue(forKey: identifier)
+                passwords.removeValue(forKey: identifier)
+            }
+        }
+
+        func listCertificateIdentifiers() async throws -> [String] {
+            lock.withLock { Array(certificates.keys) }
+        }
+    }
+
+    /// 记录门户会话被索要次数的提供方（始终未登录）。
+    private final class RecordingNoPortalSessionProvider: PortalSessionProvider, @unchecked Sendable {
+        private let lock = NSLock()
+        private(set) var callCount = 0
+
+        func currentPortalSession() async throws -> PortalSession? {
+            lock.withLock { callCount += 1 }
+            return nil
+        }
+    }
+
+    /// 记录客人签名步入参的替身。
+    private final class GuestSignRecorder: @unchecked Sendable {
+        private let lock = NSLock()
+        private(set) var calls: [(appURL: URL, certificateIdentifier: String, teamIdentifier: String, profileBundleIdentifier: String)] = []
+
+        func record(appURL: URL, certificateIdentifier: String, teamIdentifier: String, profileBundleIdentifier: String) {
+            lock.withLock {
+                calls.append((appURL, certificateIdentifier, teamIdentifier, profileBundleIdentifier))
+            }
+        }
+    }
+
+    /// 造一个无内置描述文件的客人 .app（P8-020 的现场形态）。
+    private func makeGuestApp() throws -> URL {
+        let appURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("Guest-\(UUID().uuidString).app", isDirectory: true)
+        try FileManager.default.createDirectory(at: appURL, withIntermediateDirectories: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: appURL) }
+        let info: [String: Any] = [
+            "CFBundleIdentifier": "com.example.guest",
+            "CFBundleName": "Guest",
+            "CFBundleExecutable": "Guest",
+            "CFBundleShortVersionString": "1.0",
+            "CFBundleVersion": "1",
+        ]
+        let data = try PropertyListSerialization.data(fromPropertyList: info, format: .xml, options: 0)
+        try data.write(to: appURL.appendingPathComponent("Info.plist"))
+        return appURL
+    }
+
+    /// 造一份宿主描述文件（XML plist 形态，解析器按 CMS 内嵌 plist 读）。
+    private func makeHostProfile(expiration: Date) throws -> URL {
+        let plist: [String: Any] = [
+            "Name": "Host Test Profile",
+            "UUID": "12345678-1234-1234-1234-1234567890AB",
+            "TeamIdentifier": ["TESTTEAM01"],
+            "TeamName": "Test Team",
+            "CreationDate": Date(timeIntervalSince1970: 1_700_000_000),
+            "ExpirationDate": expiration,
+            "Entitlements": [
+                "application-identifier": "TESTTEAM01.com.example.host",
+                "com.apple.developer.team-identifier": "TESTTEAM01",
+                "get-task-allow": true,
+            ],
+        ]
+        let data = try PropertyListSerialization.data(fromPropertyList: plist, format: .xml, options: 0)
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent("embedded-\(UUID().uuidString).mobileprovision")
+        try data.write(to: url)
+        addTeardownBlock { try? FileManager.default.removeItem(at: url) }
+        return url
+    }
+
+    /// 未登录 + 已导入证书 + 客人无内置描述文件：用宿主描述文件签，
+    /// 全程不索要门户会话（P8-020 回归）。
+    func testGuestSigningWithoutSignInUsesHostProfile() async throws {
+        let store = InMemoryCertificateStore()
+        try await store.saveCertificate(
+            p12Data: Data("imported-cert".utf8), password: "", identifier: "cert-1"
+        )
+        let guestURL = try makeGuestApp()
+        let hostProfileURL = try makeHostProfile(expiration: Date().addingTimeInterval(7 * 24 * 3600))
+        let portal = RecordingNoPortalSessionProvider()
+        let recorder = GuestSignRecorder()
+        let adapter = SideSignAdapterImpl(
+            store: store,
+            portalSessionProvider: portal,
+            hostProvisioningProfileURLProvider: { hostProfileURL },
+            guestBundleSignerOverride: { appURL, certificateIdentifier, profile in
+                recorder.record(
+                    appURL: appURL,
+                    certificateIdentifier: certificateIdentifier,
+                    teamIdentifier: profile.teamIdentifier,
+                    profileBundleIdentifier: profile.bundleIdentifier
+                )
+            }
+        )
+
+        try await adapter.signGuestAppBundle(appURL: guestURL, certificateIdentifier: "cert-1")
+
+        XCTAssertEqual(recorder.calls.count, 1)
+        XCTAssertEqual(recorder.calls.first?.appURL, guestURL)
+        XCTAssertEqual(recorder.calls.first?.certificateIdentifier, "cert-1")
+        XCTAssertEqual(recorder.calls.first?.teamIdentifier, "TESTTEAM01")
+        XCTAssertEqual(recorder.calls.first?.profileBundleIdentifier, "com.example.host")
+        XCTAssertEqual(portal.callCount, 0, "客人签名不得索要门户会话")
+    }
+
+    /// 无证书时先报无证书，签名步不执行。
+    func testGuestSigningWithoutCertificateThrows() async throws {
+        let store = InMemoryCertificateStore()
+        let guestURL = try makeGuestApp()
+        let hostProfileURL = try makeHostProfile(expiration: Date().addingTimeInterval(7 * 24 * 3600))
+        let recorder = GuestSignRecorder()
+        let adapter = SideSignAdapterImpl(
+            store: store,
+            portalSessionProvider: NoPortalSessionProvider(),
+            hostProvisioningProfileURLProvider: { hostProfileURL },
+            guestBundleSignerOverride: { appURL, certificateIdentifier, profile in
+                recorder.record(
+                    appURL: appURL,
+                    certificateIdentifier: certificateIdentifier,
+                    teamIdentifier: profile.teamIdentifier,
+                    profileBundleIdentifier: profile.bundleIdentifier
+                )
+            }
+        )
+
+        do {
+            try await adapter.signGuestAppBundle(appURL: guestURL, certificateIdentifier: "missing")
+            XCTFail("应抛出错误，实际未抛出")
+        } catch {
+            XCTAssertTrue(error is AppError)
+        }
+        XCTAssertTrue(recorder.calls.isEmpty)
+    }
+
+    /// 宿主无内置描述文件（模拟器 / 未签名包）：诚实报错，
+    /// 不回落门户下载、不提示登录。
+    func testGuestSigningWithoutHostProfileThrows() async throws {
+        let store = InMemoryCertificateStore()
+        try await store.saveCertificate(
+            p12Data: Data("imported-cert".utf8), password: "", identifier: "cert-1"
+        )
+        let guestURL = try makeGuestApp()
+        let portal = RecordingNoPortalSessionProvider()
+        let recorder = GuestSignRecorder()
+        let adapter = SideSignAdapterImpl(
+            store: store,
+            portalSessionProvider: portal,
+            hostProvisioningProfileURLProvider: { nil },
+            guestBundleSignerOverride: { appURL, certificateIdentifier, profile in
+                recorder.record(
+                    appURL: appURL,
+                    certificateIdentifier: certificateIdentifier,
+                    teamIdentifier: profile.teamIdentifier,
+                    profileBundleIdentifier: profile.bundleIdentifier
+                )
+            }
+        )
+
+        do {
+            try await adapter.signGuestAppBundle(appURL: guestURL, certificateIdentifier: "cert-1")
+            XCTFail("应抛出错误，实际未抛出")
+        } catch let error as AppError {
+            XCTAssertEqual(error.code, "signing")
+        }
+        XCTAssertTrue(recorder.calls.isEmpty)
+        XCTAssertEqual(portal.callCount, 0, "宿主描述文件缺失时也不得回落门户")
+    }
+
+    /// 宿主描述文件不可解析 / 已过期：与缺失区分报错。
+    func testGuestSigningWithUnreadableOrExpiredHostProfileThrowsDistinctly() async throws {
+        let store = InMemoryCertificateStore()
+        try await store.saveCertificate(
+            p12Data: Data("imported-cert".utf8), password: "", identifier: "cert-1"
+        )
+        let guestURL = try makeGuestApp()
+
+        func guestError(hostProfileURL: URL?) async -> String? {
+            let adapter = SideSignAdapterImpl(
+                store: store,
+                portalSessionProvider: NoPortalSessionProvider(),
+                hostProvisioningProfileURLProvider: { hostProfileURL },
+                guestBundleSignerOverride: { _, _, _ in }
+            )
+            do {
+                try await adapter.signGuestAppBundle(appURL: guestURL, certificateIdentifier: "cert-1")
+                return nil
+            } catch let error as AppError {
+                return error.message
+            } catch {
+                return "\(error)"
+            }
+        }
+
+        let garbageURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("embedded-\(UUID().uuidString).mobileprovision")
+        try Data("not a profile".utf8).write(to: garbageURL)
+        addTeardownBlock { try? FileManager.default.removeItem(at: garbageURL) }
+        let expiredURL = try makeHostProfile(expiration: Date().addingTimeInterval(-3600))
+
+        let missing = await guestError(hostProfileURL: nil)
+        let unreadable = await guestError(hostProfileURL: garbageURL)
+        let expired = await guestError(hostProfileURL: expiredURL)
+        XCTAssertNotNil(missing)
+        XCTAssertNotNil(unreadable)
+        XCTAssertNotNil(expired)
+        XCTAssertNotEqual(missing, unreadable)
+        XCTAssertNotEqual(missing, expired)
+        XCTAssertNotEqual(unreadable, expired)
+    }
+
+    /// 侧载路径不受影响：取门户描述文件未登录仍明确失败；
+    /// 侧载签名不借用宿主描述文件蒙混（证书字节无效时如实失败，
+    /// 不因宿主描述文件存在而成功）。
+    func testSideloadPathsUnaffectedByHostProfile() async throws {
+        let store = InMemoryCertificateStore()
+        try await store.saveCertificate(
+            p12Data: Data("not-a-real-p12".utf8), password: "", identifier: "cert-1"
+        )
+        let guestURL = try makeGuestApp()
+        let hostProfileURL = try makeHostProfile(expiration: Date().addingTimeInterval(7 * 24 * 3600))
+        let adapter = SideSignAdapterImpl(
+            store: store,
+            portalSessionProvider: NoPortalSessionProvider(),
+            hostProvisioningProfileURLProvider: { hostProfileURL },
+            guestBundleSignerOverride: { _, _, _ in }
+        )
+
+        do {
+            _ = try await adapter.fetchProvisioningProfiles(bundleIdentifiers: ["com.example.guest"])
+            XCTFail("未登录取门户描述文件应抛出错误，实际未抛出")
+        } catch let error as AppError {
+            XCTAssertEqual(error.code, "signing")
+        }
+
+        do {
+            try await adapter.signAppBundle(
+                appURL: guestURL, certificateIdentifier: "cert-1", entitlements: nil
+            )
+            XCTFail("侧载签名不应借宿主描述文件成功，实际未抛出")
+        } catch {
+            XCTAssertTrue(error is AppError)
+        }
+    }
+
+    /// Bridge 路由：客人启动签名走客人入口，不走侧载入口；
+    /// 无活动证书时报错且不调用适配器。
+    func testGuestSigningBridgeRoutesToGuestEntry() async throws {
+        final class RoutingAdapter: SideSignServiceProvider, @unchecked Sendable {
+            private let lock = NSLock()
+            private(set) var guestCalls: [URL] = []
+            private(set) var sideloadCalls: [URL] = []
+
+            func signAppBundle(appURL: URL, certificateIdentifier: String, entitlements: Data?) async throws {
+                lock.withLock { sideloadCalls.append(appURL) }
+            }
+            func signGuestAppBundle(appURL: URL, certificateIdentifier: String) async throws {
+                lock.withLock { guestCalls.append(appURL) }
+            }
+            func signFiles(fileURLs: [URL], certificateIdentifier: String) async throws {}
+            func validateCertificate(certificateIdentifier: String) async throws -> Bool { true }
+            func parseCertificate(p12Data: Data, password: String?) async throws -> CertificateStatus {
+                CertificateStatus(isValid: true, serialNumber: "1", teamIdentifier: nil,
+                                  expiryDate: nil, daysRemaining: nil, reason: nil)
+            }
+            func fetchProvisioningProfiles(bundleIdentifiers: [String]) async throws -> [FetchedProvisioningProfile] {
+                []
+            }
+        }
+        final class StubCertificateService: CertificateService, @unchecked Sendable {
+            var records: [CertificateRecord]
+            init(records: [CertificateRecord]) { self.records = records }
+            func listCertificates() async throws -> [CertificateRecord] { records }
+            func listSignableCertificates() async throws -> [CertificateRecord] { records }
+            func certificateStatus(certificateID: String) async throws -> CertificateStatus {
+                CertificateStatus(isValid: true, serialNumber: certificateID, teamIdentifier: nil,
+                                  expiryDate: nil, daysRemaining: nil, reason: nil)
+            }
+            func nextCertificateExpiry() async throws -> Date? { nil }
+            func generateCertificate() async throws -> CertificateRecord {
+                throw AppError.signing(reason: "n/a")
+            }
+            func importCertificate(from fileURL: URL, password: String?) async throws -> CertificateRecord {
+                throw AppError.signing(reason: "n/a")
+            }
+            func exportCertificate(certificateID: String) async throws -> URL {
+                throw AppError.signing(reason: "n/a")
+            }
+            func deleteCertificate(certificateID: String) async throws {}
+            func setActiveCertificate(certificateID: String) async throws {}
+            func revokeCertificate(certificateID: String) async throws {}
+        }
+
+        let guestURL = try makeGuestApp()
+        let adapter = RoutingAdapter()
+        let bridge = GuestSigningBridge(
+            adapter: adapter,
+            certificateService: StubCertificateService(
+                records: [CertificateRecord(id: "cert-1", isActive: true)]
+            )
+        )
+        let signed = expectation(description: "guest signed")
+        bridge.signAppBundle(at: guestURL) { success, error in
+            XCTAssertTrue(success)
+            XCTAssertNil(error)
+            signed.fulfill()
+        }
+        await fulfillment(of: [signed], timeout: 5)
+        XCTAssertEqual(adapter.guestCalls, [guestURL])
+        XCTAssertTrue(adapter.sideloadCalls.isEmpty)
+
+        let noCertBridge = GuestSigningBridge(
+            adapter: adapter,
+            certificateService: StubCertificateService(records: [])
+        )
+        let failed = expectation(description: "no active certificate")
+        noCertBridge.signAppBundle(at: guestURL) { success, error in
+            XCTAssertFalse(success)
+            XCTAssertNotNil(error)
+            failed.fulfill()
+        }
+        await fulfillment(of: [failed], timeout: 5)
+        XCTAssertEqual(adapter.guestCalls, [guestURL], "无活动证书时不得再调用适配器")
+    }
 }

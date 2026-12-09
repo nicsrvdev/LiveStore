@@ -56,11 +56,17 @@ import Foundation
 
     /// Sign a guest `.app` bundle in place with the active certificate
     /// (the replacement for base `LCUtils.signAppBundleWithURL:`).
+    ///
+    /// Goes through the guest SPI entry, not the sideload one: a guest
+    /// signs with the imported certificate plus the host app's own
+    /// embedded provisioning profile, with no portal download and no
+    /// sign-in requirement (P8-020). The ObjC-facing name stays
+    /// `signAppBundleAt:` for `LCGuestSigningAdapter`.
     @objc public func signAppBundle(at appURL: URL, completion: @escaping (Bool, Error?) -> Void) {
         Task {
             do {
                 let identifier = try await activeCertificateIdentifier()
-                try await adapter.signAppBundle(appURL: appURL, certificateIdentifier: identifier, entitlements: nil)
+                try await adapter.signGuestAppBundle(appURL: appURL, certificateIdentifier: identifier)
                 completion(true, nil)
             } catch {
                 completion(false, error)

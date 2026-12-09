@@ -43,6 +43,14 @@ public final class SideSignAdapterImpl: SideSignServiceProvider, Sendable {
     private let portal: DeveloperPortal
     private let portalSessionProvider: (any PortalSessionProvider)?
     private let logger: UnifiedLogger
+    /// 宿主 App 自身 `embedded.mobileprovision` 的位置（客人签名用）。
+    /// 生产读主 bundle；测试注入临时文件。每次签名现读、不缓存：
+    /// 宿主被重签后包内描述文件随之更新，快照只会过期。
+    private let hostProvisioningProfileURLProvider: @Sendable () -> URL?
+    /// 测试注入：客人包的实际签名步（生产为 nil，走证书加载 +
+    /// `AppBundleSigner`）。替身只替换 Mach-O 签名本身，证书存在性
+    /// 与宿主描述文件解析仍走生产路径。
+    private let guestBundleSignerOverride: (@Sendable (URL, String, ProvisioningProfile) async throws -> Void)?
 
     /// 创建一个适配器。
     ///
@@ -51,28 +59,56 @@ public final class SideSignAdapterImpl: SideSignServiceProvider, Sendable {
     ///   - configuration: 类型化配置，用于读取已存的团队 ID 等非敏感元数据。
     ///   - portal: DeveloperPortal 客户端，默认共享实例。
     ///   - portalSessionProvider: 门户会话提供方；为 nil 时凡需门户的操作
-    ///     均以“未登录”失败，绝不静默成功。
+    ///     均以“未登录”失败，绝不静默成功。客人签名不经门户，不受影响。
     ///   - logger: 统一日志。
-    public init(
+    public convenience init(
         store: any CertificateStore,
         configuration: Configuration = Configuration(),
         portal: DeveloperPortal = .shared,
         portalSessionProvider: (any PortalSessionProvider)? = nil,
         logger: UnifiedLogger = .shared
     ) {
+        self.init(
+            store: store,
+            configuration: configuration,
+            portal: portal,
+            portalSessionProvider: portalSessionProvider,
+            logger: logger,
+            hostProvisioningProfileURLProvider: {
+                Bundle.main.url(forResource: "embedded", withExtension: "mobileprovision")
+            },
+            guestBundleSignerOverride: nil
+        )
+    }
+
+    /// 测试专用初始化：宿主描述文件位置与客人签名步均可注入替身。
+    init(
+        store: any CertificateStore,
+        configuration: Configuration = Configuration(),
+        portal: DeveloperPortal = .shared,
+        portalSessionProvider: (any PortalSessionProvider)? = nil,
+        logger: UnifiedLogger = .shared,
+        hostProvisioningProfileURLProvider: @escaping @Sendable () -> URL?,
+        guestBundleSignerOverride: (@Sendable (URL, String, ProvisioningProfile) async throws -> Void)?
+    ) {
         self.store = store
         self.configuration = configuration
         self.portal = portal
         self.portalSessionProvider = portalSessionProvider
         self.logger = logger
+        self.hostProvisioningProfileURLProvider = hostProvisioningProfileURLProvider
+        self.guestBundleSignerOverride = guestBundleSignerOverride
     }
 
     // MARK: - SideSignServiceProvider
 
-    /// 对一个 .app 包签名。
+    /// 对一个侧载 .app 包签名（装到设备的那种）。
     ///
     /// 证书密钥来自 Keychain 存储；描述文件优先用应用内置的
-    /// `embedded.mobileprovision`，缺失时尝试从门户下载团队描述文件。
+    /// `embedded.mobileprovision`，缺失时尝试从门户下载团队描述文件，
+    /// 未登录且无内置描述文件时明确失败。容器内客人走
+    /// `signGuestAppBundle`，不要走这里（P8-020：客人曾误走此路径，
+    /// 未登录导入证书也签不了）。
     public func signAppBundle(appURL: URL, certificateIdentifier: String, entitlements: Data?) async throws {
         // 底层签名器（AppBundleSigner）的 Entitlements 取自描述文件，没有
         // 注入外部 Entitlements 的入口；收到外部数据时明确失败，不静默丢弃。
@@ -103,6 +139,63 @@ public final class SideSignAdapterImpl: SideSignServiceProvider, Sendable {
             throw mapError(error)
         }
         logger.debug("签名完成：\(appBundle.bundleIdentifier)", category: .signing)
+    }
+
+    /// 对容器内客人 .app 包就地签名（启动 / 客人刷新）。
+    ///
+    /// 客人运行在宿主进程内，只需要与宿主同一团队的证书签名：
+    /// 活动证书 + 宿主自身 `embedded.mobileprovision` 的
+    /// Entitlements / 团队即可，不下载描述文件、不要求登录
+    /// （base `LCUtils.signAppBundleWithZSign:` 只传证书与宿主
+    /// Bundle ID 给 ZSign，描述文件数据传 nil）。客人包内原有的
+    /// 描述文件不参与判定；底层签名器会把宿主描述文件写入客人包
+    /// （主包与扩展），下次签名仍以宿主现读的为准。
+    ///
+    /// 失败顺序如实区分：无证书先报无证书，宿主描述文件缺失 /
+    /// 不可解析 / 已过期各报各的，绝不回落门户下载。
+    public func signGuestAppBundle(appURL: URL, certificateIdentifier: String) async throws {
+        // 证书存在性先行：无证书是最根本的失败，不被描述文件问题掩盖。
+        // 只确认 Keychain 里有这张证书，字节不离开本层（D-10）。
+        do {
+            _ = try await store.loadCertificate(identifier: certificateIdentifier)
+        } catch {
+            logger.debug("客人签名加载证书失败：\(error.localizedDescription)", category: .signing)
+            throw AppError.signing(reason: LocalizedText.string("signing.error.certificateLoadFailed", certificateIdentifier))
+        }
+
+        guard let appBundle = AppBundle(fileURL: appURL) else {
+            throw AppError.signing(reason: LocalizedText.string("signing.error.appBundleParseFailed", appURL.lastPathComponent))
+        }
+
+        let hostProfile = try resolveHostProvisioningProfile()
+
+        if let guestBundleSignerOverride {
+            try await guestBundleSignerOverride(appURL, certificateIdentifier, hostProfile)
+            logger.debug("客人签名完成（注入签名步）：\(appBundle.bundleIdentifier)", category: .signing)
+            return
+        }
+
+        let keyStore = try await loadKeyStore(identifier: certificateIdentifier)
+        if let notAfter = keyStore.certificate.notAfter, notAfter <= Date() {
+            throw AppError.signing(reason: LocalizedText.string("signing.error.certificateExpired", certificateIdentifier))
+        }
+
+        // 团队取自宿主描述文件，不依赖已存团队 ID：只导入证书、
+        // 从未登录的用户没有已存团队 ID（导入不写该值），旧链路
+        // 在这里只能拿到空团队。
+        let team = SideSign.Team(
+            identifier: hostProfile.teamIdentifier,
+            name: hostProfile.teamName,
+            type: .unknown
+        )
+        let signer = AppBundleSigner(team: team, keyStore: keyStore)
+        do {
+            try await signer.signApp(at: appURL, provisioningProfiles: [hostProfile])
+        } catch {
+            logger.debug("客人签名失败：\(error.localizedDescription)", category: .signing)
+            throw mapError(error)
+        }
+        logger.debug("客人签名完成：\(appBundle.bundleIdentifier)", category: .signing)
     }
 
     /// 对单个 Mach-O 文件签名（tweak `.dylib` / `.framework` 可执行文件）。
@@ -215,7 +308,31 @@ public final class SideSignAdapterImpl: SideSignServiceProvider, Sendable {
 
     // MARK: - 描述文件
 
-    /// 解析签名所需的描述文件：先用应用内置的，不足时走门户下载。
+    /// 宿主 App 自身的内置描述文件（客人签名用），每次现读。
+    ///
+    /// 真机重签后的包里必有此文件；模拟器 / 未签名包里没有——
+    /// 那是构建形态问题，不是登录问题，文案如实区分，不提示去
+    /// 登录或下载。文件在但解析不了、或已过期，同样各报各的。
+    private func resolveHostProvisioningProfile() throws -> ProvisioningProfile {
+        guard let url = hostProvisioningProfileURLProvider(),
+              FileManager.default.fileExists(atPath: url.path)
+        else {
+            throw AppError.signing(reason: LocalizedText.string("signing.error.hostProfileMissing"))
+        }
+        let profile: ProvisioningProfile
+        do {
+            profile = try ProvisioningProfile(fileURL: url)
+        } catch {
+            logger.debug("宿主描述文件解析失败：\(error.localizedDescription)", category: .signing)
+            throw AppError.signing(reason: LocalizedText.string("signing.error.hostProfileUnreadable"))
+        }
+        guard profile.expirationDate > Date() else {
+            throw AppError.signing(reason: LocalizedText.string("signing.error.hostProfileExpired"))
+        }
+        return profile
+    }
+
+    /// 解析侧载签名所需的描述文件：先用应用内置的，不足时走门户下载。
     private func resolveProfiles(for appBundle: AppBundle, portalSession: PortalSession?) async throws -> [ProvisioningProfile] {
         var profiles: [ProvisioningProfile] = []
         if let main = appBundle.provisioningProfile {
@@ -292,10 +409,14 @@ public final class SideSignAdapterImpl: SideSignServiceProvider, Sendable {
         }
     }
 
-    /// 签名用的团队：门户团队优先，其次是描述文件的团队，最后是已存的团队 ID。
+    /// 签名用的团队：门户团队优先，其次是描述文件的团队，再次是
+    /// 已存的团队 ID，最后是宿主描述文件的团队。
     ///
     /// 底层签名器实际只用团队标识改写钥匙串组前缀（且取自描述文件），
     /// 此处组装的 Team 主要用于携带团队身份；类型未知时填 `.unknown`。
+    /// 宿主兜底是给只导入证书、从未登录的用户（无门户团队、无已存
+    /// 团队 ID）：读不到宿主描述文件时不报错、退回空团队——文件
+    /// 签名（`signFiles`）本就不需要描述文件，不能因它缺失而失败。
     private func resolveTeam(profiles: [ProvisioningProfile], portalSession: PortalSession?) -> SideSign.Team {
         if let portalSession {
             return portalSession.team
@@ -305,6 +426,13 @@ public final class SideSignAdapterImpl: SideSignServiceProvider, Sendable {
         }
         if let teamIdentifier = configuration.lcCertificateTeamId, !teamIdentifier.isEmpty {
             return SideSign.Team(identifier: teamIdentifier, name: teamIdentifier, type: .unknown)
+        }
+        if let hostProfile = try? resolveHostProvisioningProfile() {
+            return SideSign.Team(
+                identifier: hostProfile.teamIdentifier,
+                name: hostProfile.teamName,
+                type: .unknown
+            )
         }
         return SideSign.Team(identifier: "", name: "", type: .unknown)
     }

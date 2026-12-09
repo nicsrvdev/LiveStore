@@ -33,7 +33,11 @@ public struct FetchedProvisioningProfile: Sendable, Equatable {
 /// 由 Phase 2 的适配器实现：把 `SigningEngine` 的调用翻译为底层签名库的操作。
 /// SPI 的调用方只有 `SigningEngine` 的实现，不得被业务层直接调用。
 public protocol SideSignServiceProvider: AnyObject, Sendable {
-    /// 底层签名：对一个 .app 包签名。
+    /// 底层签名：对一个侧载 .app 包签名（安装到设备的那种）。
+    ///
+    /// 描述文件取自包内内置的，缺失时从门户下载团队描述文件——
+    /// 未登录且包内无描述文件时明确失败。容器内客人不要走这里，
+    /// 走 `signGuestAppBundle`（不依赖登录与门户）。
     ///
     /// - Parameters:
     ///   - appURL: 待签名的 .app 目录 URL。
@@ -41,6 +45,25 @@ public protocol SideSignServiceProvider: AnyObject, Sendable {
     ///   - entitlements: 待注入的 Entitlements 数据（nil 表示不改写）。
     /// - Throws: 签名失败时抛出 Core 的 `AppError`。
     func signAppBundle(appURL: URL, certificateIdentifier: String, entitlements: Data?) async throws
+
+    /// 底层签名：对容器内客人 `.app` 包就地签名（启动 / 客人刷新）。
+    ///
+    /// 与侧载签名（`signAppBundle`）的区别：客人运行在宿主进程内，
+    /// 不需要自己的描述文件，也不要求登录 Apple 开发者账号——用
+    /// 活动证书 + 宿主 App 自身 `embedded.mobileprovision` 的
+    /// Entitlements / 团队签名（D-10：同一份证书签容器内与侧载，
+    /// 容器内不依赖登录；base `LCUtils.signAppBundleWithZSign:` 只
+    /// 传证书与宿主 Bundle ID，从不下载描述文件）。客人包内原有的
+    /// 描述文件不参与（多为原作者的，与活动证书团队不匹配）。
+    /// 宿主包内没有可用的内置描述文件（模拟器 / 未签名包）时明确
+    /// 失败，绝不回落到门户下载或静默成功。
+    ///
+    /// - Parameters:
+    ///   - appURL: 客人 .app 目录 URL（就地签名）。
+    ///   - certificateIdentifier: 证书标识。
+    /// - Throws: 无证书 / 宿主描述文件缺失或不可用 / 签名失败时
+    ///   抛出 Core 的 `AppError`。
+    func signGuestAppBundle(appURL: URL, certificateIdentifier: String) async throws
 
     /// 底层签名：对单个 Mach-O 文件签名（tweak `.dylib` / `.framework`
     /// 可执行文件，Phase 3 Wave L block (b)）。
