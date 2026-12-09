@@ -538,18 +538,18 @@ final class LoggingTests: XCTestCase {
         // （unavailable）：静默降噪。
         XCTAssertTrue(
             BackgroundTaskServiceImpl.isBenignSchedulingError(
-                NSError(domain: BGTaskSchedulerErrorDomain, code: 3)
+                NSError(domain: BGTaskScheduler.errorDomain, code: 3)
             )
         )
         XCTAssertTrue(
             BackgroundTaskServiceImpl.isBenignSchedulingError(
-                NSError(domain: BGTaskSchedulerErrorDomain, code: 1)
+                NSError(domain: BGTaskScheduler.errorDomain, code: 1)
             )
         )
         // 错误 2（tooManyPendingTaskRequests）：仍记 warning。
         XCTAssertFalse(
             BackgroundTaskServiceImpl.isBenignSchedulingError(
-                NSError(domain: BGTaskSchedulerErrorDomain, code: 2)
+                NSError(domain: BGTaskScheduler.errorDomain, code: 2)
             )
         )
         XCTAssertFalse(
