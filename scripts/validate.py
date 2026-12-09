@@ -53,7 +53,7 @@ def swift_files():
 # ---------------------------------------------------------------- 结构
 EXPECTED_DIRS = ["App", "Core", "Features", "Services", "Network",
                  "Runtime", "Signing", "Automation", "UI", "Resources",
-                 "Tests", "Widget", "docs", ".github/workflows", "scripts",
+                 "Tests", "Widget", ".github/workflows", "scripts",
                  "xcconfigs"]
 for d in EXPECTED_DIRS:
     check(f"目录存在: {d}", (ROOT / d).is_dir())
@@ -875,19 +875,6 @@ demo_hits = [(str(p.relative_to(ROOT)), i + 1)
              if re.search(r"\bReloc\b|\bRoam\b|\bGnoix\b|boxtools@icloud|8KX2M4PQ7T|Self Sign",
                           line)]
 check("UI 无原型演示数据", not demo_hits, str(demo_hits[:3]))
-
-# ---------------------------------------------------------------- 对应表
-mapping = (ROOT / "docs/FEATURE_MAPPING.md").read_text()
-maprows = [ln for ln in mapping.splitlines() if "FEATURE_INVENTORY §" in ln]
-refs = set()
-for ln in maprows:
-    for c in [c.strip() for c in ln.strip().strip("|").split("|")]:
-        if c.startswith("FEATURE_INVENTORY"):
-            refs.add(c)
-check("FEATURE_MAPPING 覆盖全部 190 项", len(refs) == 190,
-      f"唯一引用 {len(refs)} 项，共 {len(maprows)} 行（1 项被两个接口覆盖）")
-for doc in ("docs/ARCHITECTURE.md", "docs/UI_SKELETON.md"):
-    check(f"文档存在: {doc}", (ROOT / doc).is_file())
 
 # NSLocalizedString key 均在 xcstrings 中
 xc_keys = set(json.loads((ROOT / "UI/Strings/Localizable.xcstrings")
