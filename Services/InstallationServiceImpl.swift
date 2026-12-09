@@ -791,9 +791,9 @@ public actor InstallationServiceImpl: InstallationService {
     /// 只删除我们自己的 staging 目录（必须是 staging 根目录的直接子目录），
     /// 绝不碰其它路径。
     private func removeStagingDirectoryIfOurs(_ directory: URL) {
-        let root = stagingRoot().standardizedFileURL.path
-        let path = directory.standardizedFileURL.path
-        guard path.hasPrefix(root + "/") else { return }
+        // 同 P8-012：包含判定走 PathContainment，避免符号链接
+        // 不对称时误判为非自有目录而漏删 staging。
+        guard PathContainment.isPath(directory, under: stagingRoot()) else { return }
         try? FileManager.default.removeItem(at: directory)
     }
 
@@ -826,12 +826,13 @@ public actor InstallationServiceImpl: InstallationService {
         }
     }
 
-    /// S4：断言目标路径位于指定目录之下（标准化后的前缀断言），
-    /// 防止 Bundle ID 派生路径逃逸出应用目录。
+    /// S4：断言目标路径位于指定目录之下，防止 Bundle ID 派生路径
+    /// 逃逸出应用目录。包含判定走 PathContainment（先解析已存在
+    /// 部分的符号链接再比较），不用 standardizedFileURL 前缀断言
+    /// ——真机 /var 与 /private/var 不对称会误杀合法落盘路径
+    /// （P8-012）。
     private func assertPath(_ path: URL, isUnder directory: URL) throws {
-        let standardizedPath = path.standardizedFileURL.path
-        let standardizedDirectory = directory.standardizedFileURL.path
-        guard standardizedPath.hasPrefix(standardizedDirectory + "/") else {
+        guard PathContainment.isPath(path, under: directory) else {
             throw AppError.validation(reason: LocalizedText.string("install.error.pathEscapes", path.path, directory.path))
         }
     }

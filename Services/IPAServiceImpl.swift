@@ -164,10 +164,10 @@ public final class IPAServiceImpl: IPAService, @unchecked Sendable {
     /// 由 Bundle ID 派生的已安装应用目录，带应用目录前缀断言。
     private func installedAppDirectory(for bundleID: String) throws -> URL {
         let component = try BundleIDValidator.sanitizedPathComponent(for: bundleID)
-        let basePath = appsDirectory.standardizedFileURL.path
         let directory = appsDirectory.appendingPathComponent(component, isDirectory: true)
-        let standardized = directory.standardizedFileURL.path
-        guard standardized == basePath || standardized.hasPrefix(basePath + "/") else {
+        // 同 P8-012：包含判定走 PathContainment，避免真机
+        // /var 与 /private/var 标准化不对称误杀合法目录。
+        guard PathContainment.isPath(directory, under: appsDirectory, allowEqual: true) else {
             throw AppError.validation(reason: LocalizedText.string("ipa.error.installDirectoryEscapes"))
         }
         return directory

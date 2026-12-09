@@ -159,6 +159,42 @@ final class SecureInstallTests: XCTestCase {
         )
     }
 
+    // MARK: - PathContainment（P8-012）
+
+    /// P8-012 回归：目录已存在、子路径尚不存在时包含判定应通过
+    /// （真机 /var 与 /private/var 标准化不对称误杀容器落盘路径）。
+    func testPathContainmentAcceptsNonexistentChildOfExistingDirectory() throws {
+        let applications = tmpDir.appendingPathComponent("Applications", isDirectory: true)
+        try FileManager.default.createDirectory(at: applications, withIntermediateDirectories: true)
+        let guestApp = applications.appendingPathComponent("dev.example.app", isDirectory: true)
+        XCTAssertTrue(PathContainment.isPath(guestApp, under: applications))
+        XCTAssertFalse(PathContainment.isPath(applications, under: applications))
+        XCTAssertTrue(PathContainment.isPath(applications, under: applications, allowEqual: true))
+    }
+
+    /// P8-012 回归：基准目录经符号链接到达时，尚不存在的子路径
+    /// 仍应判为包含；经符号链接子目录逃逸到目录外仍须拒绝。
+    func testPathContainmentResolvesSymlinkedBaseAndRejectsEscape() throws {
+        let realBase = tmpDir.appendingPathComponent("real-apps", isDirectory: true)
+        try FileManager.default.createDirectory(at: realBase, withIntermediateDirectories: true)
+        let linkedBase = tmpDir.appendingPathComponent("linked-apps", isDirectory: true)
+        try FileManager.default.createSymbolicLink(at: linkedBase, withDestinationURL: realBase)
+        let guestApp = linkedBase.appendingPathComponent("dev.example.app", isDirectory: true)
+        XCTAssertTrue(PathContainment.isPath(guestApp, under: linkedBase))
+        XCTAssertTrue(PathContainment.isPath(guestApp, under: realBase))
+
+        let outside = tmpDir.appendingPathComponent("outside", isDirectory: true)
+        try FileManager.default.createDirectory(at: outside, withIntermediateDirectories: true)
+        let escapeLink = realBase.appendingPathComponent("escape", isDirectory: true)
+        try FileManager.default.createSymbolicLink(at: escapeLink, withDestinationURL: outside)
+        let escaped = escapeLink.appendingPathComponent("evil.app", isDirectory: true)
+        XCTAssertFalse(PathContainment.isPath(escaped, under: realBase))
+        XCTAssertFalse(PathContainment.isPath(
+            realBase.appendingPathComponent("../outside/evil.app", isDirectory: true),
+            under: realBase
+        ))
+    }
+
     // MARK: - IPAServiceImpl
 
     func testParseIPAReadsMetadata() async throws {

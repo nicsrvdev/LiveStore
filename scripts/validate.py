@@ -1477,6 +1477,19 @@ check("配对导入立即应用 + 已应用状态（P8-011）",
       # 传 Int 给 %@ 会 segv（Build 48245724512 三测试崩溃）。
       and 'LocalizedText.string("loopback.error.invalidEndpoint", endpoint.host, String(endpoint.port))' in _prov)
 
+# P8-012 防重犯：路径包含判定必须走 PathContainment（先解析已存在
+# 部分的符号链接再比较），不得退回 standardizedFileURL 前缀断言
+# （真机 /var → /private/var 不对称误杀容器落盘路径）。
+_pc = (ROOT / "Services/PathContainment.swift").read_text(encoding="utf-8")
+_inst = (ROOT / "Services/InstallationServiceImpl.swift").read_text(encoding="utf-8")
+_ipa = (ROOT / "Services/IPAServiceImpl.swift").read_text(encoding="utf-8")
+check("路径包含判定走 PathContainment（P8-012）",
+      "resolvingSymlinksInPath" in _pc
+      and "PathContainment.isPath" in _inst
+      and "PathContainment.isPath" in _ipa
+      and "standardizedFileURL.path" not in _inst
+      and "standardizedFileURL.path" not in _ipa)
+
 # ---------------------------------------------------------------- 总结
 print(f"\n{len(PASS)} 通过，{len(FAIL)} 失败"
       + (f"，{len(SKIP)} 跳过" if SKIP else ""))
