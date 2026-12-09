@@ -895,4 +895,179 @@ final class SigningTests: XCTestCase {
             GuestSignatureSupport.issuerCommonName(certificateDER: Data([0x30, 0x00]))
         )
     }
+
+    // MARK: - 登录后证书同步（P8 证书同步）
+
+    /// 可编程证书服务替身：只实现同步逻辑用到的三条路径，
+    /// 记录 generate / setActive 调用次数。
+    private final class SyncStubCertificateService: CertificateService, @unchecked Sendable {
+        var records: [CertificateRecord]
+        var generateError: Error?
+        private(set) var generateCallCount = 0
+        private(set) var setActiveCallCount = 0
+
+        init(records: [CertificateRecord]) {
+            self.records = records
+        }
+
+        func listCertificates() async throws -> [CertificateRecord] { records }
+        func listSignableCertificates() async throws -> [CertificateRecord] {
+            let now = Date()
+            return records.filter {
+                !$0.isRevoked && ($0.expiryDate == nil || $0.expiryDate! > now)
+            }
+        }
+        func certificateStatus(certificateID: String) async throws -> CertificateStatus {
+            throw AppError.storage(reason: "stub")
+        }
+        func nextCertificateExpiry() async throws -> Date? { nil }
+        func generateCertificate() async throws -> CertificateRecord {
+            generateCallCount += 1
+            if let generateError { throw generateError }
+            let record = CertificateRecord(
+                id: "generated", teamIdentifier: "TEAM1",
+                expiryDate: Date().addingTimeInterval(86_400), isActive: true
+            )
+            records = [record]
+            return record
+        }
+        func importCertificate(from fileURL: URL, password: String?) async throws -> CertificateRecord {
+            throw AppError.storage(reason: "stub")
+        }
+        func exportCertificate(certificateID: String) async throws -> URL {
+            throw AppError.storage(reason: "stub")
+        }
+        func deleteCertificate(certificateID: String) async throws {}
+        func setActiveCertificate(certificateID: String) async throws {
+            setActiveCallCount += 1
+            records = records.map {
+                var record = $0
+                record.isActive = record.id == certificateID
+                return record
+            }
+        }
+        func revokeCertificate(certificateID: String) async throws {}
+    }
+
+    private func syncRecord(
+        id: String, team: String? = "TEAM1",
+        active: Bool = false, expired: Bool = false
+    ) -> CertificateRecord {
+        CertificateRecord(
+            id: id, teamIdentifier: team,
+            expiryDate: Date().addingTimeInterval(expired ? -86_400 : 86_400),
+            isActive: active
+        )
+    }
+
+    func testSyncKeepsExistingActiveCertificateWithoutGenerating() async throws {
+        let service = SyncStubCertificateService(
+            records: [syncRecord(id: "a", active: true)]
+        )
+        let outcome = try await service.syncCertificateFromPortal(
+            expectedTeamIdentifier: "TEAM1"
+        )
+        XCTAssertEqual(outcome.record.id, "a")
+        XCTAssertEqual(service.generateCallCount, 0)
+    }
+
+    func testSyncActivatesExistingCertificateWhenNoneActive() async throws {
+        let service = SyncStubCertificateService(
+            records: [syncRecord(id: "a")]
+        )
+        let outcome = try await service.syncCertificateFromPortal(
+            expectedTeamIdentifier: "TEAM1"
+        )
+        XCTAssertEqual(outcome.record.id, "a")
+        XCTAssertTrue(outcome.record.isActive)
+        XCTAssertEqual(service.generateCallCount, 0)
+        XCTAssertEqual(service.setActiveCallCount, 1)
+    }
+
+    func testSyncGeneratesWhenNoLocalCertificate() async throws {
+        let service = SyncStubCertificateService(records: [])
+        let outcome = try await service.syncCertificateFromPortal(
+            expectedTeamIdentifier: "TEAM1"
+        )
+        XCTAssertEqual(outcome.record.id, "generated")
+        XCTAssertEqual(service.generateCallCount, 1)
+    }
+
+    func testSyncGeneratesWhenOnlyExpiredOrOtherTeamCertificate() async throws {
+        let expired = SyncStubCertificateService(
+            records: [syncRecord(id: "old", active: true, expired: true)]
+        )
+        _ = try await expired.syncCertificateFromPortal(
+            expectedTeamIdentifier: "TEAM1"
+        )
+        XCTAssertEqual(expired.generateCallCount, 1)
+
+        let otherTeam = SyncStubCertificateService(
+            records: [syncRecord(id: "x", team: "OTHER", active: true)]
+        )
+        _ = try await otherTeam.syncCertificateFromPortal(
+            expectedTeamIdentifier: "TEAM1"
+        )
+        XCTAssertEqual(otherTeam.generateCallCount, 1)
+    }
+
+    func testSyncPropagatesGenerateFailureInsteadOfSilentZero() async {
+        let service = SyncStubCertificateService(records: [])
+        service.generateError = AppError.signing(reason: "limit reached")
+        do {
+            _ = try await service.syncCertificateFromPortal(
+                expectedTeamIdentifier: "TEAM1"
+            )
+            XCTFail("同步失败必须抛出，不能静默 0 张")
+        } catch {
+            XCTAssertEqual((error as? AppError)?.code, "signing")
+        }
+    }
+
+    func testDeleteActiveCertificatePromotesRemaining() async throws {
+        let store = InMemoryCertificateStore()
+        let defaults = UserDefaults(
+            suiteName: "com.livestore.tests.cert-sync-\(UUID().uuidString)"
+        ) ?? .standard
+        let service = CertificateServiceImpl(
+            store: store,
+            adapter: makeAdapter(store: store),
+            portalSessionProvider: NoPortalSessionProvider(),
+            activeIdentifierDefaults: defaults
+        )
+        try await store.saveCertificate(
+            p12Data: Data("a".utf8), password: "", identifier: "cert-a"
+        )
+        try await store.saveCertificate(
+            p12Data: Data("b".utf8), password: "", identifier: "cert-b"
+        )
+        try await service.setActiveCertificate(certificateID: "cert-a")
+        try await service.deleteCertificate(certificateID: "cert-a")
+        let remaining = try await service.listCertificates()
+        XCTAssertEqual(remaining.count, 1)
+        XCTAssertEqual(remaining.first?.id, "cert-b")
+        XCTAssertEqual(remaining.first?.isActive, true)
+
+        try await service.deleteCertificate(certificateID: "cert-b")
+        let empty = try await service.listCertificates()
+        XCTAssertTrue(empty.isEmpty)
+        XCTAssertNil(defaults.string(forKey: "activeCertificateIdentifier"))
+    }
+
+    func testListCertificatesClearsStaleActiveIdentifier() async throws {
+        let store = InMemoryCertificateStore()
+        let defaults = UserDefaults(
+            suiteName: "com.livestore.tests.cert-sync-\(UUID().uuidString)"
+        ) ?? .standard
+        defaults.set("ghost", forKey: "activeCertificateIdentifier")
+        let service = CertificateServiceImpl(
+            store: store,
+            adapter: makeAdapter(store: store),
+            portalSessionProvider: NoPortalSessionProvider(),
+            activeIdentifierDefaults: defaults
+        )
+        let records = try await service.listCertificates()
+        XCTAssertTrue(records.isEmpty)
+        XCTAssertNil(defaults.string(forKey: "activeCertificateIdentifier"))
+    }
 }

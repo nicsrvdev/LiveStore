@@ -45,6 +45,32 @@ public struct CertificateRecord: Sendable, Equatable, Identifiable {
     }
 }
 
+/// 登录后证书同步的结果。
+///
+/// 门户已有证书的私钥不在本机、无法直接加载进统一证书库，
+/// 同步只有三条真实路径：本机已有可用证书（直接沿用）、
+/// 本机有可用证书但无活动证书（设为活动）、本机无可用证书
+/// （经门户为当前团队申请新证书）。绝不把「门户有证」伪装
+/// 成本机已加载。
+public enum CertificateSyncOutcome: Sendable, Equatable {
+    /// 本机已有活动且可用的证书，未向门户申请新证。
+    case alreadyActive(CertificateRecord)
+    /// 本机已有可用证书，已把它设为活动证书。
+    case activatedExisting(CertificateRecord)
+    /// 本机无可用证书，已向门户申请新证书并设为活动。
+    case created(CertificateRecord)
+
+    /// 同步后活动证书的记录。
+    public var record: CertificateRecord {
+        switch self {
+        case .alreadyActive(let record),
+             .activatedExisting(let record),
+             .created(let record):
+            return record
+        }
+    }
+}
+
 /// 证书服务协议。
 ///
 /// 覆盖证书的查询、导入、导出、删除、设为活动与吊销；证书字节的落盘规则
@@ -80,6 +106,24 @@ public protocol CertificateService: AnyObject, Sendable {
     /// - Returns: 新证书的记录。
     /// - Throws: 申请失败时抛出 Core 的 `AppError`。
     func generateCertificate() async throws -> CertificateRecord
+
+    /// 登录后同步证书：保证统一证书库里有一张可用的活动证书。
+    ///
+    /// 本机已有可用证书时沿用（不重复向门户申请、不烧证书
+    /// 名额）；无可用证书时走 `generateCertificate()` 申请
+    /// 新证——门户已有证书的私钥不在本机，无法直接加载。
+    /// 未登录、达证书上限等失败如实抛出，绝不静默返回
+    /// 「0 张」冒充同步成功。
+    ///
+    /// - Parameter expectedTeamIdentifier: 当前登录团队 ID；
+    ///   非 nil 时只沿用属于该团队（或团队未知）的本机证书，
+    ///   其它团队的证书不冒充当前团队可用。nil 表示不校验
+    ///   团队（证书页手动获取）。
+    /// - Returns: 同步结果（沿用 / 激活已有 / 新申请）。
+    /// - Throws: 未登录或申请失败时抛出 Core 的 `AppError`。
+    func syncCertificateFromPortal(
+        expectedTeamIdentifier: String?
+    ) async throws -> CertificateSyncOutcome
 
     /// 导入一张证书（.p12 解析 / 保存 / 设为活动证书）。
     ///
@@ -123,5 +167,48 @@ public protocol CertificateService: AnyObject, Sendable {
 public extension CertificateService {
     func importCertificate(from fileURL: URL) async throws -> CertificateRecord {
         try await importCertificate(from: fileURL, password: nil)
+    }
+
+    /// 同步的默认实现（只用协议已有方法组合）；生产实现
+    /// `CertificateServiceImpl` 覆盖此方法做并发合并，
+    /// 逻辑本体共用 `CertificateSyncLogic`，不重复。
+    func syncCertificateFromPortal(
+        expectedTeamIdentifier: String?
+    ) async throws -> CertificateSyncOutcome {
+        try await CertificateSyncLogic.sync(
+            service: self,
+            expectedTeamIdentifier: expectedTeamIdentifier
+        )
+    }
+}
+
+/// 登录后证书同步的共享逻辑：登录自动同步、账户页一键
+/// 重新加载、证书页「从登录的 Apple ID 获取证书」三处
+/// 共用同一后端，不各写一份。
+public enum CertificateSyncLogic {
+
+    /// 执行同步（语义见 `CertificateService.syncCertificateFromPortal`）。
+    public static func sync(
+        service: any CertificateService,
+        expectedTeamIdentifier: String?
+    ) async throws -> CertificateSyncOutcome {
+        let signable = try await service.listSignableCertificates()
+            .filter { record in
+                guard let expectedTeamIdentifier,
+                      let team = record.teamIdentifier,
+                      !team.isEmpty
+                else { return true }
+                return team == expectedTeamIdentifier
+            }
+        if let active = signable.first(where: \.isActive) {
+            return .alreadyActive(active)
+        }
+        if let existing = signable.first {
+            try await service.setActiveCertificate(certificateID: existing.id)
+            var activated = existing
+            activated.isActive = true
+            return .activatedExisting(activated)
+        }
+        return .created(try await service.generateCertificate())
     }
 }

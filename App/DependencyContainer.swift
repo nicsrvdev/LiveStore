@@ -249,7 +249,6 @@ public final class DependencyContainer: ObservableObject {
         // `KeychainCertificateStore` 默认不设访问组，条目落入宿主专属组。
         let certificateStore = KeychainCertificateStore()
         let accountSessionService = AccountSessionService(configuration: configuration, logger: logger)
-        let accountViewModel = AccountViewModel(store: accountSessionService)
         let sideSignAdapter = SideSignAdapterImpl(
             store: certificateStore,
             configuration: configuration,
@@ -260,6 +259,12 @@ public final class DependencyContainer: ObservableObject {
             adapter: sideSignAdapter,
             configuration: configuration,
             portalSessionProvider: accountSessionService
+        )
+        // 账户 VM 持有证书服务：登录成功后自动同步证书、
+        // 账户页计数与重新加载入口都走它（与证书页共用后端）。
+        let accountViewModel = AccountViewModel(
+            store: accountSessionService,
+            certificateService: certificateService
         )
         let signingEngine: any SigningEngine = SigningEngineImpl(
             certificateService: certificateService,

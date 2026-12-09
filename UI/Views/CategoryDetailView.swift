@@ -950,7 +950,6 @@ struct CategoryDetailContentView: View {
             if let accountViewModel {
                 AccountSectionView(
                     viewModel: accountViewModel,
-                    certCount: viewModel.accountCertCount,
                     onSignedIn: {
                         Task {
                             await viewModel.loadAccount(
@@ -976,6 +975,13 @@ struct CategoryDetailContentView: View {
                             )
                         )
                     )
+                }
+                if certCount == 0 {
+                    AppFootnote(SignInFieldLogic.localizedOrFallback(
+                        key: "cat.account.certificates.none",
+                        localized: LS("cat.account.certificates.none"),
+                        fallback: "No certificate on this device. Portal certificates cannot be loaded directly because their private keys are not here; after signing in, Reload Certificate requests a new one for the current team and makes it active."
+                    ))
                 }
                 AppFootnote(LS("cat.account.gate.note"))
             } else {
@@ -1330,9 +1336,11 @@ final class CertManagementViewModel: ObservableObject {
         }
     }
 
-    /// 从已登录的 Apple ID 获取证书（后端 generateCertificate：
-    /// 经门户为当前团队申请开发证书、存 Keychain 并设为活动；
-    /// 未登录时后端明确报 sessionRequired，不伪造成功）。
+    /// 从已登录的 Apple ID 获取证书（与登录自动同步、账户
+    /// 页重新加载共用后端 syncCertificateFromPortal：本机
+    /// 已有可用证书时沿用不重复申请，无可用证书时经门户
+    /// 为当前团队申请新证、存 Keychain 并设为活动；未登录
+    /// 时后端明确报 sessionRequired，不伪造成功）。
     /// 门户已有证书的私钥不在本机、无法直接加载，故走申请新证
     /// 这一条真实路径（达上限时后端如实报错）。
     @MainActor
@@ -1342,11 +1350,12 @@ final class CertManagementViewModel: ObservableObject {
         busyAction = "generate"
         statusMessage = nil
         do {
-            _ = try await certificateService.generateCertificate()
+            let outcome = try await certificateService
+                .syncCertificateFromPortal(expectedTeamIdentifier: nil)
             await load(
                 certificateService: certificateService,
                 action: "generate",
-                successMessage: LS("cert.generate.done")
+                successMessage: AccountViewModel.statusMessage(for: outcome)
             )
         } catch {
             isLoading = false

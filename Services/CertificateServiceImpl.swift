@@ -26,6 +26,12 @@ public final class CertificateServiceImpl: CertificateService, @unchecked Sendab
     private let activeIdentifierDefaults: UserDefaults
     private let logger: UnifiedLogger
 
+    /// 进行中的登录后证书同步（并发合并）：登录自动同步与
+    /// 手动重新加载同时触发时只跑一份，避免重复向门户
+    /// 申请新证烧名额。由 `syncLock` 保护。
+    private let syncLock = NSLock()
+    private var inFlightSync: (id: UUID, task: Task<CertificateSyncOutcome, Error>)?
+
     /// 当前活动证书标识（只存标识，不存秘密内容）。
     private var activeCertificateIdentifier: String? {
         get { activeIdentifierDefaults.string(forKey: Self.activeCertificateIdentifierKey) }
@@ -76,7 +82,18 @@ public final class CertificateServiceImpl: CertificateService, @unchecked Sendab
     /// 失败原因只进调试日志。
     public func listCertificates() async throws -> [CertificateRecord] {
         let identifiers = try await store.listCertificateIdentifiers()
-        let activeIdentifier = activeCertificateIdentifier
+        var activeIdentifier = activeCertificateIdentifier
+        // 活动标识悬空自愈：证书已被删（或 Keychain 被清）但
+        // 标识残留时清掉，否则各处「活动证书」判定与真实
+        // 证书库不一致（计数有证、无活动、无从恢复）。
+        if let activeIdentifier, !identifiers.contains(activeIdentifier) {
+            logger.warning(
+                "活动证书标识已悬空（证书不在库中），已清除：\(activeIdentifier)",
+                category: .signing
+            )
+            self.activeCertificateIdentifier = nil
+            activeIdentifier = nil
+        }
         var records: [CertificateRecord] = []
         for identifier in identifiers {
             if let keyStore = try? await storedKeyStore(identifier: identifier) {
@@ -149,6 +166,42 @@ public final class CertificateServiceImpl: CertificateService, @unchecked Sendab
         return record(for: keyStore.certificate, identifier: serial, isActive: true)
     }
 
+    /// 登录后同步证书（语义见协议）：逻辑共用
+    /// `CertificateSyncLogic`，此处只做并发合并——已有同步
+    /// 在跑时直接等它的结果，不重复申请。
+    public func syncCertificateFromPortal(
+        expectedTeamIdentifier: String?
+    ) async throws -> CertificateSyncOutcome {
+        let (syncID, task): (UUID, Task<CertificateSyncOutcome, Error>) =
+            syncLock.withLock {
+                if let inFlightSync {
+                    return (inFlightSync.id, inFlightSync.task)
+                }
+                let created = Task {
+                    try await CertificateSyncLogic.sync(
+                        service: self,
+                        expectedTeamIdentifier: expectedTeamIdentifier
+                    )
+                }
+                let id = UUID()
+                inFlightSync = (id: id, task: created)
+                return (id, created)
+            }
+        defer {
+            syncLock.withLock {
+                if inFlightSync?.id == syncID {
+                    inFlightSync = nil
+                }
+            }
+        }
+        let outcome = try await task.value
+        logger.info(
+            "证书同步完成：\(outcome.record.id)（活动证书已就绪）。",
+            category: .signing
+        )
+        return outcome
+    }
+
     /// 导入一张证书（.p12 解析 / 保存 / 设为活动证书）。
     ///
     /// `password` 为 nil 时只尝试空密码；受密码保护的文件须传入正确密码。
@@ -213,11 +266,32 @@ public final class CertificateServiceImpl: CertificateService, @unchecked Sendab
         return outputURL
     }
 
-    /// 删除一张本地证书；若是活动证书，同时清除活动标识。
+    /// 删除一张本地证书；若是活动证书，活动状态随之清理：
+    /// 库中还有可用证书时提升一张为活动（否则「有证但无
+    /// 活动」会让签名静默不可用），没有才清除活动标识，
+    /// 之后经登录同步 / 重新加载入口恢复。
     public func deleteCertificate(certificateID: String) async throws {
         try await store.deleteCertificate(identifier: certificateID)
         if activeCertificateIdentifier == certificateID {
-            activeCertificateIdentifier = nil
+            await promoteRemainingCertificateOrClearActive()
+        }
+    }
+
+    /// 活动证书被删 / 吊销后的活动状态清理（见上）。
+    private func promoteRemainingCertificateOrClearActive() async {
+        activeCertificateIdentifier = nil
+        let remaining = (try? await listSignableCertificates()) ?? []
+        if let next = remaining.first {
+            activeCertificateIdentifier = next.id
+            logger.info(
+                "活动证书已移除，已提升剩余证书为活动：\(next.id)。",
+                category: .signing
+            )
+        } else {
+            logger.info(
+                "活动证书已移除，库中无可用证书，活动状态已清除。",
+                category: .signing
+            )
         }
     }
 
@@ -255,7 +329,7 @@ public final class CertificateServiceImpl: CertificateService, @unchecked Sendab
         }
         try await store.deleteCertificate(identifier: certificateID)
         if activeCertificateIdentifier == certificateID {
-            activeCertificateIdentifier = nil
+            await promoteRemainingCertificateOrClearActive()
         }
         logger.debug("证书已吊销并删除本地副本：\(certificateID)", category: .signing)
     }
@@ -330,6 +404,19 @@ public final class CertificateServiceImpl: CertificateService, @unchecked Sendab
     private func mapError(_ error: Error) -> AppError {
         if let appError = error as? AppError {
             return appError
+        }
+        if let portalError = error as? DeveloperPortalError,
+           case .tooManyCertificates(let cause) = portalError
+        {
+            // 达上限如实报错并说明出路：门户已有证书的私钥
+            // 不在本机、无法直接加载，只能吊销一张不再使用
+            // 的证书后重新申请；绝不自动吊销他人的证书。
+            let composed = LocalizedText.string(
+                "cert.error.tooManyCertificates", cause
+            )
+            return AppError.signing(reason: composed == "cert.error.tooManyCertificates"
+                ? "Apple certificate limit reached. Existing portal certificates cannot be loaded here because their private keys are not on this device. Revoke an unused certificate, then try again.\nApple: \(cause)"
+                : composed)
         }
         if let serverError = error as? ServerError {
             // 与适配器共享映射：session expired 先提示重试

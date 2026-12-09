@@ -674,7 +674,6 @@ private struct PlainField: UIViewRepresentable {
 
 struct AccountSectionView: View {
     @ObservedObject var viewModel: AccountViewModel
-    let certCount: Int?
     let onSignedIn: () -> Void
 
     @State private var showSignIn = false
@@ -709,6 +708,11 @@ struct AccountSectionView: View {
                 AppAlertAction(title: LS("common.cancel"), role: .cancel),
             ]
         )
+        .onAppear {
+            // 每次回到账户页重读证书库计数（证书页删证后
+            // 返回也要一致，不留旧计数）。
+            Task { await viewModel.refreshCertificateStatus() }
+        }
         .appAlert(
             title: LS("account.signin.error.title"),
             isPresented: Binding(
@@ -744,15 +748,45 @@ struct AccountSectionView: View {
                     title: LS("cat.account.team"),
                     style: .keyValue,
                     trailing: .value(snapshot.teamIdentifier ?? "—"),
-                    showsDivider: certCount != nil
+                    showsDivider: true
                 )
-                if let certCount {
-                    AppListRow(
-                        title: LS("cat.account.certificates"),
-                        style: .keyValue,
-                        trailing: .value(LS("cert.list.count").replacingOccurrences(of: "%lld", with: "\(certCount)"))
+                AppListRow(
+                    title: LS("cat.account.certificates"),
+                    style: .keyValue,
+                    trailing: .value(
+                        viewModel.certificateCount.map {
+                            LS("cert.list.count").replacingOccurrences(
+                                of: "%lld", with: "\($0)"
+                            )
+                        } ?? "—"
                     )
+                )
+            }
+            // 0 张 / 无活动证书不静默：明确状态 + 一键重新
+            // 加载（与登录自动同步、证书页获取行共用后端）。
+            if viewModel.certificateCount == 0
+                || viewModel.hasActiveCertificate == false
+            {
+                AppFootnote(certificateStateText)
+            }
+            AppGroupCard {
+                AppListRow(
+                    title: SignInFieldLogic.localizedOrFallback(
+                        key: "cat.account.certificates.reload",
+                        localized: LS("cat.account.certificates.reload"),
+                        fallback: "Reload Certificate"
+                    ),
+                    style: .link,
+                    trailing: .none,
+                    isDisabled: viewModel.isSyncingCertificate,
+                    isBusy: viewModel.isSyncingCertificate
+                ) {
+                    Task { await viewModel.reloadCertificate() }
                 }
+            }
+            .padding(.top, 12)
+            if let message = viewModel.certificateStatusMessage {
+                AppFootnote(message)
             }
             if snapshot.teams.count > 1 {
                 AppSectionTitle(LS("cat.account.switch.team"))
@@ -803,7 +837,7 @@ struct AccountSectionView: View {
                 }
             }
             .padding(.top, snapshot.needsVerification ? 12 : 0)
-            if let certCount {
+            if let certCount = viewModel.certificateCount {
                 AppGroupCard {
                     AppListRow(
                         title: LS("cat.account.certificates"),
@@ -812,7 +846,28 @@ struct AccountSectionView: View {
                     )
                 }
                 .padding(.top, 12)
+                if certCount == 0 || viewModel.hasActiveCertificate == false {
+                    AppFootnote(certificateStateText)
+                }
             }
         }
+    }
+
+    /// 无可用 / 无活动证书时的明确状态文案（不静默 0 张）：
+    /// 说明门户已有证书的私钥不在本机、无法直接加载，
+    /// 已登录时点重新加载申请新证，未登录时先登录。
+    private var certificateStateText: String {
+        if viewModel.certificateCount == 0 {
+            return SignInFieldLogic.localizedOrFallback(
+                key: "cat.account.certificates.none",
+                localized: LS("cat.account.certificates.none"),
+                fallback: "No certificate on this device. Portal certificates cannot be loaded directly because their private keys are not here; after signing in, Reload Certificate requests a new one for the current team and makes it active."
+            )
+        }
+        return SignInFieldLogic.localizedOrFallback(
+            key: "cat.account.certificates.noActive",
+            localized: LS("cat.account.certificates.noActive"),
+            fallback: "Certificates exist on this device but none is active. Reload Certificate activates a usable one or requests a new one."
+        )
     }
 }
