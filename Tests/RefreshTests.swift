@@ -298,4 +298,61 @@ final class RefreshTests: XCTestCase {
         XCTAssertEqual(summary.results.count, 0)
         XCTAssertEqual(summary.failureCount, 0)
     }
+
+    // MARK: 刷新记录删除（左划单条 / 清除全部）
+
+    func testDeleteSingleHistoryEntryKeepsAppAndOtherEntries() async throws {
+        let (_, database) = try makeService()
+        try await seedSideloaded(database, bundleID: "com.example.a", expiresInDays: 3)
+        try await database.recordRefreshResult(
+            bundleID: "com.example.a", succeeded: true, method: .inAppManual,
+            errorMessage: nil, expirationDate: nil,
+            date: Date().addingTimeInterval(-120)
+        )
+        try await database.recordRefreshResult(
+            bundleID: "com.example.a", succeeded: false, method: .inAppManual,
+            errorMessage: "boom", expirationDate: nil,
+            date: Date().addingTimeInterval(-60)
+        )
+        let before = try await database.refreshHistory()
+        XCTAssertEqual(before.count, 2)
+        let target = try XCTUnwrap(before.first)
+
+        let deleted = try await database.deleteRefreshHistoryEntry(id: target.id)
+        XCTAssertTrue(deleted)
+        let after = try await database.refreshHistory()
+        XCTAssertEqual(after.count, 1)
+        XCTAssertNotEqual(after.first?.id, target.id)
+        // 只删记录：应用记录仍在。
+        let record = try await database.installedAppRecord(bundleID: "com.example.a")
+        XCTAssertNotNil(record)
+        // 再删同一条：如实返回 false，不误删剩余记录。
+        let deletedAgain = try await database.deleteRefreshHistoryEntry(id: target.id)
+        XCTAssertFalse(deletedAgain)
+        let remaining = try await database.refreshHistory()
+        XCTAssertEqual(remaining.count, 1)
+    }
+
+    func testClearRefreshHistoryKeepsApps() async throws {
+        let (_, database) = try makeService()
+        try await seedSideloaded(database, bundleID: "com.example.a", expiresInDays: 3)
+        for offset in [-120.0, -60.0] {
+            try await database.recordRefreshResult(
+                bundleID: "com.example.a", succeeded: true, method: .inAppManual,
+                errorMessage: nil, expirationDate: nil,
+                date: Date().addingTimeInterval(offset)
+            )
+        }
+        let cleared = try await database.clearRefreshHistory()
+        XCTAssertEqual(cleared, 2)
+        let history = try await database.refreshHistory()
+        XCTAssertTrue(history.isEmpty)
+        let latest = try await database.latestRefreshAttempt()
+        XCTAssertNil(latest)
+        // 只删记录：应用记录仍在；空历史再清为 0 条。
+        let record = try await database.installedAppRecord(bundleID: "com.example.a")
+        XCTAssertNotNil(record)
+        let clearedAgain = try await database.clearRefreshHistory()
+        XCTAssertEqual(clearedAgain, 0)
+    }
 }
