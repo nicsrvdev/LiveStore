@@ -194,6 +194,252 @@ public enum GuestSignatureSupport {
     }
 }
 
+/// 重签 App ID 解析的纯逻辑（P8-026，对齐原版 SideStore
+/// `FetchProvisioningProfilesOperation` 语义）。
+///
+/// 原始 Bundle ID（如 `dev.reloc.ios`）通常已被原开发者团队
+/// 在门户占用，以它新建 App ID 必然被 Apple 拒绝
+/// （"An App ID with Identifier ... is not available"）。
+/// 原版做法：重签 ID = 原始 ID + "." + 团队 ID；扩展 =
+/// 重签父 ID + 扩展后缀（扩展原始 ID 去掉父原始 ID 前缀的
+/// 部分，如 `dev.reloc.ios.TEAMID.widget`，不是
+/// `dev.reloc.ios.widget.TEAMID`）。解析顺序：先在门户
+/// 已注册列表里大小写不敏感复用（重签 ID 优先、原始 ID
+/// 次之——原始 ID 已在本团队注册时复用不烧新名额），
+/// 新建只用重签 ID，绝不以原始 ID 新建。已带 `.团队ID`
+/// 后缀的 ID（刷新路径传入的记录 ID 即重签 ID）不重复
+/// 追加。
+public enum ResignedAppIDResolver {
+
+    /// 免费团队 App ID 上限（10 个 / 7 天，滚动过期）。
+    public static let freeTeamAppIDLimit = 10
+
+    /// 主包重签 ID：原始 ID + "." + 团队 ID；已带该后缀
+    /// （大小写不敏感）时原样返回，不双重追加。
+    public static func resignedBundleIdentifier(
+        original: String,
+        teamIdentifier: String
+    ) -> String {
+        guard !teamIdentifier.isEmpty else { return original }
+        let suffix = "." + teamIdentifier
+        if original.lowercased().hasSuffix(suffix.lowercased()) {
+            return original
+        }
+        return original + suffix
+    }
+
+    /// 去掉 ID 末尾的 `.团队ID` 后缀（没有则原样返回）。
+    public static func strippingTeamSuffix(
+        _ bundleIdentifier: String,
+        teamIdentifier: String
+    ) -> String {
+        guard !teamIdentifier.isEmpty else { return bundleIdentifier }
+        let suffix = "." + teamIdentifier
+        guard bundleIdentifier.lowercased().hasSuffix(suffix.lowercased()) else {
+            return bundleIdentifier
+        }
+        return String(bundleIdentifier.dropLast(suffix.count))
+    }
+
+    /// 扩展重签 ID：重签父 ID + 扩展后缀。父 / 扩展任一
+    /// 已是重签形态（刷新记录）时结果不变，不双重追加；
+    /// 扩展 ID 不以父 ID 为前缀时退化为对扩展自身追加
+    /// 团队后缀（仍是重签形态，不以原始 ID 新建）。
+    public static func extensionResignedBundleIdentifier(
+        originalExtension: String,
+        originalParent: String,
+        teamIdentifier: String
+    ) -> String {
+        let resignedParent = resignedBundleIdentifier(
+            original: originalParent, teamIdentifier: teamIdentifier
+        )
+        // 扩展已是重签形态（以重签父 ID 为前缀）：原样返回。
+        if originalExtension.lowercased() == resignedParent.lowercased()
+            || originalExtension.lowercased()
+                .hasPrefix(resignedParent.lowercased() + ".") {
+            return originalExtension
+        }
+        let plainParent = strippingTeamSuffix(
+            originalParent, teamIdentifier: teamIdentifier
+        )
+        if originalExtension.lowercased()
+            .hasPrefix(plainParent.lowercased() + ".") {
+            return resignedParent
+                + originalExtension.dropFirst(plainParent.count)
+        }
+        return resignedBundleIdentifier(
+            original: originalExtension, teamIdentifier: teamIdentifier
+        )
+    }
+
+    /// 候选 ID（优先序）：重签 ID → 原始 ID，去重
+    /// （大小写不敏感）。`parentOriginal` 非 nil 表示
+    /// 扩展，候选按扩展形态生成。
+    public static func candidates(
+        original: String,
+        parentOriginal: String?,
+        teamIdentifier: String
+    ) -> [String] {
+        let resigned: String
+        if let parentOriginal {
+            resigned = extensionResignedBundleIdentifier(
+                originalExtension: original,
+                originalParent: parentOriginal,
+                teamIdentifier: teamIdentifier
+            )
+        } else {
+            resigned = resignedBundleIdentifier(
+                original: original, teamIdentifier: teamIdentifier
+            )
+        }
+        if resigned.lowercased() == original.lowercased() {
+            return [resigned]
+        }
+        return [resigned, original]
+    }
+
+    /// 在门户已注册 ID 里按候选优先序大小写不敏感复用；
+    /// 返回门户上的实际 ID（保留其大小写），无命中 nil。
+    public static func existingBundleIdentifier(
+        candidates: [String],
+        registered: [String]
+    ) -> String? {
+        for candidate in candidates {
+            if let match = registered.first(where: {
+                $0.lowercased() == candidate.lowercased()
+            }) {
+                return match
+            }
+        }
+        return nil
+    }
+
+    /// 新建 App ID 用的 ID：永远是候选首项（重签 ID），
+    /// 绝不以原始 ID 新建。
+    public static func creationBundleIdentifier(
+        candidates: [String]
+    ) -> String? {
+        candidates.first
+    }
+
+    /// 新建前的配额判定结果。
+    public enum QuotaDecision: Equatable, Sendable {
+        /// 可以新建。
+        case allowed
+        /// 免费团队已达上限，本地 fail-fast；
+        /// `earliestExpiration` 为最早过期日（未知为 nil）。
+        case blocked(earliestExpiration: Date?)
+    }
+
+    /// 配额判定：仅免费团队受 10/7 天上限约束，达上限
+    /// 时点名最早过期日（对齐原版 registerAppID 的本地
+    /// fail-fast，不花一趟门户往返换 Apple 的 9120）。
+    /// 付费 / 类型未知团队不本地拦截，门户结果如实透传。
+    public static func quotaDecision(
+        registeredCount: Int,
+        isFreeTeam: Bool,
+        expirationDates: [Date]
+    ) -> QuotaDecision {
+        guard isFreeTeam, registeredCount >= freeTeamAppIDLimit else {
+            return .allowed
+        }
+        return .blocked(earliestExpiration: expirationDates.min())
+    }
+}
+
+/// 签名前 Bundle ID 改写的纯逻辑（P8-026）。
+///
+/// 门户描述文件的 Bundle ID 是重签 ID，包内 Info.plist
+/// 仍是原始 ID 时，签名器按包内 ID 匹配不到描述文件
+/// （回落第一份），entitlements 的 application-identifier
+/// 与包 ID 不一致，安装必失败。原版 ResignAppOperation
+/// 把 profile 的 Bundle ID 写回 Info.plist；此处同语义：
+/// 主包与扩展逐个改写为各自描述文件的 ID，
+/// `BGTaskSchedulerPermittedIdentifiers` 按同一前缀规则
+/// 同步（扩展 plist 里的条目可能以主 ID 或扩展 ID 为
+/// 前缀，两个映射都应用，长前缀优先）。
+public enum BundleIdentifierRewrite {
+
+    /// 按映射表改写一个标识：与 `from` 相等或以
+    /// `from + "."` 开头时替换前缀，其余原样返回。
+    public static func rewrittenIdentifier(
+        _ identifier: String,
+        mappings: [(from: String, to: String)]
+    ) -> String {
+        for mapping in mappings.sorted(by: { $0.from.count > $1.from.count }) {
+            if identifier == mapping.from
+                || identifier.hasPrefix(mapping.from + ".") {
+                return mapping.to + identifier.dropFirst(mapping.from.count)
+            }
+        }
+        return identifier
+    }
+
+    /// 改写一份 Info.plist 字典：`CFBundleIdentifier` 设为
+    /// 新 ID，`BGTaskSchedulerPermittedIdentifiers` 按映射
+    /// 同步；其余键不动。
+    public static func rewritingInfoPlist(
+        _ plist: [String: Any],
+        newBundleIdentifier: String,
+        mappings: [(from: String, to: String)]
+    ) -> [String: Any] {
+        var rewritten = plist
+        rewritten["CFBundleIdentifier"] = newBundleIdentifier
+        if let taskIDs = plist["BGTaskSchedulerPermittedIdentifiers"]
+            as? [String] {
+            rewritten["BGTaskSchedulerPermittedIdentifiers"] = taskIDs.map {
+                rewrittenIdentifier($0, mappings: mappings)
+            }
+        }
+        return rewritten
+    }
+}
+
+/// 内置描述文件可用性判定（P8-026 同类审计）。
+///
+/// 此前只要包内有任意一份内置描述文件就直接用：原作者
+/// 的开发者描述文件 + 本机证书团队不一致时签名必然
+/// 失败（描述文件不含本机证书），扩展缺内置描述文件时
+/// 签名器还会回落主描述文件。判定不通过时应走门户取
+/// 本团队描述文件；无门户会话时诚实报错，不静默硬签。
+public enum EmbeddedProfileUsability: Equatable, Sendable {
+    /// 全部包都有内置描述文件、未过期、团队与证书一致
+    /// （或证书团队未知、无法证伪）。
+    case usable
+    /// 有包缺内置描述文件（覆盖不全）。
+    case incomplete
+    /// 内置描述文件团队与签名证书团队不一致。
+    case teamMismatch(profileTeam: String, certificateTeam: String)
+    /// 内置描述文件已过期。
+    case expired
+
+    public static func evaluate(
+        profileTeamIdentifiers: [String],
+        profileExpirationDates: [Date],
+        bundleCount: Int,
+        certificateTeamIdentifier: String?,
+        now: Date
+    ) -> EmbeddedProfileUsability {
+        guard profileTeamIdentifiers.count >= bundleCount,
+              bundleCount > 0
+        else { return .incomplete }
+        if profileExpirationDates.contains(where: { $0 <= now }) {
+            return .expired
+        }
+        if let certificateTeamIdentifier,
+           !certificateTeamIdentifier.isEmpty,
+           let mismatched = profileTeamIdentifiers.first(where: {
+               $0 != certificateTeamIdentifier
+           }) {
+            return .teamMismatch(
+                profileTeam: mismatched,
+                certificateTeam: certificateTeamIdentifier
+            )
+        }
+        return .usable
+    }
+}
+
 /// 底层签名 SPI 的 SideSign 实现。
 public final class SideSignAdapterImpl: SideSignServiceProvider, Sendable {
 
@@ -298,9 +544,18 @@ public final class SideSignAdapterImpl: SideSignServiceProvider, Sendable {
 
         let outcome = await portalSessionOutcome()
         let portalSession = outcome.session
-        let profiles = try await resolveProfiles(
-            for: appBundle, portalSession: portalSession, portalError: outcome.error
+        let resolved = try await resolveProfiles(
+            for: appBundle,
+            certificateTeamIdentifier: keyStore.certificate.organizationalUnit,
+            portalSession: portalSession,
+            portalError: outcome.error
         )
+        let profiles = resolved.map { $0.profile }
+        // 签名前把包内 Bundle ID 改写为描述文件的（重签）
+        // ID（P8-026）：签名器不改写包内 ID，只注册重签
+        // App ID 而不改包，profile/entitlements 与包 ID
+        // 不一致，安装必失败。改写失败诚实报错，不静默。
+        try rewriteBundleIdentifiersForSigning(resolved)
         let team = resolveTeam(profiles: profiles, portalSession: portalSession)
 
         let signer = AppBundleSigner(team: team, keyStore: keyStore)
@@ -609,10 +864,21 @@ public final class SideSignAdapterImpl: SideSignServiceProvider, Sendable {
         guard let portalSession = outcome.session else {
             throw AppError.signing(reason: LocalizedText.string("signing.error.portalSignInRequired"))
         }
+        // 入参约定（刷新管线）：首项为主应用 ID，其余为
+        // 扩展 ID。记录 ID 修复后即重签 ID，解析时不
+        // 双重追加团队后缀；旧记录的原始 ID 同样按
+        // 「重签优先复用、原始已注册复用、只新建重签」
+        // 解析（P8-026）。返回的 bundleIdentifier 是
+        // 实际 App ID 的 ID——注入侧只用描述文件字节，
+        // 该字段仅作错误文案与标识，改实值不破注入匹配。
         var fetched: [FetchedProvisioningProfile] = []
-        for bundleIdentifier in bundleIdentifiers {
+        for (index, bundleIdentifier) in bundleIdentifiers.enumerated() {
             let appID = try await appID(
-                for: bundleIdentifier, name: bundleIdentifier, portalSession: portalSession
+                for: bundleIdentifier,
+                parentBundleIdentifier: index == 0
+                    ? nil : bundleIdentifiers.first,
+                name: bundleIdentifier,
+                portalSession: portalSession
             )
             do {
                 let profile = try await portal.downloadProvisioningProfile(
@@ -622,7 +888,7 @@ public final class SideSignAdapterImpl: SideSignServiceProvider, Sendable {
                     session: portalSession.session
                 )
                 fetched.append(FetchedProvisioningProfile(
-                    bundleIdentifier: bundleIdentifier,
+                    bundleIdentifier: appID.bundleIdentifier,
                     data: profile.data,
                     expirationDate: profile.expirationDate
                 ))
@@ -676,44 +942,103 @@ public final class SideSignAdapterImpl: SideSignServiceProvider, Sendable {
         return profile
     }
 
-    /// 解析侧载签名所需的描述文件：先用应用内置的，不足时走门户下载。
-    /// 无内置描述文件且取会话瞬时失败时抛真实错误（重试），
-    /// 只有真未登录才报 missingProfileAndNotSignedIn（P8-024）。
+    /// 一个包与其描述文件的配对（签名前改写按此逐个对齐）。
+    private typealias ResolvedProfile = (
+        bundle: AppBundle, profile: ProvisioningProfile
+    )
+
+    /// 解析侧载签名所需的描述文件：内置描述文件覆盖全部包、
+    /// 未过期且团队与签名证书一致时直接用；否则走门户下载
+    /// 本团队描述文件（P8-026 同类审计：原作者开发者描述
+    /// 文件 + 本机证书团队不一致必失败，不得硬签）。
+    /// 无可用内置描述文件且取会话瞬时失败时抛真实错误
+    /// （重试），真未登录时按真实原因报错（团队不一致 /
+    /// 过期 / 覆盖不全各报各的，P8-024 语义不变）。
     private func resolveProfiles(
         for appBundle: AppBundle,
+        certificateTeamIdentifier: String?,
         portalSession: PortalSession?,
         portalError: AppError?
-    ) async throws -> [ProvisioningProfile] {
-        var profiles: [ProvisioningProfile] = []
-        if let main = appBundle.provisioningProfile {
-            profiles.append(main)
+    ) async throws -> [ResolvedProfile] {
+        let bundles = appBundle.allAppBundles
+        let embedded: [ResolvedProfile] = bundles.compactMap { bundle in
+            bundle.provisioningProfile.map { (bundle: bundle, profile: $0) }
         }
-        for ext in appBundle.appExtensions {
-            if let profile = ext.provisioningProfile {
-                profiles.append(profile)
-            }
+        let usability = EmbeddedProfileUsability.evaluate(
+            profileTeamIdentifiers: embedded.map { $0.profile.teamIdentifier },
+            profileExpirationDates: embedded.map { $0.profile.expirationDate },
+            bundleCount: bundles.count,
+            certificateTeamIdentifier: certificateTeamIdentifier,
+            now: Date()
+        )
+        if usability == .usable {
+            return embedded
         }
-        if !profiles.isEmpty {
-            return profiles
+        if !embedded.isEmpty {
+            logger.info(
+                "内置描述文件不可用（\(usability)），改走门户取本团队描述文件：\(appBundle.bundleIdentifier)",
+                category: .signing
+            )
         }
 
         if let portalError {
             throw portalError
         }
         guard let portalSession else {
-            throw AppError.signing(reason: LocalizedText.string("signing.error.missingProfileAndNotSignedIn"))
+            switch usability {
+            case .teamMismatch(let profileTeam, let certificateTeam):
+                throw AppError.signing(reason: LocalizedText.string(
+                    "signing.error.embeddedProfileTeamMismatch",
+                    profileTeam, certificateTeam
+                ))
+            case .expired:
+                throw AppError.signing(reason: LocalizedText.string(
+                    "signing.error.embeddedProfileExpired"
+                ))
+            case .incomplete, .usable:
+                throw AppError.signing(reason: LocalizedText.string(
+                    "signing.error.missingProfileAndNotSignedIn"
+                ))
+            }
         }
-        return try await downloadTeamProfiles(for: appBundle, portalSession: portalSession)
+        let downloaded = try await downloadTeamProfiles(
+            for: appBundle, portalSession: portalSession
+        )
+        // 门户团队与签名证书团队不一致时，描述文件不含
+        // 本机证书，签出也装不上：诚实报错，不硬签。
+        if let certificateTeamIdentifier,
+           !certificateTeamIdentifier.isEmpty,
+           let mismatched = downloaded.first(where: {
+               $0.profile.teamIdentifier != certificateTeamIdentifier
+           }) {
+            throw AppError.signing(reason: LocalizedText.string(
+                "signing.error.embeddedProfileTeamMismatch",
+                mismatched.profile.teamIdentifier, certificateTeamIdentifier
+            ))
+        }
+        return downloaded
     }
 
     /// 从门户下载主应用与全部扩展的团队描述文件。
     ///
-    /// 门户上没有对应 App ID 时会新建一个（新建 App ID 占用 7 天 10 个的额度，
-    /// 门户额度不足时调用失败并如实抛出）。
-    private func downloadTeamProfiles(for appBundle: AppBundle, portalSession: PortalSession) async throws -> [ProvisioningProfile] {
-        var profiles: [ProvisioningProfile] = []
+    /// App ID 按重签规则解析（见 `ResignedAppIDResolver`）：
+    /// 扩展用重签父 ID + 后缀。门户上没有对应 App ID 时
+    /// 只以重签 ID 新建（占免费团队 7 天 10 个额度，达
+    /// 上限本地 fail-fast 点名最早过期日）。
+    private func downloadTeamProfiles(
+        for appBundle: AppBundle,
+        portalSession: PortalSession
+    ) async throws -> [ResolvedProfile] {
+        var resolved: [ResolvedProfile] = []
         for bundle in appBundle.allAppBundles {
-            let appID = try await appID(for: bundle.bundleIdentifier, name: bundle.name, portalSession: portalSession)
+            let isMain = bundle.fileURL == appBundle.fileURL
+            let appID = try await appID(
+                for: bundle.bundleIdentifier,
+                parentBundleIdentifier: isMain
+                    ? nil : appBundle.bundleIdentifier,
+                name: bundle.name,
+                portalSession: portalSession
+            )
             do {
                 let profile = try await portal.downloadProvisioningProfile(
                     for: appID,
@@ -721,31 +1046,171 @@ public final class SideSignAdapterImpl: SideSignServiceProvider, Sendable {
                     team: portalSession.team,
                     session: portalSession.session
                 )
-                profiles.append(profile)
+                resolved.append((bundle: bundle, profile: profile))
             } catch {
                 logger.debug("下载描述文件失败（\(bundle.bundleIdentifier)）：\(error.localizedDescription)", category: .signing)
                 throw mapError(error)
             }
         }
-        return profiles
+        return resolved
     }
 
-    /// 取回门户上的 App ID，没有则新建。
-    private func appID(for bundleIdentifier: String, name: String, portalSession: PortalSession) async throws -> SideSign.AppID {
+    /// 取回门户上的 App ID，没有则新建（P8-026）。
+    ///
+    /// 候选顺序重签 ID → 原始 ID，先在已注册列表里
+    /// 大小写不敏感复用；新建只用重签 ID，绝不以原始
+    /// ID 新建（原始 ID 被原开发者团队占用必然被拒）。
+    /// 免费团队达 10 个上限时本地 fail-fast 并点名
+    /// 最早过期日，不花门户往返换 9120。
+    private func appID(
+        for bundleIdentifier: String,
+        parentBundleIdentifier: String?,
+        name: String,
+        portalSession: PortalSession
+    ) async throws -> SideSign.AppID {
+        let candidates = ResignedAppIDResolver.candidates(
+            original: bundleIdentifier,
+            parentOriginal: parentBundleIdentifier,
+            teamIdentifier: portalSession.team.identifier
+        )
         do {
-            let existing = try await portal.fetchAppIDs(for: portalSession.team, session: portalSession.session)
-            if let match = existing.first(where: { $0.bundleIdentifier == bundleIdentifier }) {
+            let existing = try await portal.fetchAppIDs(
+                for: portalSession.team, session: portalSession.session
+            )
+            if let reused = ResignedAppIDResolver.existingBundleIdentifier(
+                candidates: candidates,
+                registered: existing.map(\.bundleIdentifier)
+            ), let match = existing.first(where: {
+                $0.bundleIdentifier == reused
+            }) {
                 return match
+            }
+            if case .blocked(let earliestExpiration) =
+                ResignedAppIDResolver.quotaDecision(
+                    registeredCount: existing.count,
+                    isFreeTeam: portalSession.team.type == .free,
+                    expirationDates: existing.compactMap(\.expirationDate)
+                ) {
+                throw AppError.signing(reason: Self.appIDQuotaMessage(
+                    earliestExpiration: earliestExpiration
+                ))
+            }
+            guard let creationID = ResignedAppIDResolver
+                .creationBundleIdentifier(candidates: candidates)
+            else {
+                throw AppError.signing(reason: LocalizedText.string(
+                    "signing.error.failedRetry"
+                ))
             }
             return try await portal.addAppID(
                 withName: name,
-                bundleIdentifier: bundleIdentifier,
+                bundleIdentifier: creationID,
                 team: portalSession.team,
                 session: portalSession.session
             )
+        } catch let error as AppError {
+            throw error
         } catch {
             logger.debug("取回 App ID 失败（\(bundleIdentifier)）：\(error.localizedDescription)", category: .signing)
             throw mapError(error)
+        }
+    }
+
+    /// App ID 配额达上限的用户文案：有点名最早过期日的
+    /// 版本与无日期版本（门户未给过期日时不编造日期）。
+    private static func appIDQuotaMessage(
+        earliestExpiration: Date?
+    ) -> String {
+        guard let earliestExpiration else {
+            return LocalizedText.string("signing.error.appIDQuotaReached")
+        }
+        let formatter = DateFormatter()
+        formatter.dateStyle = .medium
+        formatter.timeStyle = .none
+        return LocalizedText.string(
+            "signing.error.appIDQuotaReachedUntil",
+            formatter.string(from: earliestExpiration)
+        )
+    }
+
+    /// 签名前把主包与扩展的 Info.plist `CFBundleIdentifier`
+    /// 改写为各自描述文件的（重签）ID，`BGTaskScheduler
+    /// PermittedIdentifiers` 同步，旧 `embedded.mobileprovision`
+    /// 删除（签名器会写入新描述文件）。ID 已一致的包不动。
+    /// 任一改写失败诚实报错——带错配 ID 硬签只会把失败
+    /// 推迟到安装阶段且原因不明。
+    private func rewriteBundleIdentifiersForSigning(
+        _ resolved: [ResolvedProfile]
+    ) throws {
+        // 主包映射（扩展 plist 里的 BGTask 条目可能以主
+        // ID 为前缀）；逐包映射在循环内叠加自身映射。
+        let mainMapping: (from: String, to: String)? = resolved.first.map {
+            (from: $0.bundle.bundleIdentifier, to: $0.profile.bundleIdentifier)
+        }
+        for entry in resolved {
+            let oldID = entry.bundle.bundleIdentifier
+            let newID = entry.profile.bundleIdentifier
+            guard oldID != newID else { continue }
+            var mappings: [(from: String, to: String)] = [(from: oldID, to: newID)]
+            if let mainMapping, mainMapping.from != oldID {
+                mappings.append(mainMapping)
+            }
+            let infoPlistURL = entry.bundle.infoPlistURL
+            do {
+                let data = try Data(contentsOf: infoPlistURL)
+                guard var plist = try PropertyListSerialization
+                    .propertyList(from: data, options: [], format: nil)
+                    as? [String: Any]
+                else {
+                    throw AppError.signing(reason: LocalizedText.string(
+                        "signing.error.bundleIdentifierRewriteFailed",
+                        entry.bundle.name
+                    ))
+                }
+                plist = BundleIdentifierRewrite.rewritingInfoPlist(
+                    plist, newBundleIdentifier: newID, mappings: mappings
+                )
+                let rewritten = try PropertyListSerialization.data(
+                    fromPropertyList: plist, format: .xml, options: 0
+                )
+                try rewritten.write(to: infoPlistURL, options: .atomic)
+            } catch let error as AppError {
+                throw error
+            } catch {
+                logger.error(
+                    error,
+                    context: "签名前改写 Bundle ID 失败（\(oldID) → \(newID)）",
+                    category: .signing
+                )
+                throw AppError.signing(reason: LocalizedText.string(
+                    "signing.error.bundleIdentifierRewriteFailed",
+                    entry.bundle.name
+                ))
+            }
+            // 旧描述文件随 ID 改写失效；签名器 prepare 步
+            // 会写入新描述文件。删除失败不静默：残留旧
+            // 文件若签名器写入失败会冒充新 profile。
+            let embeddedURL = entry.bundle.fileURL
+                .appendingPathComponent("embedded.mobileprovision")
+            if FileManager.default.fileExists(atPath: embeddedURL.path) {
+                do {
+                    try FileManager.default.removeItem(at: embeddedURL)
+                } catch {
+                    logger.error(
+                        error,
+                        context: "删除旧描述文件失败（\(oldID)）",
+                        category: .signing
+                    )
+                    throw AppError.signing(reason: LocalizedText.string(
+                        "signing.error.bundleIdentifierRewriteFailed",
+                        entry.bundle.name
+                    ))
+                }
+            }
+            logger.info(
+                "签名前 Bundle ID 已改写：\(oldID) → \(newID)",
+                category: .signing
+            )
         }
     }
 

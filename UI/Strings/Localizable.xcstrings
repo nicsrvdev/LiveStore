@@ -14049,6 +14049,54 @@
         }
       }
     },
+    "signing.error.appIDQuotaReached": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The maximum App ID limit has been reached (10 App IDs per 7 days). Please try again after an App ID expires."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已达 App ID 上限（7 天内最多 10 个）。请等已有 App ID 过期后再试。"
+          }
+        }
+      }
+    },
+    "signing.error.appIDQuotaReachedUntil": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The maximum App ID limit has been reached (10 App IDs per 7 days). The next App ID slot frees on %1$@. Please try again after that date."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已达 App ID 上限（7 天内最多 10 个）。下一个名额将在 %1$@ 释放，请在该日期后重试。"
+          }
+        }
+      }
+    },
+    "signing.error.bundleIdentifierRewriteFailed": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could not rewrite the bundle identifier of %1$@ before signing, so signing was stopped instead of producing an app that would fail to install."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "签名前改写 %1$@ 的 Bundle ID 失败，已停止签名，避免签出无法安装的应用。"
+          }
+        }
+      }
+    },
     "signing.error.certificateExpired": {
       "localizations": {
         "en": {
@@ -14109,6 +14157,38 @@
           "stringUnit": {
             "state": "translated",
             "value": "暂不支持注入自定义 Entitlements，签名使用描述文件中的 Entitlements。"
+          }
+        }
+      }
+    },
+    "signing.error.embeddedProfileExpired": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The app's embedded provisioning profile has expired, and you are not signed in to an Apple Developer account, so no new profile can be downloaded from the portal."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "应用内置的描述文件已过期，且未登录 Apple 开发者账号，无法从门户下载新描述文件。"
+          }
+        }
+      }
+    },
+    "signing.error.embeddedProfileTeamMismatch": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The provisioning profile team (%1$@) does not match the signing certificate team (%2$@), so the signed app would fail to install. Sign in with the certificate's Apple ID, or use a certificate from that team."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "描述文件团队（%1$@）与签名证书团队（%2$@）不一致，签出的应用将无法安装。请登录证书所属的 Apple ID，或改用该团队的证书。"
           }
         }
       }

@@ -1070,4 +1070,252 @@ final class SigningTests: XCTestCase {
         XCTAssertTrue(records.isEmpty)
         XCTAssertNil(defaults.string(forKey: "activeCertificateIdentifier"))
     }
+
+    // MARK: - P8-026 重签 App ID 解析与签名前改写
+
+    /// 候选顺序：重签 ID 优先、原始 ID 次之；新建只用
+    /// 重签 ID，绝不以原始 ID 新建（原始 ID 被原开发者
+    /// 团队占用，1.0 (16) 真机导入现场）。
+    func testAppIDCandidatesPreferResignedAndNeverCreateOriginal() {
+        let candidates = ResignedAppIDResolver.candidates(
+            original: "com.example.app",
+            parentOriginal: nil,
+            teamIdentifier: "TEAMID1234"
+        )
+        XCTAssertEqual(candidates, ["com.example.app.TEAMID1234", "com.example.app"])
+        XCTAssertEqual(
+            ResignedAppIDResolver.creationBundleIdentifier(candidates: candidates),
+            "com.example.app.TEAMID1234"
+        )
+    }
+
+    /// 复用选择：重签与原始都已注册时优先重签；只有
+    /// 原始已注册时复用原始（不烧新名额）；大小写
+    /// 不敏感且返回门户实际 ID；都未注册返回 nil 走新建。
+    func testAppIDReusePrefersResignedThenOriginalCaseInsensitive() {
+        let candidates = ["com.example.app.TEAMID1234", "com.example.app"]
+        XCTAssertEqual(
+            ResignedAppIDResolver.existingBundleIdentifier(
+                candidates: candidates,
+                registered: ["com.example.app", "Com.Example.App.TeamID1234"]
+            ),
+            "Com.Example.App.TeamID1234"
+        )
+        XCTAssertEqual(
+            ResignedAppIDResolver.existingBundleIdentifier(
+                candidates: candidates,
+                registered: ["COM.EXAMPLE.APP"]
+            ),
+            "COM.EXAMPLE.APP"
+        )
+        XCTAssertNil(
+            ResignedAppIDResolver.existingBundleIdentifier(
+                candidates: candidates,
+                registered: ["com.example.other"]
+            )
+        )
+    }
+
+    /// 已带 `.团队ID` 后缀的 ID（刷新记录）不双重追加，
+    /// 候选去重为单项。
+    func testAppIDAlreadyResignedIsNotDoubleAppended() {
+        XCTAssertEqual(
+            ResignedAppIDResolver.resignedBundleIdentifier(
+                original: "com.example.app.TEAMID1234",
+                teamIdentifier: "TEAMID1234"
+            ),
+            "com.example.app.TEAMID1234"
+        )
+        XCTAssertEqual(
+            ResignedAppIDResolver.candidates(
+                original: "com.example.app.teamid1234",
+                parentOriginal: nil,
+                teamIdentifier: "TEAMID1234"
+            ),
+            ["com.example.app.teamid1234"]
+        )
+    }
+
+    /// 扩展形态：重签父 ID + 后缀
+    /// （`com.example.app.TEAMID1234.widget`），不是对扩展
+    /// 自身追加团队后缀；刷新记录的已重签扩展原样返回；
+    /// 父已重签、扩展仍原始的混合记录也归一到同一形态。
+    func testExtensionAppIDUsesResignedParentPlusSuffix() {
+        XCTAssertEqual(
+            ResignedAppIDResolver.candidates(
+                original: "com.example.app.widget",
+                parentOriginal: "com.example.app",
+                teamIdentifier: "TEAMID1234"
+            ),
+            ["com.example.app.TEAMID1234.widget", "com.example.app.widget"]
+        )
+        XCTAssertEqual(
+            ResignedAppIDResolver.candidates(
+                original: "com.example.app.TEAMID1234.widget",
+                parentOriginal: "com.example.app.TEAMID1234",
+                teamIdentifier: "TEAMID1234"
+            ),
+            ["com.example.app.TEAMID1234.widget"]
+        )
+        XCTAssertEqual(
+            ResignedAppIDResolver.candidates(
+                original: "com.example.app.widget",
+                parentOriginal: "com.example.app.TEAMID1234",
+                teamIdentifier: "TEAMID1234"
+            ).first,
+            "com.example.app.TEAMID1234.widget"
+        )
+    }
+
+    /// 配额：免费团队达 10 个本地拦截并点名最早过期；
+    /// 未达上限、付费团队不拦截。
+    func testAppIDQuotaBlocksFreeTeamAtLimitWithEarliestExpiry() {
+        let earliest = Date(timeIntervalSince1970: 1_800_000_000)
+        let later = earliest.addingTimeInterval(86_400)
+        XCTAssertEqual(
+            ResignedAppIDResolver.quotaDecision(
+                registeredCount: 10,
+                isFreeTeam: true,
+                expirationDates: [later, earliest]
+            ),
+            .blocked(earliestExpiration: earliest)
+        )
+        XCTAssertEqual(
+            ResignedAppIDResolver.quotaDecision(
+                registeredCount: 10, isFreeTeam: true, expirationDates: []
+            ),
+            .blocked(earliestExpiration: nil)
+        )
+        XCTAssertEqual(
+            ResignedAppIDResolver.quotaDecision(
+                registeredCount: 9,
+                isFreeTeam: true,
+                expirationDates: [earliest]
+            ),
+            .allowed
+        )
+        XCTAssertEqual(
+            ResignedAppIDResolver.quotaDecision(
+                registeredCount: 25,
+                isFreeTeam: false,
+                expirationDates: [earliest]
+            ),
+            .allowed
+        )
+    }
+
+    /// 签名前改写：主包 ID 与 BGTask 条目按前缀同步，
+    /// 非前缀条目与其它键不动。
+    func testBundleIdentifierRewriteMainBundleAndTaskIdentifiers() {
+        let plist: [String: Any] = [
+            "CFBundleIdentifier": "com.example.app",
+            "CFBundleName": "Example",
+            "BGTaskSchedulerPermittedIdentifiers": [
+                "com.example.app.refresh",
+                "com.example.app",
+                "com.other.task",
+            ],
+        ]
+        let rewritten = BundleIdentifierRewrite.rewritingInfoPlist(
+            plist,
+            newBundleIdentifier: "com.example.app.TEAMID1234",
+            mappings: [(from: "com.example.app", to: "com.example.app.TEAMID1234")]
+        )
+        XCTAssertEqual(
+            rewritten["CFBundleIdentifier"] as? String,
+            "com.example.app.TEAMID1234"
+        )
+        XCTAssertEqual(rewritten["CFBundleName"] as? String, "Example")
+        XCTAssertEqual(
+            rewritten["BGTaskSchedulerPermittedIdentifiers"] as? [String],
+            [
+                "com.example.app.TEAMID1234.refresh",
+                "com.example.app.TEAMID1234",
+                "com.other.task",
+            ]
+        )
+    }
+
+    /// 扩展改写：自身映射与主包映射都应用（扩展 plist
+    /// 的 BGTask 条目可能以扩展 ID 或主 ID 为前缀），
+    /// 长前缀优先，不把扩展条目误改成主 ID 形态。
+    func testBundleIdentifierRewriteExtensionWithBothMappings() {
+        let plist: [String: Any] = [
+            "CFBundleIdentifier": "com.example.app.widget",
+            "BGTaskSchedulerPermittedIdentifiers": [
+                "com.example.app.widget.refresh",
+                "com.example.app.refresh",
+            ],
+        ]
+        let rewritten = BundleIdentifierRewrite.rewritingInfoPlist(
+            plist,
+            newBundleIdentifier: "com.example.app.TEAMID1234.widget",
+            mappings: [
+                (from: "com.example.app.widget",
+                 to: "com.example.app.TEAMID1234.widget"),
+                (from: "com.example.app", to: "com.example.app.TEAMID1234"),
+            ]
+        )
+        XCTAssertEqual(
+            rewritten["CFBundleIdentifier"] as? String,
+            "com.example.app.TEAMID1234.widget"
+        )
+        XCTAssertEqual(
+            rewritten["BGTaskSchedulerPermittedIdentifiers"] as? [String],
+            [
+                "com.example.app.TEAMID1234.widget.refresh",
+                "com.example.app.TEAMID1234.refresh",
+            ]
+        )
+    }
+
+    /// 内置描述文件可用性：覆盖全 + 团队一致才可用；
+    /// 团队不一致 / 过期 / 覆盖不全各报各的，不硬签。
+    func testEmbeddedProfileUsability() {
+        let future = Date().addingTimeInterval(86_400)
+        let past = Date().addingTimeInterval(-86_400)
+        XCTAssertEqual(
+            EmbeddedProfileUsability.evaluate(
+                profileTeamIdentifiers: ["TEAMID1234", "TEAMID1234"],
+                profileExpirationDates: [future, future],
+                bundleCount: 2,
+                certificateTeamIdentifier: "TEAMID1234",
+                now: Date()
+            ),
+            .usable
+        )
+        XCTAssertEqual(
+            EmbeddedProfileUsability.evaluate(
+                profileTeamIdentifiers: ["OTHERTEAM1"],
+                profileExpirationDates: [future],
+                bundleCount: 1,
+                certificateTeamIdentifier: "TEAMID1234",
+                now: Date()
+            ),
+            .teamMismatch(
+                profileTeam: "OTHERTEAM1", certificateTeam: "TEAMID1234"
+            )
+        )
+        XCTAssertEqual(
+            EmbeddedProfileUsability.evaluate(
+                profileTeamIdentifiers: ["TEAMID1234"],
+                profileExpirationDates: [past],
+                bundleCount: 1,
+                certificateTeamIdentifier: "TEAMID1234",
+                now: Date()
+            ),
+            .expired
+        )
+        XCTAssertEqual(
+            EmbeddedProfileUsability.evaluate(
+                profileTeamIdentifiers: ["TEAMID1234"],
+                profileExpirationDates: [future],
+                bundleCount: 2,
+                certificateTeamIdentifier: "TEAMID1234",
+                now: Date()
+            ),
+            .incomplete
+        )
+    }
+
 }

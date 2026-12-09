@@ -1659,6 +1659,33 @@ check("automation 调度失败降噪（P8-023）",
       and "isBenignSchedulingError" in _bgtask
       and "BGTaskSchedulerErrorDomain" not in _bgtask.replace("`BGTaskSchedulerErrorDomain`", ""))
 
+# P8-026 防回潮：App ID 只以重签 ID 新建（原始 ID 被原
+# 开发者团队占用必然被拒，1.0 (16) 导入 Reloc 现场）；
+# 签名前包内 Bundle ID 改写为描述文件 ID；内置描述文件
+# 团队与证书不一致不得硬签；免费配额本地 fail-fast。
+_adapter026 = (ROOT / "Signing/SideSignAdapterImpl.swift").read_text(
+    encoding="utf-8")
+check("App ID 重签解析与签名前改写（P8-026）",
+      "ResignedAppIDResolver.candidates" in _adapter026
+      and "creationBundleIdentifier(candidates: candidates)" in _adapter026
+      # addAppID 不得以原始 bundleIdentifier 直接新建
+      and "bundleIdentifier: bundleIdentifier," not in _adapter026
+      and "bundleIdentifier: creationID" in _adapter026
+      and "existingBundleIdentifier(" in _adapter026
+      and "quotaDecision(" in _adapter026
+      and "rewriteBundleIdentifiersForSigning" in _adapter026
+      and "BundleIdentifierRewrite.rewritingInfoPlist" in _adapter026
+      and "EmbeddedProfileUsability.evaluate" in _adapter026
+      # 刷新返回实际 App ID，不回显入参原始 ID
+      and "bundleIdentifier: appID.bundleIdentifier" in _adapter026
+      and all(k in _xc for k in (
+          "signing.error.appIDQuotaReached",
+          "signing.error.appIDQuotaReachedUntil",
+          "signing.error.bundleIdentifierRewriteFailed",
+          "signing.error.embeddedProfileExpired",
+          "signing.error.embeddedProfileTeamMismatch")))
+
+
 # ---------------------------------------------------------------- 总结
 print(f"\n{len(PASS)} 通过，{len(FAIL)} 失败"
       + (f"，{len(SKIP)} 跳过" if SKIP else ""))
