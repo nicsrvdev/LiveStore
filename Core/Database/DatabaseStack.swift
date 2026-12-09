@@ -23,6 +23,26 @@ public final class DatabaseStack: @unchecked Sendable {
     /// 磁盘 store 的完整 URL；内存模式（单元测试）下为 nil。
     public let storeURL: URL?
 
+    /// 附在抛错描述后的解析诊断（group / entitlements / 容器
+    /// 路径与可写性）：横幅第二行原样显示，截图即可区分失败点
+    /// 是 group 解析、容器不可写，还是与 group 无关的打开失败。
+    private static var diagnosticSuffix: String {
+        " [\(Configuration.appGroupDiagnostic)]"
+    }
+
+    /// 错误域 + 码 + 描述（及一层 underlying）：只报
+    /// localizedDescription 时截图无法定案（如 NSCocoaErrorDomain
+    /// 513 权限与 134060 迁移失败文案相近、处置完全不同）。
+    static func describe(_ error: Error) -> String {
+        let nsError = error as NSError
+        var text = "\(nsError.domain) \(nsError.code): \(nsError.localizedDescription)"
+        if let underlying = nsError.userInfo[NSUnderlyingErrorKey] as? NSError {
+            text += " (underlying: \(underlying.domain) \(underlying.code): "
+                + "\(underlying.localizedDescription))"
+        }
+        return text
+    }
+
     /// - Parameter inMemory: 为 true 时用内存 store（单元测试专用，不落盘）。
     public init(inMemory: Bool = false) throws {
         container = NSPersistentContainer(name: Self.modelName)
@@ -38,6 +58,7 @@ public final class DatabaseStack: @unchecked Sendable {
             ) else {
                 throw AppError.storage(
                     reason: LocalizedText.string("core.error.appGroupUnavailable", Self.appGroupIdentifier)
+                        + Self.diagnosticSuffix
                 )
             }
             let databaseDirectory = groupURL.appendingPathComponent("Database", isDirectory: true)
@@ -47,7 +68,11 @@ public final class DatabaseStack: @unchecked Sendable {
                     withIntermediateDirectories: true
                 )
             } catch {
-                throw AppError.storage(reason: LocalizedText.string("database.error.createDirectoryFailed", error.localizedDescription))
+                throw AppError.storage(
+                    reason: LocalizedText.string(
+                        "database.error.createDirectoryFailed", Self.describe(error)
+                    ) + Self.diagnosticSuffix
+                )
             }
             let url = databaseDirectory.appendingPathComponent(Self.storeFileName)
             storeURL = url
@@ -62,7 +87,12 @@ public final class DatabaseStack: @unchecked Sendable {
             loadError = error
         }
         if let loadError {
-            throw AppError.storage(reason: LocalizedText.string("database.error.openFailed", loadError.localizedDescription))
+            throw AppError.storage(
+                reason: LocalizedText.string(
+                    "database.error.openFailed", Self.describe(loadError)
+                ) + Self.diagnosticSuffix
+                + (storeURL.map { " store=\($0.path)" } ?? "")
+            )
         }
         container.viewContext.automaticallyMergesChangesFromParent = true
     }

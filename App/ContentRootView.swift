@@ -126,12 +126,23 @@ public struct ContentRootView: View {
     }
 
     /// 数据库不可用时的显性横幅：应用列表与刷新记录无法加载。
+    /// 第二行小字显示真实错误（域 / 码 / 解析到的 group 与容器
+    /// 状态），截图即可定案，不必再猜失败点（P8-001）。
     private var databaseUnavailableBanner: some View {
         HStack(spacing: 8) {
             Image(systemName: "exclamationmark.triangle.fill")
-            Text(LS("app.database.unavailable"))
-                .font(.system(size: 13))
-                .multilineTextAlignment(.leading)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(LS("app.database.unavailable"))
+                    .font(.system(size: 13))
+                    .multilineTextAlignment(.leading)
+                if let databaseError = container.databaseError {
+                    Text(LocalizedText.string(
+                        "app.database.unavailable.detail", databaseError
+                    ))
+                    .font(.system(size: 11, design: .monospaced))
+                    .multilineTextAlignment(.leading)
+                }
+            }
             Spacer()
         }
         .foregroundStyle(.white)

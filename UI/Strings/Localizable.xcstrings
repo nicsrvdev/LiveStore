@@ -865,6 +865,22 @@
         }
       }
     },
+    "app.database.unavailable.detail": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Details: %1$@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "详情：%1$@"
+          }
+        }
+      }
+    },
     "app.unknown.route": {
       "localizations": {
         "en": {

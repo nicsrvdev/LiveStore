@@ -1415,6 +1415,29 @@ _pkg = (ROOT / "scripts/ci/package_ipa.sh").read_text(encoding="utf-8")
 check("package_ipa 给所有 appex 打版本/构建号",
       "PlugIns" in _pkg and "*.appex" in _pkg and "stamp_version" in _pkg)
 
+# App Group 解析防重犯（P8-001）：Configuration 与 Widget 副本都必须
+# 先读 entitlements application-groups（SecTask）+ 容器可写探活，
+# 不得退回「裸值 containerURL 非 nil 就用」的旧探活；数据库错误
+# 必须经 DependencyContainer.databaseError 上横幅，不得只记日志。
+_ag_files = {
+    "Core/Configuration.swift": (ROOT / "Core/Configuration.swift").read_text(encoding="utf-8"),
+    "Widget/WidgetDataModels.swift": (ROOT / "Widget/WidgetDataModels.swift").read_text(encoding="utf-8"),
+}
+_ag_bad = [
+    name for name, text in _ag_files.items()
+    if "SecTaskCopyValueForEntitlement" not in text
+    or "com.apple.security.application-groups" not in text
+    or "isWritableContainer" not in text
+    or "entitledIdentifiers" not in text
+]
+check("App Group 解析含 entitlements 优先 + 可写探活（两副本）", not _ag_bad,
+      ", ".join(_ag_bad))
+_dc = (ROOT / "App/DependencyContainer.swift").read_text(encoding="utf-8")
+_crv = (ROOT / "App/ContentRootView.swift").read_text(encoding="utf-8")
+check("数据库错误上横幅（databaseError + detail 文案）",
+      "databaseError" in _dc and "container.databaseError" in _crv
+      and "app.database.unavailable.detail" in _crv)
+
 # ---------------------------------------------------------------- 总结
 print(f"\n{len(PASS)} 通过，{len(FAIL)} 失败"
       + (f"，{len(SKIP)} 跳过" if SKIP else ""))

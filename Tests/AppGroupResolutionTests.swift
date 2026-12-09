@@ -2,9 +2,13 @@
 //
 // App Group 动态解析测试：SideStore 以个人 ID 重签会给 App Group
 // 加 team 后缀（group.com.nicsrvdev.livestore.<TEAMID>），Swift 侧
-// 写死裸值时 containerURL 为 nil、数据库不可用。覆盖候选顺序、
-// 裸值优先、后缀回退、都不可用回落裸值、裸值可用时不查 team ID，
-// 以及 Configuration 与 WidgetDataStore 两处副本行为一致。
+// 写死裸值时容器不可用、数据库不可用。P8-001 第二轮：优先读实际
+// entitlements 的 application-groups，探活为容器可写验证，旧链
+// （裸值 → team 后缀）只作 entitlements 读不到时的回落。覆盖
+// entitlements 优先 / 不可用仍报授权值 / 无关 group 忽略、候选
+// 顺序、裸值优先、后缀回退、都不可用回落裸值、不该查 team ID
+// 时不查、可写探活，以及 Configuration 与 WidgetDataStore 两处
+// 副本行为一致。
 
 import Foundation
 import XCTest
@@ -71,6 +75,7 @@ final class AppGroupResolutionTests: XCTestCase {
 
     /// 两处副本跑同一组场景，断言结果逐一相同。
     private func assertResolution(
+        entitled: [String] = [],
         available: Set<String>,
         teamIdentifier: String?,
         expected: String,
@@ -79,13 +84,15 @@ final class AppGroupResolutionTests: XCTestCase {
     ) {
         let configurationResult = Configuration.resolveAppGroupIdentifier(
             baseIdentifier: base,
+            entitledIdentifiers: entitled,
             teamIdentifierProvider: { teamIdentifier },
-            isContainerAvailable: { available.contains($0) }
+            isContainerUsable: { available.contains($0) }
         )
         let widgetResult = WidgetDataStore.resolveAppGroupIdentifier(
             baseIdentifier: base,
+            entitledIdentifiers: entitled,
             teamIdentifierProvider: { teamIdentifier },
-            isContainerAvailable: { available.contains($0) }
+            isContainerUsable: { available.contains($0) }
         )
         XCTAssertEqual(configurationResult, expected, file: file, line: line)
         XCTAssertEqual(widgetResult, expected, file: file, line: line)
@@ -118,8 +125,9 @@ final class AppGroupResolutionTests: XCTestCase {
         var configurationCalls = 0
         let configurationResult = Configuration.resolveAppGroupIdentifier(
             baseIdentifier: base,
+            entitledIdentifiers: [],
             teamIdentifierProvider: { configurationCalls += 1; return team },
-            isContainerAvailable: { _ in true }
+            isContainerUsable: { _ in true }
         )
         XCTAssertEqual(configurationResult, base)
         XCTAssertEqual(configurationCalls, 0)
@@ -127,11 +135,145 @@ final class AppGroupResolutionTests: XCTestCase {
         var widgetCalls = 0
         let widgetResult = WidgetDataStore.resolveAppGroupIdentifier(
             baseIdentifier: base,
+            entitledIdentifiers: [],
             teamIdentifierProvider: { widgetCalls += 1; return team },
-            isContainerAvailable: { _ in true }
+            isContainerUsable: { _ in true }
         )
         XCTAssertEqual(widgetResult, base)
         XCTAssertEqual(widgetCalls, 0)
+    }
+
+    // MARK: - entitlements 优先（P8-001 第二轮）
+
+    /// 重签真机：entitlements 只有后缀形，即使裸值「可用」
+    /// （误报路径）也必须选授权的后缀形——上一轮裸值优先正是
+    /// 可疑失效点。
+    func testEntitledSuffixedWinsOverUsableBare() {
+        assertResolution(
+            entitled: [suffixed],
+            available: [base, suffixed],
+            teamIdentifier: team,
+            expected: suffixed
+        )
+    }
+
+    /// 开发签名：entitlements 是裸值，选裸值。
+    func testEntitledBareWins() {
+        assertResolution(
+            entitled: [base],
+            available: [base, suffixed],
+            teamIdentifier: team,
+            expected: base
+        )
+    }
+
+    /// entitlements 多个本 App group：按顺序选第一个可用的。
+    func testEntitledOrderFirstUsableWins() {
+        assertResolution(
+            entitled: [base, suffixed],
+            available: [suffixed],
+            teamIdentifier: team,
+            expected: suffixed
+        )
+        assertResolution(
+            entitled: [suffixed, base],
+            available: [base, suffixed],
+            teamIdentifier: team,
+            expected: suffixed
+        )
+    }
+
+    /// 授权 group 容器不可用：仍返回授权值（诊断报真实值），
+    /// 不改猜非授权标识。
+    func testEntitledUnusableStillReturnsEntitled() {
+        assertResolution(
+            entitled: [suffixed],
+            available: [base],
+            teamIdentifier: team,
+            expected: suffixed
+        )
+        assertResolution(
+            entitled: [suffixed],
+            available: [],
+            teamIdentifier: nil,
+            expected: suffixed
+        )
+    }
+
+    /// entitlements 里只有无关 group（别的 App 的）：忽略，
+    /// 回落旧链。
+    func testUnrelatedEntitledGroupsIgnored() {
+        assertResolution(
+            entitled: ["group.com.example.other", "group.com.nicsrvdev.livestore2"],
+            available: [suffixed],
+            teamIdentifier: team,
+            expected: suffixed
+        )
+    }
+
+    /// entitlements 有本 App group 时不查 team ID（不碰 Keychain）。
+    func testTeamProviderNotCalledWhenEntitled() {
+        var calls = 0
+        let result = Configuration.resolveAppGroupIdentifier(
+            baseIdentifier: base,
+            entitledIdentifiers: [suffixed],
+            teamIdentifierProvider: { calls += 1; return team },
+            isContainerUsable: { _ in false }
+        )
+        XCTAssertEqual(result, suffixed)
+        XCTAssertEqual(calls, 0)
+    }
+
+    // MARK: - 可写探活
+
+    func testWritableProbe() throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(
+            at: directory, withIntermediateDirectories: true
+        )
+        defer { try? FileManager.default.removeItem(at: directory) }
+        XCTAssertTrue(Configuration.isWritableContainer(at: directory))
+        XCTAssertTrue(WidgetDataStore.isWritableContainer(at: directory))
+        // 探针文件写后即删，不留垃圾。
+        XCTAssertEqual(
+            try FileManager.default.contentsOfDirectory(atPath: directory.path),
+            []
+        )
+        // 不存在的目录（未授权 group 误报路径的形态）不可写。
+        let missing = directory.appendingPathComponent("missing", isDirectory: true)
+        XCTAssertFalse(Configuration.isWritableContainer(at: missing))
+        XCTAssertFalse(WidgetDataStore.isWritableContainer(at: missing))
+    }
+
+    // MARK: - 错误描述（域 / 码 / underlying）
+
+    func testDatabaseErrorDescribe() {
+        let underlying = NSError(
+            domain: NSPOSIXErrorDomain, code: 13,
+            userInfo: [NSLocalizedDescriptionKey: "Permission denied"]
+        )
+        let error = NSError(
+            domain: NSCocoaErrorDomain, code: 513,
+            userInfo: [
+                NSLocalizedDescriptionKey: "denied",
+                NSUnderlyingErrorKey: underlying,
+            ]
+        )
+        let text = DatabaseStack.describe(error)
+        XCTAssertTrue(text.contains(NSCocoaErrorDomain))
+        XCTAssertTrue(text.contains("513"))
+        XCTAssertTrue(text.contains(NSPOSIXErrorDomain))
+        XCTAssertTrue(text.contains("13"))
+    }
+
+    /// 诊断串含解析到的 group 与 entitled 标记，横幅可定案。
+    func testAppGroupDiagnosticShape() {
+        let diagnostic = Configuration.appGroupDiagnostic
+        XCTAssertTrue(diagnostic.contains("group=\(Configuration.appGroupIdentifier)"))
+        XCTAssertTrue(diagnostic.contains("entitled=["))
+        XCTAssertTrue(diagnostic.contains("container="))
+        XCTAssertTrue(diagnostic.contains("writable="))
     }
 
     // MARK: - access group 取 team ID

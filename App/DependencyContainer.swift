@@ -26,6 +26,12 @@ public final class DependencyContainer: ObservableObject {
     /// UI 上由 `ContentRootView` 显性提示数据库不可用，不得静默降级。
     public let databaseStack: DatabaseStack?
 
+    /// 数据库初始化失败的真实错误描述（含错误域 / 码与 App
+    /// Group 解析诊断，见 `DatabaseStack`）；成功时为 nil。
+    /// `ContentRootView` 横幅第二行原样显示——只记日志时真机
+    /// 截图无法区分失败点（P8-001 上一轮教训）。
+    public let databaseError: String?
+
     /// 迁移执行器；`databaseStack` 为 nil 时同样为 nil。
     public let migrationRunner: MigrationRunner?
 
@@ -193,11 +199,13 @@ public final class DependencyContainer: ObservableObject {
         }
 
         var databaseStack: DatabaseStack?
+        var databaseError: String?
         do {
             databaseStack = try DatabaseStack()
         } catch {
             logger.error("数据库初始化失败：\(error.localizedDescription)", category: .database)
             databaseStack = nil
+            databaseError = error.localizedDescription
         }
         let migrationRunner = databaseStack.map { MigrationRunner(stack: $0) }
         let widgetDataPublisher = databaseStack.map {
@@ -561,7 +569,8 @@ public final class DependencyContainer: ObservableObject {
             sourceManagerStore: sourceManagerStore,
             sourceManagerViewModel: sourceManagerViewModel,
             legacyIntentHandlers: legacyIntentHandlers,
-            widgetDataPublisher: widgetDataPublisher
+            widgetDataPublisher: widgetDataPublisher,
+            databaseError: databaseError
         )
     }
 
@@ -609,7 +618,8 @@ public final class DependencyContainer: ObservableObject {
         sourceManagerStore: SourceManagerStoreImpl,
         sourceManagerViewModel: SourceManagerViewModel,
         legacyIntentHandlers: LegacyIntentHandlers,
-        widgetDataPublisher: WidgetDataPublisher? = nil
+        widgetDataPublisher: WidgetDataPublisher? = nil,
+        databaseError: String? = nil
     ) {
         self.appState = appState
         self.eventBus = eventBus
@@ -655,6 +665,7 @@ public final class DependencyContainer: ObservableObject {
         self.sourceManagerViewModel = sourceManagerViewModel
         self.legacyIntentHandlers = legacyIntentHandlers
         self.widgetDataPublisher = widgetDataPublisher
+        self.databaseError = databaseError
     }
 }
 

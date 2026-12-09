@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 import Security
 
@@ -25,24 +26,68 @@ public final class Configuration: @unchecked Sendable {
     ///
     /// 不能写死裸值：用 SideStore 以个人 ID 重签安装时，重签会给
     /// App Group 加 team 后缀，实际 group 是
-    /// `group.com.nicsrvdev.livestore.<TEAMID>`，裸值
-    /// `containerURL` 返回 nil，数据库与任务持久化随之全部不可用。
-    /// ObjC 侧 `LCSharedUtils.appGroupID` 早已按裸值 + team 后缀
-    /// 探测，Swift 侧此前没有——本解析与它候选集一致：
-    /// 先探裸值（开发签名 / 模拟器行为不变），不可用再探 team
-    /// 后缀形，都不可用回落裸值（未签名 CI 行为不变，调用方照旧
-    /// 收到 nil 容器并诚实报错）。Widget 侧
-    /// `WidgetDataStore.appGroupIdentifier` 是同一逻辑的副本
-    /// （Widget target 不含 Core），两处须一致。
-    public static let appGroupIdentifier: String = resolveAppGroupIdentifier(
-        baseIdentifier: baseAppGroupIdentifier,
-        teamIdentifierProvider: { keychainTeamIdentifier() },
-        isContainerAvailable: { identifier in
-            FileManager.default.containerURL(
-                forSecurityApplicationGroupIdentifier: identifier
-            ) != nil
-        }
-    )
+    /// `group.com.nicsrvdev.livestore.<TEAMID>`，裸值不是授权
+    /// group。上一轮（f8f2eb1）按「裸值 containerURL 非 nil 就用、
+    /// 否则 keychain 取 team ID 探后缀形」解析，真机 1.0 (5) 数据库
+    /// 横幅仍在——该链有三处可失效且无从截图区分：裸值
+    /// containerURL 可能非 nil 但容器不可写（误报可用）、
+    /// bundleSeedID 查询可能失败或取不到 team 首段、DatabaseStack
+    /// 抛错也可能与 group 无关。本轮解析顺序（新信息）：
+    /// 1. 先读实际签名 entitlements 的
+    ///    `com.apple.security.application-groups`（与 ObjC 侧
+    ///    `LCSharedUtils.appGroupID` 兜底同源的 SecTask 路径；
+    ///    Swift 侧无桥接声明，经 dlsym 调用，Widget 副本同法）——
+    ///    这是重签后真实授权 group 的权威来源，不靠猜后缀。
+    /// 2. 探活加强为容器可写性验证：containerURL 非 nil 且能
+    ///    在容器内写探针文件才算可用，裸值误报不再胜出。
+    /// 3. entitlements 读不到时才回落旧链（裸值 → team 后缀形，
+    ///    同样过可写探活）；都不可用回落裸值（未签名 CI 行为
+    ///    不变，调用方照旧收到 nil 容器并诚实报错）。
+    /// Widget 侧 `WidgetDataStore.appGroupIdentifier` 是同一逻辑
+    /// 的副本（Widget target 不含 Core），两处须一致。
+    public static let appGroupIdentifier: String = appGroupResolution.identifier
+
+    /// 解析诊断（语言中立的技术串）：解析到的 group、entitlements
+    /// 里的全部 application-groups、容器路径有无与可写性。
+    /// DatabaseStack 抛错时附在错误描述后，横幅第二行原样显示，
+    /// 截图即可区分「group 解析错 / 容器不可写 / 与 group 无关
+    /// 的打开失败」。不含任何凭据。
+    public static var appGroupDiagnostic: String {
+        let resolution = appGroupResolution
+        let entitled = resolution.entitledIdentifiers.isEmpty
+            ? "none"
+            : resolution.entitledIdentifiers.joined(separator: ",")
+        let container = resolution.containerPath ?? "none"
+        let writable = resolution.isContainerWritable ? "yes" : "no"
+        return "group=\(resolution.identifier) entitled=[\(entitled)] "
+            + "container=\(container) writable=\(writable)"
+    }
+
+    private struct AppGroupResolution {
+        let identifier: String
+        let entitledIdentifiers: [String]
+        let containerPath: String?
+        let isContainerWritable: Bool
+    }
+
+    private static let appGroupResolution: AppGroupResolution = {
+        let entitled = entitledAppGroupIdentifiers()
+        let identifier = resolveAppGroupIdentifier(
+            baseIdentifier: baseAppGroupIdentifier,
+            entitledIdentifiers: entitled,
+            teamIdentifierProvider: { keychainTeamIdentifier() },
+            isContainerUsable: { isContainerUsable($0) }
+        )
+        let containerURL = FileManager.default.containerURL(
+            forSecurityApplicationGroupIdentifier: identifier
+        )
+        return AppGroupResolution(
+            identifier: identifier,
+            entitledIdentifiers: entitled,
+            containerPath: containerURL?.path,
+            isContainerWritable: containerURL.map { isWritableContainer(at: $0) } ?? false
+        )
+    }()
 
     // MARK: - App Group 解析（纯函数，可测）
 
@@ -58,25 +103,113 @@ public final class Configuration: @unchecked Sendable {
         return [baseIdentifier, baseIdentifier + "." + teamIdentifier]
     }
 
-    /// 按候选顺序选第一个容器可用的；都不可用回落裸值。
-    /// 裸值可用时不调用 `teamIdentifierProvider`——不为用不上的
-    /// team ID 去碰 Keychain（模拟器 / 开发签名零副作用）。
+    /// 选择逻辑（纯函数）：
+    /// - entitlements 里有本 App 的 group（裸值或裸值 + 后缀）时
+    ///   以它为准：按 entitlements 顺序选第一个容器可用的；都
+    ///   不可用也返回第一个授权 group——非授权 group 在真机上
+    ///   不可能有可用容器，改猜别的标识只会掩盖真实错误，且
+    ///   诊断串需要报出真实授权值。此时不查 team ID。
+    /// - entitlements 读不到 / 不含本 App 的 group 时回落旧链：
+    ///   裸值可用用裸值，否则探 team 后缀形，都不可用回落裸值。
+    ///   裸值可用时不调用 `teamIdentifierProvider`。
+    /// `isContainerUsable` 必须是可写探活（见下），不是只查
+    /// containerURL 非 nil。
     static func resolveAppGroupIdentifier(
         baseIdentifier: String,
+        entitledIdentifiers: [String],
         teamIdentifierProvider: () -> String?,
-        isContainerAvailable: (String) -> Bool
+        isContainerUsable: (String) -> Bool
     ) -> String {
-        if isContainerAvailable(baseIdentifier) {
+        let entitled = entitledIdentifiers.filter {
+            $0 == baseIdentifier || $0.hasPrefix(baseIdentifier + ".")
+        }
+        if let firstEntitled = entitled.first {
+            for candidate in entitled where isContainerUsable(candidate) {
+                return candidate
+            }
+            return firstEntitled
+        }
+        if isContainerUsable(baseIdentifier) {
             return baseIdentifier
         }
         let suffixedCandidates = appGroupCandidates(
             baseIdentifier: baseIdentifier,
             teamIdentifier: teamIdentifierProvider()
         ).dropFirst()
-        for candidate in suffixedCandidates where isContainerAvailable(candidate) {
+        for candidate in suffixedCandidates where isContainerUsable(candidate) {
             return candidate
         }
         return baseIdentifier
+    }
+
+    /// 容器可写探活：能在容器根写探针文件（随即删除）才算可用。
+    /// 只查 containerURL 非 nil 会被未授权 group 的误报路径骗过：
+    /// URL 非 nil 但目录不存在 / 不可写，DatabaseStack 建目录或
+    /// 开 store 时才失败。探针名带 pid，避免多进程同名竞态；
+    /// 删除失败不影响判定（写成功即证明可写）。
+    static func isWritableContainer(
+        at url: URL,
+        fileManager: FileManager = .default
+    ) -> Bool {
+        let probe = url.appendingPathComponent(
+            ".livestore-write-probe-\(ProcessInfo.processInfo.processIdentifier)"
+        )
+        do {
+            try Data().write(to: probe)
+        } catch {
+            return false
+        }
+        try? fileManager.removeItem(at: probe)
+        return true
+    }
+
+    private static func isContainerUsable(_ identifier: String) -> Bool {
+        guard let url = FileManager.default.containerURL(
+            forSecurityApplicationGroupIdentifier: identifier
+        ) else {
+            return false
+        }
+        return isWritableContainer(at: url)
+    }
+
+    /// 从实际签名 entitlements 读 application-groups。SecTask 是
+    /// 私有 API（ObjC 侧 `LCSharedUtils` 经 FoundationPrivate.h
+    /// 声明后直调）；Swift 侧无声明、Widget target 也无桥接头，
+    /// 故两处都经 dlsym 解析符号（与 DockSupport 探
+    /// `_UISolariumEnabled` 同法）。符号缺失 / 读取失败返回空
+    /// 数组，解析回落旧链，不崩溃。
+    private static func entitledAppGroupIdentifiers() -> [String] {
+        typealias CreateFromSelf =
+            @convention(c) (UnsafeRawPointer?) -> UnsafeMutableRawPointer?
+        typealias CopyValueForEntitlement =
+            @convention(c) (
+                UnsafeMutableRawPointer, CFString, UnsafeMutableRawPointer?
+            ) -> Unmanaged<AnyObject>?
+        typealias CFReleaseFunction =
+            @convention(c) (UnsafeMutableRawPointer) -> Void
+        // RTLD_DEFAULT
+        let handle = UnsafeMutableRawPointer(bitPattern: -2)
+        guard let createSymbol = dlsym(handle, "SecTaskCreateFromSelf"),
+              let copySymbol = dlsym(handle, "SecTaskCopyValueForEntitlement")
+        else {
+            return []
+        }
+        let createFromSelf = unsafeBitCast(createSymbol, to: CreateFromSelf.self)
+        let copyValue = unsafeBitCast(copySymbol, to: CopyValueForEntitlement.self)
+        guard let task = createFromSelf(nil) else { return [] }
+        defer {
+            if let releaseSymbol = dlsym(handle, "CFRelease") {
+                unsafeBitCast(releaseSymbol, to: CFReleaseFunction.self)(task)
+            }
+        }
+        guard let value = copyValue(
+            task,
+            "com.apple.security.application-groups" as CFString,
+            nil
+        )?.takeRetainedValue() else {
+            return []
+        }
+        return value as? [String] ?? []
     }
 
     /// 从 Keychain access group（`<TEAMID>.<bundleID>`）取首段
@@ -91,6 +224,10 @@ public final class Configuration: @unchecked Sendable {
     /// `LCSharedUtils.teamIdentifier` 的 SecItem 兜底同写法）——
     /// 查 / 建一条临时 generic password，读其 access group 首段，
     /// 随即删掉临时条目。任何一步失败返回 nil，解析回落裸值。
+    /// 注意 entitlements 的 keychain-access-groups 首项是
+    /// `$(AppIdentifierPrefix)com.nicsrvdev.livestore.shared`，
+    /// 无显式 access group 的条目落入首项，首段仍是 team ID；
+    /// 但重签后该列表由描述文件决定，本路径只作兜底。
     private static func keychainTeamIdentifier() -> String? {
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
