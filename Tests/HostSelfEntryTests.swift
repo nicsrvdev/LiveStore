@@ -347,8 +347,8 @@ final class HostSelfEntryTests: XCTestCase {
             appName: "AAA",
             appVersion: "2.0"
         ))
-        // +12 小时余量：天数按整日截断，恰好 364 天会在
-        // 加载耗时后变 363。
+        // 364.5 天：剩余天数向上取整显示 365（加载耗时不影响，
+        // 仍在 (364, 365] 区间内）。
         let descriptor = hostDescriptor(expiresInDays: 364.5)
         let viewModel = MyAppsViewModel(hostDescriptorProvider: { descriptor })
         await viewModel.loadApps(database: database)
@@ -358,7 +358,7 @@ final class HostSelfEntryTests: XCTestCase {
         )
         let host = try XCTUnwrap(viewModel.signedApps.first)
         XCTAssertEqual(host.name, "LiveStore")
-        XCTAssertEqual(host.daysRemaining, 364)
+        XCTAssertEqual(host.daysRemaining, 365)
         XCTAssertTrue(host.isActive)
         XCTAssertTrue(viewModel.isHostApp(host))
     }
@@ -431,8 +431,9 @@ final class HostSelfEntryTests: XCTestCase {
         // 无预置记录：此前误走客人路径报「应用未找到」。
         let result = try await service.refresh(bundleID: "com.livestore.app")
         XCTAssertTrue(result.isSuccess)
-        // 替身过期日为创建时 +7 天，整日截断后为 6 或 7。
-        XCTAssertTrue([6, 7].contains(result.daysRemaining ?? -1))
+        // 替身过期日为创建时 +7 天，刷新完成时剩余 6.x 天，
+        // 向上取整回 7（真机回归：旧截断口径显示 6）。
+        XCTAssertEqual(result.daysRemaining, 7)
         // 主应用 + 扩展描述文件整批取、逐个注入。
         XCTAssertEqual(
             adapter.fetchedIdentifiers,

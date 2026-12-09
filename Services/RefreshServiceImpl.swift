@@ -559,6 +559,8 @@ public actor RefreshServiceImpl: RefreshService {
     }
 
     private func daysRemaining(until date: Date) -> Int {
-        max(0, Calendar.current.dateComponents([.day], from: Date(), to: date).day ?? 0)
+        // 向上取整（见 Date.remainingDays(asOf:)）：刚刷新约
+        // 6.x 天报 7，与列表显示一致。
+        max(0, date.remainingDays(asOf: Date()))
     }
 }

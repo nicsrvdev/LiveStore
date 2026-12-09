@@ -54,7 +54,7 @@ private struct ComplicationView: View {
         let app = entry.apps.first
         let daysRemaining = app?.daysRemaining(asOf: entry.date)
         let totalDays = app.flatMap { snapshot in
-            snapshot.expirationDate?.widgetCalendarDays(since: snapshot.refreshedDate)
+            snapshot.expirationDate?.remainingDays(asOf: snapshot.refreshedDate)
         }
         let progress: Double = {
             guard let daysRemaining, let totalDays, totalDays > 0 else { return 0 }

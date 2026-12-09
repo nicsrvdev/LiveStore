@@ -354,8 +354,8 @@ final class Phase7Wave2Tests: XCTestCase {
     }
 
     func testCertBannerState() {
-        // 固定基准时刻（年中正午，避开夏令时切换日），保证整天数
-        // 截断结果与运行日期/时区无关。
+        // 固定基准时刻（年中正午，避开夏令时切换日），保证向上
+        // 取整结果与运行日期/时区无关。
         var components = DateComponents()
         components.year = 2026
         components.month = 6
@@ -381,19 +381,25 @@ final class Phase7Wave2Tests: XCTestCase {
             CertBannerState.make(expiryDate: now.addingTimeInterval(2 * day), now: now),
             .warning(daysRemaining: 2)
         )
-        // 正好 3 天 / 3 天多 1 分钟（整天数截断为 3）：警告，阈值含边界。
+        // 正好 3 天：警告（3 天），阈值含边界；2.9 天向上取整
+        // 同样显示 3 天，与列表徽章一致。
         XCTAssertEqual(
             CertBannerState.make(expiryDate: now.addingTimeInterval(3 * day), now: now),
             .warning(daysRemaining: 3)
         )
         XCTAssertEqual(
-            CertBannerState.make(expiryDate: now.addingTimeInterval(3 * day + 60), now: now),
+            CertBannerState.make(expiryDate: now.addingTimeInterval(2.9 * day), now: now),
             .warning(daysRemaining: 3)
         )
-        // 不到 4 天（3 天 23 小时 59 分，整天数仍为 3）：警告。
+        // 3 天多 1 分钟向上取整为 4：超过阈值，隐藏（横幅天数
+        // 必须与列表一致，不能列表 4 天、横幅 3 天）。
+        XCTAssertEqual(
+            CertBannerState.make(expiryDate: now.addingTimeInterval(3 * day + 60), now: now),
+            .hidden
+        )
         XCTAssertEqual(
             CertBannerState.make(expiryDate: now.addingTimeInterval(4 * day - 60), now: now),
-            .warning(daysRemaining: 3)
+            .hidden
         )
         // 正好 4 天起：超过阈值，隐藏。
         XCTAssertEqual(
@@ -405,6 +411,24 @@ final class Phase7Wave2Tests: XCTestCase {
             CertBannerState.make(expiryDate: now.addingTimeInterval(349 * day), now: now),
             .hidden
         )
+    }
+
+    /// 列表 / 自条目天数与 Widget / 横幅同口径（向上取整）：
+    /// 刚刷新剩余 6.9 天显示 7（真机回归：旧截断显示 6），
+    /// 已过期夹到 0，无到期日为 nil。
+    func testListItemDaysRemainingRounding() {
+        let day: TimeInterval = 24 * 3600
+        func item(_ offset: TimeInterval?) -> InstalledAppListItem {
+            InstalledAppListItem(
+                id: "com.example.a", name: "A", version: "",
+                expirationDate: offset.map { Date().addingTimeInterval($0) },
+                isActive: true, target: "sideloaded"
+            )
+        }
+        XCTAssertEqual(item(6.9 * day).daysRemaining, 7)
+        XCTAssertEqual(item(0.1 * day).daysRemaining, 1)
+        XCTAssertEqual(item(-3600).daysRemaining, 0)
+        XCTAssertNil(item(nil).daysRemaining)
     }
 
     // MARK: 步进卡生命周期
