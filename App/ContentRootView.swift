@@ -159,7 +159,13 @@ public struct ContentRootView: View {
             configuration: container.configuration,
             accountViewModel: container.accountViewModel,
             settingsViewModel: container.settingsDetailViewModel,
-            containerService: container.containerService
+            containerService: container.containerService,
+            onAutoRenewConfirm: {
+                Task { await container.autoRenewService?.confirmCellularRenewal() }
+            },
+            onAutoRenewCancel: {
+                container.autoRenewService?.dismissCellularPrompt()
+            }
         )
     }
 

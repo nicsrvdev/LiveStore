@@ -326,8 +326,17 @@ public final class Configuration: @unchecked Sendable {
         // MARK: - App Group suite：自动刷新
         public static let lcAutoRefreshEnabled = "LCAutoRefreshEnabled"
         public static let lcAutoRefreshIntervalDays = "LCAutoRefreshIntervalDays"
+        /// 应用剩余天数阈值（独立于续签间隔，srv 2026-12-10）：
+        /// 满间隔检查时，至少一个应用剩余 ≤ 本值才执行续签。
+        public static let lcAutoRefreshRemainingThresholdDays = "LCAutoRefreshRemainingThresholdDays"
         public static let lcAutoRefreshLastSuccess = "LCAutoRefreshLastSuccess"
         public static let lcAutoRefreshLastAttempt = "LCAutoRefreshLastAttempt"
+        /// 「全部剩余 > 阈值」跳过记录已为哪一轮（到期时刻）写过：
+        /// 同一轮只记一次，后续打开仍复查，跨过阈值照常触发。
+        public static let lcAutoRefreshSkipRecordedForDueSince = "LCAutoRefreshSkipRecordedForDueSince"
+        /// 蜂窝确认弹窗已为哪一轮（到期时刻）取消过：本轮不反复
+        /// 弹窗，药丸保留黄色提醒，切回 Wi-Fi 按规则自动执行。
+        public static let lcAutoRefreshPromptDismissedForDueSince = "LCAutoRefreshPromptDismissedForDueSince"
 
         // MARK: - App Group suite：JIT / 保活 / 多任务
         public static let lcJITEnablerType = "LCJITEnablerType"
@@ -826,6 +835,27 @@ public final class Configuration: @unchecked Sendable {
     public var lcAutoRefreshLastAttempt: Date? {
         get { appGroup.object(forKey: Keys.lcAutoRefreshLastAttempt) as? Date }
         set { appGroup.set(newValue, forKey: Keys.lcAutoRefreshLastAttempt) }
+    }
+
+    /// 应用剩余天数阈值，默认 3 天（范围 1–6，生效值夹取见
+    /// `AutoRenewService.remainingThresholdDays`）。与续签间隔
+    /// 是两个独立设定：间隔决定满多少天检查，本值决定检查时
+    /// 应用剩余不超过多少天才真的续签（srv 2026-12-10）。
+    public var lcAutoRefreshRemainingThresholdDays: Int {
+        get { integer(Keys.lcAutoRefreshRemainingThresholdDays, in: appGroup, default: 3) }
+        set { appGroup.set(newValue, forKey: Keys.lcAutoRefreshRemainingThresholdDays) }
+    }
+
+    /// 跳过记录已写入的轮次到期时刻；nil = 本轮尚未记过。
+    public var lcAutoRefreshSkipRecordedForDueSince: Date? {
+        get { appGroup.object(forKey: Keys.lcAutoRefreshSkipRecordedForDueSince) as? Date }
+        set { appGroup.set(newValue, forKey: Keys.lcAutoRefreshSkipRecordedForDueSince) }
+    }
+
+    /// 蜂窝确认已取消的轮次到期时刻；nil = 本轮未取消过。
+    public var lcAutoRefreshPromptDismissedForDueSince: Date? {
+        get { appGroup.object(forKey: Keys.lcAutoRefreshPromptDismissedForDueSince) as? Date }
+        set { appGroup.set(newValue, forKey: Keys.lcAutoRefreshPromptDismissedForDueSince) }
     }
 
     // MARK: - JIT / 保活 / 多任务（App Group suite）

@@ -403,12 +403,56 @@ public final class DependencyContainer: ObservableObject {
         }
 
         // 自动续签 + 后台任务 + 刷新中心 Store（Phase 5 Wave 4）。
+        // 双条件（srv 2026-12-10）：过期日口径与全部刷新一致
+        // ——先确保宿主自条目存在，再读活动侧载列表（含自身）；
+        // 数据库不可用时返回空（走跳过记录路径，记录落盘同样
+        // 无库时只记日志，不伪造已记录）。跳过记录挂宿主
+        // Bundle ID，详情由状态机传入。
+        let autoRenewDatabase = databaseStack
         let autoRenewService = refreshService.map { service in
             AutoRenewService(
                 configuration: configuration,
                 refreshService: service,
-                toggler: cellularToggleManager
+                toggler: cellularToggleManager,
+                expirationDatesProvider: {
+                    guard let autoRenewDatabase else { return [] }
+                    _ = try? await HostSelfEntry.ensureRecord(
+                        database: autoRenewDatabase,
+                        descriptor: HostSelfEntry.currentDescriptor()
+                    )
+                    let records = (try? await autoRenewDatabase
+                        .activeSideloadedApps()) ?? []
+                    return records.map(\.expirationDate)
+                },
+                skipHistoryRecorder: { detail, date in
+                    guard let autoRenewDatabase else {
+                        logger.warning(
+                            "自动续签跳过记录未落盘：数据库不可用",
+                            category: .automation
+                        )
+                        return
+                    }
+                    let bundleID = HostSelfEntry.currentDescriptor()?
+                        .bundleIdentifier
+                        ?? Bundle.main.bundleIdentifier
+                        ?? "LiveStore"
+                    do {
+                        try await autoRenewDatabase.recordAutoRenewSkip(
+                            bundleID: bundleID, detail: detail, date: date
+                        )
+                    } catch {
+                        logger.error(
+                            error,
+                            context: "自动续签跳过记录落盘失败",
+                            category: .automation
+                        )
+                    }
+                }
             )
+        }
+        // 提醒态发布到 AppState（首页药丸黄色抖动只读呈现）。
+        autoRenewService?.setReminderStateHandler { [weak appState] state in
+            appState?.autoRenewReminder = state
         }
         let backgroundTaskService = BackgroundTaskServiceImpl(configuration: configuration)
         if let refreshService {
@@ -425,14 +469,29 @@ public final class DependencyContainer: ObservableObject {
         )
         // P8-017：自动健康检测（启动/前台/网络路径变化）与
         // 回环页状态同源刷新——自动重检附带回环静默探针，
-        // 药丸/健康页/回环页不各搞一套触发。
+        // 药丸/健康页/回环页不各搞一套触发。自动续签复查
+        // 同源附带（srv 2026-12-10）：网络切回 Wi-Fi 时按
+        // 双条件自动执行/恢复正常，蜂窝时置黄色提醒；状态机
+        // 自带并发合并与去重，重复触发不重复执行/记录/弹窗。
         let refreshCenterViewModel = RefreshCenterViewModel(
             store: refreshCenterStore,
             appState: appState,
             additionalAutoRecheck: {
                 await loopbackConfigViewModel.probe(announce: false)
+                await autoRenewService?.checkAndRunIfDue()
             }
         )
+        // 蜂窝确认执行通道：经刷新中心出 6 步步进卡（转跳
+        // 模式），历史方式记 autoRefresh。弱持有 ViewModel
+        // 避免与容器成环（容器强持有两者，服务只持闭包）。
+        autoRenewService?.setConfirmedRunner { [weak refreshCenterViewModel] in
+            guard let refreshCenterViewModel else {
+                throw AppError.runtime(
+                    reason: LocalizedText.string("refresh.error.serviceNotWired")
+                )
+            }
+            return try await refreshCenterViewModel.refreshAll(method: .autoRefresh)
+        }
         // 步进卡阶段接线（Phase 7 Wave 2）：刷新与下载管线报阶段名，
         // Store 按 StepProgressState.advance(stage:) 推进当前卡。
         // 弱持有 Store：Store 强持有刷新服务，handler 强捕获 Store

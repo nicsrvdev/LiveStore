@@ -68,13 +68,18 @@ public final class RefreshCenterStoreImpl: RefreshCenterStore {
         }
     }
 
-    public func refreshAll() async throws -> RefreshAllResult {
+    /// 刷新全部（出步进卡）。`method` 默认应用内手动；自动
+    /// 续签蜂窝确认传 `.autoRefresh`，历史方式如实记自动
+    /// 续签，步进卡仍按当前模式建（蜂窝转跳 6 步）。
+    public func refreshAll(
+        method: RefreshMethod = .inAppManual
+    ) async throws -> RefreshAllResult {
         let service = try requireService()
         await beginCard()
         snapshot.isRefreshing = true
         defer { snapshot.isRefreshing = false }
         do {
-            let summary = try await service.refreshAll()
+            let summary = try await service.refreshAll(method: method)
             snapshot.lastRefreshAllResult = summary
             finishCard(success: summary.failureCount == 0)
             await reloadHistory()
