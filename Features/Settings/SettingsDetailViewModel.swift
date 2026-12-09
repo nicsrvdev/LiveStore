@@ -1205,6 +1205,13 @@ public final class SettingsDetailViewModel: ObservableObject {
             center.removeAllDeliveredNotifications()
             center.removeAllPendingNotificationRequests()
             logger.info("已清除全部通知", category: .ui)
+            // 清除会连带删掉待发的到期警告：按最近证书过期
+            // 日立即重排，否则要等下次启动才恢复（临时实例
+            // 只做调度，代理仍是 DI 单例）。
+            let nextExpiry = try? await certificateService?
+                .nextCertificateExpiry()
+            await RenewalNotificationService(configuration: configuration)
+                .scheduleExpiryWarnings(nextExpiry: nextExpiry ?? nil)
         }
     }
 }

@@ -371,6 +371,13 @@ public final class DependencyContainer: ObservableObject {
                     await renewalNotifications.handleBatchCompletion(
                         summary: summary, method: method
                     )
+                    // 续签后过期日已移动：到期警告按新过期日重排，
+                    // 否则旧 24 h / 6 h 警告会对已续签证书误报。
+                    let nextExpiry = try? await certificateService
+                        .nextCertificateExpiry()
+                    await renewalNotifications.scheduleExpiryWarnings(
+                        nextExpiry: nextExpiry ?? nil
+                    )
                     await publishWidgetData()
                 }
             }
@@ -386,6 +393,11 @@ public final class DependencyContainer: ObservableObject {
         // 按最近证书过期日重排。
         Task {
             await cellularToggleManager.restoreDataIfLeftOff()
+            // 通知权限：开关开且未决定时请求一次（系统只弹一
+            // 次；已拒绝不反复弹窗）。此前 requestAuthorization
+            // 无任何调用点，权限恒未决定、全部通知被静默跳过。
+            // 必须排在到期警告调度之前，否则首启调度必然跳过。
+            await renewalNotifications.requestAuthorizationIfNeeded()
             let nextExpiry = try? await certificateService.nextCertificateExpiry()
             await renewalNotifications.scheduleExpiryWarnings(nextExpiry: nextExpiry ?? nil)
         }
@@ -436,6 +448,20 @@ public final class DependencyContainer: ObservableObject {
             Task {
                 await installationServiceImpl.setInstallCompletionHandler {
                     await publishWidgetData()
+                }
+                // 安装成功 / 失败通知（取消不发；口径与续签
+                // 通知同开关同方式）。安装可能新建证书，顺带
+                // 按最新过期日重排到期警告。
+                await installationServiceImpl.setInstallOutcomeHandler {
+                    appName, errorMessage in
+                    await renewalNotifications.handleInstallOutcome(
+                        appName: appName, errorMessage: errorMessage
+                    )
+                    let nextExpiry = try? await certificateService
+                        .nextCertificateExpiry()
+                    await renewalNotifications.scheduleExpiryWarnings(
+                        nextExpiry: nextExpiry ?? nil
+                    )
                 }
                 await installationServiceImpl.setStageHandler(stageHandler)
                 await installationServiceImpl.setDownloadProgressHandler { taskID, progress in

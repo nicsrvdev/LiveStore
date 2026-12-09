@@ -4,6 +4,7 @@
 // 待真机验收（Phase 8）。
 
 import Foundation
+import UserNotifications
 import XCTest
 
 @testable import LiveStore
@@ -62,5 +63,43 @@ final class RenewalNotificationTests: XCTestCase {
         let truncated = RenewalNotificationService.truncatedReason(long)
         XCTAssertEqual(truncated.count, 121)
         XCTAssertTrue(truncated.hasSuffix("…"))
+    }
+
+    func testShouldRequestAuthorizationMatrix() {
+        // 仅开关开 + 未决定才请求（系统弹窗一次）。
+        XCTAssertTrue(RenewalNotificationService.shouldRequestAuthorization(
+            enabled: true, authorizationStatus: .notDetermined))
+        // 已拒绝不反复弹窗；已授权无需再请；开关关不请。
+        XCTAssertFalse(RenewalNotificationService.shouldRequestAuthorization(
+            enabled: true, authorizationStatus: .denied))
+        XCTAssertFalse(RenewalNotificationService.shouldRequestAuthorization(
+            enabled: true, authorizationStatus: .authorized))
+        XCTAssertFalse(RenewalNotificationService.shouldRequestAuthorization(
+            enabled: false, authorizationStatus: .notDetermined))
+    }
+
+    func testShouldNotifyInstallMatrix() {
+        XCTAssertTrue(RenewalNotificationService.shouldNotifyInstall(
+            enabled: true, mode: .all, isSuccess: true))
+        XCTAssertTrue(RenewalNotificationService.shouldNotifyInstall(
+            enabled: true, mode: .all, isSuccess: false))
+        XCTAssertFalse(RenewalNotificationService.shouldNotifyInstall(
+            enabled: true, mode: .failuresOnly, isSuccess: true))
+        // 失败必达：failuresOnly 不吞失败。
+        XCTAssertTrue(RenewalNotificationService.shouldNotifyInstall(
+            enabled: true, mode: .failuresOnly, isSuccess: false))
+        XCTAssertFalse(RenewalNotificationService.shouldNotifyInstall(
+            enabled: false, mode: .all, isSuccess: false))
+    }
+
+    func testInstallContent() {
+        let success = RenewalNotificationService.installContent(
+            appName: "ExampleApp", errorMessage: nil)
+        XCTAssertFalse(success.title.isEmpty)
+        XCTAssertTrue(success.body.contains("ExampleApp"))
+        let failure = RenewalNotificationService.installContent(
+            appName: "ExampleApp", errorMessage: "签名失败")
+        XCTAssertTrue(failure.body.contains("ExampleApp"))
+        XCTAssertTrue(failure.body.contains("签名失败"))
     }
 }
