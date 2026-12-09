@@ -60,11 +60,11 @@ struct InstalledAppListItem: Sendable, Equatable, Identifiable {
     /// nil 时列表显示占位图标。
     var iconData: Data? = nil
 
-    /// 证书剩余天数（无过期日时为 nil；已过期时为 0）。
+    /// 剩余天数（无过期日时为 nil；已过期时为 0）。
+    /// 向上取整口径见 `Date.remainingDays(asOf:)`：刷新后
+    /// 约 6.x 天显示 7，与 Widget / 横幅一致。
     var daysRemaining: Int? {
-        guard let expirationDate else { return nil }
-        let days = Calendar.current.dateComponents([.day], from: Date(), to: expirationDate).day ?? 0
-        return max(0, days)
+        expirationDate.map { max(0, $0.remainingDays(asOf: Date())) }
     }
 
     /// 卡片副标题：版本号优先，无版本时显示 Bundle ID。

@@ -123,7 +123,7 @@ public final class SigningEngineImpl: SigningEngine, Sendable {
         let record = try await certificateService.importCertificate(from: fileURL, password: password)
         let now = Date()
         let isValid = !record.isRevoked && (record.expiryDate == nil || record.expiryDate! > now)
-        let daysRemaining = record.expiryDate.map { max(0, Calendar.current.dateComponents([.day], from: now, to: $0).day ?? 0) }
+        let daysRemaining = record.expiryDate.map { max(0, $0.remainingDays(asOf: now)) }
         return CertificateStatus(
             isValid: isValid,
             serialNumber: record.id,
@@ -158,9 +158,7 @@ public final class SigningEngineImpl: SigningEngine, Sendable {
             method: .inAppManual,
             finishedAt: Date(),
             daysRemaining: profileExpiry.map {
-                max(0, Calendar.current.dateComponents(
-                    [.day], from: Date(), to: $0
-                ).day ?? 0)
+                max(0, $0.remainingDays(asOf: Date()))
             }
         )
     }

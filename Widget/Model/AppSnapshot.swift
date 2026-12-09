@@ -27,7 +27,7 @@ struct AppSnapshot {
 
     /// 相对 `date` 的剩余天数；到期日未知为 nil，已过期为负数。
     func daysRemaining(asOf date: Date) -> Int? {
-        expirationDate?.widgetCalendarDays(since: date)
+        expirationDate?.remainingDays(asOf: date)
     }
 
     var deepLinkURL: URL? {

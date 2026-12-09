@@ -1332,7 +1332,7 @@ public final class SideSignAdapterImpl: SideSignServiceProvider, Sendable {
             isValid = true
             reason = nil
         }
-        let daysRemaining = notAfter.map { max(0, Calendar.current.dateComponents([.day], from: now, to: $0).day ?? 0) }
+        let daysRemaining = notAfter.map { max(0, $0.remainingDays(asOf: now)) }
         return CertificateStatus(
             isValid: isValid,
             serialNumber: serial,

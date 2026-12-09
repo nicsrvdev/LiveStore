@@ -387,7 +387,7 @@ public final class CertificateServiceImpl: CertificateService, @unchecked Sendab
             isValid = true
             reason = nil
         }
-        let daysRemaining = certificate.notAfter.map { max(0, Calendar.current.dateComponents([.day], from: now, to: $0).day ?? 0) }
+        let daysRemaining = certificate.notAfter.map { max(0, $0.remainingDays(asOf: now)) }
         return CertificateStatus(
             isValid: isValid,
             serialNumber: certificate.serialNumberHex,

@@ -24,19 +24,19 @@ enum CertBannerState: Equatable {
     /// 已过期（到期时刻已到或已过）。
     case expired
 
-    /// 边界口径（与原版一致）：
-    /// - 天数取 `dateComponents([.day])` 的整天数（截断），与原版
-    ///   同一算法：3 天 23 小时后到期 days=3，显示警告（3 天）；
-    ///   正好 4 天后到期 days=4，隐藏；正好 3 天后到期显示警告。
-    /// - 24 小时内到期 days=0，显示警告且天数按 1 展示（不误报过期）。
+    /// 边界口径（与列表 / Widget 同一向上取整口径，见
+    /// `Date.remainingDays(asOf:)`，横幅天数与列表徽章一致）：
+    /// - 剩余正好 3 天：警告（3 天）；3 天多 1 分钟向上取整
+    ///   为 4，隐藏；不到 3 天（如 2.9 天）显示 3 天警告。
+    /// - 24 小时内到期向上取整为 1，显示警告（不误报过期）。
     /// - 到期时刻正好等于现在、或刚过期：已过期（红色）。原版此时
     ///   days<=0 仍走橙色横幅，新版已补红色 expired 变体，故归 expired。
     static func make(expiryDate: Date?, now: Date = Date()) -> CertBannerState {
         guard let expiryDate else { return .hidden }
         guard expiryDate > now else { return .expired }
-        let days = Calendar.current.dateComponents([.day], from: now, to: expiryDate).day ?? 0
+        let days = expiryDate.remainingDays(asOf: now)
         guard days <= warningThresholdDays else { return .hidden }
-        return .warning(daysRemaining: max(1, days))
+        return .warning(daysRemaining: days)
     }
 }
 

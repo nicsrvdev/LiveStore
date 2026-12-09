@@ -96,6 +96,46 @@ final class WidgetDataTests: XCTestCase {
         XCTAssertNil(unknown.daysRemaining(asOf: now))
     }
 
+    /// 剩余天数向上取整口径（列表 / 自条目 / Widget / 横幅共用
+    /// `Date.remainingDays(asOf:)`）：真机回归——刷新成功后
+    /// profile 剩余约 6.x 天，旧整天截断显示 6，应回 7。
+    func testRemainingDaysRoundingBoundaries() {
+        let day: TimeInterval = 24 * 3600
+        func days(_ offset: TimeInterval) -> Int {
+            now.addingTimeInterval(offset).remainingDays(asOf: now)
+        }
+        // 刚刷新：6.9 天 → 7；正好 7 天 → 7；7 天多 1 分钟 → 8。
+        XCTAssertEqual(days(6.9 * day), 7)
+        XCTAssertEqual(days(7 * day), 7)
+        XCTAssertEqual(days(7 * day + 60), 8)
+        // 整天边界不虚增：正好 6 天 → 6，6 天多 1 分钟 → 7。
+        XCTAssertEqual(days(6 * day), 6)
+        XCTAssertEqual(days(6 * day + 60), 7)
+        // 不足一天 → 1（不显示 0 误报到期）。
+        XCTAssertEqual(days(0.1 * day), 1)
+        XCTAssertEqual(days(60), 1)
+        // 正好到期 → 0；已过期为负数（绝对值向上取整，
+        // Widget 据此显示已过期，列表侧 max(0, …) 显示 0）。
+        XCTAssertEqual(days(0), 0)
+        XCTAssertEqual(days(-60), -1)
+        XCTAssertEqual(days(-0.1 * day), -1)
+        XCTAssertEqual(days(-1 * day), -1)
+        XCTAssertEqual(days(-1.1 * day), -2)
+        // Widget 条目同口径：刚刷新 6.9 天 → 7，过期 → 负数。
+        let refreshed = WidgetAppItem(
+            name: "A", bundleIdentifier: "com.example.a",
+            expirationDate: now.addingTimeInterval(6.9 * day),
+            refreshedDate: now
+        )
+        XCTAssertEqual(refreshed.daysRemaining(asOf: now), 7)
+        let expired = WidgetAppItem(
+            name: "A", bundleIdentifier: "com.example.a",
+            expirationDate: now.addingTimeInterval(-3600),
+            refreshedDate: now
+        )
+        XCTAssertEqual(expired.daysRemaining(asOf: now), -1)
+    }
+
     // MARK: - 发布组装
 
     func testAssembleActive口径与排序() {

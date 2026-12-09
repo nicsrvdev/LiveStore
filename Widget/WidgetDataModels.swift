@@ -52,11 +52,11 @@ public struct WidgetAppItem: Codable, Sendable, Equatable {
         self.tintColorHex = tintColorHex
     }
 
-    /// 相对 `date` 的剩余天数（按日历日）；到期日未知为 nil，
+    /// 相对 `date` 的剩余天数（向上取整，见
+    /// `Date.remainingDays(asOf:)`）；到期日未知为 nil，
     /// 已过期为负数。
     public func daysRemaining(asOf date: Date) -> Int? {
-        guard let expirationDate else { return nil }
-        return expirationDate.widgetCalendarDays(since: date)
+        expirationDate?.remainingDays(asOf: date)
     }
 
     /// 点击小组件行打开主 App 对应应用的深链（D-19 协议：
@@ -92,9 +92,40 @@ public struct WidgetDataSnapshot: Codable, Sendable, Equatable {
 }
 
 extension Date {
+    /// 剩余天数显示口径（全 App 唯一实现：列表 / 自条目 /
+    /// Widget / 横幅 / 刷新结果 / 证书状态共用本函数，禁止各处
+    /// 再写一份取整）。
+    ///
+    /// 向上取整：只要还有不足一天的余量就按一整天算。免费
+    /// profile 刷新后剩余约 6.x 天（签发到落盘已有分钟级
+    /// 消耗，永远不满 7×24 小时），旧口径
+    /// `dateComponents([.day])` 整天截断把 6.x 截成 6，真机
+    /// 刷新成功仍显示 6 天；原版 SideStore 列表药丸标题走
+    /// `DateComponentsFormatter`、Widget 走日历日差
+    /// （`numberOfCalendarDays`），刷新后都显示 7。本口径
+    /// 与两者在刷新后
+    /// 一致：6.9 天 → 7，正好 7 天 → 7，0.1 天 → 1。
+    /// 已过期为负数且同样按绝对值向上取整：过期 0.1 天
+    /// → -1（Widget 据此显示已过期），正好到期 → 0。
+    /// 列表等不显示负数的界面在调用处 `max(0, …)`。
+    /// 整天数按日历算（夏令时 23/25 小时的日子不误判）。
+    public func remainingDays(asOf date: Date) -> Int {
+        if self == date { return 0 }
+        if self < date { return -date.remainingDays(asOf: self) }
+        let calendar = Calendar.current
+        let wholeDays = calendar.dateComponents(
+            [.day], from: date, to: self
+        ).day ?? 0
+        let anchor = calendar.date(
+            byAdding: .day, value: wholeDays, to: date
+        ) ?? date
+        return wholeDays + (self > anchor ? 1 : 0)
+    }
+
     /// 与 `date` 相差的日历天数（self 晚于 date 为正）。
     /// 与 base `Date+Widget.numberOfCalendarDays(since:)` 同语义，
-    /// 放共享文件供发布侧排序与扩展界面共用。
+    /// 仅供时间线条目生成 / 相关性计算；剩余天数显示一律用
+    /// `remainingDays(asOf:)`，不要用本函数。
     public func widgetCalendarDays(since date: Date) -> Int {
         let calendar = Calendar.current
         let startOfSelf = calendar.startOfDay(for: self)

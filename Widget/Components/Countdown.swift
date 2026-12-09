@@ -17,12 +17,12 @@ struct Countdown: View {
 
     private var numberOfDays: Int {
         guard let endDate else { return 0 }
-        return max(endDate.widgetCalendarDays(since: currentDate), 0)
+        return max(endDate.remainingDays(asOf: currentDate), 0)
     }
 
     private var fractionComplete: CGFloat {
         guard let startDate, let endDate else { return 1.0 }
-        let totalDays = endDate.widgetCalendarDays(since: startDate)
+        let totalDays = endDate.remainingDays(asOf: startDate)
         guard totalDays > 0 else { return numberOfDays > 0 ? 1.0 : 0.0 }
         return min(max(CGFloat(numberOfDays) / CGFloat(totalDays), 0), 1)
     }
