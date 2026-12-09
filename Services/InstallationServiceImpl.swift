@@ -76,8 +76,12 @@ public actor InstallationServiceImpl: InstallationService {
     private var activeRequest: InstallationRequest?
     /// 当前管线解析出的 IPA 元数据。
     private var activeMetadata: IPAMetadata?
-    /// 当前管线（ID 签名安装）的活动证书过期日期，供 `record` 写记录用。
-    private var activeCertificateExpiry: Date?
+    /// 当前管线（ID 签名安装）签名产物内嵌描述文件的
+    /// 过期日期，供 `record` 写记录用。sign 阶段从签名
+    /// 后 IPA 的 embedded.mobileprovision 实读；读不到
+    /// 为 nil（天数如实未知），绝不用证书到期日冒充
+    /// （免费账号描述文件约 7 天、证书约 364 天）。
+    private var activeProfileExpirationDate: Date?
     /// 当前下载的 delegate（取消时中断网络下载）；非下载阶段为 nil。
     private var activeDownloadDelegate: DownloadProgressDelegate?
     /// 已请求取消的任务标识（阶段检查点据此中止管线）。
@@ -220,7 +224,7 @@ public actor InstallationServiceImpl: InstallationService {
             activeTaskID = nil
             activeRequest = nil
             activeMetadata = nil
-            activeCertificateExpiry = nil
+            activeProfileExpirationDate = nil
             activeDownloadDelegate = nil
         }
         let task = await taskManager.submit(type: .install)
@@ -420,7 +424,10 @@ public actor InstallationServiceImpl: InstallationService {
         guard status.isValid else {
             throw AppError.signing(reason: LocalizedText.string("install.error.activeCertificateUnavailable", status.reason ?? LocalizedText.string("cert.status.expiredOrRevoked")))
         }
-        activeCertificateExpiry = status.expiryDate
+        // 注意：status.expiryDate 是证书到期日（约 364
+        // 天），只用于上面的有效性校验，绝不能当作应用
+        // 剩余天数落盘——那是描述文件 ExpirationDate
+        // （免费账号约 7 天），sign 阶段从签名产物实读。
         // App ID 上限（免费账号 7 天内最多 maximumFreeAppIDs 个）：
         // 门户 App ID 总数只能通过 DeveloperPortal.fetchAppIDs 查到，Phase 2
         // 的协议层没有向安装层暴露该查询，因此本层无法在 check 阶段直接计数；
@@ -505,10 +512,22 @@ public actor InstallationServiceImpl: InstallationService {
         return try await signWithEngine(ipaURL: repackedURL, options: engineOptions)
     }
 
-    /// 直接委托签名引擎（不做任何定制改动）。
+    /// 直接委托签名引擎（不做任何定制改动）。签名成功后
+    /// 从产物 IPA 实读内嵌描述文件过期日，供 record 落盘；
+    /// 每次签名都覆盖（含读不到时置 nil），不沿用上一次
+    /// 管线的旧值。
     private func signWithEngine(ipaURL: URL, options: SigningOptions) async throws -> URL {
         do {
-            return try await signingEngine.signIPA(input: ipaURL, options: options)
+            let signedURL = try await signingEngine.signIPA(input: ipaURL, options: options)
+            activeProfileExpirationDate = ProfileExpiration
+                .expirationDate(inSignedIPAAt: signedURL)
+            if activeProfileExpirationDate == nil {
+                logger.info(
+                    "签名产物内嵌描述文件过期日不可读，剩余天数记为未知（不用证书到期日冒充）。",
+                    category: .core
+                )
+            }
+            return signedURL
         } catch let error as AppError {
             throw error
         } catch {
@@ -911,7 +930,7 @@ public actor InstallationServiceImpl: InstallationService {
             bundleIdentifier: bundleID,
             target: target,
             installedAt: Date(),
-            certificateExpiryDate: target == .sideloaded ? activeCertificateExpiry : nil,
+            profileExpirationDate: target == .sideloaded ? activeProfileExpirationDate : nil,
             appName: activeMetadata?.displayName,
             appVersion: activeMetadata?.version,
             iconData: activeMetadata?.iconData

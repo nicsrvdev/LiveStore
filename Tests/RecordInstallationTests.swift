@@ -30,7 +30,7 @@ final class RecordInstallationTests: XCTestCase {
             bundleIdentifier: "com.example.alpha",
             target: .sideloaded,
             installedAt: installedAt,
-            certificateExpiryDate: expiry,
+            profileExpirationDate: expiry,
             appName: "Alpha",
             appVersion: "1.2.3",
             iconData: icon
@@ -83,7 +83,7 @@ final class RecordInstallationTests: XCTestCase {
             bundleIdentifier: "com.example.alpha",
             target: .guest,
             installedAt: installedAt,
-            certificateExpiryDate: expiry,
+            profileExpirationDate: expiry,
             appName: "Alpha",
             appVersion: "1.0",
             iconData: Data([0x01])
@@ -96,7 +96,7 @@ final class RecordInstallationTests: XCTestCase {
             bundleIdentifier: "com.example.alpha",
             target: .sideloaded,
             installedAt: refreshedAt,
-            certificateExpiryDate: laterExpiry,
+            profileExpirationDate: laterExpiry,
             appName: "Alpha Renamed",
             appVersion: "2.0",
             iconData: Data([0x02])
@@ -144,7 +144,7 @@ final class RecordInstallationTests: XCTestCase {
             bundleIdentifier: "com.example.alpha",
             target: .sideloaded,
             installedAt: installedAt,
-            certificateExpiryDate: expiry,
+            profileExpirationDate: expiry,
             appName: "Alpha",
             appVersion: "1.0",
             iconData: icon
@@ -237,7 +237,7 @@ final class RecordInstallationTests: XCTestCase {
             bundleIdentifier: "com.example.alpha",
             target: .sideloaded,
             installedAt: installedAt,
-            certificateExpiryDate: expiry,
+            profileExpirationDate: expiry,
             appName: "Alpha",
             appVersion: "1.0"
         ))

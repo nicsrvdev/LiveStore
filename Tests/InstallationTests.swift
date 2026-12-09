@@ -33,7 +33,7 @@ final class InstallationTests: XCTestCase {
 
         XCTAssertEqual(record.bundleIdentifier, "com.example.testguest")
         XCTAssertEqual(record.target, .guest)
-        XCTAssertNil(record.certificateExpiryDate)
+        XCTAssertNil(record.profileExpirationDate)
         // .app 已落到应用目录，且 Info.plist 的 Bundle ID 与记录一致。
         let installedApp = appsDir.appendingPathComponent("com.example.testguest.app", isDirectory: true)
         XCTAssertTrue(FileManager.default.fileExists(atPath: installedApp.path))
@@ -336,9 +336,121 @@ final class InstallationTests: XCTestCase {
 
         XCTAssertEqual(record.bundleIdentifier, "com.example.testside")
         XCTAssertEqual(record.target, .sideloaded)
-        XCTAssertNotNil(record.certificateExpiryDate)
+        // 签名产物无内嵌描述文件（桩只复制 IPA）：过期日
+        // 如实未知，绝不用证书到期日冒充剩余天数。
+        XCTAssertNil(record.profileExpirationDate)
         XCTAssertTrue(provider.executedRequests.contains { $0.command == "installIpa" })
         XCTAssertTrue(provider.executedRequests.contains { $0.command == "isAppInstalled" })
+    }
+
+    // MARK: - ID 签名安装：剩余天数按描述文件过期日，不按证书
+
+    /// 回归（srv 真机：ID 签应用显示剩余 364 天）：
+    /// 证书到期约 364 天、描述文件 ExpirationDate 约
+    /// 7 天时，安装记录与数据库过期日必须取描述文件
+    /// 的 7 天，列表才显示约 7 天而非 364 天。
+    func testSideloadedInstallRecordsProfileExpiryNotCertificateExpiry() async throws {
+        let root = try makeTempDir()
+        let appsDir = root.appendingPathComponent("Applications", isDirectory: true)
+        let stagingRoot = root.appendingPathComponent("Staging", isDirectory: true)
+        let taskManager = PersistentTaskManager(directory: root.appendingPathComponent("Tasks", isDirectory: true))
+        let database = try DatabaseStack(inMemory: true)
+        let certificateExpiry = Date().addingTimeInterval(364 * 24 * 3600)
+        let service = InstallationServiceImpl(
+            ipaService: StubIPAService(),
+            signingEngine: StubSigningEngine(),
+            certificateService: StubCertificateService(certificates: [
+                CertificateRecord(
+                    id: "test-cert-364",
+                    name: "Test Certificate",
+                    teamIdentifier: "TESTTEAMID",
+                    expiryDate: certificateExpiry,
+                    isActive: true,
+                    isRevoked: false
+                ),
+            ]),
+            database: database,
+            taskManager: taskManager,
+            networkProvider: StubNetworkProvider(),
+            appsDirectory: appsDir,
+            stagingRoot: stagingRoot
+        )
+
+        // 签名产物（桩复制输入 IPA）内嵌描述文件：
+        // ExpirationDate 为 7 天后（免费账号口径）。
+        let profileExpiry = Date().addingTimeInterval(7 * 24 * 3600 + 3600)
+        let profileData = try PropertyListSerialization.data(
+            fromPropertyList: [
+                "UUID": "00000000-0000-0000-0000-000000000002",
+                "Name": "iOS Team Provisioning Profile: com.example.testside",
+                "CreationDate": Date(),
+                "ExpirationDate": profileExpiry,
+                "Entitlements": [
+                    "application-identifier": "TESTTEAMID.com.example.testside"
+                ],
+            ] as [String: Any],
+            format: .xml,
+            options: 0
+        )
+        let ipaURL = try makeTestIPA(bundleID: "com.example.testside", extraEntries: [
+            ("Payload/TestApp.app/embedded.mobileprovision", profileData),
+        ])
+        let record = try await service.install(InstallationRequest(
+            sourceURL: ipaURL,
+            target: .sideloaded,
+            signingOptions: SigningOptions()
+        ))
+
+        // 记录与落盘行都取描述文件过期日（约 7 天），
+        // 不是证书到期日（364 天）。
+        XCTAssertEqual(
+            record.profileExpirationDate?.timeIntervalSince1970 ?? 0,
+            profileExpiry.timeIntervalSince1970, accuracy: 2
+        )
+        let stored = try await database.installedAppRecord(
+            bundleID: "com.example.testside"
+        )
+        XCTAssertEqual(
+            stored?.expirationDate?.timeIntervalSince1970 ?? 0,
+            profileExpiry.timeIntervalSince1970, accuracy: 2
+        )
+        let days = Calendar.current.dateComponents(
+            [.day], from: Date(),
+            to: try XCTUnwrap(stored?.expirationDate)
+        ).day ?? -1
+        XCTAssertEqual(days, 7)
+    }
+
+    /// 存量行修正判定：已知免费团队时，误存的证书到期日
+    /// （上次刷新 + 364 天）修正为上次刷新 + 7 天；
+    /// 已是 profile 口径（+7 天）、付费团队、团队类型
+    /// 未知时一律不动，不猜。
+    func testCorrectedLegacyExpirationMatrix() {
+        let refreshed = Date()
+        let day: TimeInterval = 24 * 3600
+        XCTAssertEqual(
+            ProfileExpiration.correctedLegacyExpiration(
+                expiration: refreshed.addingTimeInterval(364 * day),
+                refreshedDate: refreshed, isFreeTeam: true
+            )?.timeIntervalSince1970 ?? 0,
+            refreshed.addingTimeInterval(7 * day).timeIntervalSince1970,
+            accuracy: 1
+        )
+        XCTAssertNil(ProfileExpiration.correctedLegacyExpiration(
+            expiration: refreshed.addingTimeInterval(7 * day),
+            refreshedDate: refreshed, isFreeTeam: true
+        ))
+        XCTAssertNil(ProfileExpiration.correctedLegacyExpiration(
+            expiration: refreshed.addingTimeInterval(364 * day),
+            refreshedDate: refreshed, isFreeTeam: false
+        ))
+        XCTAssertNil(ProfileExpiration.correctedLegacyExpiration(
+            expiration: refreshed.addingTimeInterval(364 * day),
+            refreshedDate: refreshed, isFreeTeam: nil
+        ))
+        XCTAssertNil(ProfileExpiration.correctedLegacyExpiration(
+            expiration: nil, refreshedDate: refreshed, isFreeTeam: true
+        ))
     }
 
     // MARK: - sign 预定制：移除应用扩展

@@ -14,7 +14,10 @@
 // 由 recordRefreshResult 推进，与普通条目一致；注入的新
 // 描述文件不改 bundle 内的 embedded.mobileprovision，
 // 故列表天数以数据库过期日为准，embedded 只作首次生成与
-// 重装更新后的同步来源（只进不退，见 shouldSync）。
+// 重装更新后的同步来源（只进不退；唯误存的证书到期日
+// 超出描述文件有效期窗口时纠正回 embedded，见
+// expirationToSync）。剩余天数一律按描述文件
+// ExpirationDate 算，绝不用证书到期日（约 364 天）。
 
 import Foundation
 
@@ -29,6 +32,11 @@ public struct HostAppDescriptor: Sendable, Equatable {
     /// embedded.mobileprovision 过期日（包内无描述文件时为 nil，
     /// 如模拟器构建；条目仍生成，天数如实未知）。
     public var profileExpirationDate: Date?
+    /// embedded.mobileprovision 创建日（包内无描述文件
+    /// 或无此字段时为 nil）。与过期日之差即描述文件
+    /// 有效期长度，用于识别误存的证书到期日（见
+    /// `expirationToSync`）。
+    public var profileCreationDate: Date?
     /// 宿主扩展（PlugIns/*.appex）的 Bundle ID，刷新时逐个
     /// 取描述文件注入，与普通侧载应用的扩展同口径。
     public var extensionBundleIdentifiers: [String]
@@ -40,6 +48,7 @@ public struct HostAppDescriptor: Sendable, Equatable {
         name: String,
         version: String,
         profileExpirationDate: Date?,
+        profileCreationDate: Date? = nil,
         extensionBundleIdentifiers: [String] = [],
         iconData: Data? = nil
     ) {
@@ -47,6 +56,7 @@ public struct HostAppDescriptor: Sendable, Equatable {
         self.name = name
         self.version = version
         self.profileExpirationDate = profileExpirationDate
+        self.profileCreationDate = profileCreationDate
         self.extensionBundleIdentifiers = extensionBundleIdentifiers
         self.iconData = iconData
     }
@@ -67,11 +77,13 @@ public enum HostSelfEntry {
             ?? (info["CFBundleName"] as? String)
             ?? bundleIdentifier
         let version = (info["CFBundleShortVersionString"] as? String) ?? ""
+        let embedded = embeddedProfileInfo(bundleURL: bundle.bundleURL)
         return HostAppDescriptor(
             bundleIdentifier: bundleIdentifier,
             name: name,
             version: version,
-            profileExpirationDate: embeddedProfileExpirationDate(bundleURL: bundle.bundleURL),
+            profileExpirationDate: embedded?.expirationDate,
+            profileCreationDate: embedded?.creationDate,
             extensionBundleIdentifiers: extensionBundleIdentifiers(bundleURL: bundle.bundleURL),
             iconData: iconData(bundle: bundle, info: info)
         )
@@ -97,6 +109,43 @@ public enum HostSelfEntry {
         return embedded > existing
     }
 
+    /// 本次 ensure 应把记录过期日同步成的值（nil =
+    /// 不同步，保留记录现有值）：
+    /// - 无记录过期日、或 embedded 更新（重装 / 更新
+    ///   宿主）：同步 embedded；
+    /// - 记录过期日晚于 embedded，但超出了「上次刷新
+    ///   时间 + 描述文件有效期长度 + 2 天余量」：这不
+    ///   可能是任何一张同口径描述文件的过期日，而是
+    ///   旧版安装管线误存的证书到期日（免费账号
+    ///   embedded 有效期约 7 天、误存值约 364 天后），
+    ///   纠正回 embedded；
+    /// - 其余（自刷新注入的新描述文件推进的过期日，
+    ///   在有效期窗口内）：只进不退，保留。
+    /// embedded 创建日未知时无法判定窗口，不纠正
+    /// （宁可保留，也不误伤刷新推进值）。
+    public static func expirationToSync(
+        existing: Date?,
+        refreshedDate: Date?,
+        descriptor: HostAppDescriptor
+    ) -> Date? {
+        guard let embedded = descriptor.profileExpirationDate else {
+            return nil
+        }
+        if shouldSyncExpiration(existing: existing, embedded: embedded) {
+            return embedded
+        }
+        guard let existing,
+              let refreshedDate,
+              let creation = descriptor.profileCreationDate else {
+            return nil
+        }
+        let validity = embedded.timeIntervalSince(creation)
+        guard validity > 0 else { return nil }
+        let latestPlausible = refreshedDate
+            .addingTimeInterval(validity + 2 * 24 * 3600)
+        return existing > latestPlausible ? embedded : nil
+    }
+
     /// 幂等确保宿主自条目记录存在并处于活动侧载状态，
     /// 返回可直接进刷新批次的记录（扩展 ID 以 bundle 实读
     /// 为准叠加，数据库无扩展行时也不丢扩展刷新）。
@@ -114,25 +163,26 @@ public enum HostSelfEntry {
         let existing = try await database.installedAppRecord(
             bundleID: descriptor.bundleIdentifier
         )
+        // 同步值：embedded 更新时推进；误存证书到期日
+        // （超出描述文件有效期窗口）时纠正回 embedded；
+        // 自刷新推进值只进不退（见 expirationToSync）。
+        let syncExpiration = expirationToSync(
+            existing: existing?.expirationDate,
+            refreshedDate: existing?.refreshedDate,
+            descriptor: descriptor
+        )
         let needsUpsert = existing == nil
             || existing?.target != InstallationTarget.sideloaded.rawValue
-            || shouldSyncExpiration(
-                existing: existing?.expirationDate,
-                embedded: descriptor.profileExpirationDate
-            )
+            || syncExpiration != nil
         if needsUpsert {
             try await database.recordInstallation(InstallationRecord(
                 taskIdentifier: UUID().uuidString,
                 bundleIdentifier: descriptor.bundleIdentifier,
                 target: .sideloaded,
                 installedAt: Date(),
-                // 只进不退：同步时传 embedded（已判定更新）；
-                // 纠正 target 时若 embedded 更旧，传 nil 保留
+                // 纠正 target 时若不同步过期日，传 nil 保留
                 // 记录现有过期日（recordInstallation 不覆盖）。
-                certificateExpiryDate: shouldSyncExpiration(
-                    existing: existing?.expirationDate,
-                    embedded: descriptor.profileExpirationDate
-                ) ? descriptor.profileExpirationDate : nil,
+                profileExpirationDate: syncExpiration,
                 appName: descriptor.name,
                 appVersion: descriptor.version.isEmpty ? nil : descriptor.version,
                 iconData: descriptor.iconData
@@ -173,11 +223,14 @@ public enum HostSelfEntry {
 
     // MARK: - bundle 实读
 
-    /// embedded.mobileprovision 过期日；缺失 / 解析不出为 nil。
-    static func embeddedProfileExpirationDate(bundleURL: URL) -> Date? {
+    /// embedded.mobileprovision 解析结果（过期日 +
+    /// 创建日）；缺失 / 解析不出为 nil。
+    static func embeddedProfileInfo(
+        bundleURL: URL
+    ) -> ProvisioningProfileInfo? {
         let profileURL = bundleURL.appendingPathComponent("embedded.mobileprovision")
         guard let data = try? Data(contentsOf: profileURL) else { return nil }
-        return ProvisioningProfileInfo.parse(data: data)?.expirationDate
+        return ProvisioningProfileInfo.parse(data: data)
     }
 
     /// PlugIns 下各 .appex 的 CFBundleIdentifier（排序去重）。

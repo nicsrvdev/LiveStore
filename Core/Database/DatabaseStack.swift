@@ -105,7 +105,7 @@ public final class DatabaseStack: @unchecked Sendable {
     /// 落盘一条安装记录（管线 `record` 阶段，Wave 4 调用）。
     ///
     /// 按 `bundleIdentifier` 幂等 upsert：已存在则刷新 `refreshedDate`
-    ///（与证书过期日、`target`，及记录携带的名称 / 版本 / 图标），
+    ///（与描述文件过期日、`target`，及记录携带的名称 / 版本 / 图标），
     /// 不产生重复行；不存在则新建一行。记录未携带名称时新建行
     /// `name` 回退 bundleIdentifier、`version` 回退空串；已存在行
     /// 不被空值覆盖。`isHidden` 不在此处改动（重装不取消隐藏）。
@@ -121,7 +121,7 @@ public final class DatabaseStack: @unchecked Sendable {
             if let existing {
                 existing.setValue(record.installedAt, forKey: "refreshedDate")
                 existing.setValue(record.target.rawValue, forKey: "target")
-                if let expiry = record.certificateExpiryDate {
+                if let expiry = record.profileExpirationDate {
                     existing.setValue(expiry, forKey: "expirationDate")
                 }
                 if let appName = record.appName, !appName.isEmpty {
@@ -143,7 +143,7 @@ public final class DatabaseStack: @unchecked Sendable {
                 object.setValue(record.target.rawValue, forKey: "target")
                 object.setValue(true, forKey: "isActive")
                 object.setValue(false, forKey: "isHidden")
-                if let expiry = record.certificateExpiryDate {
+                if let expiry = record.profileExpirationDate {
                     object.setValue(expiry, forKey: "expirationDate")
                 }
                 if let iconData = record.iconData {

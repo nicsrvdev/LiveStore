@@ -146,7 +146,7 @@ final class RefreshTests: XCTestCase {
             bundleIdentifier: bundleID,
             target: .sideloaded,
             installedAt: Date().addingTimeInterval(-3600),
-            certificateExpiryDate: Date().addingTimeInterval(expiresInDays * 24 * 3600)
+            profileExpirationDate: Date().addingTimeInterval(expiresInDays * 24 * 3600)
         ))
     }
 

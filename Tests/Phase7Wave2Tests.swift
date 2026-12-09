@@ -412,7 +412,7 @@ final class Phase7Wave2Tests: XCTestCase {
             bundleIdentifier: "com.example.a",
             target: .sideloaded,
             installedAt: Date().addingTimeInterval(-3600),
-            certificateExpiryDate: Date().addingTimeInterval(24 * 3600)
+            profileExpirationDate: Date().addingTimeInterval(24 * 3600)
         ))
         let service = RefreshServiceImpl(
             database: database,

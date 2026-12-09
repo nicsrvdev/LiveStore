@@ -211,6 +211,68 @@ final class HostSelfEntryTests: XCTestCase {
         XCTAssertFalse(HostSelfEntry.shouldSyncExpiration(existing: nil, embedded: nil))
     }
 
+    /// 回归（剩余天数按描述文件算）：宿主记录若被旧版
+    /// 安装管线误存证书到期日（约 364 天），而 embedded
+    /// 描述文件有效期只有约 7 天，ensure 必须纠正回
+    /// embedded 过期日；自刷新推进的过期日（在有效期
+    /// 窗口内）则只进不退、不被纠正误伤。
+    func testEnsureRecordCorrectsStoredCertificateExpiry() async throws {
+        let database = try DatabaseStack(inMemory: true)
+        // 误存：记录过期日为证书到期（364 天后）。
+        try await database.recordInstallation(InstallationRecord(
+            taskIdentifier: UUID().uuidString,
+            bundleIdentifier: "com.livestore.app",
+            target: .sideloaded,
+            installedAt: Date(),
+            profileExpirationDate: Date().addingTimeInterval(364 * 24 * 3600),
+            appName: "LiveStore",
+            appVersion: "1.0"
+        ))
+        // embedded：免费账号描述文件，创建于现在、
+        // 7 天后过期（有效期约 7 天）。
+        let embeddedExpiry = Date().addingTimeInterval(7 * 24 * 3600)
+        let descriptor = HostAppDescriptor(
+            bundleIdentifier: "com.livestore.app",
+            name: "LiveStore",
+            version: "1.0",
+            profileExpirationDate: embeddedExpiry,
+            profileCreationDate: Date(),
+            extensionBundleIdentifiers: ["com.livestore.app.widget"]
+        )
+        let corrected = try await HostSelfEntry.ensureRecord(
+            database: database, descriptor: descriptor
+        )
+        XCTAssertEqual(
+            corrected?.expirationDate?.timeIntervalSince1970 ?? 0,
+            embeddedExpiry.timeIntervalSince1970, accuracy: 1
+        )
+
+        // 自刷新推进：新描述文件把过期日推到 7 天后
+        // （embedded 仍是旧的、2 天后过期，有效期 7 天），
+        // ensure 不许回退到 embedded。
+        let refreshedExpiry = Date().addingTimeInterval(7 * 24 * 3600)
+        try await database.recordRefreshResult(
+            bundleID: "com.livestore.app", succeeded: true,
+            method: .inAppManual, errorMessage: nil,
+            expirationDate: refreshedExpiry, date: Date()
+        )
+        let staleEmbedded = HostAppDescriptor(
+            bundleIdentifier: "com.livestore.app",
+            name: "LiveStore",
+            version: "1.0",
+            profileExpirationDate: Date().addingTimeInterval(2 * 24 * 3600),
+            profileCreationDate: Date().addingTimeInterval(-5 * 24 * 3600),
+            extensionBundleIdentifiers: ["com.livestore.app.widget"]
+        )
+        let kept = try await HostSelfEntry.ensureRecord(
+            database: database, descriptor: staleEmbedded
+        )
+        XCTAssertEqual(
+            kept?.expirationDate?.timeIntervalSince1970 ?? 0,
+            refreshedExpiry.timeIntervalSince1970, accuracy: 1
+        )
+    }
+
     // MARK: bundle 实读
 
     func testCurrentDescriptorReadsBundleProfileAndExtensions() throws {
@@ -281,7 +343,7 @@ final class HostSelfEntryTests: XCTestCase {
             bundleIdentifier: "com.example.aaa",
             target: .sideloaded,
             installedAt: Date(),
-            certificateExpiryDate: Date().addingTimeInterval(364 * 24 * 3600),
+            profileExpirationDate: Date().addingTimeInterval(364 * 24 * 3600),
             appName: "AAA",
             appVersion: "2.0"
         ))
@@ -397,7 +459,7 @@ final class HostSelfEntryTests: XCTestCase {
             bundleIdentifier: "com.example.a",
             target: .sideloaded,
             installedAt: Date(),
-            certificateExpiryDate: Date().addingTimeInterval(24 * 3600),
+            profileExpirationDate: Date().addingTimeInterval(24 * 3600),
             appName: "A"
         ))
         let adapter = SelfEntryFakeAdapter()
