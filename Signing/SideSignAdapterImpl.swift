@@ -51,6 +51,16 @@ public enum DeveloperPortalErrorMapping {
         return lowered.contains("session") && lowered.contains("expired")
     }
 
+    /// 原始错误是否为 Apple 的 session expired 类拒绝（映射前
+    /// 判定；映射后文案已本地化，不能靠文案反推）。
+    public static func isSessionExpired(_ error: Error) -> Bool {
+        guard let serverError = error as? ServerError,
+              case .underlyingError(_, let message) = serverError else {
+            return false
+        }
+        return isSessionExpiredMessage(message)
+    }
+
     /// session expired 的用户文案：重试优先，Apple 原文附注。
     public static func sessionExpiredAppError(appleMessage: String) -> AppError {
         let main = LocalizedText.string("account.error.sessionExpiredRetry")
@@ -60,21 +70,45 @@ public enum DeveloperPortalErrorMapping {
         let resolvedMain = main == "account.error.sessionExpiredRetry"
             ? "Apple reported that the session has expired, which can also be a transient Anisette failure. Please try again once; if it still fails, sign in to your Apple ID again."
             : main
+        return withAppleDetail(resolvedMain, appleMessage: appleMessage)
+    }
+
+    /// 已用现拉 Anisette 头自动重试一次仍被报 session expired
+    /// 的文案：瞬时头失效已被重试排除，此时才提示会话很可能
+    /// 真过期、需要重新登录，与首次瞬时失效文案明确区分。
+    public static func sessionExpiredAfterFreshRetryAppError(
+        appleMessage: String
+    ) -> AppError {
+        let key = "account.error.sessionExpiredAfterRetry"
+        let main = LocalizedText.string(key)
+        let resolvedMain = main == key
+            ? "Apple still reports that the session has expired after an automatic retry with fresh Anisette data. The sign-in session has likely truly expired; please sign in to your Apple ID again."
+            : main
+        return withAppleDetail(resolvedMain, appleMessage: appleMessage)
+    }
+
+    private static func withAppleDetail(
+        _ main: String, appleMessage: String
+    ) -> AppError {
         let detail = appleMessage.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !detail.isEmpty, detail != resolvedMain else {
-            return .network(reason: resolvedMain)
+        guard !detail.isEmpty, detail != main else {
+            return .network(reason: main)
         }
         let composed = LocalizedText.string(
-            "account.error.appleDetail", resolvedMain, detail
+            "account.error.appleDetail", main, detail
         )
         return .network(reason: composed == "account.error.appleDetail"
-            ? "\(resolvedMain)\nApple: \(detail)"
+            ? "\(main)\nApple: \(detail)"
             : composed)
     }
 
     /// `ServerError` 全量映射；underlying 的 session expired
-    /// 走重试优先文案，其余保持原有透传语义。
-    public static func appError(for serverError: ServerError) -> AppError {
+    /// 走重试优先文案，其余保持原有透传语义。已现拉头重试过
+    /// 一次仍失败时传 `afterFreshRetry: true`，走真过期文案。
+    public static func appError(
+        for serverError: ServerError,
+        afterFreshRetry: Bool = false
+    ) -> AppError {
         switch serverError {
         case .badServerResponse(let reason, _):
             return AppError.network(reason: LocalizedText.string("cert.error.portalResponseInvalid", reason))
@@ -84,9 +118,53 @@ public enum DeveloperPortalErrorMapping {
             return AppError.network(reason: LocalizedText.string("cert.error.portalResponseMissingField", key))
         case .underlyingError(_, let message):
             if isSessionExpiredMessage(message) {
-                return sessionExpiredAppError(appleMessage: message)
+                return afterFreshRetry
+                    ? sessionExpiredAfterFreshRetryAppError(appleMessage: message)
+                    : sessionExpiredAppError(appleMessage: message)
             }
             return AppError.network(reason: message)
+        }
+    }
+}
+
+/// 门户 session expired 的现拉头自动重试（纯时序逻辑）。
+///
+/// 背景（真机 2026-12-10 06:03）：四步蜂窝续签两次报 session
+/// expired，同分钟 Wi-Fi 快捷指令与应用内刷新成功，会话并未
+/// 真过期。代码时序：描述文件整批在关数据前预取（门户需要
+/// 网络），一次 `currentPortalSession()` 现拉的 Anisette 头被
+/// 整批多个门户请求（fetchAppIDs / 下载描述文件）回放；四步
+/// 路径管线在 Begin 后脱离 intent 执行、进程只在 Begin /
+/// Continue 调用期间存活，蜂窝慢网 + 进程挂起把「现拉头 →
+/// 后续门户请求」的墙钟间隔拉长，一次性头过期被 Apple 以
+/// session expired 拒绝。Wi-Fi / 应用内路径全程前台存活、
+/// 间隔短，故不触发。
+///
+/// 修复：首次 session expired 不直接失败——重新现拉 Anisette
+/// 头（此时数据状态已稳定、进程正被 Continue 唤醒）整批重试
+/// 一次；重试仍 session expired 才按真过期文案报错。非
+/// session expired 错误不重试，原样映射，避免掩盖真失败。
+public enum PortalSessionExpiredRetry {
+
+    /// 执行 `attempt`；仅当其以 session expired 失败时执行
+    /// 一次 `retryWithFreshSession`。最终错误经 `mapError`
+    /// 映射，第二个参数标明是否已现拉头重试过（文案区分用）。
+    public static func run<T>(
+        attempt: () async throws -> T,
+        retryWithFreshSession: () async throws -> T,
+        mapError: (Error, _ afterFreshRetry: Bool) -> Error
+    ) async throws -> T {
+        do {
+            return try await attempt()
+        } catch {
+            guard DeveloperPortalErrorMapping.isSessionExpired(error) else {
+                throw mapError(error, false)
+            }
+        }
+        do {
+            return try await retryWithFreshSession()
+        } catch {
+            throw mapError(error, true)
         }
     }
 }
@@ -905,16 +983,58 @@ public final class SideSignAdapterImpl: SideSignServiceProvider, Sendable {
 
     /// 从门户取回新描述文件（刷新注入用）。未登录明确失败，不回落
     /// 内置旧描述文件。
+    ///
+    /// session expired 自动现拉头重试一次（见
+    /// `PortalSessionExpiredRetry`）：四步蜂窝路径管线脱离
+    /// intent 执行、蜂窝慢网，预取时现拉的一次性头可能在整批
+    /// 门户请求打完前过期；重试时重新 `currentPortalSession()`
+    /// 现拉新头再整批请求。重试仍失败才按真过期文案报错。
     public func fetchProvisioningProfiles(bundleIdentifiers: [String]) async throws -> [FetchedProvisioningProfile] {
+        let portalSession = try await requirePortalSession()
+        return try await PortalSessionExpiredRetry.run(
+            attempt: {
+                try await self.fetchProvisioningProfilesOnce(
+                    bundleIdentifiers: bundleIdentifiers,
+                    portalSession: portalSession
+                )
+            },
+            retryWithFreshSession: {
+                self.logger.info(
+                    "门户报 session expired，现拉 Anisette 头自动重试一次取描述文件",
+                    category: .signing
+                )
+                let freshSession = try await self.requirePortalSession()
+                return try await self.fetchProvisioningProfilesOnce(
+                    bundleIdentifiers: bundleIdentifiers,
+                    portalSession: freshSession
+                )
+            },
+            mapError: { error, afterFreshRetry in
+                self.mapError(error, afterFreshRetry: afterFreshRetry)
+            }
+        )
+    }
+
+    /// 取门户会话：瞬时失败（现拉 Anisette 头失败等）原样抛出
+    /// 提示重试，不冒充未登录（P8-024）；真未登录明确失败。
+    private func requirePortalSession() async throws -> PortalSession {
         let outcome = await portalSessionOutcome()
-        // 瞬时失败（现拉 Anisette 头失败等）原样抛出提示重试，
-        // 不冒充未登录（P8-024）。
         if let portalError = outcome.error {
             throw portalError
         }
         guard let portalSession = outcome.session else {
             throw AppError.signing(reason: LocalizedText.string("signing.error.portalSignInRequired"))
         }
+        return portalSession
+    }
+
+    /// 单次整批取描述文件；原始门户错误不映射直接抛出，供
+    /// `PortalSessionExpiredRetry` 按原始错误判定是否重试，
+    /// 最终映射在重试逻辑出口统一做。
+    private func fetchProvisioningProfilesOnce(
+        bundleIdentifiers: [String],
+        portalSession: PortalSession
+    ) async throws -> [FetchedProvisioningProfile] {
         // 入参约定（刷新管线）：首项为主应用 ID，其余为
         // 扩展 ID。记录 ID 修复后即重签 ID，解析时不
         // 双重追加团队后缀；旧记录的原始 ID 同样按
@@ -945,7 +1065,7 @@ public final class SideSignAdapterImpl: SideSignServiceProvider, Sendable {
                 ))
             } catch {
                 logger.debug("下载描述文件失败（\(bundleIdentifier)）：\(error.localizedDescription)", category: .signing)
-                throw mapError(error)
+                throw error
             }
         }
         return fetched
@@ -1083,13 +1203,19 @@ public final class SideSignAdapterImpl: SideSignServiceProvider, Sendable {
         var resolved: [ResolvedProfile] = []
         for bundle in appBundle.allAppBundles {
             let isMain = bundle.fileURL == appBundle.fileURL
-            let appID = try await appID(
-                for: bundle.bundleIdentifier,
-                parentBundleIdentifier: isMain
-                    ? nil : appBundle.bundleIdentifier,
-                name: bundle.name,
-                portalSession: portalSession
-            )
+            let appID: SideSign.AppID
+            do {
+                appID = try await self.appID(
+                    for: bundle.bundleIdentifier,
+                    parentBundleIdentifier: isMain
+                        ? nil : appBundle.bundleIdentifier,
+                    name: bundle.name,
+                    portalSession: portalSession
+                )
+            } catch {
+                // appID 抛原始门户错误，本路径无重试，出口映射。
+                throw mapError(error)
+            }
             do {
                 let profile = try await portal.downloadProvisioningProfile(
                     for: appID,
@@ -1162,8 +1288,10 @@ public final class SideSignAdapterImpl: SideSignServiceProvider, Sendable {
         } catch let error as AppError {
             throw error
         } catch {
+            // 原始门户错误不映射直接抛出：调用方决定是否按
+            // session expired 现拉头重试，最终映射在出口统一做。
             logger.debug("取回 App ID 失败（\(bundleIdentifier)）：\(error.localizedDescription)", category: .signing)
-            throw mapError(error)
+            throw error
         }
     }
 
@@ -1346,12 +1474,16 @@ public final class SideSignAdapterImpl: SideSignServiceProvider, Sendable {
     /// 把 SideSign / 系统错误翻译为 `AppError`。
     ///
     /// 用户可见的原因只用经过整理的消息；原始错误（含服务端载荷）只进调试日志。
-    private func mapError(_ error: Error) -> AppError {
+    private func mapError(
+        _ error: Error, afterFreshRetry: Bool = false
+    ) -> AppError {
         if let appError = error as? AppError {
             return appError
         }
         if let serverError = error as? ServerError {
-            return DeveloperPortalErrorMapping.appError(for: serverError)
+            return DeveloperPortalErrorMapping.appError(
+                for: serverError, afterFreshRetry: afterFreshRetry
+            )
         }
         if let localized = error as? LocalizedError, let description = localized.errorDescription {
             return AppError.signing(reason: description)

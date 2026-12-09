@@ -346,6 +346,154 @@ final class AccountSessionTests: XCTestCase {
         ))
     }
 
+    // MARK: - 四步蜂窝 session expired 现拉头重试
+
+    /// 时序替身：记录 attempt / 现拉重试的调用顺序。
+    private final class RetryProbe: @unchecked Sendable {
+        private let lock = NSLock()
+        private(set) var calls: [String] = []
+        func record(_ call: String) { lock.withLock { calls.append(call) } }
+    }
+
+    private func sessionExpiredError() -> ServerError {
+        .underlyingError(
+            code: -1,
+            message: "Your session has expired. Please log in."
+        )
+    }
+
+    /// 首次 session expired（一次性头在整批门户请求打完前过期）
+    /// 自动现拉头重试一次并成功，不把瞬时失效报给用户。
+    func testPortalRetryRecoversFromTransientSessionExpired() async throws {
+        let probe = RetryProbe()
+        let value = try await PortalSessionExpiredRetry.run(
+            attempt: {
+                probe.record("attempt")
+                throw self.sessionExpiredError()
+            },
+            retryWithFreshSession: {
+                probe.record("freshRetry")
+                return 42
+            },
+            mapError: { error, _ in error }
+        )
+        XCTAssertEqual(value, 42)
+        XCTAssertEqual(probe.calls, ["attempt", "freshRetry"])
+    }
+
+    /// 首次成功不重试；非 session expired 错误不重试且按
+    /// 未重试映射（不掩盖真失败）。
+    func testPortalRetrySkipsRetryForSuccessAndOtherErrors() async throws {
+        let probe = RetryProbe()
+        let value = try await PortalSessionExpiredRetry.run(
+            attempt: {
+                probe.record("attempt")
+                return 7
+            },
+            retryWithFreshSession: {
+                probe.record("freshRetry")
+                return 0
+            },
+            mapError: { error, _ in error }
+        )
+        XCTAssertEqual(value, 7)
+        XCTAssertEqual(probe.calls, ["attempt"])
+
+        var mappedAfterFreshRetry: Bool?
+        do {
+            _ = try await PortalSessionExpiredRetry.run(
+                attempt: {
+                    probe.record("attempt")
+                    throw ServerError.underlyingError(
+                        code: 37,
+                        message: "Maximum App ID limit reached"
+                    )
+                },
+                retryWithFreshSession: {
+                    probe.record("freshRetry")
+                    return 0
+                },
+                mapError: { error, afterFreshRetry in
+                    mappedAfterFreshRetry = afterFreshRetry
+                    return error
+                }
+            )
+            XCTFail("应抛错")
+        } catch {
+            XCTAssertEqual(mappedAfterFreshRetry, false)
+        }
+        XCTAssertEqual(probe.calls, ["attempt", "attempt"])
+    }
+
+    /// 现拉头重试仍 session expired：只重试一次，最终按
+    /// afterFreshRetry=true 映射，文案与首次瞬时失效明确区分
+    /// （提示很可能真过期、重新登录），仍附 Apple 原文。
+    func testPortalRetryExhaustedReportsLikelyTrueExpiry() async throws {
+        let probe = RetryProbe()
+        do {
+            _ = try await PortalSessionExpiredRetry.run(
+                attempt: {
+                    probe.record("attempt")
+                    throw self.sessionExpiredError()
+                },
+                retryWithFreshSession: {
+                    probe.record("freshRetry")
+                    throw self.sessionExpiredError()
+                },
+                mapError: { error, afterFreshRetry in
+                    guard let serverError = error as? ServerError else {
+                        return error
+                    }
+                    return DeveloperPortalErrorMapping.appError(
+                        for: serverError,
+                        afterFreshRetry: afterFreshRetry
+                    )
+                }
+            )
+            XCTFail("应抛错")
+        } catch let error as AppError {
+            XCTAssertEqual(probe.calls, ["attempt", "freshRetry"])
+            let transient = DeveloperPortalErrorMapping
+                .sessionExpiredAppError(
+                    appleMessage: "Your session has expired. Please log in."
+                )
+            XCTAssertNotEqual(error.message, transient.message)
+            XCTAssertTrue(
+                error.message.contains("fresh Anisette")
+                    || error.message.contains("现拉")
+                    || error.message.contains("重新登录")
+                    || error.message.contains("sign in"),
+                "实际：\(error.message)"
+            )
+            XCTAssertTrue(
+                error.message.contains(
+                    "Your session has expired. Please log in."
+                ),
+                "应附 Apple 原文，实际：\(error.message)"
+            )
+        } catch {
+            XCTFail("应为 AppError，实际 \(error)")
+        }
+    }
+
+    /// 原始错误判定只认 ServerError 的 session expired 原文，
+    /// 已映射的 AppError 与其它错误不误判为可重试。
+    func testIsSessionExpiredOnlyMatchesRawPortalError() {
+        XCTAssertTrue(DeveloperPortalErrorMapping.isSessionExpired(
+            sessionExpiredError()
+        ))
+        XCTAssertFalse(DeveloperPortalErrorMapping.isSessionExpired(
+            ServerError.underlyingError(
+                code: 37, message: "Maximum App ID limit reached"
+            )
+        ))
+        XCTAssertFalse(DeveloperPortalErrorMapping.isSessionExpired(
+            AppError.network(
+                reason: "Your session has expired. Please log in."
+            )
+        ))
+    }
+
     @MainActor
     func testSignInRegistersDeviceWhenUDIDPresent() async throws {
         portal.teams = [SideSign.Team(identifier: "FREE1", name: "Free", type: .free)]
