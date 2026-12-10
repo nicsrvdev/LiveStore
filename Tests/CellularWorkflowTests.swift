@@ -586,9 +586,11 @@ final class CellularWorkflowTests: XCTestCase {
             toggleVerificationTimeout: 1,
             toggleVerificationPollInterval: 0.05
         )
+        // 打开 App 不自动跳快捷指令（srv 2026-12-10）：
+        // 探针蜂窝接口在列 = 数据其实开着，清陈旧镜像，
+        // 不转跳 TurnOnData。
         await manager.restoreDataIfLeftOff()
-        XCTAssertEqual(opened.count, 1)
-        XCTAssertTrue(opened[0].contains("TurnOnData"))
+        XCTAssertTrue(opened.isEmpty, "前台恢复不得自动转跳")
         XCTAssertFalse(configuration.cellularRefreshDataTurnedOff)
     }
 
@@ -731,8 +733,9 @@ final class CellularWorkflowTests: XCTestCase {
     }
 
     func testWorkflowNoSessionSetsMirrorAndTurnOnReallyOpens() async {
-        // 工作流无会话关数据未确认：置镜像，随后恢复真的
-        // 发出 TurnOnData 转跳，不因镜像为假直接返回。
+        // 工作流无会话关数据未确认：置镜像；恢复不转跳
+        // TurnOnData（快捷指令入口永不转跳，srv
+        // 2026-12-10），探针蜂窝在列清镜像。
         let (configuration, suiteName) = makeConfiguration()
         defer { UserDefaults(suiteName: suiteName)?.removePersistentDomain(forName: suiteName) }
         let probe = FakeToggleProbe()
@@ -744,9 +747,9 @@ final class CellularWorkflowTests: XCTestCase {
         XCTAssertFalse(turnedOff)
         XCTAssertTrue(configuration.cellularRefreshDataTurnedOff, "无会话也须置镜像待恢复")
         await manager.turnOnDataIfNeeded()
-        XCTAssertEqual(opened.urls.count, 1)
-        XCTAssertTrue(opened.urls[0].contains("TurnOnData"))
-        XCTAssertFalse(configuration.cellularRefreshDataTurnedOff)
+        XCTAssertTrue(opened.urls.isEmpty, "工作流路径恢复不得转跳 TurnOnData")
+        XCTAssertFalse(configuration.cellularRefreshDataTurnedOff,
+                       "探针蜂窝在列清镜像")
     }
 
     func testWorkflowTurnOffTimeoutSetsMirror() async {
@@ -867,12 +870,12 @@ final class CellularWorkflowTests: XCTestCase {
         await manager.turnOnDataIfNeeded()
         XCTAssertEqual(opened.urls.count, 2)
         XCTAssertFalse(configuration.cellularRefreshDataTurnedOff)
-        // 守卫解除后，遗留镜像的回前台恢复正常执行。
+        // 守卫解除后遗留镜像回前台恢复：探针数据开着，
+        // 清镜像不转跳（打开 App 不自动跳快捷指令）。
         configuration.cellularRefreshDataTurnedOff = true
         probe.presence = .present
         await manager.restoreDataIfLeftOff()
-        XCTAssertEqual(opened.urls.count, 3)
-        XCTAssertTrue(opened.urls[2].contains("TurnOnData"))
+        XCTAssertEqual(opened.urls.count, 2, "前台恢复不得补转跳 TurnOnData")
         XCTAssertFalse(configuration.cellularRefreshDataTurnedOff)
     }
 
@@ -887,5 +890,97 @@ final class CellularWorkflowTests: XCTestCase {
         )
         let url = CellularDataToggleManager.shortcutURL(name: "My Shortcut", fallback: "TurnOffData")
         XCTAssertTrue(url.absoluteString.contains("My%20Shortcut"))
+    }
+
+    // MARK: 转跳隔离（srv 2026-12-10 18:11 / 打开 App 跳转）
+
+    func testShortcutJumpGateMatrix() {
+        // 快捷指令入口 / 后台永不转跳；未确认自动续签不转跳；
+        // 药丸确认授权后 autoRefresh 才可转跳；手动确认可转跳。
+        for method in [RefreshMethod.intentWiFi, .intentCellular,
+                       .background, .silentCellular, .directLoopback] {
+            XCTAssertFalse(
+                ShortcutJumpGate.isJumpAllowed(
+                    method: method, hasConfirmedAuthorization: true),
+                "\(method) 永不转跳 TurnOffData")
+        }
+        XCTAssertFalse(ShortcutJumpGate.isJumpAllowed(
+            method: .autoRefresh, hasConfirmedAuthorization: false))
+        XCTAssertTrue(ShortcutJumpGate.isJumpAllowed(
+            method: .autoRefresh, hasConfirmedAuthorization: true))
+        XCTAssertTrue(ShortcutJumpGate.isJumpAllowed(
+            method: .inAppManual, hasConfirmedAuthorization: false))
+    }
+
+    func testForegroundRestoreNeverJumpsWhenDataReallyOff() async {
+        // 数据真关着 + 陈旧镜像：打开 App 前台恢复也不跳
+        // 快捷指令，镜像保留待用户确认路径恢复。
+        let (configuration, suiteName) = makeConfiguration()
+        defer { UserDefaults(suiteName: suiteName)?.removePersistentDomain(forName: suiteName) }
+        configuration.cellularRefreshDataTurnedOff = true
+        let probe = FakeToggleProbe()
+        probe.presence = .absent
+        let opened = OpenedBox()
+        let manager = makeToggleManager(
+            configuration: configuration, probe: probe, opened: opened)
+        await manager.restoreDataIfLeftOff()
+        XCTAssertTrue(opened.urls.isEmpty, "打开 App 不得自动跳快捷指令")
+        XCTAssertTrue(configuration.cellularRefreshDataTurnedOff,
+                      "数据真关着保留镜像，不假装已恢复")
+    }
+
+    func testShortcutJumpAuthorizationOneShot() {
+        let (configuration, suiteName) = makeConfiguration()
+        defer { UserDefaults(suiteName: suiteName)?.removePersistentDomain(forName: suiteName) }
+        let probe = FakeToggleProbe()
+        let opened = OpenedBox()
+        let manager = makeToggleManager(
+            configuration: configuration, probe: probe, opened: opened)
+        XCTAssertFalse(manager.consumeShortcutJumpAuthorization(),
+                       "未武装不得消费出授权")
+        manager.armShortcutJumpAuthorization()
+        XCTAssertTrue(manager.consumeShortcutJumpAuthorization())
+        XCTAssertFalse(manager.consumeShortcutJumpAuthorization(),
+                       "授权一次性，第二次消费失败")
+    }
+
+    func testUnknownSegmentedDedupesWithinWindow() async {
+        // 18:14 双轮 unknown 历史：60 秒内重复 unknown 触发
+        // 返回上一轮终局，不起新批次（不重复写历史）。
+        let coordinator = CellularWorkflowCoordinator(
+            sessionFileURL: temporarySessionURL(),
+            toggleConfirmationTimeout: 10,
+            continuePollTimeout: 5
+        )
+        var pipelineRuns = 0
+        let handler: @Sendable () async throws -> RefreshAllResult = {
+            pipelineRuns += 1
+            return RefreshAllResult(results: [
+                RefreshResult(
+                    bundleIdentifier: "com.example.a", isSuccess: false,
+                    method: .intentWiFi, finishedAt: Date(),
+                    errorDescription: "network unknown"),
+            ], finishedAt: Date())
+        }
+        let first = coordinator.beginSegmented(
+            networkKind: .unknown, handler: handler)
+        let terminal = await coordinator.continueSession(
+            continuation: first.continuation)
+        XCTAssertTrue(terminal.finished)
+        XCTAssertEqual(pipelineRuns, 1)
+        let second = coordinator.beginSegmented(
+            networkKind: .unknown, handler: handler)
+        XCTAssertTrue(second.finished, "去重返回上一轮终局纸条")
+        XCTAssertEqual(second.continuation, first.continuation)
+        XCTAssertEqual(second.failureCount, 1)
+        XCTAssertEqual(pipelineRuns, 1, "不得重复起批次写第二轮历史")
+        // 网络恢复 Wi-Fi 后照常新起。
+        let wifi = coordinator.beginSegmented(
+            networkKind: .wifi, handler: handler)
+        XCTAssertFalse(wifi.finished)
+        XCTAssertNotEqual(wifi.continuation, first.continuation)
+        _ = await coordinator.continueSession(
+            continuation: wifi.continuation)
+        XCTAssertEqual(pipelineRuns, 2)
     }
 }

@@ -2150,6 +2150,48 @@ check("隐藏应用分区另起一行（2026-12-10）",
       and "testHomeFilterHiddenSectionOrdering" in _hidden_section_tests
       and "HomeAppListFilter.sections(" in _hidden_section_tests)
 
+# Wi-Fi intent 分段 + Finish 容错 + 通知只发一次防回潮
+# （srv 2026-12-10 真机：Wi-Fi 快捷指令 timeout/未知错误、
+# 蜂窝无通知、结束续签参数误绑已结束）：统一入口 Wi-Fi /
+# unknown 必须分段点火立即返回未结束纸条（开启蜂窝=是，
+# 现有循环不误关数据），不得在 perform 内同步 await 整批；
+# 分段会话不算工作流会话（管线模式不翻 workflowToggle）；
+# Finish 传错参已终局容错清理、运行中不误取消、重复幂等；
+# 完成回调 init 同步接线，通知发送结论与抑制原因必记日志、
+# 终局只发一次。
+_intents = (ROOT / "Automation/RefreshIntents.swift").read_text(encoding="utf-8")
+_notif = (ROOT / "Automation/RenewalNotifications.swift").read_text(encoding="utf-8")
+check("Wi-Fi intent 分段与 Finish 容错（2026-12-10）",
+      "beginSegmentedWorkflow" in _intents
+      and "refreshAllViaPipeline" not in _intents
+      and "beginSegmented(" in _coord
+      and '"segmented"' in _coord
+      and "hasActiveWorkflowSession" in _coord
+      and "coordinator.hasActiveWorkflowSession" in _toggle
+      and "looksLikeFinishedBoolean" in _coord
+      and "重复 Finish 幂等" in _coord
+      and "不取消批次" in _coord
+      and "claimBatchNotification" in _notif
+      and "已发送" in _notif
+      and "completionHandler: { summary, method in" in _di
+      and "await refreshServiceImpl.setCompletionHandler" not in _di
+      and "testWiFiReturnsUnfinishedSegmentedStepImmediately"
+          in (ROOT / "Tests/UnifiedRenewalIntentTests.swift").read_text(encoding="utf-8")
+      and "testFinishWithFinishedBooleanAfterTerminalCleansUp"
+          in (ROOT / "Tests/UnifiedRenewalIntentTests.swift").read_text(encoding="utf-8")
+      and "testBatchNotificationClaimedOnlyOncePerBatch"
+          in (ROOT / "Tests/RenewalNotificationTests.swift").read_text(encoding="utf-8")
+      and "ShortcutJumpGate.isJumpAllowed" in _refresh_impl
+      and "armShortcutJumpAuthorization" in _toggle
+      and "batchUsedShortcutJump" in _toggle
+      and "unknown 去重" in _coord
+      and "testShortcutJumpGateMatrix"
+          in (ROOT / "Tests/CellularWorkflowTests.swift").read_text(encoding="utf-8")
+      and "testForegroundRestoreNeverJumpsWhenDataReallyOff"
+          in (ROOT / "Tests/CellularWorkflowTests.swift").read_text(encoding="utf-8")
+      and "testUnknownSegmentedDedupesWithinWindow"
+          in (ROOT / "Tests/CellularWorkflowTests.swift").read_text(encoding="utf-8"))
+
 # ---------------------------------------------------------------- 总结
 print(f"\n{len(PASS)} 通过，{len(FAIL)} 失败"
       + (f"，{len(SKIP)} 跳过" if SKIP else ""))

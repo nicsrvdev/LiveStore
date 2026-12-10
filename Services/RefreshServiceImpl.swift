@@ -170,7 +170,8 @@ public actor RefreshServiceImpl: RefreshService {
         hostDescriptorProvider: @escaping @Sendable () -> HostAppDescriptor? = {
             HostSelfEntry.currentDescriptor()
         },
-        backgroundTaskFactory: (@Sendable () -> any RefreshBackgroundTaskKeeping)? = nil
+        backgroundTaskFactory: (@Sendable () -> any RefreshBackgroundTaskKeeping)? = nil,
+        completionHandler: (@Sendable (RefreshAllResult, RefreshMethod) async -> Void)? = nil
     ) {
         self.database = database
         self.adapter = adapter
@@ -186,6 +187,12 @@ public actor RefreshServiceImpl: RefreshService {
         self.backgroundTaskFactory = backgroundTaskFactory ?? {
             UIKitRefreshBackgroundTask(logger: logger)
         }
+        // 完成回调经 init 同步接线（2026-12-10 蜂窝无通知
+        // 判别）：旧 DI 用 unstructured Task 异步
+        // setCompletionHandler，冷启动 intent 快速终局
+        // （整批拦截 / 无应用）可能抢在接线前完成，
+        // completionHandler 为 nil 时通知静默丢失且无日志。
+        self.completionHandler = completionHandler
     }
 
     /// 设置批次完成回调（通知层）。
@@ -387,15 +394,22 @@ public actor RefreshServiceImpl: RefreshService {
                 category: .refresh
             )
         } else if mode == .shortcutJumps,
-                  method == .intentWiFi || method == .background {
-            // 锁屏/后台入口复探翻蜂窝（C-2）：绝不尝试
-            // TurnOffData 转跳（锁屏打不开），整批诚实
-            // 拦截写历史+通知，等下次触发或应用内刷新。
+                  !ShortcutJumpGate.isJumpAllowed(
+                      method: method,
+                      hasConfirmedAuthorization:
+                          toggler.consumeShortcutJumpAuthorization()
+                  ) {
+            // 转跳隔离门（srv 2026-12-10 18:11）：快捷指令
+            // 入口（Wi-Fi 复探翻蜂窝 / 蜂窝会话失效）、后台、
+            // 未确认自动续签一律不转跳 TurnOffData，整批
+            // 诚实拦截写历史+通知。旧逻辑只拦 intentWiFi /
+            // background，intentCellular 会话失效时误降级
+            // 应用内转跳，历史报关数据失败请检查 TurnOffData。
             blockedMessage = LocalizedText.string(
                 "refresh.message.networkEnvironmentUnknown"
             )
             logger.warning(
-                "锁屏/后台入口复探为蜂窝，整批不执行（不转跳）",
+                "转跳隔离门拦截：方式 \(method.rawValue) 不得转跳 TurnOffData，整批不执行（快捷指令蜂窝应走原生开关循环）",
                 category: .refresh
             )
         } else if mode == .shortcutJumps,
@@ -426,6 +440,11 @@ public actor RefreshServiceImpl: RefreshService {
             let summary = RefreshAllResult(results: blocked, finishedAt: Date())
             if let completionHandler {
                 await completionHandler(summary, historyMethod)
+            } else {
+                logger.warning(
+                    "刷新批次完成（整批拦截）但完成回调未接线，续签通知未发",
+                    category: .refresh
+                )
             }
             return summary
         }
@@ -674,6 +693,11 @@ public actor RefreshServiceImpl: RefreshService {
         )
         if let completionHandler {
             await completionHandler(summary, historyMethod)
+        } else {
+            logger.warning(
+                "刷新批次完成但完成回调未接线，续签通知未发（成功 \(summary.successCount)，失败 \(summary.failureCount)）",
+                category: .refresh
+            )
         }
         return summary
     }

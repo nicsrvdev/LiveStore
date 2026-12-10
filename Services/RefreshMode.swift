@@ -164,6 +164,40 @@ public enum ManualRefreshPromptGate {
     }
 }
 
+/// TurnOffData / TurnOnData 转跳隔离门（纯函数，可单测；
+/// srv 2026-12-10 18:11 真机：快捷指令蜂窝续签误走应用内
+/// 转跳管线，历史报「关闭蜂窝数据失败…请检查 TurnOffData」）。
+/// 转跳只属于应用内用户确认路径：手动确认（inAppManual）
+/// 或自动续签药丸确认（autoRefresh + 一次性授权）。快捷
+/// 指令入口（intentWiFi / intentCellular）、后台与未确认
+/// 自动续签永不转跳——蜂窝 intent 应走原生开关循环纸条，
+/// 会话失效时诚实拦截，绝不降级成应用内转跳。
+public enum ShortcutJumpGate {
+    public static func isJumpAllowed(
+        method: RefreshMethod,
+        hasConfirmedAuthorization: Bool
+    ) -> Bool {
+        switch method {
+        case .inAppManual:
+            return true
+        case .autoRefresh:
+            return hasConfirmedAuthorization
+        case .intentWiFi:
+            return false
+        case .intentCellular:
+            return false
+        case .background:
+            return false
+        case .silentCellular:
+            return false
+        case .directLoopback:
+            return false
+        case .autoRenewSkipped:
+            return false
+        }
+    }
+}
+
 /// 蜂窝数据开关执行方（Phase 5 Wave 2 实现：快捷指令跳转 + 四步工作流
 /// 挂起确认 + 持久化镜像恢复）。刷新管线只依赖本协议，不直接碰
 /// Shortcuts URL 或工作流会话。
@@ -192,6 +226,21 @@ public protocol CellularDataToggling: AnyObject, Sendable {
     func turnOnDataIfNeeded() async
 
     /// 崩溃恢复：上一轮进程死在数据关闭状态时恢复一次（启动/回前台）。
-    /// 本轮转跳批次进行中时延后，不抢先开数据。
+    /// 本轮转跳批次进行中时延后，不抢先开数据。打开 App
+    /// 不得自动跳快捷指令（srv 2026-12-10）：前台恢复只
+    /// 探针核实——数据其实开着清陈旧镜像，真关着记日志
+    /// 保留镜像等下一次用户确认路径恢复，不补转跳。
     func restoreDataIfLeftOff() async
+
+    /// 自动续签药丸确认后武装一次性转跳授权（autoRefresh
+    /// 管线消费；未确认的自动续签翻蜂窝不得转跳）。
+    func armShortcutJumpAuthorization()
+
+    /// 消费一次性转跳授权（管线模式判定处调用）。
+    func consumeShortcutJumpAuthorization() -> Bool
+}
+
+extension CellularDataToggling {
+    public func armShortcutJumpAuthorization() {}
+    public func consumeShortcutJumpAuthorization() -> Bool { false }
 }

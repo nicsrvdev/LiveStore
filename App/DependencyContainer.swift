@@ -428,15 +428,12 @@ public final class DependencyContainer: ObservableObject {
                 guestBundleRoots: [paths.bundlePath, paths.lcGroupBundlePath],
                 tweakRoots: [paths.tweakPath, paths.lcGroupTweakPath],
                 logger: logger,
-                configuration: configuration
-            )
-        }
-        if let refreshServiceImpl {
-            workflowCoordinator.setRefreshHandler {
-                try await refreshServiceImpl.refreshAll(method: .intentCellular)
-            }
-            Task {
-                await refreshServiceImpl.setCompletionHandler { summary, method in
+                configuration: configuration,
+                // 完成回调 init 同步接线，不再 unstructured
+                // Task 异步 setCompletionHandler：冷启动
+                // intent 快速终局抢在接线前完成时通知会
+                // 静默丢失（2026-12-10 蜂窝无通知判别）。
+                completionHandler: { summary, method in
                     await renewalNotifications.handleBatchCompletion(
                         summary: summary, method: method
                     )
@@ -449,6 +446,11 @@ public final class DependencyContainer: ObservableObject {
                     )
                     await publishWidgetData()
                 }
+            )
+        }
+        if let refreshServiceImpl {
+            workflowCoordinator.setRefreshHandler {
+                try await refreshServiceImpl.refreshAll(method: .intentCellular)
             }
         }
         let refreshService: (any RefreshService)? = refreshServiceImpl

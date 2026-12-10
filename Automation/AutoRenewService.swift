@@ -287,6 +287,9 @@ public final class AutoRenewService: @unchecked Sendable {
                 return .skippedCellularJumpDisabled
             }
         }
+        // 药丸确认即转跳授权：autoRefresh 管线凭一次性
+        // 授权才可转跳；未确认自动续签翻蜂窝被隔离门拦截。
+        toggler.armShortcutJumpAuthorization()
         return await executeRenewal(confirmed: true, roundKey: roundKey)
     }
 
