@@ -2244,6 +2244,20 @@ check("Wi-Fi intent 分段与 Finish 容错（2026-12-10）",
       and "testUnknownSegmentedDedupesWithinWindow"
           in (ROOT / "Tests/CellularWorkflowTests.swift").read_text(encoding="utf-8"))
 
+# 设置去重防回潮（srv 2026-12-10）：签名大类不再单列
+# 「回环连接」，只保留高级 · 连接配置一个入口；两处原为同一
+# LoopbackConfigView，功能与高级页不得误删，孤儿文案键不得残留。
+_cat = (ROOT / "UI/Views/CategoryDetailView.swift").read_text(encoding="utf-8")
+_strings = (ROOT / "UI/Strings/Localizable.xcstrings").read_text(encoding="utf-8")
+check("回环连接入口只保留高级连接配置（2026-12-10）",
+      "case connection" not in _cat
+      and "connectionContent" not in _cat
+      and '"cat.connection.title"' not in _cat
+      and '"cat.connection.title"' not in _strings
+      and _cat.count("LoopbackConfigView()") == 1
+      and 'LS("cat.advanced.connection")' in _cat
+      and '"cat.advanced.connection"' in _strings)
+
 # ---------------------------------------------------------------- 总结
 print(f"\n{len(PASS)} 通过，{len(FAIL)} 失败"
       + (f"，{len(SKIP)} 跳过" if SKIP else ""))
