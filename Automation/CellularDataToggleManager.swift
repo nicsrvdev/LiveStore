@@ -143,6 +143,15 @@ public final class CellularDataToggleManager: CellularDataToggling, @unchecked S
                 markDataTurnedOff()
                 await sleep(turnOffBaseDelay)
                 _ = await provider.isLoopbackReady(timeout: 2.0)
+            } else {
+                // 转跳失败不静默吞：管线靠回环探针如实报错，
+                // 日志先标明失败点在打开 TurnOffData（快捷
+                // 指令缺失 / 名称不符 / 应用不在前台），与
+                // TurnOnData 失败的 warning 口径一致。
+                logger.warning(
+                    "TurnOffData 打开失败，蜂窝数据未关闭（检查快捷指令是否存在及名称设置）",
+                    category: .refresh
+                )
             }
             return success
         }

@@ -23,7 +23,10 @@ import UniformTypeIdentifiers
 //   时间 · 成败），整块点按进刷新记录；无记录如实显示无记录。
 // - 全部刷新 / 单刷：经刷新中心 ViewModel（出步进卡、管线阶段
 //   推进、完成清卡并更新历史头），失败时弹窗显示真实错误说明；
-//   刷新后重读列表（证书到期日可能变化）。
+//   刷新后重读列表（证书到期日可能变化）。蜂窝下执行前先弹
+//   转跳确认（手动提示门，见刷新中心 Store），确认才转跳
+//   快捷指令开关数据，取消不执行、不反复弹；转跳总开关关 /
+//   网络不可知诚实告知且不执行。
 // - 导入：文件选择器选 .ipa，该入口必定是侧载（srv
 //   2026-12-10），不弹容器/侧载二选一、不受询问开关与活动
 //   侧载计数影响，直接经安装管线侧载安装；进行中出下载
@@ -183,6 +186,10 @@ final class MyAppsViewModel: ObservableObject {
                 showRefreshError = true
             }
             await loadApps(database: database)
+        } catch is CancellationError {
+            // 蜂窝转跳确认被取消（或总开关关 / 网络不可知
+            // 告知后未执行）：静默回到空闲，不报刷新失败、
+            // 不改刷新状态，同一次触发不再反复弹窗。
         } catch {
             UnifiedLogger.shared.error(error, context: "刷新全部应用失败", category: .refresh)
             appState.refreshState = .failed
@@ -212,6 +219,9 @@ final class MyAppsViewModel: ObservableObject {
                 showRefreshError = true
             }
             await loadApps(database: database)
+        } catch is CancellationError {
+            // 蜂窝转跳确认被取消（或告知后未执行）：静默
+            // 回到空闲，不报刷新失败、不反复弹窗。
         } catch {
             UnifiedLogger.shared.error(error, context: "刷新应用失败（\(bundleID)）", category: .refresh)
             refreshError = error.localizedDescription
@@ -515,6 +525,26 @@ struct MyAppsView: View {
             isPresented: $viewModel.showRefreshError,
             message: viewModel.refreshError
         )
+        // 手动刷新提示门（蜂窝转跳确认 / 总开关关 / 网络
+        // 不可知告知）：刷新中心挂起调用等用户选择，确认才
+        // 进管线转跳，取消不执行、同一次触发只弹一次。
+        // 弹窗被系统收起（绑定置 false）按取消回报，避免
+        // 挂起调用永等；按钮已回报时该回报幂等无操作。
+        .appAlert(
+            title: manualPromptTitle,
+            isPresented: Binding(
+                get: { refreshCenter.pendingManualPrompt != nil },
+                set: { if !$0 { refreshCenter.resolveManualPrompt(confirmed: false) } }
+            ),
+            message: manualPromptMessage,
+            actions: manualPromptActions
+        )
+        // 离开本页时若提示仍挂起（如系统收起弹窗后返回），
+        // 按取消回报，避免刷新调用永等、后续手动刷新被
+        // 「提示挂起」误拦；无挂起提示时幂等无操作。
+        .onDisappear {
+            refreshCenter.resolveManualPrompt(confirmed: false)
+        }
         .confirmationDialog(
             LS("myapps.delete.record.confirm.title"),
             isPresented: Binding(
@@ -548,6 +578,70 @@ struct MyAppsView: View {
             isPresented: $viewModel.showImportError,
             message: viewModel.importError
         )
+    }
+
+    // MARK: - 手动刷新提示（蜂窝转跳确认 / 诚实告知）
+
+    /// 新文案键补进 Localizable.xcstrings 前 LS() 回退为
+    /// key 本身，此时用英文兜底（与 AccountSignInView
+    /// localizedOrFallback 同惯例）；补键后走本地化文案。
+    private func promptText(key: String, fallback: String) -> String {
+        let localized = LS(key)
+        return localized == key ? fallback : localized
+    }
+
+    private var manualPromptTitle: String {
+        switch refreshCenter.pendingManualPrompt?.decision {
+        case .confirmCellularJump:
+            return promptText(
+                key: "refresh.cellular.prompt.title",
+                fallback: "You're on Cellular"
+            )
+        case .blockedCellularJumpDisabled:
+            return LS("cat.autorefresh.cellular.jump")
+        case .blockedUnknownNetwork:
+            return promptText(
+                key: "refresh.cellular.prompt.unknown.title",
+                fallback: "Can't Determine the Network"
+            )
+        case .proceed, nil:
+            return LS("myapps.refresh.failed.title")
+        }
+    }
+
+    private var manualPromptMessage: String? {
+        switch refreshCenter.pendingManualPrompt?.decision {
+        case .confirmCellularJump:
+            // 与自动续签药丸确认同一句（两次跳转开关数据、
+            // 是否现在执行），语义一致、复用现有键。
+            return LS("autoRenew.cellular.prompt.message")
+        case .blockedCellularJumpDisabled:
+            return LS("refresh.message.cellularJumpDisabled")
+        case .blockedUnknownNetwork:
+            return LS("refresh.message.networkEnvironmentUnknown")
+        case .proceed, nil:
+            return nil
+        }
+    }
+
+    private var manualPromptActions: [AppAlertAction] {
+        switch refreshCenter.pendingManualPrompt?.decision {
+        case .confirmCellularJump:
+            return [
+                AppAlertAction(title: LS("common.cancel"), role: .cancel) {
+                    refreshCenter.resolveManualPrompt(confirmed: false)
+                },
+                AppAlertAction(title: LS("autoRenew.cellular.prompt.confirm")) {
+                    refreshCenter.resolveManualPrompt(confirmed: true)
+                },
+            ]
+        case .blockedCellularJumpDisabled, .blockedUnknownNetwork, .proceed, nil:
+            return [
+                AppAlertAction(title: LS("common.done")) {
+                    refreshCenter.resolveManualPrompt(confirmed: false)
+                }
+            ]
+        }
     }
 
     // MARK: - 刷新头（整块可点 → 刷新记录）
