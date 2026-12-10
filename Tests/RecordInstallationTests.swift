@@ -261,6 +261,67 @@ final class RecordInstallationTests: XCTestCase {
 
     // MARK: - 原始行读取（投影未暴露 version / installedDate）
 
+// MARK: 扩展行同步（刷新续签扩展 profile 的数据来源）
+
+    func testRecordInstallationSyncsExtensionRows() async throws {
+        let database = try DatabaseStack(inMemory: true)
+        try await database.recordInstallation(InstallationRecord(
+            taskIdentifier: "task-1",
+            bundleIdentifier: "com.example.alpha",
+            target: .sideloaded,
+            installedAt: installedAt,
+            profileExpirationDate: expiry,
+            appName: "Alpha",
+            extensionBundleIdentifiers: [
+                "com.example.alpha.widget",
+                "com.example.alpha.share",
+                // 重复 / 与父相同 / 非法：跳过不拖垮记录。
+                "com.example.alpha.widget",
+                "com.example.alpha",
+                "not a bundle id",
+            ]
+        ))
+        var record = try await database.installedAppRecord(
+            bundleID: "com.example.alpha"
+        )
+        XCTAssertEqual(
+            record?.extensionBundleIdentifiers,
+            ["com.example.alpha.share", "com.example.alpha.widget"]
+        )
+
+        // 重装时扩展增删随本次列表同步（share 移除）。
+        try await database.recordInstallation(InstallationRecord(
+            taskIdentifier: "task-2",
+            bundleIdentifier: "com.example.alpha",
+            target: .sideloaded,
+            installedAt: refreshedAt,
+            profileExpirationDate: laterExpiry,
+            extensionBundleIdentifiers: ["com.example.alpha.widget"]
+        ))
+        record = try await database.installedAppRecord(
+            bundleID: "com.example.alpha"
+        )
+        XCTAssertEqual(
+            record?.extensionBundleIdentifiers,
+            ["com.example.alpha.widget"]
+        )
+
+        // nil（无元数据路径，如宿主自条目）不动已有扩展行。
+        try await database.recordInstallation(InstallationRecord(
+            taskIdentifier: "task-3",
+            bundleIdentifier: "com.example.alpha",
+            target: .sideloaded,
+            installedAt: refreshedAt
+        ))
+        record = try await database.installedAppRecord(
+            bundleID: "com.example.alpha"
+        )
+        XCTAssertEqual(
+            record?.extensionBundleIdentifiers,
+            ["com.example.alpha.widget"]
+        )
+    }
+
     private struct RawRow {
         var version: String?
         var installedDate: Date?

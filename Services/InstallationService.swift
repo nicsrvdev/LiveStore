@@ -97,6 +97,13 @@ public struct InstallationRecord: Sendable, Equatable {
     /// 应用图标数据（IPA 元数据；包内无可读图标文件时为 nil，
     /// 列表显示占位，不伪造图标）。
     public var iconData: Data?
+    /// 应用扩展 Bundle ID 列表（IPA 元数据，原始 ID；
+    /// 刷新时按重签候选解析）。nil = 本次不更新扩展行
+    /// （宿主自条目 / 分步记录等无元数据路径）；非 nil
+    /// 时落盘同步扩展行（重装增删扩展随之增删）。此前
+    /// 扩展行从未落盘，普通侧载应用刷新拿不到扩展 ID、
+    /// 单独注册的扩展 profile 无法续签。
+    public var extensionBundleIdentifiers: [String]?
 
     /// 创建一个安装记录。
     public init(
@@ -107,7 +114,8 @@ public struct InstallationRecord: Sendable, Equatable {
         profileExpirationDate: Date? = nil,
         appName: String? = nil,
         appVersion: String? = nil,
-        iconData: Data? = nil
+        iconData: Data? = nil,
+        extensionBundleIdentifiers: [String]? = nil
     ) {
         self.taskIdentifier = taskIdentifier
         self.bundleIdentifier = bundleIdentifier
@@ -117,6 +125,7 @@ public struct InstallationRecord: Sendable, Equatable {
         self.appName = appName
         self.appVersion = appVersion
         self.iconData = iconData
+        self.extensionBundleIdentifiers = extensionBundleIdentifiers
     }
 }
 

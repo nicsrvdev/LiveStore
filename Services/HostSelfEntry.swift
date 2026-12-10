@@ -37,10 +37,18 @@ public struct HostAppDescriptor: Sendable, Equatable {
     /// 有效期长度，用于识别误存的证书到期日（见
     /// `expirationToSync`）。
     public var profileCreationDate: Date?
-    /// 宿主扩展（PlugIns/*.appex）的 Bundle ID。扩展与主
-    /// App 共用主 profile，刷新不逐个取描述文件（见
-    /// `profileFetchIdentifiers`）；此字段只作记录完整性。
+    /// 宿主扩展（PlugIns/*.appex）的 Bundle ID。
     public var extensionBundleIdentifiers: [String]
+    /// 主包内嵌描述文件的 Bundle ID（application-identifier
+    /// 去团队前缀；包内无描述文件时为 nil）。
+    public var profileBundleIdentifier: String?
+    /// 各扩展内嵌描述文件的 Bundle ID（扩展 ID → profile
+    /// ID，去团队前缀；扩展无内嵌描述文件时不在表中）。
+    /// 扩展模式识别的证据：与主 profile 相同 = 共用主
+    /// profile（Keep App Extensions），与扩展自身 ID
+    /// 相同 = 单独注册，缺失 = 无依据保守处理（见
+    /// `ExtensionProfileMode.resolve` / `profileFetchTargets`）。
+    public var extensionProfileBundleIdentifiers: [String: String]
     /// 宿主图标数据（包内无可读图标文件时为 nil，列表占位）。
     public var iconData: Data?
 
@@ -51,6 +59,8 @@ public struct HostAppDescriptor: Sendable, Equatable {
         profileExpirationDate: Date?,
         profileCreationDate: Date? = nil,
         extensionBundleIdentifiers: [String] = [],
+        profileBundleIdentifier: String? = nil,
+        extensionProfileBundleIdentifiers: [String: String] = [:],
         iconData: Data? = nil
     ) {
         self.bundleIdentifier = bundleIdentifier
@@ -59,6 +69,9 @@ public struct HostAppDescriptor: Sendable, Equatable {
         self.profileExpirationDate = profileExpirationDate
         self.profileCreationDate = profileCreationDate
         self.extensionBundleIdentifiers = extensionBundleIdentifiers
+        self.profileBundleIdentifier = profileBundleIdentifier
+        self.extensionProfileBundleIdentifiers =
+            extensionProfileBundleIdentifiers
         self.iconData = iconData
     }
 }
@@ -79,13 +92,24 @@ public enum HostSelfEntry {
             ?? bundleIdentifier
         let version = (info["CFBundleShortVersionString"] as? String) ?? ""
         let embedded = embeddedProfileInfo(bundleURL: bundle.bundleURL)
+        let extensions = extensionDescriptors(bundleURL: bundle.bundleURL)
         return HostAppDescriptor(
             bundleIdentifier: bundleIdentifier,
             name: name,
             version: version,
             profileExpirationDate: embedded?.expirationDate,
             profileCreationDate: embedded?.creationDate,
-            extensionBundleIdentifiers: extensionBundleIdentifiers(bundleURL: bundle.bundleURL),
+            extensionBundleIdentifiers: extensions.map(\.bundleIdentifier),
+            profileBundleIdentifier: profileBundleIdentifier(
+                applicationIdentifier: embedded?.applicationIdentifier
+            ),
+            extensionProfileBundleIdentifiers: Dictionary(
+                uniqueKeysWithValues: extensions.compactMap { ext in
+                    ext.profileBundleIdentifier.map {
+                        (ext.bundleIdentifier, $0)
+                    }
+                }
+            ),
             iconData: iconData(bundle: bundle, info: info)
         )
     }
@@ -203,24 +227,50 @@ public enum HostSelfEntry {
         return record
     }
 
-    /// 刷新时要取描述文件的 Bundle ID 列表（首项为主应用，
-    /// 其余为扩展，与 `fetchProvisioningProfiles` 入参约定一致）。
+    /// 刷新时要取描述文件的目标列表（首项为主应用，其余
+    /// 为带模式的扩展，与管线层 `ProfileFetchPlanner`
+    /// 的决策输入一致；应用内刷新与快捷指令共用）。
     ///
-    /// 宿主自条目只取主应用：宿主以「Keep App Extensions
-    /// (Use Main Profile)」语义安装，扩展与主 App 共用主
-    /// profile，从未在门户单独注册 App ID；刷新时逐个扩展
-    /// 取描述文件会为每个扩展新建 App ID、烧免费团队
-    /// 7 天 10 个名额（原版 SideStore 的 useMainProfile
-    /// 刷新同样只取主 profile）。普通侧载应用的扩展在
-    /// 安装时已逐个注册，刷新照旧逐个取、复用已注册 ID。
-    public static func profileFetchIdentifiers(
+    /// 宿主自条目按包内证据识别模式：侧载时选 Keep App
+    /// Extensions（共用主 profile）则扩展内嵌 profile
+    /// 与主相同，刷新只取主 profile、不单独注册扩展
+    /// App ID 占名额；选单独注册则扩展内嵌 profile 是
+    /// 自己的，逐个取。扩展无内嵌 profile（证据缺失）
+    /// 记 unknown，管线层只复用门户已注册、绝不新建。
+    /// 普通侧载应用的已安装包不在本地沙盒、读不到内嵌
+    /// profile，一律 unknown：安装时单独注册过的扩展
+    /// App ID 已在门户，刷新复用下载；共用 / 未注册的
+    /// 不新建、不占额度。
+    public static func profileFetchTargets(
         record: InstalledAppRecord,
         descriptor: HostAppDescriptor?
-    ) -> [String] {
-        if isHost(bundleID: record.bundleIdentifier, descriptor: descriptor) {
-            return [record.bundleIdentifier]
+    ) -> [ProvisioningProfileFetchTarget] {
+        let isHostRecord = isHost(
+            bundleID: record.bundleIdentifier, descriptor: descriptor
+        )
+        var extensionIDs = record.extensionBundleIdentifiers
+        if isHostRecord, extensionIDs.isEmpty, let descriptor {
+            extensionIDs = descriptor.extensionBundleIdentifiers
         }
-        return [record.bundleIdentifier] + record.extensionBundleIdentifiers
+        let targets = extensionIDs.map { extensionID in
+            let mode: ExtensionProfileMode
+            if isHostRecord, let descriptor {
+                mode = ExtensionProfileMode.resolve(
+                    mainBundleIdentifier: descriptor.bundleIdentifier,
+                    mainProfileBundleIdentifier:
+                        descriptor.profileBundleIdentifier,
+                    extensionBundleIdentifier: extensionID,
+                    extensionProfileBundleIdentifier:
+                        descriptor.extensionProfileBundleIdentifiers[extensionID]
+                )
+            } else {
+                mode = .unknown
+            }
+            return ProvisioningProfileFetchTarget.appExtension(
+                extensionID, mode: mode
+            )
+        }
+        return [.mainApp(record.bundleIdentifier)] + targets
     }
 
     /// 把宿主扩展 ID 叠加到批次记录上（全部刷新时宿主行
@@ -254,25 +304,60 @@ public enum HostSelfEntry {
         return ProvisioningProfileInfo.parse(data: data)
     }
 
-    /// PlugIns 下各 .appex 的 CFBundleIdentifier（排序去重）。
-    static func extensionBundleIdentifiers(bundleURL: URL) -> [String] {
+    /// 一个宿主扩展的实读结果（ID + 内嵌 profile ID）。
+    struct ExtensionDescriptor {
+        var bundleIdentifier: String
+        var profileBundleIdentifier: String?
+    }
+
+    /// PlugIns 下各 .appex 的 CFBundleIdentifier 与其内嵌
+    /// 描述文件的 Bundle ID（按 ID 排序去重）。内嵌
+    /// profile 缺失 / 解析不出时 profile ID 为 nil，
+    /// 模式识别按无依据保守处理，不伪造。
+    static func extensionDescriptors(
+        bundleURL: URL
+    ) -> [ExtensionDescriptor] {
         let plugInsURL = bundleURL.appendingPathComponent("PlugIns", isDirectory: true)
         let contents = (try? FileManager.default.contentsOfDirectory(
             at: plugInsURL, includingPropertiesForKeys: nil,
             options: [.skipsHiddenFiles]
         )) ?? []
-        var identifiers: [String] = []
+        var descriptors: [ExtensionDescriptor] = []
         for candidate in contents where candidate.pathExtension.lowercased() == "appex" {
             let info = NSDictionary(
                 contentsOf: candidate.appendingPathComponent("Info.plist")
             ) as? [String: Any] ?? [:]
-            if let identifier = info["CFBundleIdentifier"] as? String,
-               !identifier.isEmpty,
-               !identifiers.contains(identifier) {
-                identifiers.append(identifier)
-            }
+            guard let identifier = info["CFBundleIdentifier"] as? String,
+                  !identifier.isEmpty,
+                  !descriptors.contains(where: {
+                      $0.bundleIdentifier == identifier
+                  })
+            else { continue }
+            let embedded = embeddedProfileInfo(bundleURL: candidate)
+            descriptors.append(ExtensionDescriptor(
+                bundleIdentifier: identifier,
+                profileBundleIdentifier: profileBundleIdentifier(
+                    applicationIdentifier: embedded?.applicationIdentifier
+                )
+            ))
         }
-        return identifiers.sorted()
+        return descriptors.sorted {
+            $0.bundleIdentifier < $1.bundleIdentifier
+        }
+    }
+
+    /// application-identifier（`团队ID.BundleID`）去掉
+    /// 团队前缀段；无点号 / 为空时 nil。
+    static func profileBundleIdentifier(
+        applicationIdentifier: String?
+    ) -> String? {
+        guard let applicationIdentifier,
+              let dot = applicationIdentifier.firstIndex(of: ".")
+        else { return nil }
+        let bundleID = String(
+            applicationIdentifier[applicationIdentifier.index(after: dot)...]
+        )
+        return bundleID.isEmpty ? nil : bundleID
     }
 
     /// 主图标文件数据：CFBundleIcons → CFBundlePrimaryIcon →

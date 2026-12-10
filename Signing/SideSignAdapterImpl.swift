@@ -445,6 +445,52 @@ public enum ResignedAppIDResolver {
     }
 }
 
+/// 刷新取描述文件的逐目标规划（纯逻辑）。
+///
+/// 模式识别在管线层统一决策，应用内刷新与快捷指令
+/// （Wi-Fi / 四步）共用：主应用与单独注册扩展注册 /
+/// 复用；共用主 profile 扩展跳过（不注册、不占额度）；
+/// 模式未知扩展只在门户上已有对应 App ID（重签或原始
+/// 形态任一命中）时复用下载，未注册跳过——依据缺失时
+/// 保守按共用处理，绝不为猜测新建 App ID。
+public enum ProfileFetchPlanner {
+
+    public enum Action: Equatable, Sendable {
+        /// 注册（没有则新建）或复用后下载描述文件。
+        case registerOrReuse
+        /// 只复用已注册 App ID 下载，绝不新建。
+        case reuseRegisteredOnly
+        /// 共用主 profile：不取、不注册。
+        case skipSharedMainProfile
+        /// 模式未知且门户未注册：保守跳过，不占额度。
+        case skipUnregisteredUnknown
+    }
+
+    public static func action(
+        for target: ProvisioningProfileFetchTarget,
+        mainBundleIdentifier: String?,
+        registeredBundleIdentifiers: [String],
+        teamIdentifier: String
+    ) -> Action {
+        switch target.extensionMode {
+        case nil, .separate:
+            return .registerOrReuse
+        case .sharedMainProfile:
+            return .skipSharedMainProfile
+        case .unknown:
+            let candidates = ResignedAppIDResolver.candidates(
+                original: target.bundleIdentifier,
+                parentOriginal: mainBundleIdentifier,
+                teamIdentifier: teamIdentifier
+            )
+            return ResignedAppIDResolver.existingBundleIdentifier(
+                candidates: candidates,
+                registered: registeredBundleIdentifiers
+            ) == nil ? .skipUnregisteredUnknown : .reuseRegisteredOnly
+        }
+    }
+}
+
 /// 新建 App ID 的 name 清洗（纯逻辑）。
 ///
 /// Apple 门户对 App ID name 的硬性要求：只能含字母、数字
@@ -723,7 +769,13 @@ public final class SideSignAdapterImpl: SideSignServiceProvider, Sendable {
             portalSession: portalSession,
             portalError: outcome.error
         )
-        let profiles = resolved.map { $0.profile }
+        // 共用主 profile 的扩展与主包配同一份 profile，
+        // 传给签名器前按 UUID 去重（签名器按包 ID 匹配、
+        // 匹配不到回落第一份即主 profile）。
+        var seenProfileIDs: Set<UUID> = []
+        let profiles = resolved.map { $0.profile }.filter {
+            seenProfileIDs.insert($0.uuid).inserted
+        }
         // 签名前把包内 Bundle ID 改写为描述文件的（重签）
         // ID（P8-026）：签名器不改写包内 ID，只注册重签
         // App ID 而不改包，profile/entitlements 与包 ID
@@ -1064,12 +1116,14 @@ public final class SideSignAdapterImpl: SideSignServiceProvider, Sendable {
     /// intent 执行、蜂窝慢网，预取时现拉的一次性头可能在整批
     /// 门户请求打完前过期；重试时重新 `currentPortalSession()`
     /// 现拉新头再整批请求。重试仍失败才按真过期文案报错。
-    public func fetchProvisioningProfiles(bundleIdentifiers: [String]) async throws -> [FetchedProvisioningProfile] {
+    public func fetchProvisioningProfiles(
+        targets: [ProvisioningProfileFetchTarget]
+    ) async throws -> [FetchedProvisioningProfile] {
         let portalSession = try await requirePortalSession()
         return try await PortalSessionExpiredRetry.run(
             attempt: {
                 try await self.fetchProvisioningProfilesOnce(
-                    bundleIdentifiers: bundleIdentifiers,
+                    targets: targets,
                     portalSession: portalSession
                 )
             },
@@ -1080,7 +1134,7 @@ public final class SideSignAdapterImpl: SideSignServiceProvider, Sendable {
                 )
                 let freshSession = try await self.requirePortalSession()
                 return try await self.fetchProvisioningProfilesOnce(
-                    bundleIdentifiers: bundleIdentifiers,
+                    targets: targets,
                     portalSession: freshSession
                 )
             },
@@ -1106,26 +1160,69 @@ public final class SideSignAdapterImpl: SideSignServiceProvider, Sendable {
     /// 单次整批取描述文件；原始门户错误不映射直接抛出，供
     /// `PortalSessionExpiredRetry` 按原始错误判定是否重试，
     /// 最终映射在重试逻辑出口统一做。
+    ///
+    /// 扩展模式在此统一决策（`ProfileFetchPlanner`）：
+    /// 共用主 profile 的扩展跳过、不注册；单独注册的扩展
+    /// 逐个注册 / 复用；模式未知的扩展只复用门户上已
+    /// 注册的 App ID，未注册保守跳过（不占额度）。已注册
+    /// 列表整批只取一次，新建的 App ID 回填列表，配额
+    /// 计数随整批推进。
     private func fetchProvisioningProfilesOnce(
-        bundleIdentifiers: [String],
+        targets: [ProvisioningProfileFetchTarget],
         portalSession: PortalSession
     ) async throws -> [FetchedProvisioningProfile] {
-        // 入参约定（刷新管线）：首项为主应用 ID，其余为
-        // 扩展 ID。记录 ID 修复后即重签 ID，解析时不
-        // 双重追加团队后缀；旧记录的原始 ID 同样按
-        // 「重签优先复用、原始已注册复用、只新建重签」
-        // 解析（P8-026）。返回的 bundleIdentifier 是
-        // 实际 App ID 的 ID——注入侧只用描述文件字节，
-        // 该字段仅作错误文案与标识，改实值不破注入匹配。
+        // 入参约定（刷新管线）：首项为主应用，其余为带模式
+        // 的扩展。记录 ID 修复后即重签 ID，解析时不双重
+        // 追加团队后缀；旧记录的原始 ID 同样按「重签优先
+        // 复用、原始已注册复用、只新建重签」解析
+        // （P8-026）。返回的 bundleIdentifier 是实际 App
+        // ID 的 ID——注入侧只用描述文件字节，该字段仅作
+        // 错误文案与标识，改实值不破注入匹配。
+        var registered = try await portal.fetchAppIDs(
+            for: portalSession.team, session: portalSession.session
+        )
         var fetched: [FetchedProvisioningProfile] = []
-        for (index, bundleIdentifier) in bundleIdentifiers.enumerated() {
-            let appID = try await appID(
-                for: bundleIdentifier,
-                parentBundleIdentifier: index == 0
-                    ? nil : bundleIdentifiers.first,
-                name: bundleIdentifier,
-                portalSession: portalSession
+        for (index, target) in targets.enumerated() {
+            let action = ProfileFetchPlanner.action(
+                for: target,
+                mainBundleIdentifier: index == 0
+                    ? nil : targets.first?.bundleIdentifier,
+                registeredBundleIdentifiers: registered.map(\.bundleIdentifier),
+                teamIdentifier: portalSession.team.identifier
             )
+            switch action {
+            case .skipSharedMainProfile:
+                logger.debug(
+                    "扩展共用主 profile，跳过单独取描述文件：\(target.bundleIdentifier)",
+                    category: .signing
+                )
+                continue
+            case .skipUnregisteredUnknown:
+                logger.info(
+                    "扩展模式未知且门户未注册 App ID，保守按共用主 profile 跳过（不新建占额度）：\(target.bundleIdentifier)",
+                    category: .signing
+                )
+                continue
+            case .registerOrReuse, .reuseRegisteredOnly:
+                break
+            }
+            guard let appID = try await resolveAppID(
+                for: target.bundleIdentifier,
+                parentBundleIdentifier: index == 0
+                    ? nil : targets.first?.bundleIdentifier,
+                name: target.bundleIdentifier,
+                allowCreation: action == .registerOrReuse,
+                registered: &registered,
+                portalSession: portalSession
+            ) else {
+                // 规划时已注册、解析时不见（并发删除等）：
+                // 保守跳过，不为未知模式新建。
+                logger.info(
+                    "扩展 App ID 解析时已不在门户注册列表，跳过：\(target.bundleIdentifier)",
+                    category: .signing
+                )
+                continue
+            }
             do {
                 let profile = try await portal.downloadProvisioningProfile(
                     for: appID,
@@ -1139,7 +1236,7 @@ public final class SideSignAdapterImpl: SideSignServiceProvider, Sendable {
                     expirationDate: profile.expirationDate
                 ))
             } catch {
-                logger.debug("下载描述文件失败（\(bundleIdentifier)）：\(error.localizedDescription)", category: .signing)
+                logger.debug("下载描述文件失败（\(target.bundleIdentifier)）：\(error.localizedDescription)", category: .signing)
                 throw error
             }
         }
@@ -1189,9 +1286,17 @@ public final class SideSignAdapterImpl: SideSignServiceProvider, Sendable {
     }
 
     /// 一个包与其描述文件的配对（签名前改写按此逐个对齐）。
-    private typealias ResolvedProfile = (
-        bundle: AppBundle, profile: ProvisioningProfile
-    )
+    ///
+    /// `targetBundleIdentifier` 是签名前要写回包内
+    /// Info.plist 的 ID：主包 / 单独注册扩展即其描述文件
+    /// 的（重签）ID；共用主 profile 的扩展是主 ID 前缀
+    /// 改写后的扩展 ID（描述文件仍是主 profile，两者
+    /// 不同，不能拿 profile ID 直接当扩展 ID）。
+    private struct ResolvedProfile {
+        var bundle: AppBundle
+        var profile: ProvisioningProfile
+        var targetBundleIdentifier: String
+    }
 
     /// 解析侧载签名所需的描述文件：内置描述文件覆盖全部包、
     /// 未过期且团队与签名证书一致时直接用；否则走门户下载
@@ -1208,7 +1313,12 @@ public final class SideSignAdapterImpl: SideSignServiceProvider, Sendable {
     ) async throws -> [ResolvedProfile] {
         let bundles = appBundle.allAppBundles
         let embedded: [ResolvedProfile] = bundles.compactMap { bundle in
-            bundle.provisioningProfile.map { (bundle: bundle, profile: $0) }
+            bundle.provisioningProfile.map {
+                ResolvedProfile(
+                    bundle: bundle, profile: $0,
+                    targetBundleIdentifier: bundle.bundleIdentifier
+                )
+            }
         }
         let usability = EmbeddedProfileUsability.evaluate(
             profileTeamIdentifiers: embedded.map { $0.profile.teamIdentifier },
@@ -1265,22 +1375,66 @@ public final class SideSignAdapterImpl: SideSignServiceProvider, Sendable {
         return downloaded
     }
 
-    /// 从门户下载主应用与全部扩展的团队描述文件。
+    /// 从门户下载主应用与扩展的团队描述文件。
     ///
-    /// App ID 按重签规则解析（见 `ResignedAppIDResolver`）：
-    /// 扩展用重签父 ID + 后缀。门户上没有对应 App ID 时
-    /// 只以重签 ID 新建（占免费团队 7 天 10 个额度，达
-    /// 上限本地 fail-fast 点名最早过期日）。
+    /// 扩展模式按包内内嵌描述文件证据识别（与刷新管线
+    /// 同一判定）：扩展内嵌 profile 与主 profile 相同
+    /// = 共用主 profile，只下载主 profile 并配给扩展，
+    /// 不单独注册扩展 App ID、不占额度；单独注册或无
+    /// 内嵌证据（新鲜 IPA，安装时扩展需要各自 profile
+    /// 才能带自身 entitlements 运行）逐个注册 / 复用
+    /// 下载，App ID 按重签规则解析（见
+    /// `ResignedAppIDResolver`），新建占免费团队额度、
+    /// 达上限本地 fail-fast 点名最早过期日。已注册列表
+    /// 整批只取一次，新建回填。
     private func downloadTeamProfiles(
         for appBundle: AppBundle,
         portalSession: PortalSession
     ) async throws -> [ResolvedProfile] {
+        var registered: [SideSign.AppID]
+        do {
+            registered = try await portal.fetchAppIDs(
+                for: portalSession.team, session: portalSession.session
+            )
+        } catch {
+            throw mapError(error)
+        }
         var resolved: [ResolvedProfile] = []
+        var mainProfile: ProvisioningProfile?
         for bundle in appBundle.allAppBundles {
             let isMain = bundle.fileURL == appBundle.fileURL
+            if !isMain, let mainProfile,
+               ExtensionProfileMode.resolve(
+                   mainBundleIdentifier: appBundle.bundleIdentifier,
+                   mainProfileBundleIdentifier:
+                       appBundle.provisioningProfile?.bundleIdentifier,
+                   extensionBundleIdentifier: bundle.bundleIdentifier,
+                   extensionProfileBundleIdentifier:
+                       bundle.provisioningProfile?.bundleIdentifier
+               ) == .sharedMainProfile {
+                // 共用主 profile：扩展 ID 只做主 ID 前缀
+                // 改写（对齐原版 useMainProfile 的 appex
+                // ID 形态），profile 配主 profile。
+                let target = BundleIdentifierRewrite.rewrittenIdentifier(
+                    bundle.bundleIdentifier,
+                    mappings: [(
+                        from: appBundle.bundleIdentifier,
+                        to: mainProfile.bundleIdentifier
+                    )]
+                )
+                logger.info(
+                    "扩展共用主 profile，不单独注册 App ID：\(bundle.bundleIdentifier)",
+                    category: .signing
+                )
+                resolved.append(ResolvedProfile(
+                    bundle: bundle, profile: mainProfile,
+                    targetBundleIdentifier: target
+                ))
+                continue
+            }
             let appID: SideSign.AppID
             do {
-                appID = try await self.appID(
+                guard let resolvedAppID = try await resolveAppID(
                     for: bundle.bundleIdentifier,
                     parentBundleIdentifier: isMain
                         ? nil : appBundle.bundleIdentifier,
@@ -1289,10 +1443,17 @@ public final class SideSignAdapterImpl: SideSignServiceProvider, Sendable {
                     name: isMain
                         ? bundle.name
                         : "\(appBundle.name) \(bundle.name)",
+                    allowCreation: true,
+                    registered: &registered,
                     portalSession: portalSession
-                )
+                ) else {
+                    throw AppError.signing(reason: LocalizedText.string(
+                        "signing.error.failedRetry"
+                    ))
+                }
+                appID = resolvedAppID
             } catch {
-                // appID 抛原始门户错误，本路径无重试，出口映射。
+                // resolveAppID 抛原始门户错误，本路径无重试，出口映射。
                 throw mapError(error)
             }
             do {
@@ -1302,7 +1463,11 @@ public final class SideSignAdapterImpl: SideSignServiceProvider, Sendable {
                     team: portalSession.team,
                     session: portalSession.session
                 )
-                resolved.append((bundle: bundle, profile: profile))
+                if isMain { mainProfile = profile }
+                resolved.append(ResolvedProfile(
+                    bundle: bundle, profile: profile,
+                    targetBundleIdentifier: profile.bundleIdentifier
+                ))
             } catch {
                 logger.debug("下载描述文件失败（\(bundle.bundleIdentifier)）：\(error.localizedDescription)", category: .signing)
                 throw mapError(error)
@@ -1311,58 +1476,59 @@ public final class SideSignAdapterImpl: SideSignServiceProvider, Sendable {
         return resolved
     }
 
-    /// 取回门户上的 App ID，没有则新建（P8-026）。
-    ///
-    /// 候选顺序重签 ID → 原始 ID，先在已注册列表里
-    /// 大小写不敏感复用；新建只用重签 ID，绝不以原始
-    /// ID 新建（原始 ID 被原开发者团队占用必然被拒）。
-    /// 免费团队达 10 个上限时本地 fail-fast 并点名
-    /// 最早过期日，不花门户往返换 9120。
-    private func appID(
+    /// 解析门户上的 App ID：先在已注册列表里按候选
+    /// 优先序复用；没有且 `allowCreation` 时只以重签 ID
+    /// 新建（绝不以原始 ID 新建，原始 ID 被原开发者团队
+    /// 占用必然被拒），新建回填 `registered` 使整批配额
+    /// 计数推进。`allowCreation == false`（刷新时模式
+    /// 未知的扩展）未注册返回 nil，绝不新建占额度。
+    /// 免费团队达 10 个上限时本地 fail-fast 并点名最早
+    /// 过期日，不花门户往返换 9120。
+    private func resolveAppID(
         for bundleIdentifier: String,
         parentBundleIdentifier: String?,
         name: String,
+        allowCreation: Bool,
+        registered: inout [SideSign.AppID],
         portalSession: PortalSession
-    ) async throws -> SideSign.AppID {
+    ) async throws -> SideSign.AppID? {
         let candidates = ResignedAppIDResolver.candidates(
             original: bundleIdentifier,
             parentOriginal: parentBundleIdentifier,
             teamIdentifier: portalSession.team.identifier
         )
+        if let reused = ResignedAppIDResolver.existingBundleIdentifier(
+            candidates: candidates,
+            registered: registered.map(\.bundleIdentifier)
+        ), let match = registered.first(where: {
+            $0.bundleIdentifier == reused
+        }) {
+            return match
+        }
+        guard allowCreation else { return nil }
+        if case .blocked(let earliestExpiration) =
+            ResignedAppIDResolver.quotaDecision(
+                registeredCount: registered.count,
+                isFreeTeam: portalSession.team.type == .free,
+                expirationDates: registered.compactMap(\.expirationDate)
+            ) {
+            throw AppError.signing(reason: Self.appIDQuotaMessage(
+                earliestExpiration: earliestExpiration
+            ))
+        }
+        guard let creationID = ResignedAppIDResolver
+            .creationBundleIdentifier(candidates: candidates)
+        else {
+            throw AppError.signing(reason: LocalizedText.string(
+                "signing.error.failedRetry"
+            ))
+        }
         do {
-            let existing = try await portal.fetchAppIDs(
-                for: portalSession.team, session: portalSession.session
-            )
-            if let reused = ResignedAppIDResolver.existingBundleIdentifier(
-                candidates: candidates,
-                registered: existing.map(\.bundleIdentifier)
-            ), let match = existing.first(where: {
-                $0.bundleIdentifier == reused
-            }) {
-                return match
-            }
-            if case .blocked(let earliestExpiration) =
-                ResignedAppIDResolver.quotaDecision(
-                    registeredCount: existing.count,
-                    isFreeTeam: portalSession.team.type == .free,
-                    expirationDates: existing.compactMap(\.expirationDate)
-                ) {
-                throw AppError.signing(reason: Self.appIDQuotaMessage(
-                    earliestExpiration: earliestExpiration
-                ))
-            }
-            guard let creationID = ResignedAppIDResolver
-                .creationBundleIdentifier(candidates: candidates)
-            else {
-                throw AppError.signing(reason: LocalizedText.string(
-                    "signing.error.failedRetry"
-                ))
-            }
             // name 与 identifier 分开：门户 name 只许字母 /
             // 数字 / 空格，调用方传的显示名或 Bundle ID
             // 都必须先清洗（见 AppIDNameSanitizer），
             // identifier 原样传。
-            return try await portal.addAppID(
+            let created = try await portal.addAppID(
                 withName: AppIDNameSanitizer.sanitizedName(
                     name: name, bundleIdentifier: creationID
                 ),
@@ -1370,12 +1536,14 @@ public final class SideSignAdapterImpl: SideSignServiceProvider, Sendable {
                 team: portalSession.team,
                 session: portalSession.session
             )
+            registered.append(created)
+            return created
         } catch let error as AppError {
             throw error
         } catch {
             // 原始门户错误不映射直接抛出：调用方决定是否按
             // session expired 现拉头重试，最终映射在出口统一做。
-            logger.debug("取回 App ID 失败（\(bundleIdentifier)）：\(error.localizedDescription)", category: .signing)
+            logger.debug("新建 App ID 失败（\(bundleIdentifier)）：\(error.localizedDescription)", category: .signing)
             throw error
         }
     }
@@ -1409,11 +1577,14 @@ public final class SideSignAdapterImpl: SideSignServiceProvider, Sendable {
         // 主包映射（扩展 plist 里的 BGTask 条目可能以主
         // ID 为前缀）；逐包映射在循环内叠加自身映射。
         let mainMapping: (from: String, to: String)? = resolved.first.map {
-            (from: $0.bundle.bundleIdentifier, to: $0.profile.bundleIdentifier)
+            (from: $0.bundle.bundleIdentifier, to: $0.targetBundleIdentifier)
         }
         for entry in resolved {
             let oldID = entry.bundle.bundleIdentifier
-            let newID = entry.profile.bundleIdentifier
+            // 共用主 profile 的扩展目标 ID 是前缀改写后的
+            // 扩展 ID，不是主 profile 的 ID（见
+            // ResolvedProfile）。
+            let newID = entry.targetBundleIdentifier
             guard oldID != newID else { continue }
             var mappings: [(from: String, to: String)] = [(from: oldID, to: newID)]
             if let mainMapping, mainMapping.from != oldID {

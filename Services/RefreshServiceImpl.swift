@@ -267,9 +267,11 @@ public actor RefreshServiceImpl: RefreshService {
         )
         await emitStage("fetchingProfiles")
         var ready: [(record: InstalledAppRecord, profiles: [FetchedProvisioningProfile])] = []
-        // 宿主自条目只取主 profile（扩展共用主 profile，
-        // 不单独注册扩展 App ID 占名额；见
-        // HostSelfEntry.profileFetchIdentifiers）。
+        // 扩展模式识别（共用主 profile / 单独注册 /
+        // 未知保守）在管线层统一决策：目标在此按证据
+        // 组装、适配器按模式注册 / 复用 / 跳过，应用内
+        // 与快捷指令（Wi-Fi / 四步）共用同一路径（见
+        // HostSelfEntry.profileFetchTargets）。
         let hostDescriptor = hostDescriptorProvider()
         for record in records {
             if Task.isCancelled {
@@ -279,11 +281,11 @@ public actor RefreshServiceImpl: RefreshService {
                 continue
             }
             do {
-                let identifiers = HostSelfEntry.profileFetchIdentifiers(
+                let targets = HostSelfEntry.profileFetchTargets(
                     record: record, descriptor: hostDescriptor
                 )
                 let profiles = try await adapter.fetchProvisioningProfiles(
-                    bundleIdentifiers: identifiers
+                    targets: targets
                 )
                 ready.append((record, profiles))
             } catch {

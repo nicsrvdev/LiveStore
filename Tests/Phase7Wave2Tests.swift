@@ -50,10 +50,13 @@ private final class FakeAdapter: SideSignServiceProvider, @unchecked Sendable {
         CertificateStatus(isValid: true, serialNumber: "1", teamIdentifier: nil,
                           expiryDate: nil, daysRemaining: nil, reason: nil)
     }
-    func fetchProvisioningProfiles(bundleIdentifiers: [String]) async throws -> [FetchedProvisioningProfile] {
-        bundleIdentifiers.map {
+    func fetchProvisioningProfiles(
+        targets: [ProvisioningProfileFetchTarget]
+    ) async throws -> [FetchedProvisioningProfile] {
+        targets.filter { $0.extensionMode != .sharedMainProfile }.map {
             FetchedProvisioningProfile(
-                bundleIdentifier: $0, data: Data($0.utf8),
+                bundleIdentifier: $0.bundleIdentifier,
+                data: Data($0.bundleIdentifier.utf8),
                 expirationDate: Date().addingTimeInterval(7 * 24 * 3600)
             )
         }
