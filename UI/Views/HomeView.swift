@@ -30,7 +30,7 @@ import UIKit
 //   选择持久化（Configuration 既有键，布局值新增 "icons"）；
 // - 卡片点按启动客人应用，长按菜单对齐原版 fork
 //   （容器单选组 / 数据文件夹 / 三种启动模式 / 添加到
-//   主屏幕子菜单 / 设置 / 隐藏 / 删除两段确认，显隐见
+//   主屏幕子菜单 / 设置 / 删除两段确认，显隐见
 //   `GuestMenuVisibility`）；
 // - 下载细线 / 圆圈：`AppState.downloadProgressByTask` 真实
 //   进度，圆圈可拖动吸附、位置持久化、× 真取消；
@@ -1390,7 +1390,7 @@ struct HomeView: View {
     /// 客人长按菜单（对齐原版 fork 顺序）：容器单选组
     /// （>1 时）→ 打开数据文件夹 → 单任务 / 多任务 /
     /// 小窗口启动 → 添加到主屏幕子菜单 → 设置 →
-    /// 隐藏 / 取消隐藏 → 删除（红色）。
+    /// 删除（红色；隐藏开关只在客人设置页）。
     @ViewBuilder
     private func guestContextMenu(
         _ app: InstalledAppListItem
@@ -1506,25 +1506,6 @@ struct HomeView: View {
                 viewModel.openGuestSettings(app)
             }) {
                 Label(LS("settings.title"), systemImage: "gearshape")
-            }
-        }
-        if visibility.showsHideToggle {
-            Button(action: {
-                Task {
-                    await viewModel.setHidden(
-                        app,
-                        hidden: !app.isHidden,
-                        database: database,
-                        certificateService: certificateService,
-                        appStateExpiry: await appState.certificateExpiryDate
-                    )
-                }
-            }) {
-                Label(
-                    LS(app.isHidden
-                        ? "home.menu.unhide" : "home.menu.hide"),
-                    systemImage: app.isHidden ? "eye" : "eye.slash"
-                )
             }
         }
         if visibility.showsDelete {

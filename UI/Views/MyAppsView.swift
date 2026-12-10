@@ -666,7 +666,7 @@ struct MyAppsView: View {
             }) {
                 Label(LS("myapps.menu.delete.record"), systemImage: "trash")
             }
-        case .launch, .containers, .openDataFolder, .copyLaunchURL, .hide, .unhide, .deleteGuest:
+        case .launch, .containers, .openDataFolder, .copyLaunchURL, .deleteGuest:
             // 客人动作不在侧载菜单出现（判定函数保证；
             // 侧载刷新保留，P8-019 只去客人刷新）。
             EmptyView()

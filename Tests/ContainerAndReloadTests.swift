@@ -155,7 +155,7 @@ final class ContainerAndReloadTests: XCTestCase {
 
     func testMenuAvailabilityContainers() {
         // 客人 + 容器服务接线：容器 / 打开数据文件夹在
-        // 启动后、隐藏前（P8-019：客人无刷新，canRefresh
+        // 启动后（P8-019：客人无刷新，canRefresh
         // 传 true 也不出现）。
         XCTAssertEqual(
             AppMenuAvailability.actions(
@@ -163,9 +163,9 @@ final class ContainerAndReloadTests: XCTestCase {
                 canLaunch: true, canRefresh: true, canModify: true,
                 canManageContainers: true
             ),
-            [.launch, .containers, .openDataFolder, .hide, .deleteGuest]
+            [.launch, .containers, .openDataFolder, .deleteGuest]
         )
-        // 复制启动链接接线时在数据文件夹后、隐藏前。
+        // 复制启动链接接线时在数据文件夹后。
         XCTAssertEqual(
             AppMenuAvailability.actions(
                 target: .guest, isHidden: false, isActive: true,
@@ -174,7 +174,7 @@ final class ContainerAndReloadTests: XCTestCase {
             ),
             [
                 .launch, .containers, .openDataFolder,
-                .copyLaunchURL, .hide, .deleteGuest,
+                .copyLaunchURL, .deleteGuest,
             ]
         )
         // 无容器也能指定：只有容器服务时菜单仍有入口
@@ -193,7 +193,7 @@ final class ContainerAndReloadTests: XCTestCase {
                 target: .guest, isHidden: false, isActive: true,
                 canLaunch: true, canRefresh: true, canModify: true
             ),
-            [.launch, .hide, .deleteGuest]
+            [.launch, .deleteGuest]
         )
         // 侧载无容器 / 启动链接概念：即使传 true 也不出现，
         // 刷新保留。

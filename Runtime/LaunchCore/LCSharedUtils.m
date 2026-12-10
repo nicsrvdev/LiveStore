@@ -113,74 +113,122 @@ static NSString *LCKeychainItemAccessGroup(NSString *service) {
     return ans;
 }
 
++ (NSString *)selectAppGroupIDWithBase:(NSString *)base
+                              entitled:(NSArray<NSString *> *)entitled
+                        candidatePaths:(NSDictionary<NSString *, NSString *> *)candidatePaths
+                        markerGroupIDs:(NSSet<NSString *> *)markerGroupIDs {
+    NSMutableArray<NSString *> *ordered = [NSMutableArray array];
+    for (NSString *group in entitled) {
+        if (([group isEqualToString:base] ||
+             [group hasPrefix:[base stringByAppendingString:@"."]]) &&
+            ![ordered containsObject:group]) {
+            [ordered addObject:group];
+        }
+    }
+    NSArray<NSString *> *entitledGroups = [ordered copy];
+    for (NSString *group in [candidatePaths.allKeys sortedArrayUsingSelector:@selector(compare:)]) {
+        if (![ordered containsObject:group]) {
+            [ordered addObject:group];
+        }
+    }
+    // The container that actually holds the guest root wins:
+    // an entitled-but-empty container (appex signed with a
+    // different form of the group than the host) must not
+    // shadow the container the host installed guests into.
+    for (NSString *group in ordered) {
+        if (candidatePaths[group] && [markerGroupIDs containsObject:group]) {
+            return group;
+        }
+    }
+    for (NSString *group in entitledGroups) {
+        if (candidatePaths[group]) {
+            return group;
+        }
+    }
+    if (entitledGroups.count > 0) {
+        return entitledGroups.firstObject;
+    }
+    for (NSString *group in ordered) {
+        if (candidatePaths[group]) {
+            return group;
+        }
+    }
+    return base;
+}
+
 + (NSString *)appGroupID {
     static dispatch_once_t once;
     static NSString *appGroupID = @"Unknown";
     dispatch_once(&once, ^{
         // LiveStore: own app group, separated from the old
-        // LiveContainer/SideStore groups. The bare form matches the
-        // Release entitlements; the team-suffixed form matches Debug
-        // (DEVELOPMENT_TEAM_SUFFIX is empty in Release).
-        // teamIdentifier is nil when there is no signing identity
-        // (unsigned simulator build in CI): stringByAppendingPathExtension:
-        // throws NSInvalidArgumentException on a nil argument, which
-        // aborted the test host at launch (CI run 47995596832,
-        // LiveStoreRunGuestIfSelected -> appGroupID). Only build the
-        // suffixed candidate when a team ID exists.
+        // LiveContainer/SideStore groups. The bare form matches
+        // the Release entitlements; after a sideload resign the
+        // real group is the team-suffixed form. Resolution
+        // mirrors the Swift side (Configuration
+        // .resolveAppGroupIdentifier): the running process's
+        // own entitlements are authoritative, and a container
+        // URL alone proves nothing (it is non-nil even for a
+        // group this process cannot use). The old logic here
+        // picked the first candidate with a non-nil container
+        // URL (after an "Apps" marker check this app never
+        // creates -- guests live in LiveStore/Applications),
+        // which in the LiveProcess appex can select an empty
+        // bare-form container while the host process selects
+        // the suffixed one: classic launch then finds the
+        // shared guest, multitask launch reports the bundle
+        // missing. Marker = the LiveStore guest root itself.
+        NSString *base = @"group.com.nicsrvdev.livestore";
         NSString *teamID = [self teamIdentifier];
-        NSArray* possibleAppGroups;
+        NSMutableArray<NSString *> *candidates = [NSMutableArray arrayWithObject:base];
         if (teamID) {
-            possibleAppGroups = @[
-                @"group.com.nicsrvdev.livestore",
-                [@"group.com.nicsrvdev.livestore" stringByAppendingPathExtension:teamID]
-            ];
-        } else {
-            possibleAppGroups = @[ @"group.com.nicsrvdev.livestore" ];
+            // stringByAppendingPathExtension: throws on a nil
+            // argument; only build the suffixed candidate when
+            // a team ID exists (unsigned simulator build).
+            [candidates addObject:[base stringByAppendingPathExtension:teamID]];
         }
-        
-        // we prefer app groups with "Apps" in it, which indicate this app group is actually used by the store.
-        for (NSString *group in possibleAppGroups) {
-            NSURL *path = [NSFileManager.defaultManager containerURLForSecurityApplicationGroupIdentifier:group];
-            if(!path) {
-                continue;
-            }
-            NSURL *bundlePath = [path URLByAppendingPathComponent:@"Apps"];
-            if ([NSFileManager.defaultManager fileExistsAtPath:bundlePath.path]) {
-                // This will fail if LiveContainer is installed in both stores, but it should never be the case
-                appGroupID = group;
-                return;
-            }
-        }
-        
-        // if no "Apps" is found, we choose a valid group
-        for (NSString *group in possibleAppGroups) {
-            NSURL *path = [NSFileManager.defaultManager containerURLForSecurityApplicationGroupIdentifier:group];
-            if(!path) {
-                continue;
-            }
-            appGroupID = group;
-            return;
-        }
-        
-        // if no possibleAppGroup is found, we detect app group from entitlement file
-        // Cache app group after importing cert so we don't have to analyze executable every launch
-        NSString *cached = [lcUserDefaults objectForKey:@"LCAppGroupID"];
-        if (cached && [NSFileManager.defaultManager containerURLForSecurityApplicationGroupIdentifier:cached]) {
-            appGroupID = cached;
-            return;
-        }
+        NSArray<NSString *> *entitled = @[];
         CFErrorRef error = NULL;
-        void* taskSelf = SecTaskCreateFromSelf(NULL);
-        CFTypeRef value = SecTaskCopyValueForEntitlement(taskSelf, CFSTR("com.apple.security.application-groups"), &error);
-        CFRelease(taskSelf);
-        
-        if(!value) {
-            return;
+        void *taskSelf = SecTaskCreateFromSelf(NULL);
+        CFTypeRef value = taskSelf
+            ? SecTaskCopyValueForEntitlement(taskSelf, CFSTR("com.apple.security.application-groups"), &error)
+            : NULL;
+        if (taskSelf) CFRelease(taskSelf);
+        if (value) {
+            entitled = (__bridge_transfer NSArray<NSString *> *)value;
+            for (NSString *group in entitled) {
+                if (![candidates containsObject:group]) {
+                    [candidates addObject:group];
+                }
+            }
         }
-        NSArray* appGroups = (__bridge NSArray *)value;
-        if(appGroups.count > 0) {
-            appGroupID = [appGroups firstObject];
+        NSString *cached = [lcUserDefaults objectForKey:@"LCAppGroupID"];
+        if (cached && ![candidates containsObject:cached]) {
+            [candidates addObject:cached];
         }
+        NSMutableDictionary<NSString *, NSString *> *candidatePaths = [NSMutableDictionary dictionary];
+        NSMutableSet<NSString *> *markerGroupIDs = [NSMutableSet set];
+        for (NSString *group in candidates) {
+            NSURL *path = [NSFileManager.defaultManager
+                containerURLForSecurityApplicationGroupIdentifier:group];
+            if (!path) {
+                continue;
+            }
+            candidatePaths[group] = path.path;
+            NSString *guestRoot = [path.path
+                stringByAppendingPathComponent:@"LiveStore/Applications"];
+            NSString *legacyRoot = [path.path
+                stringByAppendingPathComponent:@"Apps"];
+            if ([NSFileManager.defaultManager fileExistsAtPath:guestRoot] ||
+                [NSFileManager.defaultManager fileExistsAtPath:legacyRoot]) {
+                [markerGroupIDs addObject:group];
+            }
+        }
+        appGroupID = [self selectAppGroupIDWithBase:base
+                                           entitled:entitled
+                                     candidatePaths:candidatePaths
+                                     markerGroupIDs:markerGroupIDs];
+        NSLog(@"[LCSharedUtils] appGroupID=%@ entitled=%@ markers=%@",
+              appGroupID, entitled, markerGroupIDs.allObjects);
     });
     return appGroupID;
 }
@@ -486,6 +534,21 @@ static NSString *LCKeychainItemAccessGroup(NSString *service) {
 }
 
 + (NSBundle*)findBundleWithBundleId:(NSString*)bundleId isSharedAppOut:(bool*)isSharedAppOut {
+    // Multitask handoff carries the absolute bundle path the
+    // host resolved (see AppSceneViewController): use it
+    // as-is instead of re-deriving a root in this process,
+    // whose app-group/home resolution can differ from the
+    // host's. Shared = under a LiveStore/Applications root.
+    if ([bundleId hasPrefix:@"/"]) {
+        if ([NSFileManager.defaultManager fileExistsAtPath:bundleId]) {
+            *isSharedAppOut = [bundleId.stringByDeletingLastPathComponent.lastPathComponent
+                isEqualToString:@"Applications"] &&
+                [bundleId.stringByDeletingLastPathComponent.stringByDeletingLastPathComponent.lastPathComponent
+                    isEqualToString:@"LiveStore"];
+            return [[NSBundle alloc] initWithPath:bundleId];
+        }
+        return nil;
+    }
     NSString *docPath = [NSString stringWithFormat:@"%s/Documents", getenv("LC_HOME_PATH")];
     
     NSURL *appGroupFolder = nil;
@@ -538,11 +601,23 @@ static NSString *LCKeychainItemAccessGroup(NSString *service) {
 }
 
 + (NSString*)findDefaultContainerWithBundleId:(NSString*)bundleId {
-    // find app's default container
-    NSURL* appGroupFolder = [[LCSharedUtils appGroupPath] URLByAppendingPathComponent:@"LiveStore"];
-    
-    NSString* bundleInfoPath = [NSString stringWithFormat:@"%@/Applications/%@/LCAppInfo.plist", appGroupFolder.path, bundleId];
-    NSDictionary* infoDict = [NSDictionary dictionaryWithContentsOfFile:bundleInfoPath];
+    // Find the app's default container. Absolute bundle paths
+    // (multitask handoff) read in place; relative names probe
+    // the private root first, then the shared root, matching
+    // invokeAppMain's order (this used to probe shared only).
+    if ([bundleId hasPrefix:@"/"]) {
+        NSDictionary* infoDict = [NSDictionary dictionaryWithContentsOfFile:
+            [bundleId stringByAppendingPathComponent:@"LCAppInfo.plist"]];
+        return infoDict[@"LCDataUUID"];
+    }
+    NSString *docPath = [NSString stringWithFormat:@"%s/Documents", getenv("LC_HOME_PATH")];
+    NSDictionary* infoDict = [NSDictionary dictionaryWithContentsOfFile:
+        [NSString stringWithFormat:@"%@/Applications/%@/LCAppInfo.plist", docPath, bundleId]];
+    if (!infoDict) {
+        NSURL* appGroupFolder = [[LCSharedUtils appGroupPath] URLByAppendingPathComponent:@"LiveStore"];
+        infoDict = [NSDictionary dictionaryWithContentsOfFile:
+            [NSString stringWithFormat:@"%@/Applications/%@/LCAppInfo.plist", appGroupFolder.path, bundleId]];
+    }
     return infoDict[@"LCDataUUID"];
 }
 

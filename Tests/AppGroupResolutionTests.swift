@@ -295,4 +295,59 @@ final class AppGroupResolutionTests: XCTestCase {
         XCTAssertNil(WidgetDataStore.teamIdentifier(fromAccessGroup: ""))
         XCTAssertNil(WidgetDataStore.teamIdentifier(fromAccessGroup: ".com.livestore.app"))
     }
+
+    // MARK: - ObjC 侧 appGroupID 选择（多任务客人启动）
+
+    /// LiveProcess appex 被授权裸值 group、其容器为空，宿主
+    /// 客人实际装在 team 后缀 group 的 LiveStore/Applications
+    /// 下：持有客人根的容器胜出，不得选空容器（否则多任务
+    /// 启动重组共享路径指向空容器，报 bundle not found，
+    /// 单任务在宿主进程却正常）。
+    func testObjCSelectPrefersContainerHoldingGuestRoot() {
+        let selected = LCSharedUtils.selectAppGroupID(
+            withBase: base,
+            entitled: [base],
+            candidatePaths: [
+                base: "/private/var/mobile/Containers/Shared/AppGroup/BARE",
+                suffixed: "/private/var/mobile/Containers/Shared/AppGroup/SUFFIXED",
+            ],
+            markerGroupIDs: [suffixed]
+        )
+        XCTAssertEqual(selected, suffixed)
+    }
+
+    /// 无客人根标记时以本进程 entitlements 为准（与 Swift
+    /// 侧 resolveAppGroupIdentifier 同口径），无关 group 忽略。
+    func testObjCSelectFallsBackToEntitled() {
+        let selected = LCSharedUtils.selectAppGroupID(
+            withBase: base,
+            entitled: ["group.com.example.other", suffixed],
+            candidatePaths: [
+                base: "/tmp/bare",
+                suffixed: "/tmp/suffixed",
+            ],
+            markerGroupIDs: []
+        )
+        XCTAssertEqual(selected, suffixed)
+    }
+
+    /// entitlements 读不到且无标记：第一个有容器的候选
+    /// （裸值排序在前）；全无容器回落裸值，不造新标识。
+    func testObjCSelectNoEntitlementNoMarker() {
+        XCTAssertEqual(
+            LCSharedUtils.selectAppGroupID(
+                withBase: base, entitled: [],
+                candidatePaths: [suffixed: "/tmp/suffixed"],
+                markerGroupIDs: []
+            ),
+            suffixed
+        )
+        XCTAssertEqual(
+            LCSharedUtils.selectAppGroupID(
+                withBase: base, entitled: [],
+                candidatePaths: [:], markerGroupIDs: []
+            ),
+            base
+        )
+    }
 }

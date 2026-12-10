@@ -10,8 +10,8 @@ import Foundation
 // 多任务启动、小窗口启动（RuntimeService
 // launchGuest(bundleID:mode:)）、添加到主屏幕子菜单
 // （复制启动链接 / 保存应用图标 / 创建 App Clip）、
-// 设置（GuestAppSettingsView sheet）、隐藏 / 取消隐藏
-// （原版在应用设置页，本菜单保留快捷入口）、删除
+// 设置（GuestAppSettingsView sheet；隐藏开关只在
+// 设置页，长按菜单不重复提供，srv 2026-12-10）、删除
 // （红色，非共享才出现；两段确认，第二段问是否删数据）。
 // 客人无「刷新」：原版客人无刷新概念，刷新是侧载续签
 // 链路（P8-019）。
@@ -40,8 +40,6 @@ enum AppMenuAction: String, Equatable, CaseIterable {
     /// copyLaunchUrl 的 livestore://livestore-launch
     /// 深链（自动化服务真处理），写剪贴板。
     case copyLaunchURL
-    case hide
-    case unhide
     case deactivate
     case activate
     case deleteGuest
@@ -57,7 +55,7 @@ enum AppMenuAvailability {
     ///   - canLaunch: 运行时服务是否接线（客人启动）。
     ///   - canRefresh: 刷新服务是否接线且空闲（仅侧载；
     ///     客人恒无刷新，传 true 也不出现，P8-019）。
-    ///   - canModify: 数据库是否接线（隐藏 / 停用 / 删除记录）。
+    ///   - canModify: 数据库是否接线（停用 / 删除记录）。
     ///   - canManageContainers: 容器服务是否接线（客人容器
     ///     管理与打开数据文件夹；侧载无容器概念，恒不出现）。
     ///   - canCopyLaunchURL: 是否提供复制启动链接（客人；
@@ -82,7 +80,6 @@ enum AppMenuAvailability {
             }
             if canCopyLaunchURL { actions.append(.copyLaunchURL) }
             if canModify {
-                actions.append(isHidden ? .unhide : .hide)
                 actions.append(.deleteGuest)
             }
             return actions
@@ -140,8 +137,6 @@ struct GuestMenuVisibility: Equatable {
     var showsAddToHomeScreen: Bool
     /// 设置：恒出现（原版同；sheet 内按服务接线呈现）。
     var showsSettings: Bool
-    /// 隐藏 / 取消隐藏：数据库接线。
-    var showsHideToggle: Bool
     /// 删除（红色）：非共享（原版 uninstall 同）且
     /// 数据库接线。bundle 已不在磁盘时仍可删记录。
     var showsDelete: Bool
@@ -165,7 +160,6 @@ struct GuestMenuVisibility: Equatable {
         showsLaunchModes = canLaunch
         showsAddToHomeScreen = info != nil
         showsSettings = true
-        showsHideToggle = canModify
         showsDelete = canModify && !isShared
         showsDeleteDataPrompt = canManageContainers
             && !containers.isEmpty
