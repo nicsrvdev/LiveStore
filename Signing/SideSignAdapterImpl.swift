@@ -342,6 +342,81 @@ public enum PortalPerRequestFreshSession {
     }
 }
 
+/// 单个门户请求的瞬时失败有界重试（对齐一体版 LC
+/// `DeveloperPortalProxy.retryTransientSessionError`，已真机
+/// 验证）：最多 3 次尝试，间隔 1 s，每次尝试都重新现拉
+/// Anisette 头（调用方把现拉包在 operation 内）。瞬时 =
+/// session expired 类拒绝 / Anisette 现拉失败 / URLError
+/// （超时、断连）；硬错误（配额 9120、凭据、参数等）立即
+/// 抛出，不掩盖真失败。
+///
+/// 背景（srv 2026-12-10 21:10/21:11 真机）：快捷指令蜂窝
+/// 续签两应用同报「获取 Anisette 数据失败：请求超时」。
+/// 旧实现只对 session expired 整批重试一次，现拉超时
+/// （远程 Anisette 请求 15 s 时限）直接判该应用失败，
+/// 第二个应用重复撞同一服务器抖动同样失败。一体版每
+/// 请求 3 次瞬时重试，单次抖动不判死整批。
+public enum PortalTransientRetry {
+
+    /// 最大尝试次数（含首次，与一体版一致）。
+    public static let maxAttempts = 3
+    /// 重试间隔（秒，与一体版一致）。
+    public static let retryDelay: TimeInterval = 1.0
+
+    /// 错误是否为可重试的瞬时失败。现拉失败被账号层包装
+    /// 成 `AppError.network`（文案为 anisetteFetchFailed
+    /// 模板），按模板前缀识别；重试阶段的现拉失败标记
+    /// （`PortalFreshSessionFetchFailed`）解包后判定。
+    public static func isTransient(_ error: Error) -> Bool {
+        if error is CancellationError { return false }
+        if let fetchFailed = error as? PortalFreshSessionFetchFailed {
+            return isTransient(fetchFailed.underlying)
+        }
+        if error is URLError { return true }
+        if error is SideSign.AnisetteError { return true }
+        if DeveloperPortalErrorMapping.isSessionExpired(error) {
+            return true
+        }
+        if case .network(let reason) = error as? AppError {
+            let template = LocalizedText.string(
+                "account.error.anisetteFetchFailed", "%@"
+            )
+            let head = template
+                .components(separatedBy: "%@").first ?? template
+            return !head.isEmpty && reason.hasPrefix(head)
+        }
+        return false
+    }
+
+    /// 执行 `operation`，瞬时失败时有界重试；`onRetry`
+    /// 在每次重试前回调（尝试序号、错误），供调用方记
+    /// 日志。取消不重试、立即抛出。
+    public static func run<T>(
+        delay: TimeInterval = retryDelay,
+        onRetry: ((_ attempt: Int, _ error: Error) -> Void)? = nil,
+        operation: () async throws -> T
+    ) async throws -> T {
+        var attempt = 1
+        while true {
+            do {
+                return try await operation()
+            } catch {
+                guard isTransient(error), attempt < maxAttempts else {
+                    throw error
+                }
+                onRetry?(attempt, error)
+                attempt += 1
+                if delay > 0 {
+                    try await Task.sleep(
+                        nanoseconds: UInt64(delay * 1_000_000_000)
+                    )
+                }
+                try Task.checkCancellation()
+            }
+        }
+    }
+}
+
 /// 门户请求判别日志的纯函数（不含敏感值：one-time
 /// password 只记不可逆短指纹，自定义服务器只记 host，
 /// 路径可能带令牌绝不入日志）。
@@ -1829,6 +1904,46 @@ public final class SideSignAdapterImpl: SideSignServiceProvider, Sendable {
         _ name: String,
         attemptLabel: String,
         expectedTeamIdentifier: String?,
+        transientRetry: Bool = true,
+        operation: (PortalSession) async throws -> T
+    ) async throws -> T {
+        // 瞬时失败（现拉 Anisette 超时 / URLError / session
+        // expired）有界重试 3 次，每次重新现拉头（对齐
+        // 一体版 LC 每请求重试）；硬错误立即抛出。创建类
+        // 请求（addAppID）非幂等，超时可能
+        // 已在服务端生效，调用方传 transientRetry=false
+        // 不重试（一体版同样不包装创建类请求）；更新 /
+        // 分配为置同值幂等写，保留重试。
+        guard transientRetry else {
+            return try await portalRequestOnce(
+                name, attemptLabel: attemptLabel,
+                expectedTeamIdentifier: expectedTeamIdentifier,
+                operation: operation
+            )
+        }
+        return try await PortalTransientRetry.run(
+            onRetry: { attempt, error in
+                self.logger.warning(
+                    "门户请求[\(attemptLabel)] \(name) 瞬时失败（第 \(attempt)/\(PortalTransientRetry.maxAttempts) 次），现拉新头重试：\(PortalRequestDiagnostics.portalErrorDetail(error))",
+                    category: .signing
+                )
+                AnisetteDataManager.shared.clearCache()
+            }
+        ) {
+            try await self.portalRequestOnce(
+                name, attemptLabel: attemptLabel,
+                expectedTeamIdentifier: expectedTeamIdentifier,
+                operation: operation
+            )
+        }
+    }
+
+    /// 单次门户请求（现拉新头 + 团队核对 + 日志），
+    /// `portalRequest` 的重试单元。
+    private func portalRequestOnce<T>(
+        _ name: String,
+        attemptLabel: String,
+        expectedTeamIdentifier: String?,
         operation: (PortalSession) async throws -> T
     ) async throws -> T {
         try await PortalPerRequestFreshSession.run(
@@ -2541,7 +2656,8 @@ public final class SideSignAdapterImpl: SideSignServiceProvider, Sendable {
         let created = try await portalRequest(
             "addAppID(\(creationID))",
             attemptLabel: attemptLabel,
-            expectedTeamIdentifier: team.identifier
+            expectedTeamIdentifier: team.identifier,
+            transientRetry: false
         ) { freshSession in
             try await self.portal.addAppID(
                 withName: AppIDNameSanitizer.sanitizedName(

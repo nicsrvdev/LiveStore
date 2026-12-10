@@ -432,8 +432,9 @@ final class RefreshTests: XCTestCase {
     }
 
     func testWorkflowTurnOffFailureAlsoSkipsInjection() async throws {
-        // 四步工作流关数据未确认（超时/取消/无会话/未验证
-        // 在开关层同归 false）同样整批不注入。
+        // 四步工作流关数据未确认（超时/取消/无会话在开关
+        // 层同归 false；确认后探针不匹配不再归 false）
+        // 同样整批不注入。
         let provider = FakeLoopbackProvider()
         let toggler = FakeToggler()
         toggler.env = RefreshEnvironment(hasActiveWorkflowSession: true)

@@ -682,10 +682,12 @@ final class CellularWorkflowTests: XCTestCase {
         XCTAssertFalse(configuration.cellularRefreshDataTurnedOff)
     }
 
-    func testShortcutTurnOffUnverifiedFailsAndKeepsMirror() async {
-        // TurnOffData 打开成功但蜂窝接口仍在（快捷指令没真
-        // 关）：关数据未验证返回 false，镜像保留使恢复照常
-        // 发出 TurnOnData 并核实清镜像。
+    func testShortcutTurnOffProbeMismatchStillConfirmed() async {
+        // TurnOffData 打开成功但探针蜂窝接口仍在：确认以
+        // 打开成功为准（对齐一体版 LC），探针不匹配只
+        // 告警、返回 true 继续注入，真失败由回环探活 /
+        // 注入如实报出；镜像保留使恢复照常发出
+        // TurnOnData 并核实清镜像。
         let (configuration, suiteName) = makeConfiguration()
         defer { UserDefaults(suiteName: suiteName)?.removePersistentDomain(forName: suiteName) }
         let probe = FakeToggleProbe()
@@ -695,8 +697,8 @@ final class CellularWorkflowTests: XCTestCase {
             opener: { _ in true }
         )
         let turnedOff = await manager.turnOffDataIfNeeded(mode: .shortcutJumps)
-        XCTAssertFalse(turnedOff, "蜂窝接口仍在不得报关成功")
-        XCTAssertTrue(configuration.cellularRefreshDataTurnedOff, "未验证关失败镜像必须保留")
+        XCTAssertTrue(turnedOff, "打开成功即确认，探针不匹配不得整批放弃")
+        XCTAssertTrue(configuration.cellularRefreshDataTurnedOff, "镜像必须保留待恢复")
         await manager.turnOnDataIfNeeded()
         XCTAssertEqual(opened.urls.count, 2)
         XCTAssertTrue(opened.urls[1].contains("TurnOnData"))
@@ -744,7 +746,7 @@ final class CellularWorkflowTests: XCTestCase {
         let turnedOff = await manager.turnOffDataIfNeeded(mode: .shortcutJumps)
         XCTAssertTrue(turnedOff, "探测不可知不得误判关数据失败")
         XCTAssertTrue(configuration.cellularRefreshDataTurnedOff)
-        XCTAssertGreaterThan(probe.probeCount, 1, "核实应有界轮询多次探测")
+        XCTAssertEqual(probe.probeCount, 1, "确认后只单次探针记日志，不轮询否决")
     }
 
     func testWorkflowNoSessionSetsMirrorAndTurnOnReallyOpens() async {
@@ -794,9 +796,11 @@ final class CellularWorkflowTests: XCTestCase {
         XCTAssertTrue(opened.urls.isEmpty, "工作流超时不回退打开 Shortcuts")
     }
 
-    func testWorkflowConfirmedButCellularStillPresentFails() async {
-        // Continue 已确认关数据但蜂窝接口仍在：核实未通过
-        // 返回 false，镜像保留。
+    func testWorkflowConfirmedButCellularStillPresentProceeds() async {
+        // Continue 已确认关数据但探针蜂窝接口仍在（srv
+        // 2026-12-10 21:12 真机形态）：确认以 Continue
+        // 为准返回 true，探针不匹配只告警，镜像保留待
+        // 恢复；真失败由回环探活 / 注入如实报出。
         let (configuration, suiteName) = makeConfiguration()
         defer { UserDefaults(suiteName: suiteName)?.removePersistentDomain(forName: suiteName) }
         let coordinator = CellularWorkflowCoordinator(
@@ -821,7 +825,7 @@ final class CellularWorkflowTests: XCTestCase {
         for _ in 0..<100 where resultBox.value == nil {
             try? await Task.sleep(nanoseconds: 50_000_000)
         }
-        XCTAssertEqual(resultBox.value, false, "确认后蜂窝仍在不得报关成功")
+        XCTAssertEqual(resultBox.value, true, "Continue 确认即通过，探针不匹配不整批放弃")
         XCTAssertTrue(configuration.cellularRefreshDataTurnedOff, "镜像必须保留待恢复")
         XCTAssertTrue(opened.urls.isEmpty)
     }

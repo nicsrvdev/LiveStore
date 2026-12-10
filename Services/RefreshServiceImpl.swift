@@ -12,7 +12,8 @@
 //   开始执行时写入、结束清除：排队中的批次不冒充运行中，取消
 //   只打到正在运行的批次；客人单刷同样登记（isRefreshing 可见、
 //   可取消定位）。
-// - 关数据未确认（开关模式 turnOff 返回 false）整批不注入，
+// - 关数据未确认（开关模式 turnOff 返回 false：打开失败 /
+//   超时 / 取消 / 无会话；确认后探针不匹配只告警）整批不注入，
 //   ready 应用逐个记失败历史，仍尝试恢复数据（P8-038）。
 // - 批次执行期间 beginBackgroundTask 保活：应用内转跳
 //   Shortcuts 后与锁屏 intent 后台两路都不被系统挂起打断
@@ -535,10 +536,11 @@ public actor RefreshServiceImpl: RefreshService {
             let turnedOff = await toggler.turnOffDataIfNeeded(mode: mode)
             // 关数据结论必须看（P8-038）：Wi-Fi 直刷不需要
             // 开关视为通过；开关模式未确认关（打开失败 /
-            // 超时 / 取消 / 无会话 / 核实仍有蜂窝接口）整批
-            // 不注入——数据还开着时注入只会撞回环不可达，
-            // 还会把真原因藏成注入失败。失败原文由开关层
-            // 日志给出（打开失败 / 超时 / 未验证各有明示），
+            // 超时 / 取消 / 无会话）整批不注入。确认以
+            // Continue / 打开成功为准（对齐一体版 LC，
+            // 2026-12-10 21:12）：确认后接口探针不匹配
+            // 只告警不整批放弃，真失败由下方回环探活 /
+            // 注入如实报出。失败原文由开关层日志给出，
             // 此处文案明示关数据失败；仍走下方恢复尝试。
             let togglePassed = mode == .directWiFi || turnedOff
             if togglePassed {

@@ -14,12 +14,16 @@
 // - 持久化镜像 `cellularRefreshDataTurnedOff`：关数据时置位，恢复
 //   成功才清；失败/取消/进程被杀都有恢复路径（回前台重试 + 启动
 //   `restoreDataIfLeftOff`），绝不把蜂窝数据留在关闭状态。
-// - 开关成功不只看 URL 打开 / Continue 确认：关/开后轮询共享
-//   探测核实蜂窝接口消失 / 出现（有界超时）；探测拿不到快照
-//   （unknown）时关数据降级放行并记日志，开数据不误报已恢复
-//   （镜像保留 + 回前台重试）。关数据未确认（打开失败 / 超时 /
-//   取消 / 无会话 / 核实仍有蜂窝接口）一律返回 false，管线整批
-//   不注入；数据状态不明的失败（工作流超时 / 取消 / 无会话）
+// - 关数据确认以 Continue 调用 / TurnOffData 打开成功为准
+//   （对齐一体版 LC 已真机验证的机制，srv 2026-12-10 21:12
+//   两应用「未能确认蜂窝数据已关，未注入」后对齐）：确认后
+//   只做一次接口探针记日志，探针不匹配只告警、管线继续，
+//   真失败由回环探活 / 注入如实报出——接口存在性判据在
+//   VPN 隧道保活 pdp_ip0 时会整窗口误杀，不得作整批门。
+//   关数据未确认（打开失败 / 超时 / 取消 / 无会话）一律
+//   返回 false，管线整批不注入。开数据仍轮询核实接口出现
+//   才清镜像（恢复记账，不阻断注入；P8-039 前台重试保留）。
+//   数据状态不明的失败（工作流超时 / 取消 / 无会话）
 //   同样置镜像，使随后恢复真的发出开数据请求，不因镜像为假
 //   直接返回。已关标记（内存 / 镜像）存在时先探测核实蜂窝
 //   接口真消失才跳过开关，蜂窝仍在即标记陈旧、清标记走正常
@@ -162,12 +166,15 @@ public final class CellularDataToggleManager: CellularDataToggling, @unchecked S
 
     // MARK: - 关数据
 
-    /// 按模式关数据。返回 true = 数据确已关（核实蜂窝接口消失、
-    /// 已关标记核实属实、或探测不可知降级放行）且欠一次恢复；
-    /// false = 本模式不需要开关（Wi-Fi 直刷 / 环境不可知），或
-    /// 关数据未确认（打开失败 / 工作流超时 / 取消 / 无会话 /
-    /// 核实蜂窝接口仍在）。管线对开关模式收到 false 必须整批
-    /// 不注入、逐应用记失败，并仍调用 `turnOnDataIfNeeded` 恢复。
+    /// 按模式关数据。返回 true = 关数据已确认（Continue 确认 /
+    /// TurnOffData 打开成功 / 已关标记核实属实）且欠一次恢复；
+    /// 确认后接口探针不匹配只告警不改结论（对齐一体版 LC：
+    /// verifyToggle mismatch 只记 WARNING，管线继续，回环
+    /// 探活失败才如实失败）。false = 本模式不需要开关
+    /// （Wi-Fi 直刷 / 环境不可知），或关数据未确认（打开
+    /// 失败 / 工作流超时 / 取消 / 无会话）。管线对开关模式
+    /// 收到 false 必须整批不注入、逐应用记失败，并仍调用
+    /// `turnOnDataIfNeeded` 恢复。
     public func turnOffDataIfNeeded(mode: RefreshMode) async -> Bool {
         switch mode {
         case .directWiFi:
@@ -233,19 +240,13 @@ public final class CellularDataToggleManager: CellularDataToggling, @unchecked S
             case .confirmed:
                 markDataTurnedOff()
                 await sleep(turnOffBaseDelay)
-                // Continue 确认不等于数据真关：核实蜂窝接口
-                // 消失；仍在 = 关失败（镜像保留待恢复），
-                // 探测不可知降级放行（verify 内记日志）。
-                let verification = await verifyCellularPresence(
+                // Continue 调用本身即确认（快捷指令已按纸条
+                // 原生关数据后才 Continue）：探针不匹配只
+                // 告警，管线继续注入，回环探活 / 注入真
+                // 失败才如实失败（对齐一体版 LC）。
+                await logToggleProbeMismatch(
                     desiredPresent: false, context: "workflow-off"
                 )
-                guard verification != .contradicted else {
-                    logger.warning(
-                        "工作流已确认关数据但蜂窝接口仍在，关数据未验证，整批不注入，镜像保留待恢复",
-                        category: .refresh
-                    )
-                    return false
-                }
                 _ = await provider.isLoopbackReady(timeout: 2.0)
                 return true
             case .cancelled:
@@ -291,19 +292,13 @@ public final class CellularDataToggleManager: CellularDataToggling, @unchecked S
             }
             markDataTurnedOff()
             await sleep(turnOffBaseDelay)
-            // URL 打开成功不等于数据真关（快捷指令可能不存在
-            // 同名动作 / 被用户取消）：核实蜂窝接口消失；仍在
-            // = 关失败，镜像保留使恢复照常尝试。
-            let verification = await verifyCellularPresence(
+            // 打开成功即确认（对齐一体版 LC turnOffData
+            // IfNeeded：open 成功后只等基础延迟 + 回环就绪
+            // 探针，不以接口存在性整批否决）：探针不匹配
+            // 只告警，真失败由回环探活 / 注入如实报出。
+            await logToggleProbeMismatch(
                 desiredPresent: false, context: "shortcut-off"
             )
-            guard verification != .contradicted else {
-                logger.warning(
-                    "TurnOffData 已打开但蜂窝接口仍在，关数据未验证，整批不注入，镜像保留待恢复",
-                    category: .refresh
-                )
-                return false
-            }
             _ = await provider.isLoopbackReady(timeout: 2.0)
             return true
         }
@@ -532,7 +527,30 @@ public final class CellularDataToggleManager: CellularDataToggling, @unchecked S
         classify(await networkProbe.probeNetworkEnvironment(timeout: 2.0))
     }
 
-    /// 开关后有界轮询探测：核实到期望状态立即返回；到期仍
+    /// 关数据确认后的单次探针（只记日志）：接口状态与期望
+    /// 不符只告警，绝不改确认结论——确认以 Continue /
+    /// 打开成功为准，探针判据（接口存在性）在 VPN 保活
+    /// 接口时会误报，真失败由回环探活 / 注入如实报出。
+    private func logToggleProbeMismatch(
+        desiredPresent: Bool, context: String
+    ) async {
+        let presence = await probeCellularPresence()
+        if presence != .unknown,
+           (presence == .present) != desiredPresent {
+            logger.warning(
+                "开关探针[\(context)]不匹配：蜂窝接口\(presence == .present ? "仍在" : "未出现")，确认以 Continue / 打开成功为准，管线继续，回环探活真失败才如实失败",
+                category: .refresh
+            )
+        } else {
+            logger.debug(
+                "开关探针[\(context)]：蜂窝接口状态 \(presence.rawValue)，与期望一致或不可知",
+                category: .refresh
+            )
+        }
+    }
+
+    /// 开关后有界轮询探测（开数据恢复记账用）：核实到期望
+    /// 状态立即返回；到期仍
     /// 与期望相反为 contradicted；全程探测不可知为 unknown
     /// 并记日志降级（调用方决定放行还是保留镜像）。
     private func verifyCellularPresence(
