@@ -76,6 +76,22 @@ jobs:
       - name: Select and verify toolchain
         run: scripts/ci/toolchain.sh
 
+      # Cache DerivedData + cloned Swift packages between runs.  The key
+      # pins the exact source state; restore-keys fall back to the newest
+      # cache for the same Package.resolved so a source-only change still
+      # reuses compiled dependencies instead of rebuilding everything.
+      # Test scope and commands are unchanged.
+      - name: Cache DerivedData and Swift packages
+        uses: actions/cache@v4
+        with:
+          path: |
+            build/DerivedData
+            build/SourcePackages
+          key: macos-deriveddata-${{ hashFiles('**/Package.resolved') }}-${{ hashFiles('**/*.swift', '**/*.m', '**/*.h', '**/*.c', 'LiveStore.xcodeproj/project.pbxproj') }}
+          restore-keys: |
+            macos-deriveddata-${{ hashFiles('**/Package.resolved') }}-
+            macos-deriveddata-
+
       # Build once, then test that exact build.  The destination stays a
       # named arm64 simulator, not generic/platform=iOS Simulator: the
       # generic destination also builds the x86_64 slice, and the vendored
