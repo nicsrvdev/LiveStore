@@ -41,7 +41,7 @@ import MinimuxerCommon
 import Network
 
 /// 通用回环 Provider 的 minimuxer 实现。
-public final class MinimuxerLoopbackProvider: LoopbackProvider, LoopbackEnvironmentReporting, @unchecked Sendable {
+public final class MinimuxerLoopbackProvider: LoopbackProvider, @unchecked Sendable {
 
     public let identifier = "loopback"
 
@@ -434,12 +434,8 @@ public final class MinimuxerLoopbackProvider: LoopbackProvider, LoopbackEnvironm
         pairingFileStore.hasPairingFile
     }
 
-    // MARK: - LoopbackEnvironmentReporting（Phase 5 模式判定）
-
-    /// Wi-Fi 路径当前可用（fork 网络观察的结论）。
-    public var isWiFiSatisfied: Bool {
-        Minimuxer.shared.network.isWifiSatisfied
-    }
+    // 刷新模式判定的 Wi-Fi 结论不再经本类同步快照报告，
+    // 统一走共享异步探测 `NetworkEnvironmentProbing`。
 
     /// 生效的回环地址：覆盖对端优先，否则为配置的远端服务器地址。
     private var effectiveHost: String {

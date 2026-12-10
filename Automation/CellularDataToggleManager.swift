@@ -16,8 +16,11 @@
 //   `restoreDataIfLeftOff`），绝不把蜂窝数据留在关闭状态。
 //
 // cache-first peer selection 与 excluded-peer-IP 在 vendored
-// minimuxer fork 内部；本类只消费 Provider 报告的 Wi-Fi 结论。
-// override 对端 IP 仍是回环端点配置，不再参与刷新模式判定。
+// minimuxer fork 内部；本类不消费其同步 Wi-Fi 快照——环境结论
+// 来自共享异步探测 `NetworkEnvironmentProbing`（等首个 path
+// 更新 + availableInterfaces 接口判定，冷启动后台 / VPN 下
+// 不误判，超时降级 unknown）。override 对端 IP 仍是回环端点
+// 配置，不再参与刷新模式判定。
 
 import Foundation
 import UIKit
@@ -30,7 +33,7 @@ public final class CellularDataToggleManager: CellularDataToggling, @unchecked S
 
     private let configuration: Configuration
     private let provider: any LoopbackProvider
-    private let environmentReporting: (any LoopbackEnvironmentReporting)?
+    private let networkProbe: any NetworkEnvironmentProbing
     private let coordinator: CellularWorkflowCoordinator
     private let shortcutOpener: ShortcutOpener
     private let logger: UnifiedLogger
@@ -50,6 +53,7 @@ public final class CellularDataToggleManager: CellularDataToggling, @unchecked S
         configuration: Configuration,
         provider: any LoopbackProvider,
         coordinator: CellularWorkflowCoordinator,
+        networkProbe: any NetworkEnvironmentProbing = NWPathNetworkEnvironmentProbe(),
         shortcutOpener: ShortcutOpener? = nil,
         turnOffBaseDelay: TimeInterval = 1.0,
         turnOnBaseDelay: TimeInterval = 1.0,
@@ -57,7 +61,7 @@ public final class CellularDataToggleManager: CellularDataToggling, @unchecked S
     ) {
         self.configuration = configuration
         self.provider = provider
-        self.environmentReporting = provider as? any LoopbackEnvironmentReporting
+        self.networkProbe = networkProbe
         self.coordinator = coordinator
         self.shortcutOpener = shortcutOpener ?? { url in
             // `UIApplication.open` 在新 SDK 里是 async 签名，不能塞进
@@ -85,9 +89,14 @@ public final class CellularDataToggleManager: CellularDataToggling, @unchecked S
         coordinator.hasActiveSession
     }
 
+    /// 环境结论：共享异步探测等首个 path 更新判定（约 2 秒
+    /// 超时降级 unknown 并记日志），不再同步读
+    /// `NWPathMonitor.currentPath` 快照——冷启动后台进程里
+    /// 那是默认 unsatisfied，Wi-Fi 也会误判蜂窝。
     public func environment() async -> RefreshEnvironment {
-        RefreshEnvironment(
-            isWiFiSatisfied: environmentReporting?.isWiFiSatisfied ?? false,
+        let result = await networkProbe.probeNetworkEnvironment()
+        return RefreshEnvironment(
+            networkKind: result.kind,
             hasActiveWorkflowSession: coordinator.hasActiveSession
         )
     }
@@ -101,6 +110,12 @@ public final class CellularDataToggleManager: CellularDataToggling, @unchecked S
         switch mode {
         case .directWiFi:
             logger.debug("Wi-Fi 直刷：跳过数据开关", category: .refresh)
+            return false
+        case .unknownNetwork:
+            // 环境不可知：绝不转跳 TurnOffData（后台 intent 里
+            // 乱转跳大概率失败）。管线在模式判定处已整批诚实
+            // 失败，本分支只作防御，不打开任何快捷指令。
+            logger.warning("网络环境不可知：不转跳开关数据", category: .refresh)
             return false
         case .workflowToggle:
             let outcome = await coordinator.requestToggleAndWait(desired: false)

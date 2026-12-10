@@ -10,8 +10,8 @@
 // 对应 FEATURE_INVENTORY 行：
 // - FEATURE_INVENTORY §8 Automation · 快捷指令：安装 IPA
 // - FEATURE_INVENTORY §8 Automation · 快捷指令：开始蜂窝续签（四步工作流 Begin）
-// - FEATURE_INVENTORY §8 Automation · 快捷指令：继续蜂窝续签（Continue，取 Step 的接续标识）
-// - FEATURE_INVENTORY §8 Automation · 快捷指令：结束蜂窝续签（Finish）
+// - FEATURE_INVENTORY §8 Automation · 快捷指令：继续续签（Continue，取 Step 的接续标识）
+// - FEATURE_INVENTORY §8 Automation · 快捷指令：结束续签（Finish）
 // - FEATURE_INVENTORY §8 Automation · 快捷指令：刷新全部应用（工作流版，供自动化调用）
 // - FEATURE_INVENTORY §8 Automation · Widget 刷新 intent（小组件内刷新）
 // - FEATURE_INVENTORY §8 Automation · App Shortcuts 暴露（系统 Shortcuts 应用内可见的快捷方式）

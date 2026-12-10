@@ -1124,6 +1124,13 @@ struct UserCustomizationsView: View {
                 )
             }
             .padding(.top, 12)
+            // 统一续签快捷指令搭建说明：一个动作自动分流
+            // Wi-Fi / 蜂窝，搭建步骤与动作标题一致。
+            AppSectionTitle(
+                LS("settings.custom.shortcut.guide.title"),
+                centered: true
+            )
+            AppFootnote(LS("settings.custom.shortcut.guide"))
             AppFootnote(LS("settings.custom.autosaved"))
             AppFootnote(LS("settings.custom.footnote"))
         }
