@@ -13,6 +13,7 @@
 #import "ResizeHandleView.h"
 #import "LiveStore-Swift.h"
 #import "AppSceneViewController.h"
+#import "LCSharedUtils.h"
 #import "UIKitPrivate+MultitaskSupport.h"
 #import "PiPManager.h"
 #import "VirtualWindowsHostView.h"
@@ -516,10 +517,14 @@ static const CGFloat LCResizeHandleSize = 44;
     dispatch_async(dispatch_get_main_queue(), ^{
         if(error) {
             [vc appTerminationCleanUp];
-            UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"lc.common.error".loc message:error.localizedDescription preferredStyle:UIAlertControllerStyleAlert];
+            // Readable summary in the alert; the raw error
+            // (often a full dyld/sandbox line with paths)
+            // stays verbatim behind the copy button.
+            NSString *rawError = error.localizedDescription;
+            UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"lc.common.error".loc message:[LCSharedUtils readableGuestLaunchErrorMessage:rawError] preferredStyle:UIAlertControllerStyleAlert];
             [alert addAction:[UIAlertAction actionWithTitle:@"lc.common.ok".loc style:UIAlertActionStyleCancel handler:nil]];
             [alert addAction:[UIAlertAction actionWithTitle:@"lc.common.copy".loc style:UIAlertActionStyleDefault handler:^(UIAlertAction * _Nonnull action) {
-                UIPasteboard.generalPasteboard.string = error.localizedDescription;
+                UIPasteboard.generalPasteboard.string = rawError;
             }]];
             [self presentViewController:alert animated:YES completion:nil];
         } else {

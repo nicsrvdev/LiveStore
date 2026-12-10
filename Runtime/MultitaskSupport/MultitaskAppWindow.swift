@@ -437,8 +437,11 @@ struct MultitaskAppWindow: View {
                 Text(LS("lc.multitaskAppWindow.appTerminated"))
                     .font(.largeTitle)
                 if let errorMessage {
-                    Text(errorMessage)
-                        .font(.system(.body, design: .monospaced))
+                    // Readable summary on screen; errorMessage
+                    // itself stays raw for the copy button.
+                    Text(LCSharedUtils.readableGuestLaunchErrorMessage(errorMessage))
+                        .multilineTextAlignment(.center)
+                        .padding(.horizontal)
                     Button(LS("lc.common.copy")) {
                         UIPasteboard.general.string = errorMessage
                         requestSceneDestruction(isManual: true)

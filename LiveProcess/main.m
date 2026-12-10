@@ -68,15 +68,32 @@ int LiveProcessMain(int argc, char *argv[]) {
     [lcUserDefaults setObject:appInfo[@"selected"] forKey:@"selected"];
     [lcUserDefaults setObject:appInfo[@"selectedContainer"] forKey:@"selectedContainer"];
     
-    bool access = false;
     NSArray* bookmarks = appInfo[@"bookmarks"];
-    NSMutableArray<NSURL *>* bookmarkedUrls = [NSMutableArray array];
+    // Retained for the process lifetime: dropping a URL (or
+    // stopping access) before the guest main runs would revoke
+    // the sandbox extension the dlopen mmap fallback's rename
+    // relies on for guests outside this appex's own containers.
+    static NSMutableArray<NSURL *>* bookmarkedUrls;
+    bookmarkedUrls = [NSMutableArray array];
     for(int i = 0; i < bookmarks.count; i++) {
         bool isStale = false;
         NSError* error = nil;
-        bookmarkedUrls[i] = [NSURL URLByResolvingBookmarkData:bookmarks[i] options:0 relativeToURL:nil bookmarkDataIsStale:&isStale error:&error];
-        access = [bookmarkedUrls[i] startAccessingSecurityScopedResource];
+        NSURL *url = [NSURL URLByResolvingBookmarkData:bookmarks[i] options:0 relativeToURL:nil bookmarkDataIsStale:&isStale error:&error];
+        bool access = url && [url startAccessingSecurityScopedResource];
+        // Discriminating log: a bookmark that resolves but
+        // does not grant access explains "bundle readable,
+        // executable mmap blocked" without guessing.
+        NSLog(@"[LiveProcess] bookmark %d/%lu resolved=%@ stale=%d access=%d error=%@",
+              i, (unsigned long)bookmarks.count, url.path, isStale, access, error);
+        if (url) {
+            [bookmarkedUrls addObject:url];
+        }
     }
+    // The mmap fallback renames into this appex's Documents;
+    // make sure it exists before any guest dlopen.
+    [NSFileManager.defaultManager
+        createDirectoryAtPath:[NSHomeDirectory() stringByAppendingPathComponent:@"Documents"]
+        withIntermediateDirectories:YES attributes:nil error:nil];
     
 
     // LiveStore (Wave L, L2): the unified entry replaces

@@ -621,6 +621,81 @@ static NSString *LCKeychainItemAccessGroup(NSString *service) {
     return infoDict[@"LCDataUUID"];
 }
 
++ (BOOL)multitaskDlopenHookEnabledWithCertificate:(BOOL)hasCertificate
+                                    isLiveProcess:(BOOL)isLiveProcess
+                                      isSideStore:(BOOL)isSideStore {
+    // No shared/private distinction: see the header note. The
+    // hook's mmap replacement returns the first mmap untouched
+    // unless it failed with PROT_EXEC, so an entitled shared
+    // guest loads exactly as before; a shared guest whose
+    // group this appex is not entitled to (bookmark-only file
+    // access, no executable mmap) gets the rename-to-appex-
+    // Documents retry that private guests already relied on.
+    return !isSideStore && hasCertificate && isLiveProcess;
+}
+
++ (NSArray<NSString *> *)entitledAppGroupIdentifiers {
+    CFErrorRef error = NULL;
+    void *taskSelf = SecTaskCreateFromSelf(NULL);
+    CFTypeRef value = taskSelf
+        ? SecTaskCopyValueForEntitlement(taskSelf, CFSTR("com.apple.security.application-groups"), &error)
+        : NULL;
+    if (taskSelf) CFRelease(taskSelf);
+    if (!value) {
+        return @[];
+    }
+    id groups = (__bridge_transfer id)value;
+    return [groups isKindOfClass:NSArray.class] ? groups : @[];
+}
+
++ (NSString *)guestLaunchErrorKindForRawMessage:(NSString *)rawMessage {
+    NSString *raw = rawMessage ?: @"";
+    if ([raw containsString:@"sandbox blocked mmap"] ||
+        [raw containsString:@"file system sandbox blocked"]) {
+        return @"runtime.error.multitask.sandboxMmap";
+    }
+    if ([raw containsString:@"App bundle not found"] ||
+        [raw containsString:@"LCAppInfo.plist"]) {
+        return @"runtime.error.multitask.bundleNotFound";
+    }
+    if ([raw containsString:@"dlopen"]) {
+        return @"runtime.error.multitask.dlopenFailed";
+    }
+    return @"runtime.error.multitask.generic";
+}
+
++ (NSString *)readableGuestLaunchErrorMessage:(NSString *)rawMessage {
+    NSString *raw = [rawMessage stringByTrimmingCharactersInSet:
+        NSCharacterSet.whitespaceAndNewlineCharacterSet] ?: @"";
+    NSString *kind = [self guestLaunchErrorKindForRawMessage:raw];
+    // Short errors that match no known failure shape are
+    // already readable; show them verbatim instead of hiding
+    // the only information the user has.
+    if ([kind isEqualToString:@"runtime.error.multitask.generic"] &&
+        raw.length > 0 && raw.length <= 120) {
+        return raw;
+    }
+    // Fallbacks are the zh-Hans copy; once the keys land in
+    // Localizable.xcstrings the table wins per language. The
+    // raw error is never embedded here -- callers keep it for
+    // the copy button so a report still carries the original.
+    NSDictionary<NSString *, NSString *> *fallbacks = @{
+        @"runtime.error.multitask.sandboxMmap":
+            @"多任务启动被系统沙盒拦截，客人可执行文件未能加载。下一步：先用单任务启动一次确认客人本身正常；若多任务仍失败，点「复制」把错误原文发给开发者排查。",
+        @"runtime.error.multitask.bundleNotFound":
+            @"未找到客人应用包。下一步：确认客人没有被移动或删除，或重新导入客人后再试；仍失败时点「复制」把错误原文发给开发者排查。",
+        @"runtime.error.multitask.dlopenFailed":
+            @"客人可执行文件加载失败。下一步：先用单任务启动一次，或对客人重新签名后再试；仍失败时点「复制」把错误原文发给开发者排查。",
+        @"runtime.error.multitask.generic":
+            @"多任务客人启动失败。下一步：重试一次，或先用单任务启动确认客人正常；仍失败时点「复制」把错误原文发给开发者排查。",
+    };
+    NSString *fallback = fallbacks[kind];
+    NSString *localized = [NSBundle.mainBundle localizedStringForKey:kind
+                                                                value:fallback
+                                                                table:nil];
+    return localized.length ? localized : fallback;
+}
+
 + (NSArray<NSString*>*)lcUnorderedUrlSchemes {
     NSArray<NSString *> *defaultSchemes = @[@"livestore", @"livestore2", @"livestore3"];
     return defaultSchemes;
