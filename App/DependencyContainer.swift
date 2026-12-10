@@ -385,7 +385,35 @@ public final class DependencyContainer: ObservableObject {
             provider: loopbackProvider,
             coordinator: workflowCoordinator
         )
-        let renewalNotifications = RenewalNotificationService(configuration: configuration)
+        let expiryDatabase = databaseStack
+        let renewalNotifications = RenewalNotificationService(
+            configuration: configuration,
+            profileExpiryTargetsProvider: {
+                // 到期警告按描述文件过期日调度（D8），
+                // 不是证书到期日。团队类型未知传 nil，
+                // 不猜存量修正；宿主行走 embedded 口径。
+                guard let expiryDatabase,
+                      let records = try? await expiryDatabase
+                        .activeSideloadedApps() else { return [] }
+                let descriptor = HostSelfEntry.currentDescriptor()
+                return records.compactMap { record in
+                    guard let expiry = ProfileExpiration
+                        .displayExpiration(
+                            for: record,
+                            isHost: HostSelfEntry.isHost(
+                                bundleID: record.bundleIdentifier,
+                                descriptor: descriptor
+                            ),
+                            isFreeTeam: nil
+                        ) else { return nil }
+                    return ProfileExpiryWarningTarget(
+                        bundleIdentifier: record.bundleIdentifier,
+                        displayName: record.name,
+                        profileExpirationDate: expiry
+                    )
+                }
+            }
+        )
         let permissionCenter = PermissionCenter(
             renewalNotifications: renewalNotifications
         )

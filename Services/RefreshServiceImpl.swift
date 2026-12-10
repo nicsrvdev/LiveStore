@@ -365,6 +365,9 @@ public actor RefreshServiceImpl: RefreshService {
 
         let environment = await toggler.environment()
         let mode = RefreshModeDecision.decide(environment)
+        // 步进卡跟随管线实际模式（双探测不一致时换序自愈，
+        // Store 侧 StepProgress 已接线 mode: 事件）。
+        await emitStage("mode:\(mode.rawValue)")
         let historyMethod = mode.historyMethod(callerMethod: method)
         // 整批拦截（不取描述文件、不开关数据、逐应用记失败历史）：
         // - 网络环境不可知（探测超时 / 无可识别接口）：不猜蜂窝
@@ -381,6 +384,18 @@ public actor RefreshServiceImpl: RefreshService {
             )
             logger.warning(
                 "网络环境不可知，整批不执行（不转跳、不直刷）",
+                category: .refresh
+            )
+        } else if mode == .shortcutJumps,
+                  method == .intentWiFi || method == .background {
+            // 锁屏/后台入口复探翻蜂窝（C-2）：绝不尝试
+            // TurnOffData 转跳（锁屏打不开），整批诚实
+            // 拦截写历史+通知，等下次触发或应用内刷新。
+            blockedMessage = LocalizedText.string(
+                "refresh.message.networkEnvironmentUnknown"
+            )
+            logger.warning(
+                "锁屏/后台入口复探为蜂窝，整批不执行（不转跳）",
                 category: .refresh
             )
         } else if mode == .shortcutJumps,

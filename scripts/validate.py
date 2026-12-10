@@ -2096,6 +2096,30 @@ check("自装挂起接线（P8-036）",
       and "stepcard.note.selfInstallFallback" in _step_progress
       and "stepcard.note.selfInstallFallback" in _xc)
 
+
+# 续签四象限审计防回潮（2026-12-10）：关数据未确认不注入、
+# 开关核实、终局纸条 cellularEnabled、恢复轮、客人跳提示门、
+# OTP 每请求现拉、profile 校验、到期警告按 profile 调度。
+_toggle = (ROOT / "Automation/CellularDataToggleManager.swift").read_text(encoding="utf-8")
+_refresh_impl = (ROOT / "Services/RefreshServiceImpl.swift").read_text(encoding="utf-8")
+_intents = (ROOT / "Automation/RefreshIntents.swift").read_text(encoding="utf-8")
+_coord = (ROOT / "Automation/CellularWorkflowCoordinator.swift").read_text(encoding="utf-8")
+_store = (ROOT / "Features/RefreshCenter/RefreshCenterStoreImpl.swift").read_text(encoding="utf-8")
+_adapter = (ROOT / "Signing/SideSignAdapterImpl.swift").read_text(encoding="utf-8")
+check("续签四象限审计修复（2026-12-10）",
+      "_ = await toggler.turnOffDataIfNeeded" not in _refresh_impl
+      and "dataTurnOffFailed" in _refresh_impl
+      and "probeCellularPresence" in _toggle
+      and "batchToggleInFlight" in _toggle
+      and "beginBackgroundTask" in _refresh_impl
+      and 'emitStage("mode:' in _refresh_impl
+      and "restoreRoundDelivered" in _coord
+      and "announcedDesiredCellularEnabled" in _coord
+      and "isGuestRefresh" in _store
+      and "PortalPerRequestFreshSession" in _adapter
+      and "DownloadedProfileValidation" in _adapter
+      and "profileExpiryTargetsProvider" in _di)
+
 # ---------------------------------------------------------------- 总结
 print(f"\n{len(PASS)} 通过，{len(FAIL)} 失败"
       + (f"，{len(SKIP)} 跳过" if SKIP else ""))

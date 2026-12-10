@@ -10870,13 +10870,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Your signing certificate expires at %@ (in about %lld hours). Open LiveStore and renew to keep your apps working."
+            "value": "Your app provisioning profile expires at %@ (in about %lld hours). Open LiveStore and renew to keep your apps working."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "签名证书将于 %@ 到期（约 %lld 小时后）。请打开 LiveStore 处理续签，避免应用过期无法打开。"
+            "value": "应用描述文件将于 %@ 到期（约 %lld 小时后）。请打开 LiveStore 处理续签，避免应用过期无法打开。"
           }
         }
       }
@@ -10886,13 +10886,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Certificate Expiring · About %lld Hours Left"
+            "value": "Profile Expiring · About %lld Hours Left"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "证书即将过期 · 剩余约 %lld 小时"
+            "value": "描述文件即将过期 · 剩余约 %lld 小时"
           }
         }
       }
@@ -10902,13 +10902,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Your signing certificate expires at %@ (in about %lld hours)! Open LiveStore and renew now to keep your apps working."
+            "value": "Your app provisioning profile expires at %@ (in about %lld hours)! Open LiveStore and renew now to keep your apps working."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "签名证书将于 %@ 到期（约 %lld 小时后）！请立即打开 LiveStore 处理续签，避免应用过期无法打开。"
+            "value": "应用描述文件将于 %@ 到期（约 %lld 小时后）！请立即打开 LiveStore 处理续签，避免应用过期无法打开。"
           }
         }
       }
@@ -10918,13 +10918,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Certificate Expiring Very Soon · About %lld Hours Left"
+            "value": "Profile Expiring Very Soon · About %lld Hours Left"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "证书马上过期 · 剩余约 %lld 小时"
+            "value": "描述文件马上过期 · 剩余约 %lld 小时"
           }
         }
       }
