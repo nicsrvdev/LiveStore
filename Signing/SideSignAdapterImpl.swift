@@ -1260,9 +1260,19 @@ public enum BundleIdentifierRewrite {
 /// 失败（描述文件不含本机证书），扩展缺内置描述文件时
 /// 签名器还会回落主描述文件。判定不通过时应走门户取
 /// 本团队描述文件；无门户会话时诚实报错，不静默硬签。
+///
+/// App Group 覆盖同理：团队对、未过期、覆盖全的内嵌
+/// profile 若不含声明 group 的 adjusted 形（典型：修复
+/// 分配逻辑之前签出的宿主包），复用它重签永远走不到
+/// 门户 updateFeatures / updateAppGroups，宿主 entitled
+/// 恒空、客人弹 GestaltX 且永不自愈——原版 SideStore
+/// 每次都走门户 provisioning，没有这条捷径。此类判定
+/// 为 `missingApplicationGroups`：有门户会话时改走
+/// 门户分配 + 下载；无会话时由调用方保留离线重签
+/// （导入证书流程）并记 entitled 判别日志，不硬拦。
 public enum EmbeddedProfileUsability: Equatable, Sendable {
     /// 全部包都有内置描述文件、未过期、团队与证书一致
-    /// （或证书团队未知、无法证伪）。
+    /// （或证书团队未知、无法证伪）、声明 group 全覆盖。
     case usable
     /// 有包缺内置描述文件（覆盖不全）。
     case incomplete
@@ -1270,13 +1280,17 @@ public enum EmbeddedProfileUsability: Equatable, Sendable {
     case teamMismatch(profileTeam: String, certificateTeam: String)
     /// 内置描述文件已过期。
     case expired
+    /// 内置描述文件未覆盖声明 App Group 的 adjusted
+    /// 形（去重、保序）：复用会把无 group 状态永久化。
+    case missingApplicationGroups([String])
 
     public static func evaluate(
         profileTeamIdentifiers: [String],
         profileExpirationDates: [Date],
         bundleCount: Int,
         certificateTeamIdentifier: String?,
-        now: Date
+        now: Date,
+        missingApplicationGroups: [String] = []
     ) -> EmbeddedProfileUsability {
         guard profileTeamIdentifiers.count >= bundleCount,
               bundleCount > 0
@@ -1293,6 +1307,13 @@ public enum EmbeddedProfileUsability: Equatable, Sendable {
                 profileTeam: mismatched,
                 certificateTeam: certificateTeamIdentifier
             )
+        }
+        if !missingApplicationGroups.isEmpty {
+            var seen: Set<String> = []
+            let deduped = missingApplicationGroups.filter {
+                seen.insert($0.lowercased()).inserted
+            }
+            return .missingApplicationGroups(deduped)
         }
         return .usable
     }
@@ -1510,6 +1531,46 @@ public final class SideSignAdapterImpl: SideSignServiceProvider, Sendable {
             portalSession: portalSession,
             portalError: outcome.error
         )
+        // 宿主门禁：本轮刚从门户分配 + 下载的宿主 profile
+        // 若仍不含预期 group（分配未反映到 profile），
+        // 签下去宿主 entitled 必空、客人必弹 GestaltX——
+        // 诚实失败待重试（分配已在门户持久化，重试下载
+        // 应带 group），不装出已知坏的宿主。内嵌 profile
+        // 离线复用不在此拦（resolveProfiles 已告警）。
+        if let main = resolved.first,
+           main.fromPortal,
+           AppGroupProvisioningPlanner.isHostBundleIdentifier(
+               appBundle.bundleIdentifier,
+               teamIdentifier: main.profile.teamIdentifier
+           ),
+           let expected = AppGroupProvisioningPlanner
+               .adjustedGroupIdentifier(
+                   AppGroupProvisioningPlanner
+                       .hostBaseAppGroupIdentifier,
+                   teamIdentifier: main.profile.teamIdentifier
+               ) {
+            let profileGroups = AppGroupProvisioningPlanner
+                .profileApplicationGroups(
+                    entitlements: main.profile.entitlements
+                )
+            if !AppGroupProvisioningPlanner.missingAdjustedGroups(
+                adjustedGroups: [expected],
+                profileGroups: profileGroups
+            ).isEmpty {
+                logger.warning(
+                    "宿主门户 profile application-groups=\(profileGroups.map { "\($0)" } ?? "missing")，未含预期 \(expected)，拒绝签出无 App Group 的宿主",
+                    category: .signing
+                )
+                throw SigningErrorMapping.failedRetryAppError(
+                    detail: "Downloaded host provisioning profile "
+                        + "does not contain expected app group "
+                        + "\(expected) (application-groups: "
+                        + "\(profileGroups.map { $0.joined(separator: ",") } ?? "missing")); "
+                        + "the portal assignment may not have "
+                        + "propagated yet, please retry"
+                )
+            }
+        }
         // 共用主 profile 的扩展与主包配同一份 profile，
         // 传给签名器前按 UUID 去重（签名器按包 ID 匹配、
         // 匹配不到回落第一份即主 profile）。
@@ -1533,6 +1594,66 @@ public final class SideSignAdapterImpl: SideSignServiceProvider, Sendable {
             throw mapError(error)
         }
         logger.debug("签名完成：\(appBundle.bundleIdentifier)", category: .signing)
+        // 签后 entitled 判别：实读主可执行签名
+        // entitlements 的 application-groups 并记日志，
+        // 与启动诊断的 entitled=[...] 同口径，签名当场
+        // 即可判别 group 有没有真进签名（profile 有而
+        // 签名无 = 签名器过滤问题；两者皆无 = 分配 /
+        // 内嵌复用问题）。宿主可读但缺预期 group 时
+        // 诚实失败，不把已知无 group 的宿主装下去；
+        // 读不到只告警，不拿解析失败拦安装。
+        if let main = resolved.first,
+           AppGroupProvisioningPlanner.isHostBundleIdentifier(
+               appBundle.bundleIdentifier,
+               teamIdentifier: main.profile.teamIdentifier
+           ),
+           let expected = AppGroupProvisioningPlanner
+               .adjustedGroupIdentifier(
+                   AppGroupProvisioningPlanner
+                       .hostBaseAppGroupIdentifier,
+                   teamIdentifier: main.profile.teamIdentifier
+               ) {
+            let signedGroups: [String]? = appBundle.executableURL
+                .flatMap { try? Data(contentsOf: $0) }
+                .flatMap {
+                    GuestSignatureInspector.inspect(binaryData: $0)
+                }?
+                .entitlementsApplicationGroups ?? nil
+            switch AppGroupProvisioningPlanner
+                .signedEntitlementVerdict(
+                    expectedGroup: expected,
+                    signedGroups: signedGroups
+                ) {
+            case .entitled:
+                logger.info(
+                    "宿主签名 entitled 判别：application-groups=\(signedGroups ?? [])，含预期 \(expected)",
+                    category: .signing
+                )
+            case .missing:
+                // 门户路径刚分配过，签名仍缺 group 是签名
+                // 链故障，诚实失败；内嵌离线复用保留安装
+                // （resolveProfiles 已告警），只记判别。
+                logger.warning(
+                    "宿主签名 entitled 判别：application-groups=\(signedGroups ?? [])，未含预期 \(expected)\(main.fromPortal ? "，拒绝安装无 App Group 的宿主" : "（内嵌 profile 离线复用，不拦截）")",
+                    category: .signing
+                )
+                if main.fromPortal {
+                    throw SigningErrorMapping.failedRetryAppError(
+                        detail: "Signed host entitlements do not "
+                            + "contain expected app group \(expected) "
+                            + "(signed application-groups: "
+                            + "\((signedGroups ?? []).joined(separator: ","))); "
+                            + "refusing to install a host without "
+                            + "its app group"
+                    )
+                }
+            case .unreadable:
+                logger.warning(
+                    "宿主签名 entitled 判别：签名 entitlements 读不到，无法确认 application-groups 是否含 \(expected)（不拦截安装，启动诊断 entitled=[...] 为准）",
+                    category: .signing
+                )
+            }
+        }
     }
 
     /// 对容器内客人 .app 包就地签名（启动 / 客人刷新）。
@@ -2340,15 +2461,25 @@ public final class SideSignAdapterImpl: SideSignServiceProvider, Sendable {
         var bundle: AppBundle
         var profile: ProvisioningProfile
         var targetBundleIdentifier: String
+        /// 本份 profile 是否本轮从门户下载（分配刚做过）。
+        /// 宿主 group 门禁只对门户下载的 profile 硬拦：
+        /// 分配后 profile 仍不含 group 说明分配未反映，
+        /// 装下去必无 entitled，应诚实失败待重试；内嵌
+        /// profile 离线复用只告警，不拦导入证书流程。
+        var fromPortal: Bool = false
     }
 
     /// 解析侧载签名所需的描述文件：内置描述文件覆盖全部包、
-    /// 未过期且团队与签名证书一致时直接用；否则走门户下载
-    /// 本团队描述文件（P8-026 同类审计：原作者开发者描述
-    /// 文件 + 本机证书团队不一致必失败，不得硬签）。
+    /// 未过期、团队与签名证书一致且声明 App Group 全覆盖
+    /// 时直接用；否则走门户下载本团队描述文件（P8-026
+    /// 同类审计：原作者开发者描述文件 + 本机证书团队不
+    /// 一致必失败，不得硬签；缺 group 的内嵌 profile 复用
+    /// 会把无 entitled 状态永久化，见
+    /// `EmbeddedProfileUsability.missingApplicationGroups`）。
     /// 无可用内置描述文件且取会话瞬时失败时抛真实错误
     /// （重试），真未登录时按真实原因报错（团队不一致 /
-    /// 过期 / 覆盖不全各报各的，P8-024 语义不变）。
+    /// 过期 / 覆盖不全各报各的，P8-024 语义不变）；仅缺
+    /// group 且无门户会话时保留离线复用并记判别日志。
     private func resolveProfiles(
         for appBundle: AppBundle,
         certificateTeamIdentifier: String?,
@@ -2364,14 +2495,62 @@ public final class SideSignAdapterImpl: SideSignServiceProvider, Sendable {
                 )
             }
         }
+        // 内嵌 profile 的 App Group 覆盖：逐包按声明
+        // （宿主恒确保裸 group）规划 adjusted 形，与
+        // 内嵌 profile 实读 application-groups 比对。
+        // 覆盖不全时 embedded 不算全，缺失清单不参与
+        // 判定（incomplete 优先，门户路径整批重取）。
+        var missingGroups: [String] = []
+        if embedded.count >= bundles.count {
+            for entry in embedded {
+                let plan = AppGroupProvisioningPlanner.plan(
+                    bundleIdentifier: entry.bundle.bundleIdentifier,
+                    declaredGroups: AppGroupProvisioningPlanner
+                        .declaredGroups(
+                            entitlements: entry.bundle.entitlements
+                        ),
+                    teamIdentifier: entry.profile.teamIdentifier
+                )
+                missingGroups += AppGroupProvisioningPlanner
+                    .missingAdjustedGroups(
+                        adjustedGroups: plan.adjustedGroups,
+                        profileGroups: AppGroupProvisioningPlanner
+                            .profileApplicationGroups(
+                                entitlements: entry.profile.entitlements
+                            )
+                    )
+            }
+        }
         let usability = EmbeddedProfileUsability.evaluate(
             profileTeamIdentifiers: embedded.map { $0.profile.teamIdentifier },
             profileExpirationDates: embedded.map { $0.profile.expirationDate },
             bundleCount: bundles.count,
             certificateTeamIdentifier: certificateTeamIdentifier,
-            now: Date()
+            now: Date(),
+            missingApplicationGroups: missingGroups
         )
         if usability == .usable {
+            for entry in embedded {
+                let groups = AppGroupProvisioningPlanner
+                    .profileApplicationGroups(
+                        entitlements: entry.profile.entitlements
+                    )
+                logger.info(
+                    "复用内置描述文件（\(entry.bundle.bundleIdentifier)）：application-groups=\(groups.map { "\($0)" } ?? "missing")，不走门户分配",
+                    category: .signing
+                )
+            }
+            return embedded
+        }
+        // 仅缺 group：有门户会话必须改走门户分配自愈；
+        // 无会话（导入证书离线重签）保留复用，但 entitled
+        // 缺失必须一眼可见，不能再静默装出无 group 宿主。
+        if case .missingApplicationGroups(let missing) = usability,
+           portalSession == nil {
+            logger.warning(
+                "内置描述文件缺 App Group \(missing) 且无门户会话，离线复用签名（\(appBundle.bundleIdentifier)）：签名后 entitled 将不含该 group，登录后重装 / 自装一次可经门户分配补齐",
+                category: .signing
+            )
             return embedded
         }
         if !embedded.isEmpty {
@@ -2395,7 +2574,7 @@ public final class SideSignAdapterImpl: SideSignServiceProvider, Sendable {
                 throw AppError.signing(reason: LocalizedText.string(
                     "signing.error.embeddedProfileExpired"
                 ))
-            case .incomplete, .usable:
+            case .incomplete, .usable, .missingApplicationGroups:
                 throw AppError.signing(reason: LocalizedText.string(
                     "signing.error.missingProfileAndNotSignedIn"
                 ))
@@ -2517,7 +2696,8 @@ public final class SideSignAdapterImpl: SideSignServiceProvider, Sendable {
                 )
                 resolved.append(ResolvedProfile(
                     bundle: bundle, profile: mainProfile,
-                    targetBundleIdentifier: target
+                    targetBundleIdentifier: target,
+                    fromPortal: true
                 ))
                 continue
             }
@@ -2610,7 +2790,8 @@ public final class SideSignAdapterImpl: SideSignServiceProvider, Sendable {
             if isMain { mainProfile = profile }
             resolved.append(ResolvedProfile(
                 bundle: bundle, profile: profile,
-                targetBundleIdentifier: profile.bundleIdentifier
+                targetBundleIdentifier: profile.bundleIdentifier,
+                fromPortal: true
             ))
         }
         return resolved

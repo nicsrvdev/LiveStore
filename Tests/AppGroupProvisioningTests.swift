@@ -763,4 +763,105 @@ final class AppFeatureProvisioningTests: XCTestCase {
         ])
         XCTAssertEqual(plan.droppedFeatures, [.increasedMemoryLimit])
     }
+
+    // MARK: - profile 覆盖判别（内嵌捷径自愈）
+
+    func testMissingAdjustedGroupsWhenProfileHasNone() {
+        // profile 无 application-groups 键（nil）与为空
+        // 同等：adjusted 全算未覆盖——修复分配前签出的
+        // 宿主内嵌 profile 正是此形态。
+        XCTAssertEqual(
+            AppGroupProvisioningPlanner.missingAdjustedGroups(
+                adjustedGroups: [adjustedBase],
+                profileGroups: nil
+            ),
+            [adjustedBase]
+        )
+        XCTAssertEqual(
+            AppGroupProvisioningPlanner.missingAdjustedGroups(
+                adjustedGroups: [adjustedBase],
+                profileGroups: []
+            ),
+            [adjustedBase]
+        )
+    }
+
+    func testMissingAdjustedGroupsCoveredCaseInsensitively() {
+        XCTAssertEqual(
+            AppGroupProvisioningPlanner.missingAdjustedGroups(
+                adjustedGroups: [adjustedBase],
+                profileGroups: [adjustedBase.lowercased()]
+            ),
+            []
+        )
+        // 裸值不算覆盖 adjusted 形：重签授权的是带
+        // 团队后缀的 group，裸值在 profile 里也救不了。
+        XCTAssertEqual(
+            AppGroupProvisioningPlanner.missingAdjustedGroups(
+                adjustedGroups: [adjustedBase],
+                profileGroups: [base]
+            ),
+            [adjustedBase]
+        )
+    }
+
+    func testMissingAdjustedGroupsPartialKeepsPlanOrder() {
+        let other = "group.com.example.other." + team
+        XCTAssertEqual(
+            AppGroupProvisioningPlanner.missingAdjustedGroups(
+                adjustedGroups: [adjustedBase, other],
+                profileGroups: [other]
+            ),
+            [adjustedBase]
+        )
+        XCTAssertEqual(
+            AppGroupProvisioningPlanner.missingAdjustedGroups(
+                adjustedGroups: [],
+                profileGroups: nil
+            ),
+            []
+        )
+    }
+
+    // MARK: - 签后 entitled 判别
+
+    func testSignedEntitlementVerdict() {
+        XCTAssertEqual(
+            AppGroupProvisioningPlanner.signedEntitlementVerdict(
+                expectedGroup: adjustedBase,
+                signedGroups: [adjustedBase]
+            ),
+            .entitled
+        )
+        XCTAssertEqual(
+            AppGroupProvisioningPlanner.signedEntitlementVerdict(
+                expectedGroup: adjustedBase,
+                signedGroups: [adjustedBase.lowercased()]
+            ),
+            .entitled
+        )
+        // 可读但键缺失（空）/ 只有裸值：missing。
+        XCTAssertEqual(
+            AppGroupProvisioningPlanner.signedEntitlementVerdict(
+                expectedGroup: adjustedBase,
+                signedGroups: []
+            ),
+            .missing
+        )
+        XCTAssertEqual(
+            AppGroupProvisioningPlanner.signedEntitlementVerdict(
+                expectedGroup: adjustedBase,
+                signedGroups: [base]
+            ),
+            .missing
+        )
+        // 读不到不冒充 missing。
+        XCTAssertEqual(
+            AppGroupProvisioningPlanner.signedEntitlementVerdict(
+                expectedGroup: adjustedBase,
+                signedGroups: nil
+            ),
+            .unreadable
+        )
+    }
 }

@@ -1561,6 +1561,38 @@ final class SigningTests: XCTestCase {
             ),
             .incomplete
         )
+        // 团队对、未过期、覆盖全，但内嵌 profile 缺声明
+        // group：不可直接复用（否则永不走门户分配自愈），
+        // 缺失清单去重保序。
+        XCTAssertEqual(
+            EmbeddedProfileUsability.evaluate(
+                profileTeamIdentifiers: ["TEAMID1234"],
+                profileExpirationDates: [future],
+                bundleCount: 1,
+                certificateTeamIdentifier: "TEAMID1234",
+                now: Date(),
+                missingApplicationGroups: [
+                    "group.com.nicsrvdev.livestore.TEAMID1234",
+                    "GROUP.COM.NICSRVDEV.LIVESTORE.TEAMID1234",
+                ]
+            ),
+            .missingApplicationGroups([
+                "group.com.nicsrvdev.livestore.TEAMID1234"
+            ])
+        )
+        // 过期 / 团队不一致优先于缺 group（门户路径相同，
+        // 报错口径不变）。
+        XCTAssertEqual(
+            EmbeddedProfileUsability.evaluate(
+                profileTeamIdentifiers: ["TEAMID1234"],
+                profileExpirationDates: [past],
+                bundleCount: 1,
+                certificateTeamIdentifier: "TEAMID1234",
+                now: Date(),
+                missingApplicationGroups: ["group.example.TEAMID1234"]
+            ),
+            .expired
+        )
     }
 
     // MARK: - P8-027 已登录空库自动获取证书
