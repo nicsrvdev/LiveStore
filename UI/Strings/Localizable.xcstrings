@@ -11265,6 +11265,38 @@
         }
       }
     },
+    "refresh.cellular.prompt.title": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "You're on Cellular"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "当前为蜂窝网络"
+          }
+        }
+      }
+    },
+    "refresh.cellular.prompt.unknown.title": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Can't Determine the Network"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法确定网络环境"
+          }
+        }
+      }
+    },
     "refresh.message.cellularJumpDisabled": {
       "localizations": {
         "en": {

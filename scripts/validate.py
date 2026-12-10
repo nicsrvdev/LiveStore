@@ -2046,6 +2046,20 @@ check("多任务共享客人 dlopen 回退（2026-12-10）",
       and "multitaskDlopenHookEnabledWithCertificate" in _shared_utils
       and "runtime.error.multitask.sandboxMmap" in _xc)
 
+
+# 应用内蜂窝刷新提示门防回潮（srv 2026-12-10 15:54）：
+# 手动全部/单刷蜂窝执行前必弹确认再转跳，提示不得只挂
+# 自动续签药丸；判定纯函数与提示键须在。
+_refresh_mode = (ROOT / "Services/RefreshMode.swift").read_text(encoding="utf-8")
+_refresh_store = (ROOT / "Features/RefreshCenter"
+                  / "RefreshCenterStoreImpl.swift").read_text(encoding="utf-8")
+check("应用内蜂窝刷新提示确认（2026-12-10）",
+      "enum ManualRefreshPromptGate" in _refresh_mode
+      and "confirmCellularJump" in _refresh_mode
+      and "pendingManualPrompt" in _refresh_store
+      and "refresh.cellular.prompt.title" in _xc
+      and "refresh.cellular.prompt.unknown.title" in _xc)
+
 # ---------------------------------------------------------------- 总结
 print(f"\n{len(PASS)} 通过，{len(FAIL)} 失败"
       + (f"，{len(SKIP)} 跳过" if SKIP else ""))
