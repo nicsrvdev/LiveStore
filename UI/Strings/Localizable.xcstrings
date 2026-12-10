@@ -11265,6 +11265,22 @@
         }
       }
     },
+    "refresh.error.injectProfileFailedWithDetail": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Failed to inject the provisioning profile (%1$@): %2$@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "注入描述文件失败（%1$@）：%2$@"
+          }
+        }
+      }
+    },
     "refresh.error.serviceNotWired": {
       "localizations": {
         "en": {
@@ -11373,6 +11389,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "蜂窝转跳刷新已关闭：当前不在 Wi-Fi，应用内刷新需要经快捷指令转跳开关数据，已按设置不执行。可在设置「自动刷新」中开启，或连上 Wi-Fi 后重试。"
+          }
+        }
+      }
+    },
+    "refresh.message.dataTurnOffFailed": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could not turn off cellular data (turning it off was not confirmed), so no provisioning profiles were injected this time. Restoring cellular data was attempted. Check the TurnOffData/TurnOnData shortcut setup, then try again."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "关闭蜂窝数据失败（未确认数据已关），本次未注入描述文件，已尝试恢复蜂窝数据。请检查 TurnOffData/TurnOnData 快捷指令设置后重试。"
           }
         }
       }
