@@ -3414,13 +3414,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Opening the app checks first: it renews only if an app has less than the set remaining days. On Wi-Fi it runs directly; on cellular the ID-sign pill turns yellow and shakes — tap it and confirm to run the jump renewal (two jumps). If every app has at least the set remaining days, nothing runs."
+            "value": "Opening the app checks first: it renews only if an app has less than the set remaining days. On Wi-Fi it runs directly; on cellular the Sideload pill turns yellow and shakes — tap it and confirm to run the jump renewal (two jumps). If every app has at least the set remaining days, nothing runs."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "打开 App 时检查：有应用剩余小于设定天数才续签。Wi-Fi 直接执行；蜂窝时 ID签药丸黄色抖动提醒，点按确认后转跳续签（需两次跳转）。全部应用剩余均不小于设定天数时不执行。"
+            "value": "打开 App 时检查：有应用剩余小于设定天数才续签。Wi-Fi 直接执行；蜂窝时侧载药丸黄色抖动提醒，点按确认后转跳续签（需两次跳转）。全部应用剩余均不小于设定天数时不执行。"
           }
         }
       }
@@ -7142,13 +7142,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "ID Sign"
+            "value": "Sideload"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "ID签"
+            "value": "侧载"
           }
         }
       }
@@ -7270,13 +7270,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "ID-Signed Install"
+            "value": "Sideload Install"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "ID 签名安装"
+            "value": "侧载安装"
           }
         }
       }
@@ -7750,13 +7750,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "No usable certificate: ID-signed installation requires an active certificate. Sign in under Signing Settings and fetch or import a certificate first."
+            "value": "No usable certificate: Sideload installation requires an active certificate. Sign in under Signing Settings and fetch or import a certificate first."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "没有可用证书：ID 签名安装需要一张活动证书。请先在签名设置中登录并获取或导入证书。"
+            "value": "没有可用证书：侧载安装需要一张活动证书。请先在签名设置中登录并获取或导入证书。"
           }
         }
       }
@@ -7766,13 +7766,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "No usable certificate, so ID-signed installation cannot continue. %1$@"
+            "value": "No usable certificate, so Sideload installation cannot continue. %1$@"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "没有可用证书，ID 签名安装无法继续。%1$@"
+            "value": "没有可用证书，侧载安装无法继续。%1$@"
           }
         }
       }
@@ -7782,13 +7782,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "No active certificate: ID-signed installation requires an active certificate. Choose a certificate and make it active in Signing settings first."
+            "value": "No active certificate: Sideload installation requires an active certificate. Choose a certificate and make it active in Signing settings first."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "没有活动证书：ID 签名安装需要一张活动证书，请先在签名设置中选择一张证书设为活动证书。"
+            "value": "没有活动证书：侧载安装需要一张活动证书，请先在签名设置中选择一张证书设为活动证书。"
           }
         }
       }
@@ -7814,13 +7814,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Not signed in with an Apple ID: ID-signed installation requires signing in first (no portal session). Sign in and import a certificate in Signing settings first."
+            "value": "Not signed in with an Apple ID: Sideload installation requires signing in first (no portal session). Sign in and import a certificate in Signing settings first."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "未登录 Apple ID：ID 签名安装需要先登录账号（无门户会话），请先在签名设置中登录并导入证书。"
+            "value": "未登录 Apple ID：侧载安装需要先登录账号（无门户会话），请先在签名设置中登录并导入证书。"
           }
         }
       }
@@ -8262,13 +8262,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Sign in with your Apple ID to install with signing. It counts toward the 3-app limit for ID-signed installs; see the signed-in account under Settings → Signing Settings → Account."
+            "value": "Sign in with your Apple ID to sideload. It counts toward the 3-app limit for sideloaded installs; see the signed-in account under Settings → Signing Settings → Account."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "使用 Apple ID 登录后签名安装，计入「ID 签名安装」的 3 个应用上限；已登录账户见「设置 → 签名设置 → 账户」。"
+            "value": "使用 Apple ID 登录后侧载安装，计入「侧载安装」的 3 个应用上限；已登录账户见「设置 → 签名设置 → 账户」。"
           }
         }
       }
@@ -8278,13 +8278,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "ID-Signed Install"
+            "value": "Sideload Install"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "ID 签名安装"
+            "value": "侧载安装"
           }
         }
       }
@@ -8460,7 +8460,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "用你的 Apple ID 签名后作为普通应用安装。占用侧载名额，需要定期续签。"
+            "value": "用你的 Apple 账号签名后作为普通应用安装。占用侧载名额，需要定期续签。"
           }
         }
       }
@@ -8470,13 +8470,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "ID-signed install"
+            "value": "Sideload install"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "ID 签名安装"
+            "value": "侧载安装"
           }
         }
       }
@@ -10726,13 +10726,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "ID-Signed Installs"
+            "value": "Sideloaded Installs"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "ID 签名安装"
+            "value": "侧载安装"
           }
         }
       }
@@ -10758,13 +10758,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Apps installed with your Apple ID will appear here."
+            "value": "Sideloaded apps will appear here."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "使用 Apple ID 签名安装的应用将显示在这里。"
+            "value": "侧载安装的应用将显示在这里。"
           }
         }
       }
@@ -10774,13 +10774,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "No ID-signed apps yet"
+            "value": "No sideloaded apps yet"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "暂无 ID 签名安装的应用"
+            "value": "暂无侧载应用"
           }
         }
       }

@@ -273,7 +273,7 @@ final class InstallationTests: XCTestCase {
                 target: .sideloaded,
                 signingOptions: SigningOptions()
             ))
-            XCTFail("无证书时应拒绝 ID 签名安装")
+            XCTFail("无证书时应拒绝侧载安装")
         } catch let error as AppError {
             XCTAssertTrue(error.message.contains("证书") || error.message.lowercased().contains("certificate"))
         }
@@ -301,7 +301,7 @@ final class InstallationTests: XCTestCase {
                 target: .sideloaded,
                 signingOptions: SigningOptions()
             ))
-            XCTFail("无设备连接时应拒绝 ID 签名安装")
+            XCTFail("无设备连接时应拒绝侧载安装")
         } catch let error as AppError {
             XCTAssertEqual(error.code, "network")
             XCTAssertTrue(
