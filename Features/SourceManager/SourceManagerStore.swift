@@ -397,6 +397,10 @@ public struct SourceAppUpdate: Sendable, Equatable, Identifiable {
     /// 不同时首页客人卡按它匹配）；检测器组装时写入，
     /// 手工构造可缺省。
     public var installedBundleIdentifier: String?
+    /// 命中更新的已装记录安装目标（guest / sideloaded）；
+    /// 检测器组装时写入，手工构造 / 旧数据可缺省为 nil
+    ///（未知目标不进侧载页更新区，见 `isSideloaded`）。
+    public var installedTarget: InstallationTarget?
     public var appName: String
     public var installedVersion: String
     public var latestVersion: String
@@ -407,11 +411,24 @@ public struct SourceAppUpdate: Sendable, Equatable, Identifiable {
     public var versionDate: Date?
     public var versionDescription: String?
 
-    public var id: String { bundleIdentifier }
+    /// 同一源应用可同时有客人版与侧载版两条更新，
+    /// id 须带目标与已装记录 ID 区分，避免列表行冲突。
+    public var id: String {
+        [
+            bundleIdentifier,
+            installedTarget?.rawValue ?? "",
+            installedBundleIdentifier ?? "",
+        ].joined(separator: "|")
+    }
+
+    /// 是否侧载安装的更新（侧载页更新区只显示这类；
+    /// 客人更新在首页图标 / 源页显示，未知目标不冒充侧载）。
+    public var isSideloaded: Bool { installedTarget == .sideloaded }
 
     public init(
         bundleIdentifier: String,
         installedBundleIdentifier: String? = nil,
+        installedTarget: InstallationTarget? = nil,
         appName: String,
         installedVersion: String,
         latestVersion: String,
@@ -424,6 +441,7 @@ public struct SourceAppUpdate: Sendable, Equatable, Identifiable {
     ) {
         self.bundleIdentifier = bundleIdentifier
         self.installedBundleIdentifier = installedBundleIdentifier
+        self.installedTarget = installedTarget
         self.appName = appName
         self.installedVersion = installedVersion
         self.latestVersion = latestVersion
@@ -437,20 +455,149 @@ public struct SourceAppUpdate: Sendable, Equatable, Identifiable {
 }
 
 /// 已装应用的版本投影（更新检测输入；由数据库 InstalledApp
-/// 的 bundleIdentifier / originalBundleIdentifier / version 组装）。
+/// 的 bundleIdentifier / originalBundleIdentifier /
+/// resignedBundleIdentifier / target / version 组装）。
 public struct InstalledAppVersion: Sendable, Equatable {
+    /// 已装记录 Bundle ID：客人版为原始 ID，侧载版通常为
+    /// 重签 ID（原始 ID + "." + 10 位团队 ID）。
     public var bundleIdentifier: String
+    /// 原始 Bundle ID（记录携带时为权威映射；现行落盘
+    /// 路径未写此列，多数记录为 nil，靠剥团队后缀匹配）。
     public var originalBundleIdentifier: String?
+    /// 重签 Bundle ID（记录单独携带时参与匹配）。
+    public var resignedBundleIdentifier: String?
+    /// 安装目标（guest / sideloaded）；未知为 nil。
+    public var target: InstallationTarget?
     public var version: String
 
     public init(
         bundleIdentifier: String,
         originalBundleIdentifier: String? = nil,
+        resignedBundleIdentifier: String? = nil,
+        target: InstallationTarget? = nil,
         version: String
     ) {
         self.bundleIdentifier = bundleIdentifier
         self.originalBundleIdentifier = originalBundleIdentifier
+        self.resignedBundleIdentifier = resignedBundleIdentifier
+        self.target = target
         self.version = version
+    }
+}
+
+/// 源应用与已装记录的 Bundle ID 匹配纯判定。
+///
+/// 源内 ID 是原始 ID；客人记录 ID 即原始 ID，侧载记录 ID
+/// 是重签 ID（原始 ID + "." + 团队 ID，见
+/// `ResignedAppIDResolver`），且原始 ID 列现行落盘未写，
+/// 只做精确相等会让侧载应用永远匹配不到源更新。匹配
+/// 规则（全部大小写不敏感）：
+/// - 记录携带原始 ID 时以它为权威映射（精确相等，或它
+///   本身带团队后缀时剥后缀相等），不再看记录 ID；
+/// - 否则记录 ID / 重签 ID 精确相等为强匹配；
+/// - 记录 ID 恰为源 ID + "." + 单个 10 位字母数字团队
+///   后缀为弱匹配（剥后缀）。后缀含点（重签扩展形态
+///   `原始.TEAMID.widget`）、长度非 10、含非字母数字，
+///   或是已知扩展后缀（如 10 位的 `livewidget`）都不剥，
+///   扩展 ID 不误匹配主应用。强匹配存在时弱匹配让位
+///   （原始 ID 末段恰为 10 位的另一应用不被误认）。
+public enum SourceBundleIDMatcher {
+
+    /// 匹配强度：强（原始 / 精确）胜弱（剥团队后缀）。
+    public enum MatchQuality: Sendable, Equatable, Comparable {
+        case teamSuffixStripped
+        case exact
+
+        public static func < (lhs: MatchQuality, rhs: MatchQuality) -> Bool {
+            lhs == .teamSuffixStripped && rhs == .exact
+        }
+    }
+
+    /// 已知扩展后缀（小写）：即使恰为 10 位也不当团队 ID
+    /// 剥（与自装判定同一口径，见 `SelfInstallDetection`）。
+    private static let knownExtensionSuffixes: Set<String> = [
+        "liveprocess", "livestorewidget", "widget", "widgets",
+        "livewidget", "intents", "intent", "share",
+        "shareextension", "notificationservice",
+        "notificationcontent", "messages", "stickers",
+        "watchkitapp", "watchapp", "complication",
+        "fileprovider", "networkextension", "tunnel",
+        "broadcast", "clip", "appclip", "tests", "uitests",
+        "extension", "appex",
+    ]
+
+    /// 已装记录与源应用 ID 的匹配强度；不匹配为 nil。
+    public static func matchQuality(
+        installed: InstalledAppVersion,
+        sourceBundleIdentifier: String
+    ) -> MatchQuality? {
+        let source = normalized(sourceBundleIdentifier)
+        guard isWellFormed(source) else { return nil }
+        if let original = installed.originalBundleIdentifier
+            .map(normalized), !original.isEmpty {
+            // 原始 ID 为权威映射：只认它（精确或剥其
+            // 团队后缀），记录 ID 与源 ID 形似也不认。
+            return quality(of: original, against: source)
+        }
+        let candidates = [
+            installed.bundleIdentifier,
+            installed.resignedBundleIdentifier,
+        ].compactMap { $0 }.map(normalized).filter { !$0.isEmpty }
+        return candidates
+            .compactMap { quality(of: $0, against: source) }
+            .max()
+    }
+
+    /// 是否匹配（不区分强度）。
+    public static func matches(
+        installed: InstalledAppVersion,
+        sourceBundleIdentifier: String
+    ) -> Bool {
+        matchQuality(
+            installed: installed,
+            sourceBundleIdentifier: sourceBundleIdentifier
+        ) != nil
+    }
+
+    /// 单个候选 ID 对源 ID 的匹配强度。
+    private static func quality(
+        of candidate: String,
+        against source: String
+    ) -> MatchQuality? {
+        guard isWellFormed(candidate) else { return nil }
+        if candidate == source { return .exact }
+        let prefix = source + "."
+        guard candidate.hasPrefix(prefix) else { return nil }
+        let suffix = String(candidate.dropFirst(prefix.count))
+        guard isTeamSuffix(suffix) else { return nil }
+        return .teamSuffixStripped
+    }
+
+    /// 团队后缀形态：单个组件、恰 10 位 ASCII 字母数字、
+    /// 非已知扩展后缀。
+    private static func isTeamSuffix(_ suffix: String) -> Bool {
+        guard suffix.count == 10,
+              !suffix.contains("."),
+              !knownExtensionSuffixes.contains(suffix)
+        else { return false }
+        return suffix.unicodeScalars.allSatisfy { scalar in
+            (scalar >= "a" && scalar <= "z")
+                || (scalar >= "0" && scalar <= "9")
+        }
+    }
+
+    private static func normalized(_ bundleIdentifier: String) -> String {
+        bundleIdentifier
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .lowercased()
+    }
+
+    /// ID 基本形态：含点、无空组件（无首尾点 / 双点）。
+    private static func isWellFormed(_ bundleIdentifier: String) -> Bool {
+        guard bundleIdentifier.contains(".") else { return false }
+        return bundleIdentifier
+            .split(separator: ".", omittingEmptySubsequences: false)
+            .allSatisfy { !$0.isEmpty }
     }
 }
 
@@ -500,7 +647,9 @@ public enum VersionComparison {
 }
 
 /// 更新检测纯判定：已装应用 × 全部源应用 → 可用更新列表。
-/// 同一应用多源都有时取版本最高者（同版取先出现者）。
+/// 同一已装应用多源都有时取版本最高者（同版取先出现者）；
+/// 同一源应用的客人版与侧载版是两条独立更新（各自版本
+/// 判定、各自展示面），不互相覆盖。
 public enum SourceUpdateDetector {
 
     public static func updates(
@@ -509,51 +658,96 @@ public enum SourceUpdateDetector {
         betaUpdatesEnabled: Bool,
         betaTrack: String
     ) -> [SourceAppUpdate] {
-        var bestByBundleID: [String: SourceAppUpdate] = [:]
+        // key = 源应用 ID（小写）+ 安装目标：客人 / 侧载
+        // 分开去重；目标未知时按已装记录 ID 分开，不合并
+        // 两条来历不明的记录。
+        var bestByKey: [String: SourceAppUpdate] = [:]
         for app in installed {
-            // 源内 bundleIdentifier 对应原始 ID；重签 ID 与原始
-            // ID 都尝试匹配（容器/侧载记录形态不同）。
-            let candidateIDs = [app.originalBundleIdentifier, app.bundleIdentifier]
-                .compactMap { $0 }
-                .filter { !$0.isEmpty }
+            // 先收全部匹配再按强度过滤：有强匹配（原始 /
+            // 精确）时丢弃剥后缀的弱匹配，避免原始 ID
+            // 末段恰为 10 位的应用被误认成另一源应用。
+            var matches: [(
+                quality: SourceBundleIDMatcher.MatchQuality,
+                source: SourceRecord,
+                sourceApp: SourceApp
+            )] = []
             for source in sources {
-                for sourceApp in source.apps
-                where candidateIDs.contains(sourceApp.bundleIdentifier) {
-                    guard let latest = sourceApp.latestVersion(
-                        betaUpdatesEnabled: betaUpdatesEnabled,
-                        betaTrack: betaTrack
-                    ), VersionComparison.isUpdate(
-                        installed: app.version,
-                        latest: latest.version
-                    ) else { continue }
-                    let update = SourceAppUpdate(
-                        bundleIdentifier: sourceApp.bundleIdentifier,
-                        installedBundleIdentifier: app.bundleIdentifier,
-                        appName: sourceApp.name,
-                        installedVersion: app.version,
-                        latestVersion: latest.version,
-                        downloadURL: latest.downloadURL,
-                        sourceID: source.id,
-                        sourceName: source.name,
-                        iconURL: sourceApp.iconURL,
-                        versionDate: latest.date,
-                        versionDescription: latest.localizedDescription
-                    )
-                    if let existing = bestByBundleID[sourceApp.bundleIdentifier] {
-                        if VersionComparison.compare(
-                            update.latestVersion, existing.latestVersion
-                        ) == .orderedDescending {
-                            bestByBundleID[sourceApp.bundleIdentifier] = update
-                        }
-                    } else {
-                        bestByBundleID[sourceApp.bundleIdentifier] = update
+                for sourceApp in source.apps {
+                    guard let quality = SourceBundleIDMatcher
+                        .matchQuality(
+                            installed: app,
+                            sourceBundleIdentifier:
+                                sourceApp.bundleIdentifier
+                        )
+                    else { continue }
+                    matches.append((quality, source, sourceApp))
+                }
+            }
+            guard let bestQuality = matches.map({ $0.quality }).max()
+            else { continue }
+            for match in matches where match.quality == bestQuality {
+                let sourceApp = match.sourceApp
+                guard let latest = sourceApp.latestVersion(
+                    betaUpdatesEnabled: betaUpdatesEnabled,
+                    betaTrack: betaTrack
+                ), VersionComparison.isUpdate(
+                    installed: app.version,
+                    latest: latest.version
+                ) else { continue }
+                let update = SourceAppUpdate(
+                    bundleIdentifier: sourceApp.bundleIdentifier,
+                    installedBundleIdentifier: app.bundleIdentifier,
+                    installedTarget: app.target,
+                    appName: sourceApp.name,
+                    installedVersion: app.version,
+                    latestVersion: latest.version,
+                    downloadURL: latest.downloadURL,
+                    sourceID: match.source.id,
+                    sourceName: match.source.name,
+                    iconURL: sourceApp.iconURL,
+                    versionDate: latest.date,
+                    versionDescription: latest.localizedDescription
+                )
+                let key = [
+                    sourceApp.bundleIdentifier.lowercased(),
+                    app.target?.rawValue
+                        ?? app.bundleIdentifier.lowercased(),
+                ].joined(separator: "|")
+                if let existing = bestByKey[key] {
+                    if VersionComparison.compare(
+                        update.latestVersion, existing.latestVersion
+                    ) == .orderedDescending {
+                        bestByKey[key] = update
                     }
+                } else {
+                    bestByKey[key] = update
                 }
             }
         }
-        return bestByBundleID.values.sorted {
-            $0.appName.localizedCaseInsensitiveCompare($1.appName) == .orderedAscending
+        return bestByKey.values.sorted { lhs, rhs in
+            let byName = lhs.appName.localizedCaseInsensitiveCompare(
+                rhs.appName
+            )
+            if byName != .orderedSame { return byName == .orderedAscending }
+            // 同名（客人 / 侧载双条目）次序确定：侧载在前，
+            // 再按已装记录 ID。
+            if lhs.isSideloaded != rhs.isSideloaded {
+                return lhs.isSideloaded
+            }
+            return (lhs.installedBundleIdentifier ?? "")
+                .localizedCaseInsensitiveCompare(
+                    rhs.installedBundleIdentifier ?? ""
+                ) == .orderedAscending
         }
+    }
+
+    /// 侧载页更新区条目：仅侧载安装的应用更新。客人
+    /// 更新只在首页图标 / 源页显示，不进侧载页；目标
+    /// 未知的条目不冒充侧载。
+    public static func sideloadedUpdates(
+        from updates: [SourceAppUpdate]
+    ) -> [SourceAppUpdate] {
+        updates.filter(\.isSideloaded)
     }
 }
 
@@ -590,7 +784,7 @@ public struct SourceManagerSnapshot: Sendable, Equatable {
     public var sources: [SourceRow]
     /// 有可用更新的应用 Bundle ID 列表。
     public var appsWithUpdates: [String]
-    /// 可用更新明细（MyApps「更新」分区数据）。
+    /// 可用更新明细（全部目标；侧载页只取其中侧载条目）。
     public var updates: [SourceAppUpdate]
 
     public init(

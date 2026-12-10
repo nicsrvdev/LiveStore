@@ -3,7 +3,8 @@
 // 源管理 UI 状态层：SourcesView / SourceDetailView 经
 // environmentObject 读取本 ViewModel（协调者在
 // ContentRootView 注入，见交付报告接线清单）；MyApps「更新」
-// 分区读 `updates` + `installUpdate(_:)`。
+// 分区读 `sideloadedUpdates`（仅侧载条目）+
+// `installUpdate(_:)`，源页 / 首页客人箭头读全量 `updates`。
 //
 // 选择需求暴露：源内安装判定为 needsChoice 时
 // `pendingInstallChoice` 非空，UI 呈现 InstallTargetChoiceView，
@@ -48,8 +49,14 @@ public final class SourceManagerViewModel: ObservableObject {
 
     public var sources: [SourceRow] { store.snapshot.sources }
     public var records: [SourceRecord] { store.records }
-    /// MyApps「更新」分区数据。
+    /// 全部可用更新（客人 + 侧载；源页列表与首页客人
+    /// 箭头数据）。
     public var updates: [SourceAppUpdate] { store.updates }
+    /// 侧载页「更新」分区数据：仅侧载安装的应用更新，
+    /// 客人应用更新不进侧载页。
+    public var sideloadedUpdates: [SourceAppUpdate] {
+        SourceUpdateDetector.sideloadedUpdates(from: store.updates)
+    }
     public var isBusy: Bool { busyAction != nil }
 
     public func record(sourceID: String) -> SourceRecord? {
@@ -199,7 +206,8 @@ public final class SourceManagerViewModel: ObservableObject {
         }
     }
 
-    /// MyApps「更新」分区一键更新：与源内安装同一判定/管线。
+    /// 更新行一键更新（侧载页 / 源页 / 首页箭头共用）：
+    /// 与源内安装同一判定/管线。
     public func installUpdate(_ update: SourceAppUpdate) {
         guard let record = record(sourceID: update.sourceID),
               let app = record.apps.first(where: {
