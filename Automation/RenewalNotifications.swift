@@ -124,13 +124,18 @@ public final class RenewalNotificationService: NSObject, @unchecked Sendable {
     }
 
     /// 正文逐应用分行的上限：超过只报余数，详情看刷新记录，
-    /// 避免通知正文被系统截断后连方式 / 时间都看不到。
+    /// 避免通知正文被系统截断后连完成时间都看不到（概况行
+    /// 在首行，不受截断影响）。
     public static let maxDetailLines = 10
 
-    /// 完成通知标题/正文（本地化，详细版 srv 2026-12-10）：
-    /// 标题带成功 / 失败概况；正文逐应用分行（显示名优先、
-    /// 退化 Bundle ID，成功带剩余时长与到期时刻、失败带
-    /// 可读化截断原因），末尾方式与完成时间。长按展开看全文。
+    /// 完成通知标题/正文（本地化，srv 2026-12-10 15:11）：
+    /// iOS 折叠态只显示标题 + 正文前几行，故标题只报状态、
+    /// 正文首行即概况（网络环境 / 方式 + 成功数，有失败才
+    /// 附失败数；无失败不写失败 0、全文不出现失败字样）。
+    /// 逐应用详情（显示名优先、退化 Bundle ID，成功带剩余
+    /// 时长与到期时刻、失败带可读化截断原因）排在概况行
+    /// 之后，长按展开看；末尾完成时间。方式已在首行，
+    /// 不再在末尾重复方式行。
     public static func completionContent(
         summary: RefreshAllResult,
         method: RefreshMethod? = nil
@@ -143,24 +148,16 @@ public final class RenewalNotificationService: NSObject, @unchecked Sendable {
         } else {
             titleKey = "notification.renewal.failure.title"
         }
-        let title = String(
-            format: NSLocalizedString(titleKey, comment: ""),
-            summary.successCount, summary.failureCount
-        )
-        var lines = summary.results.prefix(maxDetailLines).map {
+        let title = NSLocalizedString(titleKey, comment: "")
+        var lines = [overviewLine(summary: summary, method: method)]
+        lines += summary.results.prefix(maxDetailLines).map {
             detailLine(for: $0, asOf: summary.finishedAt)
         }
-        let overflow = summary.results.count - lines.count
+        let overflow = summary.results.count - maxDetailLines
         if overflow > 0 {
             lines.append(String(
                 format: NSLocalizedString("notification.renewal.moreApps", comment: ""),
                 overflow
-            ))
-        }
-        if let method = method ?? summary.results.first?.method {
-            lines.append(String(
-                format: NSLocalizedString("notification.methodLine", comment: ""),
-                methodLabel(method)
             ))
         }
         lines.append(String(
@@ -168,6 +165,32 @@ public final class RenewalNotificationService: NSObject, @unchecked Sendable {
             formattedDateTime(summary.finishedAt)
         ))
         return (title, lines.joined(separator: "\n"))
+    }
+
+    /// 正文首行概况：网络环境 / 方式 + 成功数，有失败才附
+    /// 失败数。方式未知（无结果）时只报计数，不编造环境。
+    static func overviewLine(
+        summary: RefreshAllResult,
+        method: RefreshMethod?
+    ) -> String {
+        let counts: String
+        if summary.failureCount == 0 {
+            counts = String(
+                format: NSLocalizedString(
+                    "notification.renewal.count.success", comment: ""),
+                summary.successCount
+            )
+        } else {
+            counts = String(
+                format: NSLocalizedString(
+                    "notification.renewal.count.successFailure", comment: ""),
+                summary.successCount, summary.failureCount
+            )
+        }
+        guard let method = method ?? summary.results.first?.method else {
+            return counts
+        }
+        return "\(methodLabel(method)) · \(counts)"
     }
 
     /// 单个应用的详情行：✓/✗ + 显示名（退化 Bundle ID）+
