@@ -621,3 +621,179 @@ final class RefreshTests: XCTestCase {
         XCTAssertEqual(clearedAgain, 0)
     }
 }
+
+// MARK: - P8-039 应用内蜂窝恢复转跳
+
+/// 蜂窝接口存在性探测替身（恢复转跳判别用）。
+private final class RestoreProbe: NetworkEnvironmentProbing, @unchecked Sendable {
+    enum Presence { case present, absent, unknown }
+    private let lock = NSLock()
+    private var _presence: Presence = .present
+    var presence: Presence {
+        get { lock.withLock { _presence } }
+        set { lock.withLock { _presence = newValue } }
+    }
+    func probeNetworkEnvironment(
+        timeout: TimeInterval
+    ) async -> NetworkEnvironmentProbeResult {
+        switch presence {
+        case .present:
+            return NetworkEnvironmentProbeResult(
+                kind: .cellular, interfaceKinds: [.cellular])
+        case .absent:
+            return NetworkEnvironmentProbeResult(
+                kind: .unknown, interfaceKinds: [.other])
+        case .unknown:
+            return NetworkEnvironmentProbeResult(
+                kind: .unknown, interfaceKinds: nil, timedOut: true)
+        }
+    }
+}
+
+private final class RestoreOpenedBox: @unchecked Sendable {
+    private let lock = NSLock()
+    private var _urls: [String] = []
+    var urls: [String] { lock.withLock { _urls } }
+    func append(_ url: String) { lock.withLock { _urls.append(url) } }
+}
+
+final class InAppCellularRestoreTests: XCTestCase {
+
+    private func makeManager(
+        configuration: Configuration,
+        probe: RestoreProbe,
+        opened: RestoreOpenedBox,
+        opener: @escaping @Sendable (URL) -> Bool
+    ) -> CellularDataToggleManager {
+        CellularDataToggleManager(
+            configuration: configuration,
+            provider: FakeLoopbackProvider(),
+            coordinator: CellularWorkflowCoordinator(
+                sessionFileURL: FileManager.default.temporaryDirectory
+                    .appendingPathComponent("restore-tests-\(UUID().uuidString).json")
+            ),
+            networkProbe: probe,
+            shortcutOpener: { url in
+                opened.append(url.absoluteString)
+                return opener(url)
+            },
+            turnOffBaseDelay: 0,
+            turnOnBaseDelay: 0,
+            toggleVerificationTimeout: 0.3,
+            toggleVerificationPollInterval: 0.05
+        )
+    }
+
+    private func makeConfiguration() -> (Configuration, String) {
+        let suiteName = "com.livestore.app.tests.\(UUID().uuidString)"
+        let suite = UserDefaults(suiteName: suiteName)!
+        return (Configuration(standard: suite, appGroup: suite), suiteName)
+    }
+
+    func testForegroundRetryJumpsTurnOnAfterBackgroundOpenFailure() async {
+        // P8-039：批次终局在后台打开 TurnOnData 失败后，
+        // 回前台重试必须仍能转跳（授权不得随终局清掉），
+        // 数据不得停在关闭。
+        let (configuration, suiteName) = makeConfiguration()
+        defer { UserDefaults(suiteName: suiteName)?.removePersistentDomain(forName: suiteName) }
+        let probe = RestoreProbe()
+        let opened = RestoreOpenedBox()
+        let turnOnAttempts = RestoreOpenedBox()
+        let manager = makeManager(
+            configuration: configuration, probe: probe, opened: opened
+        ) { url in
+            if url.absoluteString.contains("TurnOffData") {
+                probe.presence = .absent
+                return true
+            }
+            turnOnAttempts.append(url.absoluteString)
+            // 首次（后台终局）打开失败；回前台重试打开成功
+            // 且数据真恢复。
+            if turnOnAttempts.urls.count == 1 { return false }
+            probe.presence = .present
+            return true
+        }
+        let turnedOff = await manager.turnOffDataIfNeeded(mode: .shortcutJumps)
+        XCTAssertTrue(turnedOff)
+        await manager.turnOnDataIfNeeded()
+        XCTAssertTrue(configuration.cellularRefreshDataTurnedOff,
+                      "后台打开失败镜像必须保留")
+        await manager.restoreDataIfLeftOff()
+        XCTAssertEqual(turnOnAttempts.urls.count, 2,
+                       "回前台重试必须再转跳 TurnOnData")
+        XCTAssertFalse(configuration.cellularRefreshDataTurnedOff,
+                       "重试恢复成功必须清镜像")
+    }
+
+    func testAlreadyOffVerifiedBatchStillJumpsTurnOn() async {
+        // 镜像残留 + 数据确已关：本批跳过 TurnOffData 早退，
+        // 终局仍欠 TurnOnData 转跳（P8-039 第二入口）。
+        let (configuration, suiteName) = makeConfiguration()
+        defer { UserDefaults(suiteName: suiteName)?.removePersistentDomain(forName: suiteName) }
+        configuration.cellularRefreshDataTurnedOff = true
+        let probe = RestoreProbe()
+        probe.presence = .absent
+        let opened = RestoreOpenedBox()
+        let manager = makeManager(
+            configuration: configuration, probe: probe, opened: opened
+        ) { url in
+            if url.absoluteString.contains("TurnOnData") {
+                probe.presence = .present
+            }
+            return true
+        }
+        let turnedOff = await manager.turnOffDataIfNeeded(mode: .shortcutJumps)
+        XCTAssertTrue(turnedOff)
+        XCTAssertTrue(opened.urls.isEmpty, "已关核实不得重复转跳 TurnOffData")
+        await manager.turnOnDataIfNeeded()
+        XCTAssertEqual(opened.urls.count, 1)
+        XCTAssertTrue(opened.urls[0].contains("TurnOnData"),
+                      "终局必须转跳 TurnOnData 恢复数据")
+        XCTAssertFalse(configuration.cellularRefreshDataTurnedOff)
+    }
+
+    func testStaleMirrorWithoutBatchNeverJumpsOnForeground() async {
+        // 隔离回归：无本轮确认批次的陈旧镜像，打开 App /
+        // 回前台永不自动转跳（上一批 ShortcutJumpGate）。
+        let (configuration, suiteName) = makeConfiguration()
+        defer { UserDefaults(suiteName: suiteName)?.removePersistentDomain(forName: suiteName) }
+        configuration.cellularRefreshDataTurnedOff = true
+        let probe = RestoreProbe()
+        probe.presence = .absent
+        let opened = RestoreOpenedBox()
+        let manager = makeManager(
+            configuration: configuration, probe: probe, opened: opened
+        ) { _ in true }
+        await manager.restoreDataIfLeftOff()
+        XCTAssertTrue(opened.urls.isEmpty, "无授权前台恢复不得转跳")
+        XCTAssertTrue(configuration.cellularRefreshDataTurnedOff,
+                      "数据仍关着镜像保留待下一次确认恢复")
+    }
+
+    func testRetrySkipsJumpWhenDataManuallyRestored() async {
+        // 终局转跳未核实后用户手动开数据：回前台重试探针
+        // 核实已恢复，清镜像不惊跳。
+        let (configuration, suiteName) = makeConfiguration()
+        defer { UserDefaults(suiteName: suiteName)?.removePersistentDomain(forName: suiteName) }
+        let probe = RestoreProbe()
+        let opened = RestoreOpenedBox()
+        let manager = makeManager(
+            configuration: configuration, probe: probe, opened: opened
+        ) { url in
+            if url.absoluteString.contains("TurnOffData") {
+                probe.presence = .absent
+            }
+            // TurnOnData 打开但数据未真恢复（核实不过）。
+            return true
+        }
+        let turnedOff = await manager.turnOffDataIfNeeded(mode: .shortcutJumps)
+        XCTAssertTrue(turnedOff)
+        await manager.turnOnDataIfNeeded()
+        XCTAssertEqual(opened.urls.count, 2)
+        XCTAssertTrue(configuration.cellularRefreshDataTurnedOff)
+        probe.presence = .present
+        await manager.restoreDataIfLeftOff()
+        XCTAssertEqual(opened.urls.count, 2, "数据已手动恢复不得再惊跳")
+        XCTAssertFalse(configuration.cellularRefreshDataTurnedOff)
+    }
+}
