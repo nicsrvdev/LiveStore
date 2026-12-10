@@ -22256,6 +22256,38 @@
           }
         }
       }
+    },
+    "home.running.close.accessibility": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Close running app %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "关闭运行中的应用 %@"
+          }
+        }
+      }
+    },
+    "home.running.close.failed": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could not close %@. It may have already stopped."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法关闭 %@，它可能已停止运行。"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

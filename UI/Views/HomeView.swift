@@ -135,6 +135,10 @@ final class HomeViewModel: ObservableObject {
     /// （恢复在 RuntimeServiceImpl 启动路径）。随
     /// MultitaskRunningAppsChanged 通知刷新。
     @Published var runningContainerIDs: Set<String> = []
+    /// 关闭角标点按后关闭进行中的客人 Bundle ID 集合：
+    /// 角标禁用防重复点按，完成后移除（成功时运行点 /
+    /// 角标随 runningContainerIDs 刷新即时消失）。
+    @Published var closingGuestIDs: Set<String> = []
     /// 待打开客人设置 sheet 的应用；nil 表示无。
     @Published var pendingSettingsApp: GuestAppRecord? = nil
 
@@ -289,6 +293,91 @@ final class HomeViewModel: ObservableObject {
             info: guestMenuInfo[app.id],
             runningContainerIDs: runningContainerIDs
         )
+    }
+
+    /// 关闭角标要停的容器全集（纯逻辑，单测钉死）：
+    /// 该客人的全部容器（与卸载先停同口径），未运行的
+    /// 容器由 terminateApps 跳过；快照缺失为空集。
+    static func containersToClose(
+        info: GuestAppMenuInfo?
+    ) -> [String] {
+        info?.containers.map(\.id) ?? []
+    }
+
+    /// 关闭是否成功（纯逻辑，单测钉死）：舞台容器真停
+    /// 了、或运行时状态真清了，任一成立即成功；两者
+    /// 都没发生（角标过期 / 未接线）如实报失败。
+    static func closeSucceeded(
+        stoppedContainers: [String],
+        runtimeTerminated: Bool
+    ) -> Bool {
+        !stoppedContainers.isEmpty || runtimeTerminated
+    }
+
+    /// 点按关闭角标关闭运行中客人：复用卸载的先停路径
+    /// ——MultitaskManager.terminateApps 关窗 + 注销
+    /// （原生窗口发关闭请求、虚拟宿主以注销为关闭信号），
+    /// 再清运行时状态。成功后立即刷新运行集合，呼吸灯
+    /// 与角标即时消失（通知刷新为第二重保障）；失败记
+    /// 日志并经 actionError 弹窗，不静默。重复点按由
+    /// closingGuestIDs 门挡住。
+    @MainActor
+    func closeRunningGuest(
+        _ app: InstalledAppListItem,
+        runtimeService: (any RuntimeService)?
+    ) async {
+        guard !closingGuestIDs.contains(app.id) else { return }
+        closingGuestIDs.insert(app.id)
+        defer { closingGuestIDs.remove(app.id) }
+        let stopped = await MultitaskManager.terminateApps(
+            containers: Self.containersToClose(
+                info: guestMenuInfo[app.id]
+            )
+        )
+        var runtimeTerminated = false
+        var runtimeError: Error? = nil
+        if let runtimeService {
+            do {
+                try await runtimeService.terminateGuest(
+                    bundleID: app.id
+                )
+                runtimeTerminated = true
+            } catch {
+                // 舞台已停时运行时表可能本就无记录
+                // （notRunning），不单独判失败；两者都
+                // 没停成时才把错误带进失败反馈。
+                runtimeError = error
+            }
+        }
+        refreshRunningContainers()
+        if Self.closeSucceeded(
+            stoppedContainers: stopped,
+            runtimeTerminated: runtimeTerminated
+        ) {
+            UnifiedLogger.shared.info(
+                "关闭运行中客人（\(app.id)，停容器 \(stopped.count) 个）",
+                category: .runtime
+            )
+            return
+        }
+        let message = String(
+            format: LS("home.running.close.failed"),
+            app.name
+        )
+        if let runtimeError {
+            UnifiedLogger.shared.error(
+                runtimeError,
+                context: "关闭运行中客人失败（\(app.id)）",
+                category: .runtime
+            )
+        } else {
+            UnifiedLogger.shared.warning(
+                presentedMessage: message,
+                context: "关闭运行中客人失败（\(app.id)：无运行容器）",
+                category: .runtime
+            )
+        }
+        actionError = message
     }
 
     var filteredApps: [InstalledAppListItem] {
@@ -1519,25 +1608,23 @@ struct HomeView: View {
             ),
             iconData: app.iconData,
             layout: layout,
-            iconSize: viewModel.iconSize
+            iconSize: viewModel.iconSize,
+            // 运行中角标（srv 2026-12-10）：呼吸灯在图标
+            // 左边缘、关闭角标在图标右上角（AppCard 内
+            // 渲染，三布局 / 隐藏分区共用）；最小化后仍
+            // 可见，点按卡片恢复窗口，点角标只关闭。
+            isRunning: viewModel.isRunning(app),
+            isClosingRunningApp: viewModel.closingGuestIDs
+                .contains(app.id),
+            onCloseRunningApp: {
+                Task {
+                    await viewModel.closeRunningGuest(
+                        app, runtimeService: runtimeService
+                    )
+                }
+            }
         )
         .opacity(app.isHidden ? 0.55 : 1)
-        // 运行中指示（原版图标运行状态）：最小化后仍可见，
-        // 点按卡片恢复窗口。
-        .overlay(alignment: .topTrailing) {
-            if viewModel.isRunning(app) {
-                Circle()
-                    .fill(Color.green)
-                    .frame(
-                        width: viewModel.iconSize.runningDotSize,
-                        height: viewModel.iconSize.runningDotSize
-                    )
-                    .overlay(
-                        Circle().stroke(Color.white, lineWidth: 1.5)
-                    )
-                    .padding(4)
-            }
-        }
         .contentShape(Rectangle())
         .onTapGesture {
             Task { await viewModel.launch(app, runtimeService: runtimeService) }

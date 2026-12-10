@@ -18,6 +18,11 @@ import SwiftUI
 // 首页客人应用图标，布局菜单选择并持久化；中档即上述
 // 原有尺寸（默认，视觉不变），大档图标 / 字号放大且
 // 网格列数减少，小档反之。尺寸度量集中在 IconSize。
+// 运行中客人角标（srv 2026-12-10）：绿色呼吸灯骑在
+// 图标左边缘中点，右上角骑可点按的红色关闭角标；
+// 角标挂在图标本体上，三种布局共用同一位置口径，
+// 不再挂卡片右上角。关闭动作由调用方注入，点按角标
+// 走 Button 手势，优先于卡片外层的点按启动。
 
 struct AppCard: View {
     enum Layout {
@@ -194,6 +199,51 @@ struct AppCard: View {
             case .large: return 12
             }
         }
+
+        /// 关闭角标可见直径，随图标缩放；骑在图标右上角，
+        /// 只占角部、不遮图标主体（小档图标 40 时角标 16，
+        /// 中心压角、半个在图标外）。
+        var closeBadgeSize: CGFloat {
+            switch self {
+            case .small: return 16
+            case .medium: return 18
+            case .large: return 20
+            }
+        }
+
+        /// 关闭角标点按热区边长（可见角标居中）：三档
+        /// 均 ≥30pt，明显大于可见直径防误触启动；热区
+        /// 中心压图标右上角，向外只伸出半个热区，不整片
+        /// 压住相邻格 / 名称区。
+        var closeBadgeHitSize: CGFloat {
+            switch self {
+            case .small: return 30
+            case .medium: return 32
+            case .large: return 36
+            }
+        }
+    }
+
+    /// 运行中角标显隐与锚点（纯逻辑，单测钉死）：
+    /// 呼吸灯锚图标左边缘中点，关闭角标锚图标右上角，
+    /// 两者不冲突；仅运行中显示，关闭角标还需调用方
+    /// 注入关闭动作（无动作不渲染假按钮）。
+    enum RunningBadgeLayout {
+        /// 呼吸灯锚点（图标坐标系比例）：左边缘中点。
+        static let runningDotAnchor = CGPoint(x: 0, y: 0.5)
+        /// 关闭角标锚点（图标坐标系比例）：右上角。
+        static let closeBadgeAnchor = CGPoint(x: 1, y: 0)
+
+        static func showsRunningDot(isRunning: Bool) -> Bool {
+            isRunning
+        }
+
+        static func showsCloseBadge(
+            isRunning: Bool,
+            hasCloseAction: Bool
+        ) -> Bool {
+            isRunning && hasCloseAction
+        }
     }
 
     let name: String
@@ -208,6 +258,15 @@ struct AppCard: View {
     let layout: Layout
     /// 客人应用图标尺寸档位；默认中档（原有尺寸）。
     let iconSize: IconSize
+    /// 是否运行中：true 时图标左边缘显示绿色呼吸灯，
+    /// 右上角显示关闭角标（需同时注入关闭动作）。
+    let isRunning: Bool
+    /// 关闭进行中：角标禁用防重复点按，关闭完成 /
+    /// 失败后由调用方复位。
+    let isClosingRunningApp: Bool
+    /// 点按关闭角标的动作（关闭该运行中客人）；
+    /// nil 时不渲染关闭角标。
+    let onCloseRunningApp: (() -> Void)?
 
     init(
         name: String,
@@ -217,7 +276,10 @@ struct AppCard: View {
         iconSystemImage: String = "app.fill",
         iconData: Data? = nil,
         layout: Layout = .list,
-        iconSize: IconSize = .medium
+        iconSize: IconSize = .medium,
+        isRunning: Bool = false,
+        isClosingRunningApp: Bool = false,
+        onCloseRunningApp: (() -> Void)? = nil
     ) {
         self.name = name
         self.subtitle = subtitle
@@ -227,6 +289,9 @@ struct AppCard: View {
         self.iconData = iconData
         self.layout = layout
         self.iconSize = iconSize
+        self.isRunning = isRunning
+        self.isClosingRunningApp = isClosingRunningApp
+        self.onCloseRunningApp = onCloseRunningApp
     }
 
     var body: some View {
@@ -329,6 +394,81 @@ struct AppCard: View {
                 : iconSize.fixedIconCornerRadius,
             style: .continuous
         ))
+        // 运行中角标挂图标本体（clip 之后不被图标圆角
+        // 裁掉）：呼吸灯骑左边缘中点，关闭角标骑右上角。
+        // overlay 对齐先把角标放进图标内侧，再偏移半个
+        // 角标 / 热区，使其中心正压锚点（边缘 / 角上）。
+        .overlay(alignment: .leading) {
+            if RunningBadgeLayout.showsRunningDot(
+                isRunning: isRunning
+            ) {
+                RunningDotView(size: iconSize.runningDotSize)
+                    .offset(x: -iconSize.runningDotSize / 2)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
+        }
+        .overlay(alignment: .topTrailing) {
+            if RunningBadgeLayout.showsCloseBadge(
+                isRunning: isRunning,
+                hasCloseAction: onCloseRunningApp != nil
+            ), let onCloseRunningApp {
+                closeBadgeButton(action: onCloseRunningApp)
+                    .offset(
+                        x: iconSize.closeBadgeHitSize / 2,
+                        y: -iconSize.closeBadgeHitSize / 2
+                    )
+            }
+        }
+    }
+
+    /// 关闭角标：红色圆底白 ×（与多任务红 × 同语义），
+    /// 可见直径 closeBadgeSize、热区 closeBadgeHitSize
+    /// 居中放大。Button 手势优先于卡片外层点按启动，
+    /// 点角标只关闭、不打开应用；长按菜单仍挂卡片外层。
+    private func closeBadgeButton(
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            ZStack {
+                Circle()
+                    .fill(AppColors.danger)
+                    .frame(
+                        width: iconSize.closeBadgeSize,
+                        height: iconSize.closeBadgeSize
+                    )
+                    .overlay(
+                        Circle().stroke(Color.white, lineWidth: 1.5)
+                    )
+                    .shadow(
+                        color: Color.black.opacity(0.25),
+                        radius: 2, x: 0, y: 1
+                    )
+                if isClosingRunningApp {
+                    ProgressView()
+                        .controlSize(.mini)
+                        .tint(.white)
+                } else {
+                    Image(systemName: "xmark")
+                        .font(.system(
+                            size: iconSize.closeBadgeSize * 0.45,
+                            weight: .bold
+                        ))
+                        .foregroundStyle(.white)
+                }
+            }
+            .frame(
+                width: iconSize.closeBadgeHitSize,
+                height: iconSize.closeBadgeHitSize
+            )
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(isClosingRunningApp)
+        .accessibilityLabel(String(
+            format: LS("home.running.close.accessibility"),
+            name
+        ))
     }
 
     private var placeholderIcon: some View {
@@ -343,5 +483,38 @@ struct AppCard: View {
                     endPoint: .bottomTrailing
                 )
             )
+    }
+}
+
+/// 运行中绿色呼吸灯：骑在图标左边缘中点（位置由
+/// AppCard 的 overlay 决定），明暗与轻微缩放一起缓动；
+/// 系统「减弱动态效果」开启时静止显示。不拦截点按，
+/// 无障碍语义由卡片的 Running 值承担。
+private struct RunningDotView: View {
+    let size: CGFloat
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var isBreathing = false
+
+    var body: some View {
+        Circle()
+            .fill(Color.green)
+            .frame(width: size, height: size)
+            .overlay(Circle().stroke(Color.white, lineWidth: 1.5))
+            .shadow(
+                color: Color.green.opacity(isBreathing ? 0.55 : 0.2),
+                radius: isBreathing ? 4 : 1.5, x: 0, y: 0
+            )
+            .opacity(isBreathing ? 1 : 0.65)
+            .scaleEffect(isBreathing ? 1.18 : 1)
+            .onAppear {
+                guard !reduceMotion else { return }
+                withAnimation(
+                    .easeInOut(duration: 1.6)
+                        .repeatForever(autoreverses: true)
+                ) {
+                    isBreathing = true
+                }
+            }
     }
 }
