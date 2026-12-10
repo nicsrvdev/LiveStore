@@ -75,6 +75,21 @@ final class ShortcutRenewalIntentTests: XCTestCase {
         func increment() { lock.withLock { value += 1 } }
     }
 
+    /// 等条件成立（后台 Task 点火等调度竞态）：轮询至
+    /// 成立或尝试耗尽，耗尽时断言失败，不静默放过。
+    private func waitFor(
+        _ description: String,
+        attempts: Int = 100,
+        file: StaticString = #filePath,
+        line: UInt = #line,
+        condition: @Sendable () -> Bool
+    ) async {
+        for _ in 0..<attempts where !condition() {
+            try? await Task.sleep(nanoseconds: 50_000_000)
+        }
+        XCTAssertTrue(condition(), description, file: file, line: line)
+    }
+
     // MARK: 开始 Wi-Fi 续签
 
     func testWiFiReturnsUnfinishedStepImmediatelyAndPollsToTerminal() async {
@@ -106,9 +121,7 @@ final class ShortcutRenewalIntentTests: XCTestCase {
                        "Wi-Fi 会话不算蜂窝会话")
 
         // 等后台整批真正点火（Task 调度竞态）再验不重复。
-        for _ in 0..<100 where runs.count == 0 {
-            try? await Task.sleep(nanoseconds: 50_000_000)
-        }
+        await waitFor("后台整批应已点火") { runs.count == 1 }
         XCTAssertEqual(runs.count, 1, "后台整批应已点火")
         // 不带标识重调：返回现有会话不重复点火。
         let repeated = await coordinator.beginWiFi {
@@ -161,6 +174,43 @@ final class ShortcutRenewalIntentTests: XCTestCase {
         XCTAssertTrue(stale.finished)
         XCTAssertTrue(stale.cellularEnabled, "陈旧纸条恒要求开数据兜底")
         XCTAssertEqual(stale.state, "interrupted")
+    }
+
+    func testWiFiIgnitionWaitBeforeRepeatedBeginDoesNotDoubleFire() async {
+        // 点火等待钉住：首张纸条返回时后台整批可能尚未
+        // 被调度，先 waitFor 点火再重调 beginWiFi，验返回
+        // 现有会话且不重复点火（不靠固定睡眠赌调度）。
+        let coordinator = makeCoordinator()
+        let runs = Counter()
+        let begin = await coordinator.beginWiFi {
+            runs.increment()
+            try await Task.sleep(nanoseconds: 2_000_000_000)
+            return RefreshAllResult(results: [], finishedAt: Date())
+        }
+        XCTAssertFalse(begin.finished)
+        XCTAssertEqual(begin.state, "running")
+
+        await waitFor("Wi-Fi 后台整批应已点火") { runs.count == 1 }
+        XCTAssertEqual(runs.count, 1, "Wi-Fi 后台整批应已点火")
+
+        let repeated = await coordinator.beginWiFi {
+            runs.increment()
+            return RefreshAllResult(results: [], finishedAt: Date())
+        }
+        XCTAssertEqual(repeated.continuation, begin.continuation,
+                       "点火后重调应返回现有会话")
+        XCTAssertFalse(repeated.finished)
+        XCTAssertEqual(runs.count, 1, "不得重复点火整批")
+
+        let terminal = await coordinator.beginWiFi(
+            continuation: begin.continuation
+        ) {
+            runs.increment()
+            return RefreshAllResult(results: [], finishedAt: Date())
+        }
+        XCTAssertTrue(terminal.finished)
+        XCTAssertEqual(terminal.state, "succeeded")
+        XCTAssertEqual(runs.count, 1, "轮询终局不得重新点火")
     }
 
     // MARK: 蜂窝 Begin/Continue/Finish 循环
@@ -307,6 +357,110 @@ final class ShortcutRenewalIntentTests: XCTestCase {
         }
         XCTAssertTrue(finished)
         XCTAssertEqual(finalizeRuns.count, 1)
+    }
+
+    func testCellularTrulyEmptyBatchAnnouncesDataOnBeforeTerminal() async {
+        // 真空批（apps 为空）取文件极快：首个 Continue
+        // 只宣布开数据（未结束），不得直接终局跳过宣布；
+        // 下一个 Continue 才确认恢复返回终局。无论取文件
+        // 段先于首个 Continue 完成（即时宣布）还是被其
+        // 轮询等到（轮询记账宣布），顺序恒定。
+        let coordinator = makeCoordinator()
+        let finalizeRuns = Counter()
+        let begin = coordinator.beginCellular {
+            PreparedRefreshBatch(apps: [])
+        }
+        XCTAssertFalse(begin.finished)
+        XCTAssertTrue(begin.cellularEnabled)
+
+        let announce = await coordinator.continueCellular(
+            continuation: begin.continuation
+        ) { _ in
+            XCTFail("空批不得注入")
+            return []
+        }
+        XCTAssertFalse(announce.finished,
+                       "空批首个 Continue 只宣布，不得直接终局")
+        XCTAssertTrue(announce.cellularEnabled, "宣布纸条要求开数据")
+        XCTAssertEqual(announce.state, "dataOnRequested")
+        XCTAssertEqual(announce.sequence, 2)
+        XCTAssertTrue(coordinator.hasActiveSession,
+                      "宣布后会话未终局，待确认恢复")
+
+        let terminal = await coordinator.continueCellular(
+            continuation: begin.continuation
+        ) { _ in [] }
+        XCTAssertTrue(terminal.finished,
+                      "宣布后的 Continue 才确认恢复终局")
+        XCTAssertTrue(terminal.cellularEnabled)
+        XCTAssertEqual(terminal.state, "succeeded")
+        XCTAssertNotEqual(terminal.state, announce.state,
+                          "终局不得再投宣布纸条")
+
+        let repeatedTerminal = await coordinator.continueCellular(
+            continuation: begin.continuation
+        ) { _ in [] }
+        XCTAssertEqual(repeatedTerminal, terminal,
+                       "重复 Continue 返回同一终局，不再宣布")
+
+        let finished = await coordinator.finishCellular(
+            continuation: begin.continuation
+        ) { snapshots in
+            finalizeRuns.increment()
+            XCTAssertTrue(snapshots.isEmpty)
+            return RefreshAllResult(results: [], finishedAt: Date())
+        }
+        XCTAssertTrue(finished)
+        XCTAssertEqual(finalizeRuns.count, 1)
+        XCTAssertFalse(coordinator.hasActiveSession)
+    }
+
+    func testCellularDataOnAnnounceDeliveredExactlyOnce() async {
+        // 宣布只投一次（注入完成经轮询记账首投）：纸条
+        // 序列恒为关数据宣布 → 开数据宣布 → 终局 → 同一
+        // 终局，开数据宣布在序列中只出现一次，注入只跑
+        // 一次，后续 Continue 不再回宣布阶段。
+        let coordinator = makeCoordinator()
+        let injectRuns = Counter()
+        let begin = coordinator.beginCellular { self.readyBatch() }
+
+        let offStep = await coordinator.continueCellular(
+            continuation: begin.continuation
+        ) { batch in
+            injectRuns.increment()
+            return self.successSnapshots(batch)
+        }
+        let onStep = await coordinator.continueCellular(
+            continuation: begin.continuation
+        ) { batch in
+            injectRuns.increment()
+            return self.successSnapshots(batch)
+        }
+        let terminal = await coordinator.continueCellular(
+            continuation: begin.continuation
+        ) { batch in self.successSnapshots(batch) }
+        let repeatedTerminal = await coordinator.continueCellular(
+            continuation: begin.continuation
+        ) { batch in self.successSnapshots(batch) }
+        let secondRepeatedTerminal = await coordinator.continueCellular(
+            continuation: begin.continuation
+        ) { batch in self.successSnapshots(batch) }
+
+        let states = [offStep, onStep, terminal,
+                      repeatedTerminal, secondRepeatedTerminal]
+            .map(\.state)
+        XCTAssertEqual(states, [
+            "dataOffRequested", "dataOnRequested",
+            "succeeded", "succeeded", "succeeded",
+        ])
+        XCTAssertEqual(states.filter { $0 == "dataOnRequested" }.count, 1,
+                       "开数据宣布只投一次")
+        XCTAssertFalse(onStep.finished, "宣布纸条未结束")
+        XCTAssertTrue(onStep.cellularEnabled)
+        XCTAssertTrue(terminal.finished)
+        XCTAssertEqual(repeatedTerminal, terminal)
+        XCTAssertEqual(secondRepeatedTerminal, terminal)
+        XCTAssertEqual(injectRuns.count, 1, "不得重复注入")
     }
 
     func testCellularPrepareFailureGoesToFinishWithoutDataOff() async {
