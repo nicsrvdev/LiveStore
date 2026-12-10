@@ -7,6 +7,12 @@
 // 蜂窝一律 6 步转跳形态，原 refreshDirect 步序已删除。
 // 步序与管线阶段字符串同源映射，卡与管线不能漂移；模式在开关点
 // 复评时可换序（`updateKind`），当前步按阶段重新定位。
+// 建卡探测与管线实际模式不一致时（双探测，D3），管线补发
+// `mode:<RefreshMode.rawValue>` 阶段事件，`advance` 据此
+// 调 `updateKind` 跟随修正；现有管线阶段不带模式（Wi-Fi
+// 与转跳都发 toggling 阶段），补发为管线侧跨界需求。
+// 阶段按卡种类过滤（D7）：下载专属阶段不推进刷新卡、
+// 刷新专属阶段不推进下载卡，避免并发任务串卡。
 
 import Foundation
 
@@ -74,17 +80,21 @@ public struct StepProgressState: Sendable, Equatable {
     /// 上划回桌面）；nil 时说明由当前步派生。完成 / 失败
     /// 收尾时清除，不遮挡终态文案。
     public var noteOverrideKey: String?
+    /// 最近一次管线阶段（mode 事件换序时按它重新定位）。
+    public var lastStage: String?
 
     public init(
         kind: StepProgressKind,
         currentIndex: Int = 0,
         isFailed: Bool = false,
-        noteOverrideKey: String? = nil
+        noteOverrideKey: String? = nil,
+        lastStage: String? = nil
     ) {
         self.kind = kind
         self.currentIndex = currentIndex
         self.isFailed = isFailed
         self.noteOverrideKey = noteOverrideKey
+        self.lastStage = lastStage
     }
 
     /// 是否全部完成。
@@ -93,29 +103,51 @@ public struct StepProgressState: Sendable, Equatable {
     }
 
     /// 按管线阶段推进（阶段字符串与 RefreshServiceImpl 同源）。
+    /// `mode:<rawValue>` 为管线实际模式事件：步序跟随修正
+    /// （D3，见文件头）。与卡种类不匹配的阶段忽略（D7）。
     public mutating func advance(stage: String) {
+        if stage.hasPrefix("mode:") {
+            guard let mode = RefreshMode(
+                rawValue: String(stage.dropFirst("mode:".count))
+            ) else { return }
+            updateKind(
+                StepProgressKind(mode: mode),
+                stage: lastStage ?? "preparing"
+            )
+            return
+        }
+        let isRefreshKind = kind == .refreshWiFi || kind == .refreshJumps
         let stepID: String?
         switch stage {
         case "preparing": stepID = "prepare"
-        case "fetchingProfiles": stepID = "fetchProfiles"
-        case "togglingDataOff": stepID = kind == .refreshJumps ? "toggleOff" : "injectProfiles"
-        case "injectingProfiles": stepID = "injectProfiles"
-        case "togglingDataOn": stepID = kind == .refreshJumps ? "toggleOn" : "finish"
+        case "fetchingProfiles": stepID = isRefreshKind ? "fetchProfiles" : nil
+        case "togglingDataOff":
+            stepID = isRefreshKind
+                ? (kind == .refreshJumps ? "toggleOff" : "injectProfiles")
+                : nil
+        case "injectingProfiles": stepID = isRefreshKind ? "injectProfiles" : nil
+        case "togglingDataOn":
+            stepID = isRefreshKind
+                ? (kind == .refreshJumps ? "toggleOn" : "finish")
+                : nil
         case "finishing": stepID = "finish"
-        case "downloading": stepID = "download"
-        case "signing": stepID = "sign"
+        case "downloading": stepID = kind == .download ? "download" : nil
+        case "signing": stepID = kind == .download ? "sign" : nil
         case "installing":
-            stepID = "install"
-            noteOverrideKey = nil
+            stepID = kind == .download ? "install" : nil
+            if stepID != nil { noteOverrideKey = nil }
         case "installingSelfInstallFallback":
             // P8-036：自装自动挂起不可用，停在安装步并把
             // 说明换成上划回桌面提示（不弹阻塞弹窗）。
-            stepID = "install"
-            noteOverrideKey = "stepcard.note.selfInstallFallback"
+            stepID = kind == .download ? "install" : nil
+            if stepID != nil {
+                noteOverrideKey = "stepcard.note.selfInstallFallback"
+            }
         default: stepID = nil
         }
         guard let stepID,
               let index = kind.steps.firstIndex(where: { $0.id == stepID }) else { return }
+        lastStage = stage
         currentIndex = max(currentIndex, index)
     }
 
@@ -131,12 +163,22 @@ public struct StepProgressState: Sendable, Equatable {
         noteOverrideKey = nil
     }
 
-    /// 开关点复评模式时换序：按当前阶段语义重新定位，不倒退到
-    /// 已过的注入步之前。
+    /// 开关点复评模式时换序：按当前阶段语义重新定位。
+    /// 只在刷新步序之间换（下载卡不参与模式修正）；阶段
+    /// 在新步序无对应步时保持进度比例位置（夹到末步前），
+    /// 不倒退回准备步冒充未开始。
     public mutating func updateKind(_ newKind: StepProgressKind, stage: String) {
-        guard newKind != kind else { return }
+        guard newKind != kind,
+              kind == .refreshWiFi || kind == .refreshJumps,
+              newKind == .refreshWiFi || newKind == .refreshJumps
+        else { return }
+        var probe = StepProgressState(kind: newKind)
+        probe.advance(stage: stage)
         kind = newKind
-        currentIndex = 0
-        advance(stage: stage)
+        if probe.lastStage != nil {
+            currentIndex = probe.currentIndex
+        } else {
+            currentIndex = min(currentIndex, newKind.steps.count - 1)
+        }
     }
 }

@@ -262,7 +262,12 @@ final class ContainerAndReloadTests: XCTestCase {
         XCTAssertTrue(InstalledAppsReload.shouldReload(
             changedEntityNames: ["InstalledApp", "RefreshHistory"]
         ))
-        // 无关保存（刷新历史等）→ 不重载。
+        // 刷新历史行落盘 → 重载（D3：失败/拦截/客人记录
+        // 只写 RefreshAttempt，历史头不能停在无记录）。
+        XCTAssertTrue(InstalledAppsReload.shouldReload(
+            changedEntityNames: ["RefreshAttempt"]
+        ))
+        // 无关保存 → 不重载。
         XCTAssertFalse(InstalledAppsReload.shouldReload(
             changedEntityNames: ["RefreshHistory"]
         ))

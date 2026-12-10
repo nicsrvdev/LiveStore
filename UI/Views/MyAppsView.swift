@@ -178,6 +178,15 @@ final class MyAppsViewModel: ObservableObject {
         refreshError = nil
         do {
             let result = try await refreshCenter.refreshAll()
+            if result.results.isEmpty {
+                // 空批次（D11）：无活动侧载应用，Store 未弹
+                // 转跳确认、未进管线；直接给无可刷新说明，
+                // 不报刷新成功、也不记刷新状态。
+                refreshError = LS("automation.summary.noAppsToRefresh")
+                showRefreshError = true
+                isRefreshing = false
+                return
+            }
             appState.refreshState = result.failureCount == 0 ? .completed : .failed
             appState.lastRefreshDate = result.finishedAt
             appState.lastRefreshErrorCode = result.failureCount == 0 ? nil : AppError.runtime(reason: "").code
@@ -490,12 +499,14 @@ struct MyAppsView: View {
                 .presentationDragIndicator(.visible)
         }
         // P8-015：首次出现 / 返回本页 / 回前台 / 安装完成
-        // 通知 / InstalledApp 落盘，任一触发即重载列表与
-        // 刷新头（覆盖全部安装入口，见 InstalledAppsReload）。
+        // 通知 / InstalledApp 或 RefreshAttempt 落盘，任一
+        // 触发即重载列表与刷新头（覆盖全部安装入口与失败 /
+        // 拦截 / 客人刷新记录，见 InstalledAppsReload，D3）。
+        // 历史头先重载，不被列表加载（含自条目确保）拖住。
         .onInstalledAppsMayHaveChanged {
             Task {
-                await viewModel.loadApps(database: database)
                 await refreshCenter.reloadHistory()
+                await viewModel.loadApps(database: database)
             }
         }
         .fileImporter(

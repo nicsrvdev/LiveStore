@@ -16,7 +16,12 @@ import SwiftUI
 // DatabaseStack.recordInstallation 落盘 InstalledApp 行。
 // 因此以 Core Data 保存通知为全覆盖触发：只要同进程内
 // InstalledApp 有增 / 改 / 删，列表立即重载，不依赖每个
-// 入口各自记得通知。再叠加三层冗余：
+// 入口各自记得通知。RefreshAttempt 增 / 改 / 删同样触发
+// （D3）：刷新失败 / 拦截 / 客人记录只写历史行、可能不
+// 动 InstalledApp，此前历史头不重载、停在「无记录」假
+// 阳性；历史头与列表同走这一触发（MyApps 回调里两者
+// 都重载，首页多载一次列表无害、由 ReloadGate 合并）。
+// 再叠加三层冗余：
 // - 显式通知 `installedAppsDidChange`：本文件范围内的
 //   安装入口成功后主动发出（记录已存在且未变化等边角）；
 // - 页面出现（onAppear）：从安装页 / 源页返回、sheet
@@ -42,16 +47,19 @@ enum InstalledAppsReload {
         )
     }
 
-    /// 数据库保存是否涉及已安装应用行。
+    /// 数据库保存是否涉及已安装应用行或刷新历史行。
     ///
     /// - Parameter changedEntityNames: 保存通知里增 / 改 /
     ///   删对象的实体名集合；nil 表示通知信息不可解析，
     ///   此时宁可多载一次（fail-open），不能漏掉新应用。
+    /// - RefreshAttempt（D3）：失败 / 拦截 / 客人刷新只写
+    ///   历史行，历史头必须随之重载，不能停在「无记录」。
     static func shouldReload(changedEntityNames: Set<String>?) -> Bool {
         guard let changedEntityNames, !changedEntityNames.isEmpty else {
             return true
         }
         return changedEntityNames.contains("InstalledApp")
+            || changedEntityNames.contains("RefreshAttempt")
     }
 
     /// 从 Core Data 保存通知提取变更实体名；信息缺失时
@@ -113,7 +121,8 @@ struct ReloadGate: Equatable {
 }
 
 /// 列表重载触发修饰器：页面出现 / 回前台 / 安装完成
-/// 通知 / InstalledApp 数据库保存，任一发生即回调。
+/// 通知 / InstalledApp 或 RefreshAttempt 数据库保存，
+/// 任一发生即回调。
 private struct InstalledAppsReloadModifier: ViewModifier {
     @Environment(\.scenePhase) private var scenePhase
     let action: () -> Void

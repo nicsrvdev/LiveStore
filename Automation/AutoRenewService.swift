@@ -18,10 +18,19 @@
 // - 四步工作流会话进行中：快捷指令正在开关数据，自动续签
 //   不介入、不提醒（skippedWorkflowActive），下次复查再判。
 // - 防重复（非间隔条件）：一轮以触发应用的最早到期日为标识；
-//   成功后同一到期日仍 < 设定（过期日未知 / 未推进）不再重复
-//   执行，到期日变化（新一轮）照常触发。失败记尝试时间，
-//   24 小时内不重试。手动刷新在跑时让路，不记时间、不改
-//   提醒态。并发复查只跑一轮。
+//   成功后同一到期日仍 < 设定不再重复执行，到期日变化
+//   （新一轮）照常触发。过期日未知（nil）仍触发，但轮次
+//   标识按日取（D9）：旧实现恒 distantPast，成功/取消后
+//   永久命中、再也不触发/弹窗；按日后同日去重、次日若
+//   仍未知照常再判（旧 distantPast 标记自然失效、自愈）。
+//   失败记尝试时间，24 小时内不重试。手动刷新在跑时
+//   让路，不记时间、不改提醒态。并发复查只跑一轮。
+// - 过期日提供者返回空数组（D9）：生产接线先确保宿主
+//   自条目再读活动侧载，空数组只可能来自数据库不可用 /
+//   读取失败 / 自条目生成失败，不等于「全部新鲜」——记
+//   警告日志、保留提醒态、不记尝试，下次复查再判。提供
+//   者闭包在 DI 层把读错误吞成空数组，精确区分失败原因
+//   需 DI 改为可抛错提供者（跨界需求，见批次汇报）。
 
 import Foundation
 
@@ -39,6 +48,10 @@ public enum AutoRenewOutcome: Sendable, Equatable {
     case yieldedToManual
     /// 全部应用剩余 ≥ 设定天数，不执行、不记跳过记录。
     case skippedAllFresh
+    /// 过期日提供者返回空数组（数据库不可用 / 读取失败 /
+    /// 自条目生成失败）：不按全部新鲜静默跳过，保留提醒
+    /// 态，下次复查再判（D9）。
+    case skippedNoExpirationData
     /// 有应用剩余 < 设定且蜂窝：已置黄色提醒，等点按确认。
     /// `promptDismissed` 为本轮已取消过确认（不再弹窗）。
     case cellularReminderPending(promptDismissed: Bool)
@@ -80,8 +93,9 @@ public final class AutoRenewService: @unchecked Sendable {
     private let lock = NSLock()
     private var running = false
     private var reminderState: AutoRenewReminderState = .none
-    /// 当前蜂窝提醒轮次标识（触发应用的最早到期日；未知为
-    /// distantPast），确认/取消时落标记用。
+    /// 当前蜂窝提醒轮次标识（触发应用的最早到期日；含
+    /// 未知过期日时为当日零点，见 triggerRoundKey），
+    /// 确认/取消时落标记用。
     private var pendingRoundKey: Date?
     /// 蜂窝确认后的执行通道：DI 接到刷新中心（出 6 步步进卡，
     /// method = autoRefresh）；未接线时直调刷新服务（管线仍走
@@ -156,6 +170,16 @@ public final class AutoRenewService: @unchecked Sendable {
 
         let current = now()
         let expirations = await expirationDatesProvider()
+        guard !expirations.isEmpty else {
+            // 空数组不等于全部新鲜（D9，见文件头）：不清除
+            // 提醒态、不记尝试/成功，日志可判别，下次复查再判。
+            logger.warning(
+                "自动续签：过期日列表为空（数据库不可用或读取失败），"
+                    + "本轮不按全部新鲜跳过，下次复查再判",
+                category: .automation
+            )
+            return .skippedNoExpirationData
+        }
         guard let roundKey = Self.triggerRoundKey(
             expirations: expirations,
             thresholdDays: remainingThresholdDays,
@@ -284,22 +308,32 @@ public final class AutoRenewService: @unchecked Sendable {
     /// 返回触发应用中的最早到期日；全部剩余 ≥ 阈值（或无
     /// 应用）返回 nil。恰等于阈值不触发。过期日未知（nil）
     /// 按「需要续签」计——无法证明剩余 ≥ 阈值时宁可触发；
-    /// 其轮次标识为 distantPast。已过期自然 < 阈值。
+    /// 含未知过期日时轮次标识为当日零点（D9）：同日成功 /
+    /// 取消去重，次日仍未知则新一轮再判，不再像旧
+    /// distantPast 那样永久命中。已过期自然 < 阈值。
     public static func triggerRoundKey(
         expirations: [Date?],
         thresholdDays: Int,
-        asOf current: Date
+        asOf current: Date,
+        calendar: Calendar = .current
     ) -> Date? {
         let limit = current.addingTimeInterval(
             TimeInterval(thresholdDays * 24 * 60 * 60)
         )
         var earliest: Date?
+        var hasUnknownExpiration = false
         for expiration in expirations {
-            guard let expiration else { return .distantPast }
+            guard let expiration else {
+                hasUnknownExpiration = true
+                continue
+            }
             if expiration < limit,
                earliest == nil || expiration < earliest! {
                 earliest = expiration
             }
+        }
+        if hasUnknownExpiration {
+            return calendar.startOfDay(for: current)
         }
         return earliest
     }

@@ -420,6 +420,112 @@ final class AutoRenewTests: XCTestCase {
         ), "已过期算 < 阈值")
     }
 
+
+    // D9：未知过期日轮次按日取，不再恒 distantPast 永久
+    // 命中；同日稳定、次日新轮次。旧 distantPast 标记
+    // 不再匹配（自愈，不永久已处理/已取消）。
+    func testUnknownExpirationRoundKeyIsDailyNotPermanent() {
+        let calendar = Calendar(identifier: .gregorian)
+        let day1 = calendar.date(
+            from: DateComponents(year: 2026, month: 12, day: 10, hour: 9)
+        )!
+        let day1Later = calendar.date(
+            from: DateComponents(year: 2026, month: 12, day: 10, hour: 23)
+        )!
+        let day2 = calendar.date(
+            from: DateComponents(year: 2026, month: 12, day: 11, hour: 9)
+        )!
+        let key1 = AutoRenewService.triggerRoundKey(
+            expirations: [nil], thresholdDays: 3, asOf: day1, calendar: calendar
+        )
+        XCTAssertNotNil(key1)
+        XCTAssertNotEqual(key1, .distantPast)
+        XCTAssertEqual(
+            key1,
+            AutoRenewService.triggerRoundKey(
+                expirations: [nil], thresholdDays: 3,
+                asOf: day1Later, calendar: calendar
+            ),
+            "同日轮次稳定（成功/取消同日去重）"
+        )
+        XCTAssertNotEqual(
+            key1,
+            AutoRenewService.triggerRoundKey(
+                expirations: [nil], thresholdDays: 3,
+                asOf: day2, calendar: calendar
+            ),
+            "次日仍未知过期日是新一轮，不永久命中"
+        )
+        // 混合未知 + 已知新鲜：仍触发（未知无法证明新鲜）。
+        XCTAssertNotNil(AutoRenewService.triggerRoundKey(
+            expirations: [nil, day1.addingTimeInterval(6 * 24 * 3600)],
+            thresholdDays: 3, asOf: day1, calendar: calendar
+        ))
+    }
+
+    // D9：未知过期日成功后同日不重复、次日仍未知照常再
+    // 触发；旧 distantPast 已处理标记不永久拦截。
+    func testUnknownExpirationSuccessDoesNotBlockForever() async {
+        let (configuration, suiteName) = makeConfiguration()
+        defer { cleanup(suiteName) }
+        configuration.lcAutoRefreshEnabled = true
+        configuration.lcAutoRefreshHandledExpiration = .distantPast
+        let refresh = FakeRefreshService()
+        let fakes = AutoRenewFakes(expirations: [nil])
+        let service = makeService(
+            configuration: configuration, refresh: refresh, fakes: fakes
+        )
+        let first = await service.checkAndRunIfDue()
+        XCTAssertEqual(first, .succeeded, "旧 distantPast 标记不永久拦截")
+        XCTAssertNotEqual(
+            configuration.lcAutoRefreshHandledExpiration, .distantPast
+        )
+        let second = await service.checkAndRunIfDue()
+        XCTAssertEqual(second, .alreadyHandled, "同日同轮次不重复执行")
+        XCTAssertEqual(refresh.refreshAllMethods.count, 1)
+    }
+
+    // D9：过期日提供者空数组不按全部新鲜静默跳过——
+    // 独立 outcome、保留提醒态、不记尝试/成功。
+    func testEmptyExpirationListIsNotAllFresh() async {
+        let (configuration, suiteName) = makeConfiguration()
+        defer { cleanup(suiteName) }
+        configuration.lcAutoRefreshEnabled = true
+        let refresh = FakeRefreshService()
+        let fakes = AutoRenewFakes(expirations: [])
+        let service = makeService(
+            configuration: configuration, refresh: refresh, fakes: fakes
+        )
+        let outcome = await service.checkAndRunIfDue()
+        XCTAssertEqual(outcome, .skippedNoExpirationData)
+        XCTAssertNotEqual(outcome, .skippedAllFresh)
+        XCTAssertTrue(refresh.refreshAllMethods.isEmpty)
+        XCTAssertNil(configuration.lcAutoRefreshLastAttempt)
+        XCTAssertNil(configuration.lcAutoRefreshLastSuccess)
+        // 数据恢复后照常判定（不被空数组轮次毒化）。
+        fakes.setExpirations([Date().addingTimeInterval(24 * 3600)])
+        let recovered = await service.checkAndRunIfDue()
+        XCTAssertEqual(recovered, .succeeded)
+        // 已有蜂窝提醒时读到空数组：提醒态保留，不被清掉。
+        let toggler = FakeToggler2()
+        toggler.env = RefreshEnvironment()
+        let cellular = makeService(
+            configuration: configuration, refresh: refresh,
+            toggler: toggler, fakes: fakes
+        )
+        // 新一轮到期日（避开刚成功轮次的已处理标记）。
+        fakes.setExpirations([Date().addingTimeInterval(2 * 24 * 3600)])
+        _ = await cellular.checkAndRunIfDue()
+        XCTAssertTrue(cellular.currentReminderState.isPending)
+        fakes.setExpirations([])
+        let emptyAgain = await cellular.checkAndRunIfDue()
+        XCTAssertEqual(emptyAgain, .skippedNoExpirationData)
+        XCTAssertTrue(
+            cellular.currentReminderState.isPending,
+            "空数组不清除已有蜂窝提醒"
+        )
+    }
+
     // MARK: 步进卡
 
     func testStepProgressSequences() {
