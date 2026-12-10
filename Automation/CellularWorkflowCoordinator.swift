@@ -2,7 +2,7 @@
 //
 // 四步蜂窝续签工作流协调员：快捷指令当工头负责开关蜂窝数据，协调员
 // 是应用侧账房——建会话、点火真刷新管线、把管线在开关点的期望登记
-// 下来并挂起管线、等工头用「继续蜂窝续签」确认、把进展翻译成 Step
+// 下来并挂起管线、等工头用「继续续签」确认、把进展翻译成 Step
 // 纸条。语义与 base 协调员逐条一致：
 // - 会话落盘 App Group（CellularWorkflowSession.json）；进程被杀后
 //   重启读回对账，未结束且本进程无管线在跑 = 孤儿，收尾 interrupted，
@@ -40,6 +40,18 @@ public struct CellularRenewalStep: Sendable, Equatable {
     public var taskId: String
     /// 已宣布的开关请求序号。
     public var sequence: Int
+    /// 网络类型文案（Wi-Fi / 蜂窝 / 未知，随界面语言）。
+    /// 统一续签入口按探测结论填；四步会话恒为蜂窝。
+    public var networkType: String
+    /// 已结束时的成功数（未结束为 0）。
+    public var successCount: Int
+    /// 已结束时的失败数（未结束为 0；整批失败如网络不可知 /
+    /// 管线抛错 / 会话中断记 1，配合 errorMessage 判断）。
+    public var failureCount: Int
+    /// 已结束且有失败时的错误信息；成功 / 未结束为空串。
+    /// 失败不抛错、只进实体，快捷指令循环不被打断，
+    /// 结束后按本字段与失败数判断结果。
+    public var errorMessage: String
 
     public init(
         continuation: String,
@@ -47,7 +59,11 @@ public struct CellularRenewalStep: Sendable, Equatable {
         finished: Bool,
         state: String,
         taskId: String,
-        sequence: Int
+        sequence: Int,
+        networkType: String = NetworkEnvironmentKind.cellular.localizedName,
+        successCount: Int = 0,
+        failureCount: Int = 0,
+        errorMessage: String = ""
     ) {
         self.continuation = continuation
         self.cellularEnabled = cellularEnabled
@@ -55,6 +71,10 @@ public struct CellularRenewalStep: Sendable, Equatable {
         self.state = state
         self.taskId = taskId
         self.sequence = sequence
+        self.networkType = networkType
+        self.successCount = successCount
+        self.failureCount = failureCount
+        self.errorMessage = errorMessage
     }
 }
 
@@ -82,9 +102,50 @@ struct CellularWorkflowSessionState: Codable {
     var announcedSequence: Int = 0
     var finished: Bool = false
     var resultSummary: String?
+    var networkType: String = NetworkEnvironmentKind.cellular.localizedName
+    var successCount: Int = 0
+    var failureCount: Int = 0
+    var errorMessage: String = ""
     var lastToggleVerification: String?
     var createdAt: Date = Date()
     var updatedAt: Date = Date()
+}
+
+extension CellularWorkflowSessionState {
+    /// 容缺解码：旧版本落盘的会话没有统一续签新增字段，
+    /// 缺键用默认值读回，不因升级把进行中会话整份丢弃。
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        continuation = try container.decode(String.self, forKey: .continuation)
+        taskId = try container.decodeIfPresent(String.self, forKey: .taskId) ?? ""
+        stage = try container.decodeIfPresent(String.self, forKey: .stage) ?? "running"
+        desiredCellularEnabled = try container.decodeIfPresent(
+            Bool.self, forKey: .desiredCellularEnabled) ?? true
+        awaitingConfirmation = try container.decodeIfPresent(
+            Bool.self, forKey: .awaitingConfirmation) ?? false
+        requestSequence = try container.decodeIfPresent(
+            Int.self, forKey: .requestSequence) ?? 0
+        confirmedSequence = try container.decodeIfPresent(
+            Int.self, forKey: .confirmedSequence) ?? 0
+        announcedSequence = try container.decodeIfPresent(
+            Int.self, forKey: .announcedSequence) ?? 0
+        finished = try container.decodeIfPresent(Bool.self, forKey: .finished) ?? false
+        resultSummary = try container.decodeIfPresent(
+            String.self, forKey: .resultSummary)
+        networkType = try container.decodeIfPresent(
+            String.self, forKey: .networkType)
+            ?? NetworkEnvironmentKind.cellular.localizedName
+        successCount = try container.decodeIfPresent(
+            Int.self, forKey: .successCount) ?? 0
+        failureCount = try container.decodeIfPresent(
+            Int.self, forKey: .failureCount) ?? 0
+        errorMessage = try container.decodeIfPresent(
+            String.self, forKey: .errorMessage) ?? ""
+        lastToggleVerification = try container.decodeIfPresent(
+            String.self, forKey: .lastToggleVerification)
+        createdAt = try container.decodeIfPresent(Date.self, forKey: .createdAt) ?? Date()
+        updatedAt = try container.decodeIfPresent(Date.self, forKey: .updatedAt) ?? Date()
+    }
 }
 
 /// 四步蜂窝续签工作流协调员。
@@ -161,6 +222,8 @@ public final class CellularWorkflowCoordinator: @unchecked Sendable {
                 orphaned.desiredCellularEnabled = true
                 orphaned.stage = "interrupted"
                 orphaned.resultSummary = LocalizedText.string("automation.summary.sessionInterrupted")
+                orphaned.failureCount = 1
+                orphaned.errorMessage = orphaned.resultSummary ?? ""
                 orphaned.updatedAt = Date()
                 session = orphaned
                 persistLocked()
@@ -238,6 +301,8 @@ public final class CellularWorkflowCoordinator: @unchecked Sendable {
             current.desiredCellularEnabled = true
             current.stage = "interrupted"
             current.resultSummary = LocalizedText.string("automation.summary.sessionInterrupted")
+            current.failureCount = 1
+            current.errorMessage = current.resultSummary ?? ""
             current.updatedAt = Date()
             session = current
             persistLocked()
@@ -386,10 +451,13 @@ public final class CellularWorkflowCoordinator: @unchecked Sendable {
         Task.detached { [weak self] in
             guard let self else { return }
             guard let handler else {
+                let message = LocalizedText.string("automation.summary.renewalStartFailedRefreshNotWired")
                 self.markFinished(
                     continuation: continuation,
-                    summary: LocalizedText.string("automation.summary.renewalStartFailedRefreshNotWired"),
-                    succeeded: false
+                    summary: message,
+                    succeeded: false,
+                    failureCount: 1,
+                    errorMessage: message
                 )
                 return
             }
@@ -402,23 +470,49 @@ public final class CellularWorkflowCoordinator: @unchecked Sendable {
                         succeeded: true
                     )
                 } else {
+                    // 失败只进实体不抛错：最后一张纸条带成功 /
+                    // 失败数与首个失败原因，快捷指令循环正常
+                    // 结束后再判断，不被抛错打断。
+                    let firstFailure = summary.results
+                        .first(where: { !$0.isSuccess })?.errorDescription
                     self.markFinished(
                         continuation: continuation,
                         summary: LocalizedText.string("automation.summary.successFailureCounts", summary.successCount, summary.failureCount),
-                        succeeded: summary.failureCount == 0
+                        succeeded: summary.failureCount == 0,
+                        successCount: summary.successCount,
+                        failureCount: summary.failureCount,
+                        errorMessage: summary.failureCount == 0
+                            ? ""
+                            : LocalizedText.string(
+                                "intent.error.renewalIncomplete",
+                                summary.successCount,
+                                summary.failureCount,
+                                firstFailure
+                                    ?? LocalizedText.string("refresh.error.failed")
+                            )
                     )
                 }
             } catch {
+                let message = LocalizedText.string("automation.summary.renewalStartFailed", error.localizedDescription)
                 self.markFinished(
                     continuation: continuation,
-                    summary: LocalizedText.string("automation.summary.renewalStartFailed", error.localizedDescription),
-                    succeeded: false
+                    summary: message,
+                    succeeded: false,
+                    failureCount: 1,
+                    errorMessage: message
                 )
             }
         }
     }
 
-    private func markFinished(continuation: String, summary: String, succeeded: Bool) {
+    private func markFinished(
+        continuation: String,
+        summary: String,
+        succeeded: Bool,
+        successCount: Int = 0,
+        failureCount: Int = 0,
+        errorMessage: String = ""
+    ) {
         lock.withLock {
             pipelineRunningInThisProcess = false
             guard var current = snapshotLocked(),
@@ -428,6 +522,9 @@ public final class CellularWorkflowCoordinator: @unchecked Sendable {
             current.desiredCellularEnabled = true
             current.stage = succeeded ? "succeeded" : "failed"
             current.resultSummary = summary
+            current.successCount = successCount
+            current.failureCount = failureCount
+            current.errorMessage = errorMessage
             current.updatedAt = Date()
             session = current
             persistLocked()
@@ -517,7 +614,11 @@ public final class CellularWorkflowCoordinator: @unchecked Sendable {
             finished: state.finished,
             state: state.stage,
             taskId: state.taskId,
-            sequence: state.announcedSequence
+            sequence: state.announcedSequence,
+            networkType: state.networkType,
+            successCount: state.successCount,
+            failureCount: state.failureCount,
+            errorMessage: state.errorMessage
         )
     }
 
@@ -528,7 +629,11 @@ public final class CellularWorkflowCoordinator: @unchecked Sendable {
             finished: true,
             state: "interrupted",
             taskId: "",
-            sequence: 0
+            sequence: 0,
+            networkType: NetworkEnvironmentKind.unknown.localizedName,
+            failureCount: 1,
+            errorMessage: LocalizedText.string(
+                "automation.summary.sessionInterrupted")
         )
     }
 }

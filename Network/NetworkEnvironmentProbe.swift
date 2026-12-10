@@ -1,7 +1,7 @@
 // NetworkEnvironmentProbe.swift — LiveStore 网络环境探测
 //
 // 刷新模式判定（Wi-Fi 直刷 / 蜂窝转跳 / 四步工作流）的网络环境
-// 唯一结论源。续签全部应用、开始Wi-Fi续签（经刷新管线）、应用内
+// 唯一结论源。续签全部应用（统一入口分流）、应用内
 // 刷新、自动续签、健康检查共用本探测，不再各读同步快照。
 //
 // 为什么不用旧的同步快照（vendored minimuxer 的
@@ -41,6 +41,22 @@ public enum NetworkEnvironmentKind: String, Sendable, Equatable, CaseIterable {
     /// 探测超时，或可用接口里既无 Wi-Fi 也无蜂窝（如仅 utun、
     /// 无接口、飞行模式）：环境不可知，不猜。
     case unknown
+}
+
+extension NetworkEnvironmentKind {
+    /// 呈现给快捷指令「续签步骤」实体的网络类型文案
+    /// （Wi-Fi / 蜂窝 / 未知，随界面语言）。分支判断请用
+    /// 已结束 / 开启蜂窝，本字段只作告知与结果判断。
+    public var localizedName: String {
+        switch self {
+        case .wifi:
+            return LocalizedText.string("intent.step.networkType.wifi")
+        case .cellular:
+            return LocalizedText.string("intent.step.networkType.cellular")
+        case .unknown:
+            return LocalizedText.string("settings.common.unknown")
+        }
+    }
 }
 
 /// 可用接口类型（`NWInterface.InterfaceType` 的可构造镜像，
