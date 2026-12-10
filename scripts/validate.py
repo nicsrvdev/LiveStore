@@ -2004,6 +2004,23 @@ check("客人长按菜单无隐藏项（2026-12-10）",
       and "case unhide" not in _menu_actions
       and "home.menu.hide" not in _home_view)
 
+# 首页底部计数防回潮（srv 2026-12-10）：只计当前可见 /
+# 已解锁应用，未解锁隐藏不计、解锁显示后计入、重新隐藏
+# 后不计；不得回潮为全部应用总数（含未解锁隐藏），也不
+# 单独显示隐藏数。
+_home_count = (ROOT / "UI/Views/HomeView.swift").read_text(
+    encoding="utf-8")
+check("首页底部计数排除未解锁隐藏应用（2026-12-10）",
+      "static func bottomCount(" in _home_count
+      and "showHiddenApps: Bool" in _home_count
+      and "apps.filter { !$0.isHidden }.count" in _home_count
+      and "Self.bottomCount(apps: apps, showHiddenApps: showHiddenApps)"
+      in _home_count
+      and "AppBottomCount(visibleCount: viewModel.bottomCount)"
+      in _home_count
+      and "var totalCount" not in _home_count
+      and "viewModel.totalCount" not in _home_count)
+
 # ---------------------------------------------------------------- 总结
 print(f"\n{len(PASS)} 通过，{len(FAIL)} 失败"
       + (f"，{len(SKIP)} 跳过" if SKIP else ""))
