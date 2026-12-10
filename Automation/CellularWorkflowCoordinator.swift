@@ -97,6 +97,8 @@ struct CellularWorkflowSessionState: Codable {
     /// Finish 凭 finalized 不重复执行——该窗口内历史 /
     /// 通知可能未落，属已知残余风险，见汇报）。
     var finalized: Bool = false
+    /// 开数据纸条已返回给快捷指令（下一次 Continue 才确认恢复终局；取文件极快时首个 Continue 只宣布不终局）。
+    var dataOnPaperReturned: Bool = false
     var createdAt: Date = Date()
     var updatedAt: Date = Date()
 }
@@ -128,6 +130,8 @@ extension CellularWorkflowSessionState {
             [RefreshResultSnapshot].self, forKey: .resultSnapshots)
         finalized = try container.decodeIfPresent(
             Bool.self, forKey: .finalized) ?? false
+        dataOnPaperReturned = try container.decodeIfPresent(
+            Bool.self, forKey: .dataOnPaperReturned) ?? false
         createdAt = try container.decodeIfPresent(Date.self, forKey: .createdAt) ?? Date()
         updatedAt = try container.decodeIfPresent(Date.self, forKey: .updatedAt) ?? Date()
     }
@@ -570,6 +574,12 @@ public final class CellularWorkflowCoordinator: @unchecked Sendable {
                         category: .automation
                     )
                     return (nil, batch, nil)
+                case "dataOnRequested" where !current.dataOnPaperReturned:
+                    current.dataOnPaperReturned = true
+                    current.updatedAt = Date()
+                    session = current
+                    persistLocked()
+                    return (makeStep(from: current), nil, nil)
                 case "dataOnRequested":
                     // 工头已按纸条恢复数据：终局。历史 /
                     // 通知在 Finish 落盘发出（只一次）。
@@ -792,6 +802,16 @@ public final class CellularWorkflowCoordinator: @unchecked Sendable {
             }
             if current.finished
                 || (current.stage != "running" && current.stage != "injecting") {
+                if current.stage == "dataOnRequested",
+                   !current.dataOnPaperReturned {
+                    lock.withLock {
+                        guard var state = snapshotLocked(),
+                              state.continuation == continuation else { return }
+                        state.dataOnPaperReturned = true
+                        session = state
+                        persistLocked()
+                    }
+                }
                 return makeStep(from: current)
             }
             // 孤儿后台段（进程重启后轮询）：Wi-Fi 收尾
