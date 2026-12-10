@@ -2,7 +2,9 @@
 //
 // 覆盖：三击显示隐藏应用的设备主人验证门——成功显示、
 // 失败不显示、取消不显示、隐藏免验证、再次显示重新
-// 验证；锁定应用启动门（未解锁验证、已解锁免重复验证）。
+// 验证；锁定应用启动门（未解锁验证、已解锁免重复验证）；
+// 首页底部计数口径（未解锁隐藏不计、解锁计入、重新隐藏
+// 不计，srv 2026-12-10）。
 // 认证器注入假实现，不触真 LAContext。
 
 import Foundation
@@ -65,6 +67,16 @@ final class HiddenAppsAuthTests: XCTestCase {
         return (
             HomeViewModel(configuration: configuration, authenticator: authenticator),
             suiteName
+        )
+    }
+
+    private func item(
+        _ id: String, hidden: Bool = false
+    ) -> InstalledAppListItem {
+        InstalledAppListItem(
+            id: id, name: id, version: "1.0",
+            expirationDate: nil, isActive: true, target: "guest",
+            isHidden: hidden
         )
     }
 
@@ -170,5 +182,85 @@ final class HiddenAppsAuthTests: XCTestCase {
         await viewModel.launch(lockedApp(), runtimeService: runtime)
         XCTAssertEqual(authenticator.callCount, 1)
         XCTAssertEqual(runtime.launchedBundleIDs.count, 2)
+    }
+
+    // MARK: - 首页底部计数口径（srv 2026-12-10）
+
+    func testBottomCountWithoutHiddenAppsCountsAll() {
+        let apps = [item("com.example.a"), item("com.example.b")]
+        XCTAssertEqual(
+            HomeViewModel.bottomCount(apps: apps, showHiddenApps: false), 2)
+        XCTAssertEqual(
+            HomeViewModel.bottomCount(apps: apps, showHiddenApps: true), 2)
+        XCTAssertEqual(
+            HomeViewModel.bottomCount(apps: [], showHiddenApps: false), 0)
+    }
+
+    func testBottomCountExcludesHiddenAppsWhileLocked() {
+        let apps = [
+            item("com.example.a"),
+            item("com.example.b"),
+            item("com.example.h1", hidden: true),
+            item("com.example.h2", hidden: true),
+        ]
+        // 有隐藏未解锁：只计可见应用，不计隐藏应用。
+        XCTAssertEqual(
+            HomeViewModel.bottomCount(apps: apps, showHiddenApps: false), 2)
+        // 全部隐藏且未解锁：计数为 0。
+        XCTAssertEqual(
+            HomeViewModel.bottomCount(
+                apps: [item("com.example.h1", hidden: true)],
+                showHiddenApps: false
+            ),
+            0)
+    }
+
+    func testBottomCountIncludesHiddenAppsAfterUnlock() {
+        let apps = [
+            item("com.example.a"),
+            item("com.example.h1", hidden: true),
+        ]
+        // 已解锁显示：隐藏应用计入。
+        XCTAssertEqual(
+            HomeViewModel.bottomCount(apps: apps, showHiddenApps: true), 2)
+    }
+
+    func testBottomCountExcludesHiddenAppsAfterRehiding() {
+        let apps = [
+            item("com.example.a"),
+            item("com.example.h1", hidden: true),
+        ]
+        // 解锁计入 → 重新隐藏后不计（同一列表状态往返）。
+        XCTAssertEqual(
+            HomeViewModel.bottomCount(apps: apps, showHiddenApps: true), 2)
+        XCTAssertEqual(
+            HomeViewModel.bottomCount(apps: apps, showHiddenApps: false), 1)
+    }
+
+    @MainActor
+    func testViewModelBottomCountFollowsHiddenVisibilityToggle() async {
+        let authenticator = FakeAuthenticator([.authenticated])
+        let (viewModel, suiteName) = makeViewModel(authenticator)
+        defer { UserDefaults(suiteName: suiteName)?.removePersistentDomain(forName: suiteName) }
+        viewModel.apps = [
+            item("com.example.a"),
+            item("com.example.h1", hidden: true),
+        ]
+
+        // 未解锁：隐藏不计；搜索不影响计数。
+        XCTAssertEqual(viewModel.bottomCount, 1)
+        viewModel.searchText = "no-match"
+        XCTAssertEqual(viewModel.bottomCount, 1)
+        viewModel.searchText = ""
+
+        // 三击解锁显示：计入隐藏应用。
+        await viewModel.toggleHiddenAppsVisibility()
+        XCTAssertTrue(viewModel.showHiddenApps)
+        XCTAssertEqual(viewModel.bottomCount, 2)
+
+        // 再三击重新隐藏：不计。
+        await viewModel.toggleHiddenAppsVisibility()
+        XCTAssertFalse(viewModel.showHiddenApps)
+        XCTAssertEqual(viewModel.bottomCount, 1)
     }
 }

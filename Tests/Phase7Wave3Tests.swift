@@ -434,9 +434,14 @@ final class Phase7Wave3Tests: XCTestCase {
             apps, searchText: "hidden", showHidden: true, sortAscending: true
         )
         XCTAssertEqual(visible.map(\.name), ["Hidden"])
-        // 计数口径：隐藏数独立，总数不受搜索影响（总数即 apps.count）。
+        // 计数口径（srv 2026-12-10）：底部计数只计当前可见 /
+        // 已解锁应用，未解锁隐藏不计、解锁后计入；不受搜索
+        // 影响，不单独显示隐藏数。
         XCTAssertEqual(HomeAppListFilter.hiddenCount(apps), 1)
-        XCTAssertEqual(apps.count, 3)
+        XCTAssertEqual(
+            HomeViewModel.bottomCount(apps: apps, showHiddenApps: false), 2)
+        XCTAssertEqual(
+            HomeViewModel.bottomCount(apps: apps, showHiddenApps: true), 3)
     }
 
     // MARK: 数据库显隐 / 停用 / 删除 / 图标落盘

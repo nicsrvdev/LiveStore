@@ -23,7 +23,9 @@ import UIKit
 // - 应用列表：数据库 guest 记录 + bundle 图标 / plist 显隐
 //   合并（`GuestAppFiles`）；隐藏应用默认不显示，三击底部
 //   计数经设备主人验证后显示、再三击隐藏（P8-018）；
-//   计数只显示总数（搜索不影响，不写隐藏数，srv UI 清单 7）；
+//   计数只计当前可见 / 已解锁应用：未解锁的隐藏应用不计，
+//   解锁显示后计入、重新隐藏后不计（搜索不影响，不单独
+//   写隐藏数，srv 2026-12-10）；
 // - 布局 / 排序合并为顶栏单个菜单（srv UI 清单 5）：布局
 //   列表 / 卡片网格 / LC 式图标网格（清单 6）三选，排序为
 //   既有全部能力——按名称升序 / 降序（核实无其他排序维度）；
@@ -243,9 +245,23 @@ final class HomeViewModel: ObservableObject {
         )
     }
 
-    /// 底部计数总数（全部客人应用，搜索 / 显隐不影响；
-    /// 不显示隐藏数，srv UI 清单 7）。
-    var totalCount: Int { apps.count }
+    /// 底部计数口径（纯函数，单测钉死；srv 2026-12-10）：
+    /// 只计当前可见 / 已解锁应用——隐藏应用未解锁
+    /// （`showHiddenApps == false`）不计，解锁显示后计入，
+    /// 重新隐藏后不计；搜索不影响，不单独显示隐藏数。
+    static func bottomCount(
+        apps: [InstalledAppListItem],
+        showHiddenApps: Bool
+    ) -> Int {
+        showHiddenApps
+            ? apps.count
+            : apps.filter { !$0.isHidden }.count
+    }
+
+    /// 底部计数，与隐藏应用显示状态联动（见上）。
+    var bottomCount: Int {
+        Self.bottomCount(apps: apps, showHiddenApps: showHiddenApps)
+    }
 
     /// 设置布局并持久化（既有 homeAppLayout 键，值
     /// "list" / "grid" / "icons"，旧值兼容）。
@@ -851,9 +867,10 @@ struct HomeView: View {
                                 .easeInOut(duration: 0.2),
                                 value: viewModel.iconSize
                             )
-                        // 底部计数：只显示总数（清单 7）；
-                        // 三击显隐隐藏应用手势保留。
-                        AppBottomCount(visibleCount: viewModel.totalCount)
+                        // 底部计数：只计当前可见 / 已解锁
+                        // 应用（未解锁隐藏不计）；三击显隐
+                        // 隐藏应用手势保留。
+                        AppBottomCount(visibleCount: viewModel.bottomCount)
                         .padding(.top, 8)
                         .contentShape(Rectangle())
                         .onTapGesture(count: 3) {
