@@ -16753,6 +16753,22 @@
         }
       }
     },
+    "stepcard.note.selfInstallFallback": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Self-update installing: swipe up to the Home Screen and wait for installation to finish, then reopen LiveStore"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自更新安装中：请上划回到桌面，等待安装完成后再打开 LiveStore"
+          }
+        }
+      }
+    },
     "stepcard.title.cellular": {
       "localizations": {
         "en": {

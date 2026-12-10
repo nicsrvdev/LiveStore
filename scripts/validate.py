@@ -2069,6 +2069,33 @@ check("长按菜单卸载入口（2026-12-10）",
       and "showsDelete = canModify" in _menu_actions
       and "!isShared" not in _menu_actions.split("showsDelete")[1].split("\n")[0])
 
+# 自装挂起防回潮（P8-036，2026-12-10 真机报告）：自更新
+# 前台卡安装阶段、手动上划才装。判定纯函数、上传后武装、
+# 安装请求前挂起、保活停 / 恢复、兜底文案接线不得回潮。
+_self_install = (ROOT / "Services/SelfInstallSuspender.swift").read_text(encoding="utf-8")
+_install_impl = (ROOT / "Services/InstallationServiceImpl.swift").read_text(encoding="utf-8")
+_loopback_provider = (ROOT / "Network/MinimuxerLoopbackProvider.swift").read_text(encoding="utf-8")
+_keepalive = (ROOT / "Runtime/CZFHostKeepAlive.swift").read_text(encoding="utf-8")
+_di = (ROOT / "App/DependencyContainer.swift").read_text(encoding="utf-8")
+_step_progress = (ROOT / "Features/RefreshCenter/StepProgress.swift").read_text(encoding="utf-8")
+check("自装挂起接线（P8-036）",
+      "enum SelfInstallDetection" in _self_install
+      and "NSXPCConnection.suspend" in _self_install
+      and "beginBackgroundTask" in _self_install
+      and "SelfInstallDetection.isSelfInstall" in _install_impl
+      and '"sendIpaAfc"' in _install_impl
+      and '"installUploadedIpa"' in _install_impl
+      and "suspender.arm()" in _install_impl
+      and "installingSelfInstallFallback" in _install_impl
+      and 'case "sendIpaAfc":' in _loopback_provider
+      and 'case "installUploadedIpa":' in _loopback_provider
+      and "func suspendForSelfInstall()" in _keepalive
+      and "func resumeAfterSelfInstall()" in _keepalive
+      and "LiveSelfInstallSuspender(" in _di
+      and "suspendForSelfInstall" in _di
+      and "stepcard.note.selfInstallFallback" in _step_progress
+      and "stepcard.note.selfInstallFallback" in _xc)
+
 # ---------------------------------------------------------------- 总结
 print(f"\n{len(PASS)} 通过，{len(FAIL)} 失败"
       + (f"，{len(SKIP)} 跳过" if SKIP else ""))

@@ -54,6 +54,11 @@ struct AppStepCard: View {
         if state.isFinished {
             return LS("stepcard.note.finished")
         }
+        // P8-036 自装兜底：说明覆盖（如上划回桌面提示）
+        // 优先于当前步派生文案。
+        if let noteOverrideKey = state.noteOverrideKey {
+            return LS(noteOverrideKey)
+        }
         let step = stepTitles[min(state.currentIndex, stepTitles.count - 1)]
         return LS("stepcard.note.running").replacingOccurrences(of: "%@", with: step)
     }

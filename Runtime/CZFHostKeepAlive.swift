@@ -121,6 +121,12 @@ public final class CZFHostKeepAlive: @unchecked Sendable {
     /// 保活上限闩锁：本轮后台播满上限后置位，refresh 不再重起；
     /// 回前台时清零，下一轮后台重新计时。
     private var limitReached = false
+    /// 自装挂起闩锁（P8-036）：自装武装期间置位，refresh
+    /// 不再起播（静音音频 + 本类 background task 会让进程
+    /// 挂不住、与系统替换打架）；安装结束 / 失败后由
+    /// resumeAfterSelfInstall 清除。进程被系统替换时新进程
+    /// 闩锁天然为 false，install() 照常自恢复。
+    private var selfInstallSuspended = false
 
     /// 上限定时器：与看门狗分开的一次性定时，到上限整点触发停播，
     /// 不受看门狗间隔越拉越长的影响。
@@ -292,7 +298,9 @@ public final class CZFHostKeepAlive: @unchecked Sendable {
            Date().timeIntervalSince(started) >= limitSeconds {
             limitReached = true
         }
+        // 自装挂起闩锁叠加：武装期间绝不起播（P8-036）。
         let decision = Self.shouldPlay(enabled: enabled, guestsRunning: guestsRunning, isBackgrounded: isBackgrounded, limitReached: limitReached)
+            && !selfInstallSuspended
         log.event("宿主", "keep-alive-refresh", [
             "enabled": "\(enabled)",
             "guests": "\(guestsRunning)",
@@ -308,6 +316,29 @@ public final class CZFHostKeepAlive: @unchecked Sendable {
             stop()
         }
         syncLimitTimer()
+    }
+
+    /// 自装挂起前停保活（P8-036，主队列调用）：置闩锁并
+    /// 立即停播 / 撤看门狗 / 结束本类 background task，让
+    /// 进程能被 suspend 挂起到桌面、被系统正常替换。
+    /// 重复调用无操作。
+    public func suspendForSelfInstall() {
+        guard !selfInstallSuspended else { return }
+        selfInstallSuspended = true
+        log.event("宿主", "keep-alive-self-install-suspend", [
+            "playing": "\(player?.isPlaying ?? false)"])
+        stop(reason: "selfInstall")
+    }
+
+    /// 自装结束 / 失败后恢复保活（P8-036，主队列调用）：
+    /// 清闩锁并按当前前后台 / 游客状态 refresh 重算。
+    /// 未曾 suspend 时无操作。
+    public func resumeAfterSelfInstall() {
+        guard selfInstallSuspended else { return }
+        selfInstallSuspended = false
+        log.event("宿主", "keep-alive-self-install-resume", [
+            "bg": "\(isBackgrounded)"])
+        refresh()
     }
 
     /// 后台任务第二通道：音频被打断时先顶住，过期时重开音频并续一个新任务。

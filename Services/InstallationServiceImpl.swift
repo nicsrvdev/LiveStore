@@ -39,6 +39,14 @@ public actor InstallationServiceImpl: InstallationService {
     /// 设备主人认证器（覆盖隐藏 / 锁定客人应用前的验证门，
     /// 与三击显示同口径；可注入供测试）。
     private let authenticator: any DeviceOwnerAuthenticating
+    /// 自装挂起器（P8-036）：自装时在安装请求前武装挂起。
+    /// DI 注入带保活停 / 恢复闭包的真机实现；nil 时首次
+    /// 自装现造无保活接线的真机实现（不静默跳过挂起）。
+    private var selfInstallSuspender: (any SelfInstallSuspending)?
+    /// 宿主 bundle ID 提供者（自装判定用；可注入供测试，
+    /// 生产读 Bundle.main）。
+    private let hostBundleIdentifierProvider:
+        @Sendable () -> String?
 
     /// 测试注入：Guest 应用落盘目录（生产用 App Group 容器内目录，见 `appsDirectory()`）。
     private let appsDirectoryOverride: URL?
@@ -116,6 +124,10 @@ public actor InstallationServiceImpl: InstallationService {
         configuration: Configuration = Configuration(),
         authenticator: any DeviceOwnerAuthenticating = LiveDeviceOwnerAuthenticator(),
         ensureCertificateHandler: (@Sendable () async -> String?)? = nil,
+        selfInstallSuspender: (any SelfInstallSuspending)? = nil,
+        hostBundleIdentifierProvider: @escaping @Sendable () -> String? = {
+            Bundle.main.bundleIdentifier
+        },
         logger: UnifiedLogger = .shared
     ) {
         self.ipaService = ipaService
@@ -127,6 +139,8 @@ public actor InstallationServiceImpl: InstallationService {
         self.configuration = configuration
         self.authenticator = authenticator
         self.ensureCertificateHandler = ensureCertificateHandler
+        self.selfInstallSuspender = selfInstallSuspender
+        self.hostBundleIdentifierProvider = hostBundleIdentifierProvider
         self.logger = logger
         self.appsDirectoryOverride = nil
         self.stagingRootOverride = nil
@@ -145,6 +159,10 @@ public actor InstallationServiceImpl: InstallationService {
         stagingRoot: URL,
         authenticator: any DeviceOwnerAuthenticating = LiveDeviceOwnerAuthenticator(),
         ensureCertificateHandler: (@Sendable () async -> String?)? = nil,
+        selfInstallSuspender: (any SelfInstallSuspending)? = nil,
+        hostBundleIdentifierProvider: @escaping @Sendable () -> String? = {
+            Bundle.main.bundleIdentifier
+        },
         logger: UnifiedLogger = .shared
     ) {
         self.ipaService = ipaService
@@ -156,6 +174,8 @@ public actor InstallationServiceImpl: InstallationService {
         self.configuration = Configuration()
         self.authenticator = authenticator
         self.ensureCertificateHandler = ensureCertificateHandler
+        self.selfInstallSuspender = selfInstallSuspender
+        self.hostBundleIdentifierProvider = hostBundleIdentifierProvider
         self.logger = logger
         self.appsDirectoryOverride = appsDirectory
         self.stagingRootOverride = stagingRoot
@@ -889,6 +909,17 @@ public actor InstallationServiceImpl: InstallationService {
     /// 发安装命令给设备（Phase 2 决策 2：设备传输与安装是 Phase 4 的工作，
     /// 本阶段只负责把安装请求发过去）。
     /// 没有 Provider 时明确报错，绝不把未装到设备的安装记为成功。
+    ///
+    /// 自装（P8-036，目标即宿主自身，判定见 SelfInstallDetection）：
+    /// 前台发安装请求会卡在系统安装阶段（手动上划回桌面才装）。
+    /// 对齐原版 SideStore：先把 IPA 经 AFC 上传到设备（前台，
+    /// `sendIpaAfc`），上传完成后武装挂起（停保活 + background
+    /// task + 延时 suspend，见 SelfInstallSuspender），再发安装
+    /// 请求（`installUploadedIpa`）在后台等系统 Complete。
+    /// 武装点选在上传之后而非合并命令之前：上传耗时不可控，
+    /// background task 的有限窗口只应覆盖安装等待（原版
+    /// sendApp 同样在武装之前）。普通应用走原合并命令，行为
+    /// 不变；Guest 目标不经此路径，永不武装。
     private func installSideloaded(signedIPAURL: URL, bundleID: String) async throws -> String {
         let stageDir = try makeStagingDirectory()
         defer { removeStagingDirectoryIfOurs(stageDir) }
@@ -901,16 +932,139 @@ public actor InstallationServiceImpl: InstallationService {
         guard let provider = networkProvider else {
             throw AppError.network(reason: LocalizedText.string("install.error.deviceLayerUnavailable"))
         }
-        let request = DeviceRequest(
-            command: "installIpa",
-            parameters: ["bundleID": bundleID, "ipaPath": stagedURL.path],
-            timeoutSeconds: 300
+        let hostBundleID = hostBundleIdentifierProvider()
+        let isSelfInstall = SelfInstallDetection.isSelfInstall(
+            targetBundleID: bundleID,
+            hostBundleID: hostBundleID
         )
-        let response = try await executeDevice(provider, request: request)
-        guard response.isSuccess else {
-            throw AppError.network(reason: LocalizedText.string("install.error.deviceInstallFailed", response.errorDescription ?? LocalizedText.string("install.error.deviceNoErrorDescription")))
+        logger.info(
+            "自装判定：target=\(bundleID) host=\(hostBundleID ?? "nil") selfInstall=\(isSelfInstall)",
+            category: .core
+        )
+        guard isSelfInstall else {
+            let request = DeviceRequest(
+                command: "installIpa",
+                parameters: ["bundleID": bundleID, "ipaPath": stagedURL.path],
+                timeoutSeconds: 300
+            )
+            let response = try await executeDevice(provider, request: request)
+            guard response.isSuccess else {
+                throw AppError.network(reason: LocalizedText.string("install.error.deviceInstallFailed", response.errorDescription ?? LocalizedText.string("install.error.deviceNoErrorDescription")))
+            }
+            return bundleID
         }
+        return try await installSelfUpdate(
+            provider: provider,
+            stagedURL: stagedURL,
+            bundleID: bundleID
+        )
+    }
+
+    /// 自装安装：上传（前台）→ 武装挂起 → 发安装请求（后台
+    /// 等 Complete）→ 解除武装。任一步失败诚实报错并记原文，
+    /// 失败 / 完成都解除武装恢复保活（进程被系统替换则新
+    /// 进程启动自恢复，本方法后半段可能根本不执行）。
+    private func installSelfUpdate(
+        provider: NetworkProvider,
+        stagedURL: URL,
+        bundleID: String
+    ) async throws -> String {
+        // 1) 上传 IPA 到设备（前台完成，武装不覆盖上传耗时）。
+        let uploadResponse: DeviceResponse
+        do {
+            uploadResponse = try await executeDevice(
+                provider,
+                request: DeviceRequest(
+                    command: "sendIpaAfc",
+                    parameters: [
+                        "bundleID": bundleID,
+                        "ipaPath": stagedURL.path,
+                    ],
+                    timeoutSeconds: 300
+                )
+            )
+        } catch {
+            logger.error(
+                "自装安装上传失败原文：\(error.localizedDescription)",
+                category: .core
+            )
+            throw error
+        }
+        guard uploadResponse.isSuccess else {
+            let detail = uploadResponse.errorDescription
+                ?? LocalizedText.string("install.error.deviceNoErrorDescription")
+            logger.error(
+                "自装安装上传失败原文：\(detail)",
+                category: .core
+            )
+            throw AppError.network(reason: LocalizedText.string("install.error.deviceInstallFailed", detail))
+        }
+        logger.info(
+            "自装安装：IPA 已上传设备，武装挂起后发安装请求。",
+            category: .core
+        )
+        // 2) 武装挂起（停保活 + background task + 延时 suspend）。
+        let suspender = resolvedSelfInstallSuspender()
+        let outcome = await suspender.arm()
+        logger.info(
+            "自装挂起武装结果：\(outcome.rawValue)",
+            category: .core
+        )
+        if outcome == .unavailable {
+            // selector 不可用：步进卡文案提示用户上划回桌面，
+            // 不弹阻塞弹窗挡安装。
+            await emitStage("installingSelfInstallFallback")
+        }
+        // 3) 发安装请求，后台等系统 Complete。
+        logger.info(
+            "自装安装：安装请求已发（installUploadedIpa）bundleID=\(bundleID)",
+            category: .core
+        )
+        let response: DeviceResponse
+        do {
+            response = try await executeDevice(
+                provider,
+                request: DeviceRequest(
+                    command: "installUploadedIpa",
+                    parameters: ["bundleID": bundleID],
+                    timeoutSeconds: 300
+                )
+            )
+        } catch {
+            await suspender.disarm()
+            logger.error(
+                "自装安装失败原文：\(error.localizedDescription)",
+                category: .core
+            )
+            throw error
+        }
+        await suspender.disarm()
+        guard response.isSuccess else {
+            let detail = response.errorDescription
+                ?? LocalizedText.string("install.error.deviceNoErrorDescription")
+            logger.error(
+                "自装安装失败原文：\(detail)",
+                category: .core
+            )
+            throw AppError.network(reason: LocalizedText.string("install.error.deviceInstallFailed", detail))
+        }
+        logger.info(
+            "自装安装完成：bundleID=\(bundleID)",
+            category: .core
+        )
         return bundleID
+    }
+
+    /// 自装挂起器：DI 注入优先；未注入时现造真机实现并
+    /// 缓存（无保活停 / 恢复接线，但挂起本身不跳过）。
+    private func resolvedSelfInstallSuspender()
+        -> any SelfInstallSuspending {
+        if let selfInstallSuspender {
+            return selfInstallSuspender
+        }
+        let created = LiveSelfInstallSuspender(logger: logger)
+        selfInstallSuspender = created
+        return created
     }
 
     // MARK: - 阶段：verify

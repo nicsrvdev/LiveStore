@@ -70,11 +70,21 @@ public struct StepProgressState: Sendable, Equatable {
     public var currentIndex: Int
     /// 是否失败收尾。
     public var isFailed: Bool
+    /// 说明文字覆盖 key（P8-036 自装挂起不可用时提示用户
+    /// 上划回桌面）；nil 时说明由当前步派生。完成 / 失败
+    /// 收尾时清除，不遮挡终态文案。
+    public var noteOverrideKey: String?
 
-    public init(kind: StepProgressKind, currentIndex: Int = 0, isFailed: Bool = false) {
+    public init(
+        kind: StepProgressKind,
+        currentIndex: Int = 0,
+        isFailed: Bool = false,
+        noteOverrideKey: String? = nil
+    ) {
         self.kind = kind
         self.currentIndex = currentIndex
         self.isFailed = isFailed
+        self.noteOverrideKey = noteOverrideKey
     }
 
     /// 是否全部完成。
@@ -94,7 +104,14 @@ public struct StepProgressState: Sendable, Equatable {
         case "finishing": stepID = "finish"
         case "downloading": stepID = "download"
         case "signing": stepID = "sign"
-        case "installing": stepID = "install"
+        case "installing":
+            stepID = "install"
+            noteOverrideKey = nil
+        case "installingSelfInstallFallback":
+            // P8-036：自装自动挂起不可用，停在安装步并把
+            // 说明换成上划回桌面提示（不弹阻塞弹窗）。
+            stepID = "install"
+            noteOverrideKey = "stepcard.note.selfInstallFallback"
         default: stepID = nil
         }
         guard let stepID,
@@ -105,11 +122,13 @@ public struct StepProgressState: Sendable, Equatable {
     /// 全部完成。
     public mutating func complete() {
         currentIndex = kind.steps.count
+        noteOverrideKey = nil
     }
 
     /// 失败收尾（停在当前步）。
     public mutating func fail() {
         isFailed = true
+        noteOverrideKey = nil
     }
 
     /// 开关点复评模式时换序：按当前阶段语义重新定位，不倒退到
