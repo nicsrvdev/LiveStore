@@ -1987,9 +1987,15 @@ public final class SideSignAdapterImpl: SideSignServiceProvider, Sendable {
     /// 逐个注册 / 复用；模式未知的扩展只复用门户上已
     /// 注册的 App ID，未注册保守跳过（不占额度）。已注册
     /// 列表整批只取一次（已过期项先过滤，D7），新建的
-    /// App ID 回填列表，配额计数随整批推进。下载的
-    /// profile 逐个实读校验（D7），返回的
-    /// bundleIdentifier / expirationDate 取实读值。
+    /// App ID 回填列表，配额计数随整批推进。下载前
+    /// 先更新 features 再分配 App Group（原版顺序）：
+    /// targets 无 entitlements 信息，宿主用已知声明，
+    /// 其余合并当前 features 只补 mandatory、group
+    /// 无声明跳过（见 `updateAppIDFeatures` /
+    /// `provisionAppGroups`）。下载的 profile 逐个
+    /// 实读校验（D7）并记 entitlements 判别日志，
+    /// 返回的 bundleIdentifier / expirationDate
+    /// 取实读值。
     private func fetchProvisioningProfilesOnce(
         targets: [ProvisioningProfileFetchTarget],
         attemptLabel: String
@@ -2019,6 +2025,9 @@ public final class SideSignAdapterImpl: SideSignServiceProvider, Sendable {
         }
         registered = filteringExpiredAppIDs(registered)
         var fetched: [FetchedProvisioningProfile] = []
+        // 门户已有 App Group 整批缓存（首次需要分配时
+        // 才 fetch，见 provisionAppGroups）。
+        var knownAppGroups: [SideSign.AppGroup]?
         for (index, target) in targets.enumerated() {
             let action = ProfileFetchPlanner.action(
                 for: target,
@@ -2061,13 +2070,65 @@ public final class SideSignAdapterImpl: SideSignServiceProvider, Sendable {
                 )
                 continue
             }
+            // 下载前更新 features + 分配 App Group
+            // （原版顺序）：刷新 targets 无 entitlements
+            // 信息，宿主 target 用已知声明（裸 group +
+            // feature 相关键），其余 target 声明未知——
+            // features 合并门户当前值只补 mandatory
+            // appGroups，不把已开 feature 写掉；group
+            // 无声明跳过，分配在门户持久化，安装时已
+            // 分配的刷新下载自然带 group。共用主
+            // profile 的扩展已在上方跳过，不单独处理
+            // （主 profile 带 group）。
+            let isHostTarget = AppGroupProvisioningPlanner
+                .isHostBundleIdentifier(
+                    target.bundleIdentifier,
+                    teamIdentifier: team.identifier
+                )
+            let featurePlan = AppFeatureProvisioningPlanner.plan(
+                entitlements: isHostTarget
+                    ? AppFeatureProvisioningPlanner
+                        .hostFeatureEntitlements
+                    : [:],
+                teamType: team.type,
+                currentFeatures: appID.features,
+                mergeCurrentFeatures: true
+            )
+            let featuredAppID = try await updateAppIDFeatures(
+                plan: featurePlan,
+                appID: appID,
+                team: team,
+                attemptLabel: attemptLabel
+            )
+            let groupPlan = AppGroupProvisioningPlanner.plan(
+                bundleIdentifier: target.bundleIdentifier,
+                declaredGroups: isHostTarget
+                    ? [AppGroupProvisioningPlanner
+                        .hostBaseAppGroupIdentifier]
+                    : [],
+                teamIdentifier: team.identifier
+            )
+            let provisionedAppID = try await provisionAppGroups(
+                plan: groupPlan,
+                appID: featuredAppID,
+                team: team,
+                attemptLabel: attemptLabel,
+                knownAppGroups: &knownAppGroups
+            )
+            // 回填整批已注册列表，后续同 App ID 目标
+            // 看到最新 features（配额计数不受影响）。
+            if let registeredIndex = registered.firstIndex(where: {
+                $0.identifier == provisionedAppID.identifier
+            }) {
+                registered[registeredIndex] = provisionedAppID
+            }
             let downloaded = try await portalRequest(
                 "downloadProvisioningProfile(\(target.bundleIdentifier))",
                 attemptLabel: attemptLabel,
                 expectedTeamIdentifier: team.identifier
             ) { freshSession in
                 try await self.portal.downloadProvisioningProfile(
-                    for: appID,
+                    for: provisionedAppID,
                     isTeamProfile: true,
                     team: freshSession.team,
                     session: freshSession.session
@@ -2082,6 +2143,7 @@ public final class SideSignAdapterImpl: SideSignServiceProvider, Sendable {
                     bundleIdentifier: appID.bundleIdentifier,
                     teamIdentifier: team.identifier
                 )
+            logDownloadedProfileEntitlements(profile, plan: groupPlan)
             fetched.append(FetchedProvisioningProfile(
                 bundleIdentifier: profile.bundleIdentifier,
                 data: profile.data,
@@ -2268,7 +2330,12 @@ public final class SideSignAdapterImpl: SideSignServiceProvider, Sendable {
     /// `ResignedAppIDResolver`），新建占免费团队额度、
     /// 达上限本地 fail-fast 点名最早过期日。已注册列表
     /// 整批只取一次（已过期项先过滤，D7），新建回填。
-    /// 下载的 profile 逐个实读校验（D7）后才配给包。
+    /// 每 bundle 下载前按其 entitlements 声明先更新
+    /// features 再分配 App Group（原版顺序，宿主恒
+    /// 含裸 group，见 `updateAppIDFeatures` /
+    /// `provisionAppGroups`）；下载的 profile 逐个
+    /// 实读校验（D7）并记 entitlements 判别日志后
+    /// 才配给包。
     private func downloadTeamProfiles(
         for appBundle: AppBundle,
         team: SideSign.Team,
@@ -2286,6 +2353,9 @@ public final class SideSignAdapterImpl: SideSignServiceProvider, Sendable {
         registered = filteringExpiredAppIDs(registered)
         var resolved: [ResolvedProfile] = []
         var mainProfile: ProvisioningProfile?
+        // 门户已有 App Group 整批缓存（首次需要分配时
+        // 才 fetch，见 provisionAppGroups）。
+        var knownAppGroups: [SideSign.AppGroup]?
         for bundle in appBundle.allAppBundles {
             let isMain = bundle.fileURL == appBundle.fileURL
             if !isMain, let mainProfile,
@@ -2340,13 +2410,55 @@ public final class SideSignAdapterImpl: SideSignServiceProvider, Sendable {
                         + "despite allowCreation"
                 )
             }
+            // 下载前更新 features + 分配 App Group
+            // （原版顺序）：每 bundle 用其 entitlements
+            // 声明（features 声明完整不合并当前值；
+            // group 宿主恒确保裸 group 在列，见
+            // planner）。共用主 profile 的扩展已在
+            // 上方跳过，不单独处理（主 profile 带
+            // group 与 features）。
+            let bundleEntitlements = bundle.entitlements
+            let featurePlan = AppFeatureProvisioningPlanner.plan(
+                entitlements: bundleEntitlements,
+                teamType: team.type,
+                currentFeatures: appID.features,
+                mergeCurrentFeatures: false
+            )
+            let featuredAppID = try await updateAppIDFeatures(
+                plan: featurePlan,
+                appID: appID,
+                team: team,
+                attemptLabel: attemptLabel
+            )
+            let groupPlan = AppGroupProvisioningPlanner.plan(
+                bundleIdentifier: bundle.bundleIdentifier,
+                declaredGroups: AppGroupProvisioningPlanner
+                    .declaredGroups(
+                        entitlements: bundleEntitlements
+                    ),
+                teamIdentifier: team.identifier
+            )
+            let provisionedAppID = try await provisionAppGroups(
+                plan: groupPlan,
+                appID: featuredAppID,
+                team: team,
+                attemptLabel: attemptLabel,
+                knownAppGroups: &knownAppGroups
+            )
+            // 回填整批已注册列表，后续同 App ID 目标
+            // 看到最新 features（配额计数不受影响）。
+            if let registeredIndex = registered.firstIndex(where: {
+                $0.identifier == provisionedAppID.identifier
+            }) {
+                registered[registeredIndex] = provisionedAppID
+            }
             let downloaded = try await portalRequest(
                 "downloadProvisioningProfile(\(bundle.bundleIdentifier))",
                 attemptLabel: attemptLabel,
                 expectedTeamIdentifier: team.identifier
             ) { freshSession in
                 try await self.portal.downloadProvisioningProfile(
-                    for: appID,
+                    for: provisionedAppID,
                     isTeamProfile: true,
                     team: freshSession.team,
                     session: freshSession.session
@@ -2360,6 +2472,7 @@ public final class SideSignAdapterImpl: SideSignServiceProvider, Sendable {
                     bundleIdentifier: appID.bundleIdentifier,
                     teamIdentifier: team.identifier
                 )
+            logDownloadedProfileEntitlements(profile, plan: groupPlan)
             if isMain { mainProfile = profile }
             resolved.append(ResolvedProfile(
                 bundle: bundle, profile: profile,
@@ -2441,6 +2554,279 @@ public final class SideSignAdapterImpl: SideSignServiceProvider, Sendable {
         }
         registered.append(created)
         return created
+    }
+
+    /// 下载 profile 之前按规划更新 App ID features
+    /// （capabilities，对齐原版 `updateFeatures`，顺序
+    /// 亦同：register → features → groups → download）。
+    /// 此前从不 updateAppID，连 mandatory 的 appGroups
+    /// feature 都没开。规划口径见
+    /// `AppFeatureProvisioningPlanner`（allowed 过滤、
+    /// dropped / unmapped 单列日志）；与门户当前值
+    /// 全等时不发请求。失败诚实抛出原始错误（原版
+    /// 同为致命：features 没开成的 profile 签下去
+    /// 权限缺失且原因不明），原文进日志且保留原始
+    /// 形态供 session expired 整批重试判定。
+    ///
+    /// - Returns: update 后门户返回的 App ID；无须
+    ///   更新时原样返回入参。
+    private func updateAppIDFeatures(
+        plan: AppFeatureProvisioningPlanner.Plan,
+        appID: SideSign.AppID,
+        team: SideSign.Team,
+        attemptLabel: String
+    ) async throws -> SideSign.AppID {
+        let targetText = plan.targetFeatures
+            .sorted { $0.key.rawValue < $1.key.rawValue }
+            .map { "\($0.key.rawValue)=\($0.value)" }
+            .joined(separator: ",")
+        logger.info(
+            "App ID features 规划（\(appID.bundleIdentifier)，团队类型 \(team.type.displayName)）：target=[\(targetText)]，needsUpdate=\(plan.needsUpdate)",
+            category: .signing
+        )
+        if plan.usedFreeFallbackForUnknownTeam {
+            logger.warning(
+                "团队类型未知，features 按免费 allowed 集保守规划（不硬开付费 feature）：\(appID.bundleIdentifier)",
+                category: .signing
+            )
+        }
+        if !plan.droppedFeatures.isEmpty {
+            logger.warning(
+                "声明 feature 团队类型不允许，已丢弃不硬开（\(appID.bundleIdentifier)）：\(plan.droppedFeatures.map(\.rawValue))",
+                category: .signing
+            )
+        }
+        if !plan.unmappedEntitlementKeys.isEmpty {
+            logger.info(
+                "声明 entitlements 无 feature 映射，updateAppID 无从开启（\(appID.bundleIdentifier)）：\(plan.unmappedEntitlementKeys)",
+                category: .signing
+            )
+        }
+        guard plan.needsUpdate else {
+            logger.info(
+                "App ID features 已满足，跳过 updateAppID：\(appID.bundleIdentifier)",
+                category: .signing
+            )
+            return appID
+        }
+        var updatedAppID = appID
+        updatedAppID.features = plan.targetFeatures
+        do {
+            let updated = try await portalRequest(
+                "updateAppID(\(appID.bundleIdentifier))",
+                attemptLabel: attemptLabel,
+                expectedTeamIdentifier: team.identifier
+            ) { freshSession in
+                try await self.portal.updateAppID(
+                    updatedAppID,
+                    team: freshSession.team,
+                    session: freshSession.session
+                )
+            }
+            let updatedText = updated.features
+                .sorted { $0.key.rawValue < $1.key.rawValue }
+                .map { "\($0.key.rawValue)=\($0.value)" }
+                .joined(separator: ",")
+            logger.info(
+                "App ID features update 成功：\(updated.bundleIdentifier) features=[\(updatedText)]",
+                category: .signing
+            )
+            return updated
+        } catch {
+            logger.warning(
+                "App ID features update 失败（\(appID.bundleIdentifier)，target=[\(targetText)]）：\(PortalRequestDiagnostics.portalErrorDetail(error))",
+                category: .signing
+            )
+            throw error
+        }
+    }
+
+    /// 下载 profile 之前把规划的 App Group 分配到 App ID
+    /// （对齐原版 `updateAppGroups`：fetch 已有、缺失
+    /// 新建、assign，然后才 download——分配在门户
+    /// 持久化，之后刷新下载的 profile 自然带
+    /// application-groups）。规划口径见
+    /// `AppGroupProvisioningPlanner`；adjusted 为空时
+    /// 不发任何门户请求（无声明不打扰门户）。
+    ///
+    /// 门户已有 groups 整批只取一次并缓存
+    /// （`knownAppGroups` inout 传递，新建的回填缓存，
+    /// 同批后续 bundle 复用不重复 fetch / add）。每个
+    /// 门户请求走 `portalRequest` 现拉新头（D2）。
+    /// 失败诚实抛出原始错误（不映射、不静默跳过，宿主
+    /// 尤其——无 group 的宿主 profile 签下去客人继承
+    /// 权限必弹 GestaltX），原文进日志且保留原始形态
+    /// 供 session expired 整批重试判定。
+    ///
+    /// - Returns: assign 后门户返回的 App ID（下载
+    ///   profile 用它，与原版 groupAppID 同语义）；
+    ///   无须分配时原样返回入参。
+    private func provisionAppGroups(
+        plan: AppGroupProvisioningPlanner.Plan,
+        appID: SideSign.AppID,
+        team: SideSign.Team,
+        attemptLabel: String,
+        knownAppGroups: inout [SideSign.AppGroup]?
+    ) async throws -> SideSign.AppID {
+        logger.info(
+            "App Group 分配规划（\(plan.bundleIdentifier)\(plan.isHost ? "，宿主" : "")）：declared=\(plan.declaredGroups)，adjusted=\(plan.adjustedGroups)",
+            category: .signing
+        )
+        if !plan.skippedPlaceholders.isEmpty {
+            logger.warning(
+                "App Group 声明含未展开占位符，已跳过不拿去门户新建（\(plan.bundleIdentifier)）：\(plan.skippedPlaceholders)",
+                category: .signing
+            )
+        }
+        guard !plan.adjustedGroups.isEmpty else {
+            logger.info(
+                "无声明 App Group，跳过门户分配：\(plan.bundleIdentifier)",
+                category: .signing
+            )
+            return appID
+        }
+        do {
+            if knownAppGroups == nil {
+                let fetched = try await portalRequest(
+                    "fetchAppGroups",
+                    attemptLabel: attemptLabel,
+                    expectedTeamIdentifier: team.identifier
+                ) { freshSession in
+                    try await self.portal.fetchAppGroups(
+                        for: freshSession.team,
+                        session: freshSession.session
+                    )
+                }
+                knownAppGroups = fetched
+                logger.info(
+                    "门户已有 App Group \(fetched.count) 个：\(fetched.map(\.identifier))",
+                    category: .signing
+                )
+            }
+            var groups: [SideSign.AppGroup] = []
+            for adjusted in plan.adjustedGroups {
+                if let existing = knownAppGroups?.first(where: {
+                    $0.identifier.lowercased() == adjusted.lowercased()
+                }) {
+                    logger.info(
+                        "App Group 已在门户，复用：\(existing.identifier)（App ID \(appID.bundleIdentifier)）",
+                        category: .signing
+                    )
+                    groups.append(existing)
+                    continue
+                }
+                // name 只许字母 / 数字 / 空格（见
+                // AppGroupProvisioningPlanner.portalGroupName），
+                // identifier 原样传 adjusted 形。
+                let name = AppGroupProvisioningPlanner
+                    .portalGroupName(
+                        forAdjustedGroupIdentifier: adjusted
+                    )
+                let created = try await portalRequest(
+                    "addAppGroup(\(adjusted))",
+                    attemptLabel: attemptLabel,
+                    expectedTeamIdentifier: team.identifier
+                ) { freshSession in
+                    try await self.portal.addAppGroup(
+                        name: name,
+                        groupIdentifier: adjusted,
+                        team: freshSession.team,
+                        session: freshSession.session
+                    )
+                }
+                knownAppGroups?.append(created)
+                logger.info(
+                    "App Group 已新建：\(created.identifier)（name=\(name)，App ID \(appID.bundleIdentifier)）",
+                    category: .signing
+                )
+                groups.append(created)
+            }
+            let updated = try await portalRequest(
+                "assignAppGroups(\(appID.bundleIdentifier))",
+                attemptLabel: attemptLabel,
+                expectedTeamIdentifier: team.identifier
+            ) { freshSession in
+                try await self.portal.assignAppGroups(
+                    groups,
+                    to: appID,
+                    team: freshSession.team,
+                    session: freshSession.session
+                )
+            }
+            logger.info(
+                "App Group assign 成功：App ID \(updated.bundleIdentifier) ← \(groups.map(\.identifier))",
+                category: .signing
+            )
+            return updated
+        } catch {
+            // 原文日志 + 原样抛出：映射在整批出口统一做，
+            // session expired 重试判定需要原始形态。
+            logger.warning(
+                "App Group 分配失败（\(plan.bundleIdentifier)，adjusted=\(plan.adjustedGroups)）：\(PortalRequestDiagnostics.portalErrorDetail(error))",
+                category: .signing
+            )
+            throw error
+        }
+    }
+
+    /// 下载 profile 后校验 entitlements 并记判别日志：
+    /// 全部键清单、application-groups 是否含已分配
+    /// 的 adjusted、keychain-access-groups 是否在
+    /// （签名器只保留 profile 里有的键，keychain 组
+    /// 值取包内声明并改写团队前缀——profile 无此键
+    /// 时包内 keychain 组整组被丢）、healthkit /
+    /// increased-memory-limit 是否带（免费团队预期
+    /// 不带，日志判别不靠猜）。只判别不抛错（分配步
+    /// 已诚实报错，下载结果缺 group 时再抛只会把
+    /// 已成功的刷新打失败）；但宿主 group 缺失必须
+    /// warning 明确——那正是宿主签名无 group、客人
+    /// 弹 GestaltX 的形态，日志里要一眼可见。
+    private func logDownloadedProfileEntitlements(
+        _ profile: ProvisioningProfile,
+        plan: AppGroupProvisioningPlanner.Plan
+    ) {
+        let entitlementKeys = profile.entitlements.keys.sorted()
+        let keychainGroups = AppGroupProvisioningPlanner
+            .stringListEntitlement(
+                SideSign.Entitlement.keychainAccessGroups.rawValue,
+                entitlements: profile.entitlements
+            ) ?? []
+        logger.info(
+            "下载 profile entitlements 键=\(entitlementKeys)，keychain-access-groups=\(keychainGroups)，healthkit=\(profile.entitlements[SideSign.Entitlement.healthKit.rawValue] != nil)，increased-memory-limit=\(profile.entitlements[SideSign.Entitlement.increasedMemoryLimit.rawValue] != nil)（\(profile.bundleIdentifier)）",
+            category: .signing
+        )
+        let groups = AppGroupProvisioningPlanner
+            .profileApplicationGroups(
+                entitlements: profile.entitlements
+            )
+        let present = groups ?? []
+        let groupsText = groups.map { "\($0)" } ?? "missing"
+        let missing = plan.adjustedGroups.filter { adjusted in
+            !present.contains {
+                $0.lowercased() == adjusted.lowercased()
+            }
+        }
+        if missing.isEmpty, !present.isEmpty {
+            logger.info(
+                "下载 profile application-groups=\(present)（\(profile.bundleIdentifier)）",
+                category: .signing
+            )
+        } else if plan.isHost {
+            logger.warning(
+                "宿主下载 profile application-groups \(groupsText)，未含预期 \(plan.expectedHostGroup ?? plan.adjustedGroups.joined(separator: ","))：签名后宿主将无 App Group entitlement（\(profile.bundleIdentifier)）",
+                category: .signing
+            )
+        } else if !missing.isEmpty {
+            logger.warning(
+                "下载 profile application-groups \(groupsText)，未含已分配 \(missing)（\(profile.bundleIdentifier)）",
+                category: .signing
+            )
+        } else {
+            logger.debug(
+                "下载 profile 无 application-groups（\(profile.bundleIdentifier)）",
+                category: .signing
+            )
+        }
     }
 
     /// App ID 配额达上限的用户文案：有点名最早过期日的
