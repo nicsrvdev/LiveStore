@@ -373,7 +373,7 @@ public struct ContinueCellularRenewalIntent: AppIntent {
         let started = Date()
         let step = await coordinator.continueSession(continuation: continuation)
         UnifiedLogger.shared.info(
-            "继续续签 intent 返回：耗时 \(String(format: "%.2fs", Date().timeIntervalSince(started)))，已结束=\(step.finished)，开启蜂窝=\(step.cellularEnabled)，状态=\(step.state)，成功=\(step.successCount)，失败=\(step.failureCount)",
+            "继续续签 intent 返回 \(continuation.prefix(8))…：耗时 \(String(format: "%.2fs", Date().timeIntervalSince(started)))，已结束=\(step.finished)，开启蜂窝=\(step.cellularEnabled)，状态=\(step.state)，序号=\(step.sequence)，网络=\(step.networkType)，成功=\(step.successCount)，失败=\(step.failureCount)\(step.errorMessage.isEmpty ? "" : "，错误=\(step.errorMessage)")",
             category: .automation
         )
         return .result(value: CellularRenewalStepEntity(step: step))
