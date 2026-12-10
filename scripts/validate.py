@@ -2120,6 +2120,36 @@ check("续签四象限审计修复（2026-12-10）",
       and "DownloadedProfileValidation" in _adapter
       and "profileExpiryTargetsProvider" in _di)
 
+# 隐藏应用分区显示防回潮（srv 2026-12-10）：显示出来时
+# 另起一行专门显示、不混在未隐藏应用中、不用标签，保留
+# 灰蒙板。visibleApps 必须分区返回（普通在前、隐藏在后，
+# 区内排序），sections 切分供视图断行；grid / icons 两区
+# 各一个 LazyVGrid 上下排列（共四个）、区为空不渲染、
+# 区间距与行距一致，list 两段连续；appsList 内不得出现
+# 标签 / 标题文案（Text / Section）。
+_apps_list = _home_view.split("private var appsList")[1].split(
+    "private func appCard")[0]
+_hidden_section_tests = (ROOT / "Tests/Phase7Wave3Tests.swift").read_text(
+    encoding="utf-8")
+check("隐藏应用分区另起一行（2026-12-10）",
+      "static func sections(" in _menu_actions
+      and "parts.regular + parts.hidden" in _menu_actions
+      and "var filteredSections" in _home_view
+      and "HomeAppListFilter.sections(filteredApps)" in _home_view
+      and _apps_list.count("LazyVGrid(") == 4
+      and _apps_list.count("ForEach(viewModel.filteredSections.regular)") == 3
+      and _apps_list.count("ForEach(viewModel.filteredSections.hidden)") == 3
+      and "ForEach(viewModel.filteredApps)" not in _apps_list
+      and "!viewModel.filteredSections.regular.isEmpty" in _apps_list
+      and "!viewModel.filteredSections.hidden.isEmpty" in _apps_list
+      and "VStack(spacing: viewModel.iconSize.cardGridSpacing)" in _apps_list
+      and "VStack(spacing: viewModel.iconSize.iconsRowSpacing)" in _apps_list
+      and "Text(" not in _apps_list
+      and "Section(" not in _apps_list
+      and ".opacity(app.isHidden ? 0.55 : 1)" in _home_view
+      and "testHomeFilterHiddenSectionOrdering" in _hidden_section_tests
+      and "HomeAppListFilter.sections(" in _hidden_section_tests)
+
 # ---------------------------------------------------------------- 总结
 print(f"\n{len(PASS)} 通过，{len(FAIL)} 失败"
       + (f"，{len(SKIP)} 跳过" if SKIP else ""))

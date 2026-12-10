@@ -300,6 +300,17 @@ final class HomeViewModel: ObservableObject {
         )
     }
 
+    /// 可见集的普通 / 隐藏分区（srv 2026-12-10）：隐藏
+    /// 应用显示时另起一行专门显示、不混排、无标签，视图
+    /// 按此切分断行；隐藏 / 取消隐藏经 `apps` 派生即时
+    /// 重排到所属区。
+    var filteredSections: (
+        regular: [InstalledAppListItem],
+        hidden: [InstalledAppListItem]
+    ) {
+        HomeAppListFilter.sections(filteredApps)
+    }
+
     /// 底部计数口径（纯函数，单测钉死；srv 2026-12-10）：
     /// 只计当前可见 / 已解锁应用——隐藏应用未解锁
     /// （`showHiddenApps == false`）不计，解锁显示后计入，
@@ -1405,24 +1416,52 @@ struct HomeView: View {
                 detail: LS("home.apps.empty.detail")
             )
         } else if viewModel.layout == .list {
-            ForEach(viewModel.filteredApps) { app in
+            // 普通区在前、隐藏区在后两段连续排列（无标签）；
+            // 隐藏行保留 appCard 的灰蒙板区分。
+            ForEach(viewModel.filteredSections.regular) { app in
+                appCard(app, layout: .list)
+            }
+            ForEach(viewModel.filteredSections.hidden) { app in
                 appCard(app, layout: .list)
             }
         } else if viewModel.layout == .grid {
             // 卡片网格列数随图标档位适配：大一列、中两列、
-            // 小三列（度量见 AppCard.IconSize）。
-            LazyVGrid(
-                columns: Array(
-                    repeating: GridItem(
-                        .flexible(),
+            // 小三列（度量见 AppCard.IconSize）。普通与隐藏
+            // 各一个网格上下排列，隐藏从整行起始、不接在
+            // 普通最后一行后面；区为空不渲染，区间距与
+            // 行距一致，无标签。
+            VStack(spacing: viewModel.iconSize.cardGridSpacing) {
+                if !viewModel.filteredSections.regular.isEmpty {
+                    LazyVGrid(
+                        columns: Array(
+                            repeating: GridItem(
+                                .flexible(),
+                                spacing: viewModel.iconSize.cardGridSpacing
+                            ),
+                            count: viewModel.iconSize.cardColumnCount
+                        ),
                         spacing: viewModel.iconSize.cardGridSpacing
-                    ),
-                    count: viewModel.iconSize.cardColumnCount
-                ),
-                spacing: viewModel.iconSize.cardGridSpacing
-            ) {
-                ForEach(viewModel.filteredApps) { app in
-                    appCard(app, layout: .grid)
+                    ) {
+                        ForEach(viewModel.filteredSections.regular) { app in
+                            appCard(app, layout: .grid)
+                        }
+                    }
+                }
+                if !viewModel.filteredSections.hidden.isEmpty {
+                    LazyVGrid(
+                        columns: Array(
+                            repeating: GridItem(
+                                .flexible(),
+                                spacing: viewModel.iconSize.cardGridSpacing
+                            ),
+                            count: viewModel.iconSize.cardColumnCount
+                        ),
+                        spacing: viewModel.iconSize.cardGridSpacing
+                    ) {
+                        ForEach(viewModel.filteredSections.hidden) { app in
+                            appCard(app, layout: .grid)
+                        }
+                    }
                 }
             }
         } else {
@@ -1431,18 +1470,40 @@ struct HomeView: View {
             // 小档六列，列 / 行距随档位缩放（度量见
             // AppCard.IconSize）。点按启动 / 长按菜单 /
             // 隐藏半透明与列表、卡片网格共用 appCard 外层。
-            LazyVGrid(
-                columns: Array(
-                    repeating: GridItem(
-                        .flexible(),
-                        spacing: viewModel.iconSize.iconsColumnSpacing
-                    ),
-                    count: viewModel.iconSize.iconsColumnCount
-                ),
-                spacing: viewModel.iconSize.iconsRowSpacing
-            ) {
-                ForEach(viewModel.filteredApps) { app in
-                    appCard(app, layout: .icons)
+            // 普通与隐藏各一个网格上下排列，隐藏从整行
+            // 起始；区为空不渲染，区间距与行距一致，无标签。
+            VStack(spacing: viewModel.iconSize.iconsRowSpacing) {
+                if !viewModel.filteredSections.regular.isEmpty {
+                    LazyVGrid(
+                        columns: Array(
+                            repeating: GridItem(
+                                .flexible(),
+                                spacing: viewModel.iconSize.iconsColumnSpacing
+                            ),
+                            count: viewModel.iconSize.iconsColumnCount
+                        ),
+                        spacing: viewModel.iconSize.iconsRowSpacing
+                    ) {
+                        ForEach(viewModel.filteredSections.regular) { app in
+                            appCard(app, layout: .icons)
+                        }
+                    }
+                }
+                if !viewModel.filteredSections.hidden.isEmpty {
+                    LazyVGrid(
+                        columns: Array(
+                            repeating: GridItem(
+                                .flexible(),
+                                spacing: viewModel.iconSize.iconsColumnSpacing
+                            ),
+                            count: viewModel.iconSize.iconsColumnCount
+                        ),
+                        spacing: viewModel.iconSize.iconsRowSpacing
+                    ) {
+                        ForEach(viewModel.filteredSections.hidden) { app in
+                            appCard(app, layout: .icons)
+                        }
+                    }
                 }
             }
         }
