@@ -2060,6 +2060,15 @@ check("应用内蜂窝刷新提示确认（2026-12-10）",
       and "refresh.cellular.prompt.title" in _xc
       and "refresh.cellular.prompt.unknown.title" in _xc)
 
+
+# 长按菜单卸载防回潮（srv 2026-12-10 15:58）：自装客人
+# 恒在共享根，卸载入口不得再按共享标记隐藏。
+check("长按菜单卸载入口（2026-12-10）",
+      "home.menu.uninstall" in _xc
+      and "home.uninstall.confirm.title" in _xc
+      and "showsDelete = canModify" in _menu_actions
+      and "!isShared" not in _menu_actions.split("showsDelete")[1].split("\n")[0])
+
 # ---------------------------------------------------------------- 总结
 print(f"\n{len(PASS)} 通过，{len(FAIL)} 失败"
       + (f"，{len(SKIP)} 跳过" if SKIP else ""))

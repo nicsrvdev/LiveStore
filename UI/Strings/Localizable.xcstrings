@@ -7009,6 +7009,70 @@
         }
       }
     },
+    "home.menu.uninstall": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Uninstall"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "卸载"
+          }
+        }
+      }
+    },
+    "home.uninstall.confirm.title": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Uninstall this app?"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "卸载这个应用？"
+          }
+        }
+      }
+    },
+    "home.uninstall.confirm.message": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The app bundle of %@ will be deleted and any running window closed first. This cannot be undone; you will choose next whether to delete its data."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "将删除 %@ 的应用包，运行中的窗口会先关闭。此操作无法撤销；数据是否删除下一步选择。"
+          }
+        }
+      }
+    },
+    "home.uninstall.data.unavailable": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The app was uninstalled, but the container service is unavailable, so its data folders could not be deleted."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "应用已卸载，但容器服务不可用，数据文件夹未能删除。"
+          }
+        }
+      }
+    },
     "home.menu.unhide": {
       "localizations": {
         "en": {
