@@ -35,7 +35,7 @@ final class UnifiedRenewalIntentTests: XCTestCase {
         var cellularBegan = false
         let runner = UnifiedRenewalRunner(
             probeNetworkKind: { .wifi },
-            refreshAllOnWiFi: {
+            refreshAllViaPipeline: {
                 RefreshAllResult(results: [
                     self.result("com.example.a", success: true),
                     self.result("com.example.b", success: true),
@@ -48,7 +48,8 @@ final class UnifiedRenewalIntentTests: XCTestCase {
         )
         let step = await runner.run()
         XCTAssertTrue(step.finished, "Wi-Fi 一轮即结束")
-        XCTAssertFalse(step.cellularEnabled, "Wi-Fi 不要求开关蜂窝数据")
+        XCTAssertTrue(step.cellularEnabled,
+                      "C-1：Wi-Fi 终局纸条 cellularEnabled=true，与全系统终局语义一致")
         XCTAssertEqual(step.networkType, NetworkEnvironmentKind.wifi.localizedName)
         XCTAssertEqual(step.successCount, 2)
         XCTAssertEqual(step.failureCount, 0)
@@ -61,7 +62,7 @@ final class UnifiedRenewalIntentTests: XCTestCase {
     func testWiFiPartialFailureCarriesErrorInEntityWithoutThrowing() async {
         let runner = UnifiedRenewalRunner(
             probeNetworkKind: { .wifi },
-            refreshAllOnWiFi: {
+            refreshAllViaPipeline: {
                 RefreshAllResult(results: [
                     self.result("com.example.a", success: true),
                     self.result(
@@ -82,20 +83,24 @@ final class UnifiedRenewalIntentTests: XCTestCase {
     }
 
     func testWiFiThrownErrorCarriesErrorInEntity() async {
+        var logged: [String] = []
         let runner = UnifiedRenewalRunner(
             probeNetworkKind: { .wifi },
-            refreshAllOnWiFi: {
+            refreshAllViaPipeline: {
                 throw AppError.runtime(reason: "pipeline down")
             },
             beginCellularWorkflow: {
                 throw AppError.runtime(reason: "must not begin")
-            }
+            },
+            logError: { logged.append($0) }
         )
         let step = await runner.run()
         XCTAssertTrue(step.finished)
+        XCTAssertTrue(step.cellularEnabled, "C-1：失败终局同样 cellularEnabled=true")
         XCTAssertEqual(step.successCount, 0)
         XCTAssertEqual(step.failureCount, 1, "整批失败记 1")
         XCTAssertTrue(step.errorMessage.contains("pipeline down"))
+        XCTAssertEqual(logged.count, 1, "C-3：无法走管线记 error 日志")
     }
 
     // MARK: 蜂窝四步
@@ -125,7 +130,7 @@ final class UnifiedRenewalIntentTests: XCTestCase {
         var wifiRefreshed = false
         let runner = UnifiedRenewalRunner(
             probeNetworkKind: { .cellular },
-            refreshAllOnWiFi: {
+            refreshAllViaPipeline: {
                 wifiRefreshed = true
                 return RefreshAllResult(results: [], finishedAt: Date())
             },
@@ -164,14 +169,20 @@ final class UnifiedRenewalIntentTests: XCTestCase {
 
     // MARK: 网络不可知
 
-    func testUnknownNetworkFinishesHonestlyWithoutRefreshingOrToggling() async {
-        var wifiRefreshed = false
+    func testUnknownNetworkRunsPipelineForHistoryAndNotification() async {
+        // C-3：unknown 走管线整批拦截（逐应用写失败历史 +
+        // 完成通知由管线负责），纸条按管线汇总出终局。
+        var pipelineRan = false
         var cellularBegan = false
         let runner = UnifiedRenewalRunner(
             probeNetworkKind: { .unknown },
-            refreshAllOnWiFi: {
-                wifiRefreshed = true
-                return RefreshAllResult(results: [], finishedAt: Date())
+            refreshAllViaPipeline: {
+                pipelineRan = true
+                return RefreshAllResult(results: [
+                    self.result(
+                        "com.example.a", success: false,
+                        error: "network unknown"),
+                ], finishedAt: Date())
             },
             beginCellularWorkflow: {
                 cellularBegan = true
@@ -179,15 +190,93 @@ final class UnifiedRenewalIntentTests: XCTestCase {
             }
         )
         let step = await runner.run()
-        XCTAssertTrue(step.finished, "不可知一轮诚实结束，不乱转跳")
+        XCTAssertTrue(pipelineRan, "unknown 必须走管线写历史 + 通知")
+        XCTAssertFalse(cellularBegan, "unknown 不点火蜂窝工作流")
+        XCTAssertTrue(step.finished)
         XCTAssertTrue(step.cellularEnabled, "数据保持开启兜底")
         XCTAssertEqual(
             step.networkType,
             NetworkEnvironmentKind.unknown.localizedName)
         XCTAssertEqual(step.failureCount, 1)
-        XCTAssertFalse(step.errorMessage.isEmpty, "必须说明无法判断网络")
-        XCTAssertFalse(wifiRefreshed)
-        XCTAssertFalse(cellularBegan)
+        XCTAssertTrue(step.errorMessage.contains("network unknown"))
+    }
+
+    func testUnknownNetworkEmptyPipelineSummaryStillFails() async {
+        let runner = UnifiedRenewalRunner(
+            probeNetworkKind: { .unknown },
+            refreshAllViaPipeline: {
+                RefreshAllResult(results: [], finishedAt: Date())
+            },
+            beginCellularWorkflow: {
+                throw AppError.runtime(reason: "must not begin")
+            }
+        )
+        let step = await runner.run()
+        XCTAssertTrue(step.finished)
+        XCTAssertEqual(step.failureCount, 1, "无应用时 unknown 仍整批失败")
+        XCTAssertFalse(step.errorMessage.isEmpty)
+        XCTAssertEqual(step.state, "failed")
+    }
+
+    func testReprobeFlipToCellularBeginsWorkflowInsteadOfPipeline() async {
+        // C-2：首探 Wi-Fi、进管线前复探翻蜂窝 → 改道四步
+        // 工作流，不进管线走 TurnOffData 转跳（锁屏）。
+        var probeCount = 0
+        var pipelineRan = false
+        var cellularBegan = false
+        let runner = UnifiedRenewalRunner(
+            probeNetworkKind: {
+                probeCount += 1
+                return probeCount == 1 ? .wifi : .cellular
+            },
+            refreshAllViaPipeline: {
+                pipelineRan = true
+                return RefreshAllResult(results: [], finishedAt: Date())
+            },
+            beginCellularWorkflow: {
+                cellularBegan = true
+                return CellularRenewalStep(
+                    continuation: "cell-1", cellularEnabled: true,
+                    finished: false, state: "running", taskId: "t",
+                    sequence: 0)
+            }
+        )
+        let step = await runner.run()
+        XCTAssertTrue(cellularBegan, "复探翻蜂窝应改道四步工作流")
+        XCTAssertFalse(pipelineRan, "不得进管线转跳 TurnOffData")
+        XCTAssertFalse(step.finished)
+        XCTAssertEqual(step.continuation, "cell-1")
+    }
+
+    func testUnwiredCoordinatorIntentsReturnFallbackStepWithoutThrowing() async throws {
+        // 第 8 条：四步 intent 协调员未接线不抛错，返回
+        // 兜底纸条（Finish 契约 Bool 返回 false）。
+        AutomationIntentServices.register(
+            refreshService: nil, coordinator: nil,
+            installationService: nil, toggler: nil)
+        defer {
+            AutomationIntentServices.register(
+                refreshService: nil, coordinator: nil,
+                installationService: nil, toggler: nil)
+        }
+        let begin = try await BeginCellularRenewalIntent().perform()
+        XCTAssertTrue(begin.value.finished)
+        XCTAssertTrue(begin.value.cellularEnabled)
+        XCTAssertEqual(begin.value.failureCount, 1)
+        XCTAssertFalse(begin.value.errorMessage.isEmpty)
+
+        var continueIntent = ContinueCellularRenewalIntent()
+        continueIntent.continuation = "cont-x"
+        let continued = try await continueIntent.perform()
+        XCTAssertTrue(continued.value.finished)
+        XCTAssertTrue(continued.value.cellularEnabled)
+        XCTAssertEqual(continued.value.failureCount, 1)
+        XCTAssertEqual(continued.value.continuation, "cont-x")
+
+        var finishIntent = FinishCellularRenewalIntent()
+        finishIntent.continuation = "cont-x"
+        let finished = try await finishIntent.perform()
+        XCTAssertFalse(finished.value)
     }
 
     // MARK: 实体与兼容

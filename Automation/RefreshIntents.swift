@@ -139,52 +139,71 @@ public struct CellularRenewalStepQuery: EntityQuery {
 struct UnifiedRenewalRunner {
     /// 共享异步网络探测结论（等首个 path 更新，超时 unknown）。
     var probeNetworkKind: () async -> NetworkEnvironmentKind
-    /// Wi-Fi 直刷全部应用。
-    var refreshAllOnWiFi: () async throws -> RefreshAllResult
+    /// 经真刷新管线 refreshAll 刷新全部（Wi-Fi 直刷 /
+    /// unknown 整批拦截写历史 + 通知，均由管线判定）。
+    var refreshAllViaPipeline: () async throws -> RefreshAllResult
     /// 蜂窝四步工作流点火（返回首张纸条）。
     var beginCellularWorkflow: () throws -> CellularRenewalStep
+    /// 无法走管线 / 点火失败时记 error 日志（纸条照常返回）。
+    var logError: (String) -> Void = {
+        UnifiedLogger.shared.error($0, category: .automation)
+    }
 
     func run() async -> CellularRenewalStep {
         switch await probeNetworkKind() {
-        case .wifi:
-            return await refreshOnWiFi()
         case .cellular:
-            do {
-                return try beginCellularWorkflow()
-            } catch {
-                return Self.finishedStep(
-                    networkKind: .cellular,
-                    cellularEnabled: true,
-                    failureCount: 1,
-                    errorMessage: error.localizedDescription
-                )
+            return beginCellular()
+        case .wifi, .unknown:
+            // C-2：进管线前复探一次。intent 判 Wi-Fi /
+            // unknown 后管线复探翻蜂窝时，管线会走
+            // TurnOffData 转跳，锁屏下不得尝试；复探已是
+            // 蜂窝就改道四步工作流，由指令原生开关数据。
+            // 复探与管线内探测之间仍有竞态窗口，彻底关闭
+            // 需管线侧「禁止转跳」约束（跨界需求，见汇报）。
+            let reprobed = await probeNetworkKind()
+            if reprobed == .cellular {
+                return beginCellular()
             }
-        case .unknown:
-            // 网络不可知（探测超时 / 无可识别接口）：不猜、
-            // 不转跳、不直刷——诚实返回已结束 + 错误信息，
-            // 循环一轮退出，等下次触发重新探测。按蜂窝四步
-            // 走会要求指令关数据，而底层可能正是 Wi-Fi，
-            // 关数据解决不了不可知、还会误伤；开启蜂窝=是
-            // 只作数据保持开启的安全兜底（已结束时指令按
-            // 搭建说明不会开关数据）。
+            // C-3：unknown 也走管线——管线整批拦截逐应用
+            // 写失败历史并触发完成通知，再按汇总出终局
+            // 纸条，不再 intent 层无历史无通知直接结束。
+            return await refreshViaPipeline(networkKind: reprobed)
+        }
+    }
+
+    private func beginCellular() -> CellularRenewalStep {
+        do {
+            return try beginCellularWorkflow()
+        } catch {
+            logError(
+                "Unified renewal: cellular workflow ignition failed: \(error.localizedDescription)")
             return Self.finishedStep(
-                networkKind: .unknown,
-                cellularEnabled: true,
+                networkKind: .cellular,
                 failureCount: 1,
-                errorMessage: LocalizedText.string(
-                    "intent.error.unknownNetwork")
+                errorMessage: error.localizedDescription
             )
         }
     }
 
-    private func refreshOnWiFi() async -> CellularRenewalStep {
+    private func refreshViaPipeline(
+        networkKind: NetworkEnvironmentKind
+    ) async -> CellularRenewalStep {
         do {
-            let summary = try await refreshAllOnWiFi()
+            let summary = try await refreshAllViaPipeline()
+            if summary.results.isEmpty, networkKind == .unknown {
+                // 无应用可记历史时管线汇总为空，unknown 仍
+                // 是整批失败，不报成功。
+                return Self.finishedStep(
+                    networkKind: .unknown,
+                    failureCount: 1,
+                    errorMessage: LocalizedText.string(
+                        "intent.error.unknownNetwork")
+                )
+            }
             let firstFailure = summary.results
                 .first(where: { !$0.isSuccess })?.errorDescription
             return Self.finishedStep(
-                networkKind: .wifi,
-                cellularEnabled: false,
+                networkKind: networkKind,
                 successCount: summary.successCount,
                 failureCount: summary.failureCount,
                 errorMessage: summary.failureCount == 0
@@ -198,9 +217,12 @@ struct UnifiedRenewalRunner {
                     )
             )
         } catch {
+            // 服务未接线等无法走管线：保留终局纸条并记
+            // error 日志（C-3），不抛错打断循环。
+            logError(
+                "Unified renewal: refresh pipeline unavailable: \(error.localizedDescription)")
             return Self.finishedStep(
-                networkKind: .wifi,
-                cellularEnabled: false,
+                networkKind: networkKind,
                 failureCount: 1,
                 errorMessage: error.localizedDescription
             )
@@ -208,18 +230,20 @@ struct UnifiedRenewalRunner {
     }
 
     /// 一轮即结束的纸条（Wi-Fi 直刷 / 网络不可知 / 点火失败）。
-    /// 接续标识给新 UUID 而非空串：实体 id 非空，且误调
-    /// 「继续续签」时协调员按陈旧纸条返回已结束，不误推进。
+    /// C-1：cellularEnabled 恒 true，与全系统终局语义一致
+    /// （已结束时指令按搭建说明不开关数据，true 只作数据
+    /// 保持开启的安全兜底）。接续标识给新 UUID 而非空串：
+    /// 实体 id 非空，且误调「继续续签」时协调员按陈旧纸条
+    /// 返回已结束，不误推进。
     private static func finishedStep(
         networkKind: NetworkEnvironmentKind,
-        cellularEnabled: Bool,
         successCount: Int = 0,
         failureCount: Int = 0,
         errorMessage: String = ""
     ) -> CellularRenewalStep {
         CellularRenewalStep(
             continuation: UUID().uuidString,
-            cellularEnabled: cellularEnabled,
+            cellularEnabled: true,
             finished: true,
             state: failureCount == 0 ? "succeeded" : "failed",
             taskId: UUID().uuidString,
@@ -254,11 +278,19 @@ public struct RefreshAllAppsIntent: AppIntent {
                 // 进程不再同步读 currentPath 快照误判蜂窝。
                 // toggler 未接线时按不可知诚实结束，不猜。
                 guard let toggler = AutomationIntentServices.toggler else {
+                    // C-3：toggler 未接线记 error 日志；结论
+                    // 按 unknown 走管线整批拦截（写历史 +
+                    // 通知），管线也未接线时由分流器记日志
+                    // 并返回兜底纸条。
+                    UnifiedLogger.shared.error(
+                        "统一续签：数据开关管理器未接线，网络按不可知处理",
+                        category: .automation
+                    )
                     return .unknown
                 }
                 return await toggler.environment().networkKind
             },
-            refreshAllOnWiFi: {
+            refreshAllViaPipeline: {
                 let service = try AutomationIntentServices
                     .requireRefreshService()
                 // 管线内会再次探测定模式；本处方法标签记
@@ -290,8 +322,33 @@ public struct BeginCellularRenewalIntent: AppIntent {
     public init() {}
 
     public func perform() async throws -> some IntentResult & ReturnsValue<CellularRenewalStepEntity> {
-        let coordinator = try AutomationIntentServices.requireCoordinator()
+        guard let coordinator = AutomationIntentServices.coordinator else {
+            return .result(value: CellularRenewalStepEntity(
+                step: Self.unwiredFallbackStep(continuation: UUID().uuidString)))
+        }
         return .result(value: CellularRenewalStepEntity(step: coordinator.begin()))
+    }
+
+    /// 协调员未接线兜底纸条：不抛错打断自动化循环，与
+    /// 统一入口口径一致（已结束 / 期望开数据 / 失败记 1），
+    /// 同时记 error 日志。
+    static func unwiredFallbackStep(continuation: String) -> CellularRenewalStep {
+        let message = LocalizedText.string(
+            "automation.error.cellularWorkflowNotWired")
+        UnifiedLogger.shared.error(
+            "蜂窝续签：工作流协调员未接线，返回兜底纸条",
+            category: .automation
+        )
+        return CellularRenewalStep(
+            continuation: continuation,
+            cellularEnabled: true,
+            finished: true,
+            state: "failed",
+            taskId: "",
+            sequence: 0,
+            failureCount: 1,
+            errorMessage: message
+        )
     }
 }
 
@@ -306,7 +363,11 @@ public struct ContinueCellularRenewalIntent: AppIntent {
     public init() {}
 
     public func perform() async throws -> some IntentResult & ReturnsValue<CellularRenewalStepEntity> {
-        let coordinator = try AutomationIntentServices.requireCoordinator()
+        guard let coordinator = AutomationIntentServices.coordinator else {
+            return .result(value: CellularRenewalStepEntity(
+                step: BeginCellularRenewalIntent.unwiredFallbackStep(
+                    continuation: continuation)))
+        }
         let step = await coordinator.continueSession(continuation: continuation)
         return .result(value: CellularRenewalStepEntity(step: step))
     }
@@ -323,7 +384,13 @@ public struct FinishCellularRenewalIntent: AppIntent {
     public init() {}
 
     public func perform() async throws -> some IntentResult & ReturnsValue<Bool> {
-        let coordinator = try AutomationIntentServices.requireCoordinator()
+        guard let coordinator = AutomationIntentServices.coordinator else {
+            // Finish 返回 Bool 契约不变：未接线记 error
+            // 日志并返回 false（未结束），不抛错。
+            _ = BeginCellularRenewalIntent.unwiredFallbackStep(
+                continuation: continuation)
+            return .result(value: false)
+        }
         return .result(value: coordinator.finishSession(continuation: continuation))
     }
 }
