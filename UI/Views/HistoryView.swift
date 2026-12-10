@@ -10,7 +10,8 @@ import SwiftUI
 //
 // Phase 7 Wave 2 接线：真实刷新历史（经 ViewModel 注入，
 // 两入口同源）。记录字段为单应用尝试（bundleID / 时间 / 成败 /
-// 错误 / 方式）。
+// 错误 / 方式 / 到期时间，srv 2026-12-10 19:42 补齐到期
+// 时间；通知只报成败计数，详情在此页）。
 //
 // srv 2026-12-10：左划删除单条记录（删记录本身，不影响
 // 应用），左上按钮清除全部记录且需二次确认。行粒度因此为
@@ -152,6 +153,12 @@ struct HistoryView: View {
                 Text(entrySubtitle(entry))
                     .font(AppFont.small())
                     .foregroundStyle(AppColors.secondaryLabel)
+                if let expirationLine = RefreshHistoryText
+                    .expirationLine(entry: entry) {
+                    Text(expirationLine)
+                        .font(AppFont.small())
+                        .foregroundStyle(AppColors.secondaryLabel)
+                }
                 if let errorMessage = entry.errorMessage, !errorMessage.isEmpty {
                     Text(errorMessage)
                         .font(AppFont.small())

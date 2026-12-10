@@ -24,6 +24,19 @@ enum RefreshHistoryText {
         }
     }
 
+    /// 记录行到期时间文案（srv 2026-12-10 19:42：记录页
+    /// 详情含到期时间）；未知（客人刷新 / 旧记录）返回 nil，
+    /// 行上不显示、不编造日期。
+    static func expirationLine(entry: RefreshHistoryEntry) -> String? {
+        guard let expirationDate = entry.expirationDate else {
+            return nil
+        }
+        return LS("history.entry.expiry").replacingOccurrences(
+            of: "%@",
+            with: expirationDate.formatted(
+                date: .abbreviated, time: .shortened))
+    }
+
     /// My Apps 刷新头文案：有记录时标题「上次刷新 · 方式 · 时间」、
     /// 副标题成败 + 应用；无记录时如实显示无记录。
     static func header(

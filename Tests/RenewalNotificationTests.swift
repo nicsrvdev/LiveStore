@@ -44,6 +44,9 @@ final class RenewalNotificationTests: XCTestCase {
             enabled: true, mode: .all, summary: summary(success: 0, failure: 0)))
     }
 
+    /// srv 2026-12-10 19:42：正文只有一行概况（网络环境 +
+    /// 成功数，有失败才附失败数），不带逐应用详情、Bundle ID、
+    /// 失败原因与到期时间；详情点通知进刷新记录页看。
     func testCompletionContent() {
         let success = RenewalNotificationService.completionContent(
             summary: summary(success: 3, failure: 0))
@@ -53,43 +56,37 @@ final class RenewalNotificationTests: XCTestCase {
         XCTAssertFalse(success.title.lowercased().contains("failed"))
         XCTAssertFalse(success.body.contains("失败"))
         XCTAssertFalse(success.body.lowercased().contains("failed"))
-        // 正文首行即概况：网络环境（蜂窝）+ 成功数 3；
-        // 逐应用详情排在其后（无显示名退化 Bundle ID）。
-        let successLines = success.body.components(separatedBy: "\n")
+        // 正文单行：网络环境（蜂窝）+ 成功数 3，无逐应用行。
+        XCTAssertFalse(success.body.contains("\n"))
         XCTAssertTrue(
-            successLines[0].contains("蜂窝")
-                || successLines[0].contains("Cellular"))
+            success.body.contains("蜂窝")
+                || success.body.contains("Cellular"))
         XCTAssertTrue(
-            successLines[0].contains("成功")
-                || successLines[0].contains("succeeded"))
-        XCTAssertTrue(successLines[0].contains("3"))
-        XCTAssertEqual(successLines[1], "✓ com.example.ok0")
-        XCTAssertTrue(success.body.contains("✓ com.example.ok2"))
-        XCTAssertGreaterThanOrEqual(successLines.count, 5)
+            success.body.contains("成功")
+                || success.body.contains("succeeded"))
+        XCTAssertTrue(success.body.contains("3"))
+        XCTAssertFalse(success.body.contains("com.example"))
+        XCTAssertFalse(success.body.contains("✓"))
 
         let failure = RenewalNotificationService.completionContent(
             summary: summary(success: 1, failure: 2))
-        // 部分失败：首行概况同时报成功数 1 与失败数 2。
-        let failureFirstLine = failure.body
-            .components(separatedBy: "\n")[0]
-        XCTAssertTrue(failureFirstLine.contains("1"))
-        XCTAssertTrue(failureFirstLine.contains("2"))
+        // 部分失败：单行同时报成功数 1 与失败数 2，
+        // 不带逐应用失败行与原因。
+        XCTAssertFalse(failure.body.contains("\n"))
+        XCTAssertTrue(failure.body.contains("1"))
+        XCTAssertTrue(failure.body.contains("2"))
         XCTAssertTrue(
-            failureFirstLine.contains("成功")
-                || failureFirstLine.contains("succeeded"))
+            failure.body.contains("成功")
+                || failure.body.contains("succeeded"))
         XCTAssertTrue(
-            failureFirstLine.contains("失败")
-                || failureFirstLine.contains("failed"))
-        XCTAssertTrue(failure.body.contains("✓ com.example.ok0"))
-        // 每个失败应用各一行带原因，不再只报首个失败。
-        XCTAssertTrue(failure.body.contains("✗ com.example.bad0"))
-        XCTAssertTrue(failure.body.contains("✗ com.example.bad1"))
-        XCTAssertEqual(
-            failure.body.components(separatedBy: "回环端点不可达").count - 1, 2)
+            failure.body.contains("失败")
+                || failure.body.contains("failed"))
+        XCTAssertFalse(failure.body.contains("com.example"))
+        XCTAssertFalse(failure.body.contains("回环端点不可达"))
+        XCTAssertFalse(failure.body.contains("✗"))
     }
 
-    /// 全失败：标题报失败、首行概况报网络环境 + 成功 0 /
-    /// 失败 2、逐行失败原因。
+    /// 全失败：标题报失败、正文单行报网络环境 + 成功 0 / 失败 2。
     func testCompletionContentAllFailed() {
         let content = RenewalNotificationService.completionContent(
             summary: summary(success: 0, failure: 2),
@@ -97,105 +94,69 @@ final class RenewalNotificationTests: XCTestCase {
         XCTAssertTrue(
             content.title.contains("失败")
                 || content.title.lowercased().contains("failed"))
-        let firstLine = content.body.components(separatedBy: "\n")[0]
-        // 首行报 Wi-Fi（zh/en 均含 Wi-Fi 字样）与成功 0 / 失败 2。
-        XCTAssertTrue(firstLine.contains("Wi-Fi"))
-        XCTAssertTrue(firstLine.contains("0"))
-        XCTAssertTrue(firstLine.contains("2"))
+        XCTAssertFalse(content.body.contains("\n"))
+        // 正文报 Wi-Fi（zh/en 均含 Wi-Fi 字样）与成功 0 / 失败 2。
+        XCTAssertTrue(content.body.contains("Wi-Fi"))
+        XCTAssertTrue(content.body.contains("0"))
+        XCTAssertTrue(content.body.contains("2"))
         XCTAssertTrue(
-            firstLine.contains("失败")
-                || firstLine.contains("failed"))
+            content.body.contains("失败")
+                || content.body.contains("failed"))
         XCTAssertFalse(content.body.contains("✓"))
-        XCTAssertTrue(content.body.contains("✗ com.example.bad0"))
-        XCTAssertTrue(content.body.contains("✗ com.example.bad1"))
+        XCTAssertFalse(content.body.contains("✗"))
     }
 
-    /// 折叠态排版（srv 2026-12-10 15:11）：概况在正文首行
-    /// （网络环境 + 计数），逐应用详情在其后供长按展开；
-    /// 方式不在末尾重复出现。
+    /// 概况行口径（srv 2026-12-10 15:11 首行概况 +
+    /// 19:42 只留概况）：方式只出现一次、无失败字样、
+    /// 应用再多也仍是单行计数。
     func testCompletionOverviewFirstLine() {
         let content = RenewalNotificationService.completionContent(
-            summary: summary(success: 2, failure: 0),
+            summary: summary(success: 15, failure: 0),
             method: .intentWiFi)
-        let lines = content.body.components(separatedBy: "\n")
-        // 首行：Wi-Fi + 成功 2，无失败字样。
-        XCTAssertTrue(lines[0].contains("Wi-Fi"))
-        XCTAssertTrue(lines[0].contains("2"))
-        XCTAssertFalse(lines[0].contains("失败"))
-        XCTAssertFalse(lines[0].lowercased().contains("failed"))
-        // 详情行紧随概况行；末行是完成时间，方式只出现一次。
-        XCTAssertEqual(lines[1], "✓ com.example.ok0")
-        XCTAssertEqual(lines[2], "✓ com.example.ok1")
+        XCTAssertFalse(content.body.contains("\n"))
+        XCTAssertTrue(content.body.contains("Wi-Fi"))
+        XCTAssertTrue(content.body.contains("15"))
+        XCTAssertFalse(content.body.contains("失败"))
+        XCTAssertFalse(content.body.lowercased().contains("failed"))
         XCTAssertEqual(
             content.body.components(separatedBy: "Wi-Fi").count - 1, 1)
-        XCTAssertEqual(lines.count, 4)
     }
 
-    /// 显示名优先于 Bundle ID；成功行带剩余几天几小时与
-    /// 到期时刻；只有剩余天数时退化报天数。
-    func testCompletionContentDisplayNameAndRemaining() {
+    /// 显示名 / 到期时刻 / 失败原因都不进通知（19:42）：
+    /// 结果带齐详情字段时正文仍只有计数概况。
+    func testCompletionContentOmitsPerAppDetailAndExpiry() {
         let finished = Date(timeIntervalSince1970: 1_700_000_000)
-        let sixDays: TimeInterval = 518_400
-        let twentyThreeHours: TimeInterval = 82_800
-        let thirtyMinutes: TimeInterval = 1_800
-        let expiry = finished.addingTimeInterval(
-            sixDays + twentyThreeHours + thirtyMinutes)
-        let resultA = RefreshResult(
-            bundleIdentifier: "com.example.a", isSuccess: true,
-            method: .intentCellular, finishedAt: finished,
-            daysRemaining: 7, displayName: "LiveStore",
-            expirationDate: expiry)
-        let resultB = RefreshResult(
-            bundleIdentifier: "com.example.b", isSuccess: true,
-            method: .intentCellular, finishedAt: finished,
-            daysRemaining: 5, displayName: "AppB")
-        let resultC = RefreshResult(
-            bundleIdentifier: "com.example.c", isSuccess: false,
-            method: .intentCellular, finishedAt: finished,
-            errorDescription: "签名失败", displayName: "AppC")
-        let results: [RefreshResult] = [resultA, resultB, resultC]
-        let summary = RefreshAllResult(
-            results: results, finishedAt: finished)
-        let content = RenewalNotificationService.completionContent(
-            summary: summary, method: .intentCellular)
-        XCTAssertTrue(content.body.contains("✓ LiveStore"))
-        XCTAssertTrue(content.body.contains("6"))
-        XCTAssertTrue(content.body.contains("23"))
-        XCTAssertTrue(content.body.contains("✓ AppB"))
-        XCTAssertTrue(content.body.contains("5"))
-        XCTAssertTrue(content.body.contains("✗ AppC"))
-        XCTAssertTrue(content.body.contains("签名失败"))
-        XCTAssertFalse(content.body.contains("com.example.a"))
-    }
-
-    /// 长失败原因可读化（折叠换行）后合理截断，不撑爆正文。
-    func testCompletionContentLongReasonTruncated() {
-        let longReason = "第一行错误\n\n" + String(repeating: "长", count: 300)
-        let summary = RefreshAllResult(results: [
+        let expiry = finished.addingTimeInterval(7 * 86_400)
+        let results: [RefreshResult] = [
             RefreshResult(
-                bundleIdentifier: "com.example.bad", isSuccess: false,
-                method: .inAppManual, finishedAt: Date(),
-                errorDescription: longReason, displayName: "BadApp"),
-        ], finishedAt: Date())
+                bundleIdentifier: "com.example.a", isSuccess: true,
+                method: .intentCellular, finishedAt: finished,
+                daysRemaining: 7, displayName: "LiveStore",
+                expirationDate: expiry),
+            RefreshResult(
+                bundleIdentifier: "com.example.c", isSuccess: false,
+                method: .intentCellular, finishedAt: finished,
+                errorDescription: "签名失败", displayName: "AppC"),
+        ]
         let content = RenewalNotificationService.completionContent(
-            summary: summary)
-        XCTAssertTrue(content.body.contains("✗ BadApp"))
-        XCTAssertTrue(content.body.contains("第一行错误 长"))
-        XCTAssertTrue(content.body.contains("…"))
-        XCTAssertFalse(content.body.contains(String(repeating: "长", count: 200)))
-        // 原因折叠为一行：正文行数 = 概况 + 详情 + 时间。
-        XCTAssertEqual(content.body.components(separatedBy: "\n").count, 3)
+            summary: RefreshAllResult(results: results, finishedAt: finished),
+            method: .intentCellular)
+        XCTAssertFalse(content.body.contains("\n"))
+        XCTAssertFalse(content.body.contains("LiveStore"))
+        XCTAssertFalse(content.body.contains("AppC"))
+        XCTAssertFalse(content.body.contains("签名失败"))
+        XCTAssertFalse(content.body.contains("com.example"))
+        XCTAssertTrue(content.body.contains("1"))
     }
 
-    /// 应用过多时详情行封顶并报余数，概况 / 时间行不被挤掉。
-    func testCompletionContentCapsDetailLines() {
-        let content = RenewalNotificationService.completionContent(
-            summary: summary(success: 15, failure: 0))
-        let lines = content.body.components(separatedBy: "\n")
+    /// 续签完成通知点按直达刷新记录页；安装 / 到期警告
+    /// 仍到我的应用页。
+    func testNotificationTapDeepLinks() {
         XCTAssertEqual(
-            lines.count,
-            RenewalNotificationService.maxDetailLines + 3)
-        XCTAssertTrue(content.body.contains("5"))
+            RenewalNotificationService.historyDeepLink,
+            "livestore://history")
+        XCTAssertEqual(
+            RenewalNotificationService.tapDeepLink, "livestore://apps")
     }
 
     /// 方式映射：每种方式有可读标签（非原始值），

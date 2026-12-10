@@ -49,8 +49,13 @@ public final class RenewalNotificationService: NSObject, @unchecked Sendable {
     public static let expiryIdentifierPrefix = "livestore.renewal.expiry"
     /// 安装完成通知标识前缀。
     public static let installIdentifierPrefix = "livestore.install.completion"
-    /// 点按通知打开的目标深链（我的应用页，路由 .apps）。
+    /// 点按通知打开的目标深链（我的应用页，路由 .apps；
+    /// 安装完成 / 到期警告用）。
     public static let tapDeepLink = "livestore://apps"
+    /// 续签完成通知点按直达刷新记录页（路由 .history，
+    /// srv 2026-12-10 19:42：通知只报成败计数，逐应用
+    /// 详情在记录页看）。
+    public static let historyDeepLink = "livestore://history"
 
     private let configuration: Configuration
     private let center: UNUserNotificationCenter
@@ -161,19 +166,11 @@ public final class RenewalNotificationService: NSObject, @unchecked Sendable {
         }
     }
 
-    /// 正文逐应用分行的上限：超过只报余数，详情看刷新记录，
-    /// 避免通知正文被系统截断后连完成时间都看不到（概况行
-    /// 在首行，不受截断影响）。
-    public static let maxDetailLines = 10
-
-    /// 完成通知标题/正文（本地化，srv 2026-12-10 15:11）：
-    /// iOS 折叠态只显示标题 + 正文前几行，故标题只报状态、
-    /// 正文首行即概况（网络环境 / 方式 + 成功数，有失败才
-    /// 附失败数；无失败不写失败 0、全文不出现失败字样）。
-    /// 逐应用详情（显示名优先、退化 Bundle ID，成功带剩余
-    /// 时长与到期时刻、失败带可读化截断原因）排在概况行
-    /// 之后，长按展开看；末尾完成时间。方式已在首行，
-    /// 不再在末尾重复方式行。
+    /// 完成通知标题/正文（本地化，srv 2026-12-10 19:42）：
+    /// 标题只报状态，正文只有一行概况——网络环境 / 方式 +
+    /// 成功数，有失败才附失败数（无失败不写失败 0、全文不
+    /// 出现失败字样）。不带逐应用详情与到期时间：点通知进
+    /// 刷新记录页看应用 ID / 方式 / 到期时间等详情。
     public static func completionContent(
         summary: RefreshAllResult,
         method: RefreshMethod? = nil
@@ -187,25 +184,10 @@ public final class RenewalNotificationService: NSObject, @unchecked Sendable {
             titleKey = "notification.renewal.failure.title"
         }
         let title = NSLocalizedString(titleKey, comment: "")
-        var lines = [overviewLine(summary: summary, method: method)]
-        lines += summary.results.prefix(maxDetailLines).map {
-            detailLine(for: $0, asOf: summary.finishedAt)
-        }
-        let overflow = summary.results.count - maxDetailLines
-        if overflow > 0 {
-            lines.append(String(
-                format: NSLocalizedString("notification.renewal.moreApps", comment: ""),
-                overflow
-            ))
-        }
-        lines.append(String(
-            format: NSLocalizedString("notification.finishedLine", comment: ""),
-            formattedDateTime(summary.finishedAt)
-        ))
-        return (title, lines.joined(separator: "\n"))
+        return (title, overviewLine(summary: summary, method: method))
     }
 
-    /// 正文首行概况：网络环境 / 方式 + 成功数，有失败才附
+    /// 正文概况行：网络环境 / 方式 + 成功数，有失败才附
     /// 失败数。方式未知（无结果）时只报计数，不编造环境。
     static func overviewLine(
         summary: RefreshAllResult,
@@ -229,72 +211,6 @@ public final class RenewalNotificationService: NSObject, @unchecked Sendable {
             return counts
         }
         return "\(methodLabel(method)) · \(counts)"
-    }
-
-    /// 单个应用的详情行：✓/✗ + 显示名（退化 Bundle ID）+
-    /// 成功剩余时长 / 失败原因。
-    static func detailLine(for result: RefreshResult, asOf date: Date) -> String {
-        let name = result.displayName.flatMap { $0.isEmpty ? nil : $0 }
-            ?? result.bundleIdentifier
-        guard result.isSuccess else {
-            let reason = readableReason(result.errorDescription ?? "")
-            guard !reason.isEmpty else {
-                return String(
-                    format: NSLocalizedString("notification.renewal.line.failureNoReason", comment: ""),
-                    name
-                )
-            }
-            return String(
-                format: NSLocalizedString("notification.renewal.line.failure", comment: ""),
-                name, truncatedReason(reason)
-            )
-        }
-        if let expirationDate = result.expirationDate {
-            return String(
-                format: NSLocalizedString("notification.renewal.line.successRemaining", comment: ""),
-                name,
-                remainingText(until: expirationDate, asOf: date),
-                formattedDateTime(expirationDate)
-            )
-        }
-        if let daysRemaining = result.daysRemaining {
-            return String(
-                format: NSLocalizedString("notification.renewal.line.successDays", comment: ""),
-                name, daysRemaining
-            )
-        }
-        return String(
-            format: NSLocalizedString("notification.renewal.line.success", comment: ""),
-            name
-        )
-    }
-
-    /// 剩余时长文案（几天几小时；不足 1 小时报分钟，
-    /// 已过期如实报已到期，不报负数）。
-    static func remainingText(until expirationDate: Date, asOf date: Date) -> String {
-        let seconds = expirationDate.timeIntervalSince(date)
-        guard seconds > 0 else {
-            return NSLocalizedString("notification.remaining.expired", comment: "")
-        }
-        let totalMinutes = Int(seconds / 60)
-        let days = totalMinutes / (24 * 60)
-        let hours = (totalMinutes % (24 * 60)) / 60
-        if days > 0 {
-            return String(
-                format: NSLocalizedString("notification.remaining.daysHours", comment: ""),
-                days, hours
-            )
-        }
-        if hours > 0 {
-            return String(
-                format: NSLocalizedString("notification.remaining.hoursMinutes", comment: ""),
-                hours, totalMinutes % 60
-            )
-        }
-        return String(
-            format: NSLocalizedString("notification.remaining.minutes", comment: ""),
-            max(1, totalMinutes)
-        )
     }
 
     /// 刷新方式标签（与刷新历史同键同口径，不另造一套）。
@@ -410,7 +326,8 @@ public final class RenewalNotificationService: NSObject, @unchecked Sendable {
         let sent = await post(
             identifier: "\(Self.completionIdentifierPrefix).\(UUID().uuidString)",
             title: content.title,
-            body: content.body
+            body: content.body,
+            deepLink: Self.historyDeepLink
         )
         // 发送结论必记日志（2026-12-10 蜂窝无通知判别）：
         // 有「已发送」= 系统已收下，问题在展示 / 权限；
@@ -748,7 +665,10 @@ public final class RenewalNotificationService: NSObject, @unchecked Sendable {
     }
 
     @discardableResult
-    private func post(identifier: String, title: String, body: String) async -> Bool {
+    private func post(
+        identifier: String, title: String, body: String,
+        deepLink: String = RenewalNotificationService.tapDeepLink
+    ) async -> Bool {
         // 未授权时完成通知同样必然失败，静默跳过不刷 warning
         // （与到期警告调度同口径，P8-023）。
         let settings = await center.notificationSettings()
@@ -760,7 +680,7 @@ public final class RenewalNotificationService: NSObject, @unchecked Sendable {
         content.title = title
         content.body = body
         content.sound = .default
-        content.userInfo = ["deepLink": Self.tapDeepLink]
+        content.userInfo = ["deepLink": deepLink]
         let request = UNNotificationRequest(
             identifier: identifier, content: content, trigger: nil
         )
@@ -813,7 +733,8 @@ extension RenewalNotificationService: UNUserNotificationCenterDelegate {
         Self.runOnMainThread { finish([.banner, .sound]) }
     }
 
-    /// 点按通知：打开应用内界面（我的应用/刷新记录入口）。
+    /// 点按通知：按 userInfo 深链打开应用内界面（续签完成
+    /// 直达刷新记录页，安装 / 到期警告到我的应用页）。
     /// 路由先于 completion 执行且同在主线程，UIKit 做快照 /
     /// 状态恢复时路由已落定；completion 在每条路径上恰好
     /// 调用一次（深链解析失败也必须调用，否则系统一直等）。

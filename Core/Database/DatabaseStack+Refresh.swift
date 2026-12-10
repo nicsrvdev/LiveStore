@@ -73,6 +73,11 @@ public struct RefreshHistoryEntry: Sendable, Equatable, Identifiable {
     public var errorMessage: String?
     /// 刷新方式原始值（`RefreshMethod.rawValue`）。
     public var method: String?
+    /// 本次尝试后应用的描述文件到期时间（模型 v4，
+    /// srv 2026-12-10 19:42 记录页详情）：成功为新
+    /// profile 过期日；失败为未变的现过期日；未知
+    /// （客人刷新 / 旧记录）为 nil，不编造。
+    public var expirationDate: Date?
 
     public init(
         id: String,
@@ -80,7 +85,8 @@ public struct RefreshHistoryEntry: Sendable, Equatable, Identifiable {
         date: Date,
         succeeded: Bool,
         errorMessage: String?,
-        method: String?
+        method: String?,
+        expirationDate: Date? = nil
     ) {
         self.id = id
         self.bundleIdentifier = bundleIdentifier
@@ -88,6 +94,7 @@ public struct RefreshHistoryEntry: Sendable, Equatable, Identifiable {
         self.succeeded = succeeded
         self.errorMessage = errorMessage
         self.method = method
+        self.expirationDate = expirationDate
     }
 }
 
@@ -190,6 +197,16 @@ extension DatabaseStack {
             attempt.setValue(succeeded, forKey: "succeeded")
             attempt.setValue(errorMessage, forKey: "errorMessage")
             attempt.setValue(method.rawValue, forKey: "method")
+            // 记录页详情的到期时间（模型 v4）：成功存新
+            // profile 过期日；失败存应用未变的现过期日
+            // （失败不推进过期日，见文件头语义）；成功但
+            // 未知新过期日（客人刷新）如实留空，不拿旧
+            // 日期冒充续签结果。
+            let attemptExpiration = expirationDate
+                ?? (succeeded
+                    ? nil
+                    : app?.value(forKey: "expirationDate") as? Date)
+            attempt.setValue(attemptExpiration, forKey: "expirationDate")
             if let app {
                 attempt.setValue(app, forKey: "installedApp")
             }
@@ -277,7 +294,8 @@ extension DatabaseStack {
             date: object.value(forKey: "date") as? Date ?? Date(timeIntervalSince1970: 0),
             succeeded: object.value(forKey: "succeeded") as? Bool ?? false,
             errorMessage: object.value(forKey: "errorMessage") as? String,
-            method: object.value(forKey: "method") as? String
+            method: object.value(forKey: "method") as? String,
+            expirationDate: object.value(forKey: "expirationDate") as? Date
         )
     }
 }

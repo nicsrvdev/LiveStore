@@ -294,6 +294,62 @@ final class Phase7Wave2Tests: XCTestCase {
         )
     }
 
+    // MARK: 记录详情到期时间（srv 2026-12-10 19:42）
+
+    /// 成功存新 profile 到期、失败存未变的现到期、客人
+    /// 成功未知留空；记录行文案有到期才显示。
+    func testHistoryEntryExpirationPersistenceAndText() async throws {
+        let database = try DatabaseStack(inMemory: true)
+        let oldExpiry = Date(timeIntervalSince1970: 1_800_000_000)
+        let newExpiry = oldExpiry.addingTimeInterval(7 * 86_400)
+        try await database.recordInstallation(InstallationRecord(
+            taskIdentifier: UUID().uuidString,
+            bundleIdentifier: "com.example.a",
+            target: .sideloaded,
+            installedAt: Date().addingTimeInterval(-3600),
+            profileExpirationDate: oldExpiry
+        ))
+        // 失败：到期未变，记录存现到期。
+        try await database.recordRefreshResult(
+            bundleID: "com.example.a", succeeded: false,
+            method: .intentCellular, errorMessage: "boom",
+            expirationDate: nil, date: Date().addingTimeInterval(-120)
+        )
+        // 成功：记录存新到期。
+        try await database.recordRefreshResult(
+            bundleID: "com.example.a", succeeded: true,
+            method: .intentWiFi, errorMessage: nil,
+            expirationDate: newExpiry, date: Date().addingTimeInterval(-60)
+        )
+        // 无应用行的客人成功：到期未知，如实留空。
+        try await database.recordRefreshResult(
+            bundleID: "com.example.guest", succeeded: true,
+            method: .inAppManual, errorMessage: nil,
+            expirationDate: nil, date: Date()
+        )
+        let history = try await database.refreshHistory()
+        XCTAssertEqual(history.count, 3)
+        let guest = try XCTUnwrap(history.first {
+            $0.bundleIdentifier == "com.example.guest"
+        })
+        XCTAssertNil(guest.expirationDate)
+        XCTAssertNil(RefreshHistoryText.expirationLine(entry: guest))
+        let succeeded = try XCTUnwrap(history.first {
+            $0.bundleIdentifier == "com.example.a" && $0.succeeded
+        })
+        XCTAssertEqual(succeeded.expirationDate, newExpiry)
+        XCTAssertEqual(succeeded.method, RefreshMethod.intentWiFi.rawValue)
+        let line = try XCTUnwrap(
+            RefreshHistoryText.expirationLine(entry: succeeded))
+        XCTAssertTrue(line.contains(
+            newExpiry.formatted(date: .abbreviated, time: .shortened)))
+        let failed = try XCTUnwrap(history.first {
+            $0.bundleIdentifier == "com.example.a" && !$0.succeeded
+        })
+        XCTAssertEqual(failed.expirationDate, oldExpiry)
+        XCTAssertEqual(failed.method, RefreshMethod.intentCellular.rawValue)
+    }
+
     // MARK: 历史删除（左划单条 / 清除全部，Store 层）
 
     @MainActor

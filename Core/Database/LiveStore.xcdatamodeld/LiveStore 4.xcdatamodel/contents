@@ -1,0 +1,117 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<model type="com.apple.IDECoreDataModeler.DataModel" documentVersion="1.0" lastSavedToolsVersion="21724" systemVersion="24D70" minimumToolsVersion="Automatic" sourceLanguage="Swift" userDefinedModelVersionIdentifier="4">
+    <entity name="MigrationRecord" representedClassName="MigrationRecord" syncable="YES" codeGenerationType="class">
+        <attribute name="version" optional="NO" attributeType="String"/>
+        <attribute name="appliedAt" optional="NO" attributeType="Date" usesScalarValueType="NO"/>
+    </entity>
+    <entity name="InstalledApp" representedClassName="InstalledApp" syncable="YES" codeGenerationType="class">
+        <attribute name="bundleIdentifier" optional="NO" attributeType="String"/>
+        <attribute name="originalBundleIdentifier" optional="YES" attributeType="String"/>
+        <attribute name="resignedBundleIdentifier" optional="YES" attributeType="String"/>
+        <attribute name="name" optional="NO" attributeType="String"/>
+        <attribute name="version" optional="NO" attributeType="String"/>
+        <attribute name="buildNumber" optional="YES" attributeType="String"/>
+        <attribute name="storeBuildVersion" optional="YES" attributeType="String"/>
+        <attribute name="installedDate" optional="NO" attributeType="Date" usesScalarValueType="NO"/>
+        <attribute name="refreshedDate" optional="NO" attributeType="Date" usesScalarValueType="NO"/>
+        <attribute name="expirationDate" optional="YES" attributeType="Date" usesScalarValueType="NO"/>
+        <attribute name="isActive" optional="NO" attributeType="Boolean" defaultValueString="YES" usesScalarValueType="YES"/>
+        <attribute name="target" optional="NO" attributeType="String"/>
+        <attribute name="isHidden" optional="NO" attributeType="Boolean" defaultValueString="NO" usesScalarValueType="YES"/>
+        <attribute name="iconData" optional="YES" attributeType="Binary" allowsExternalBinaryDataStorage="YES"/>
+        <relationship name="appExtensions" toMany="YES" deletionRule="Cascade" destinationEntity="InstalledExtension" inverseName="parentApp" inverseEntity="InstalledExtension"/>
+        <relationship name="refreshAttempts" toMany="YES" deletionRule="Cascade" destinationEntity="RefreshAttempt" inverseName="installedApp" inverseEntity="RefreshAttempt"/>
+        <uniquenessConstraints>
+            <uniquenessConstraint>
+                <constraint value="bundleIdentifier"/>
+            </uniquenessConstraint>
+        </uniquenessConstraints>
+        <fetchIndex name="byBundleIdentifier">
+            <fetchIndexElement property="bundleIdentifier" type="Binary" order="ascending"/>
+        </fetchIndex>
+    </entity>
+    <entity name="InstalledExtension" representedClassName="InstalledExtension" syncable="YES" codeGenerationType="class">
+        <attribute name="bundleIdentifier" optional="NO" attributeType="String"/>
+        <attribute name="parentBundleIdentifier" optional="NO" attributeType="String"/>
+        <attribute name="resignedBundleIdentifier" optional="YES" attributeType="String"/>
+        <attribute name="name" optional="NO" attributeType="String"/>
+        <attribute name="version" optional="YES" attributeType="String"/>
+        <attribute name="installedDate" optional="YES" attributeType="Date" usesScalarValueType="NO"/>
+        <attribute name="refreshedDate" optional="YES" attributeType="Date" usesScalarValueType="NO"/>
+        <attribute name="expirationDate" optional="YES" attributeType="Date" usesScalarValueType="NO"/>
+        <relationship name="parentApp" optional="YES" maxCount="1" deletionRule="Nullify" destinationEntity="InstalledApp" inverseName="appExtensions" inverseEntity="InstalledApp"/>
+        <uniquenessConstraints>
+            <uniquenessConstraint>
+                <constraint value="bundleIdentifier"/>
+            </uniquenessConstraint>
+        </uniquenessConstraints>
+    </entity>
+    <entity name="Source" representedClassName="Source" syncable="YES" codeGenerationType="class">
+        <attribute name="identifier" optional="NO" attributeType="String"/>
+        <attribute name="name" optional="NO" attributeType="String"/>
+        <attribute name="sourceURL" optional="NO" attributeType="URI"/>
+        <attribute name="isActive" optional="NO" attributeType="Boolean" defaultValueString="YES" usesScalarValueType="YES"/>
+        <uniquenessConstraints>
+            <uniquenessConstraint>
+                <constraint value="identifier"/>
+            </uniquenessConstraint>
+        </uniquenessConstraints>
+    </entity>
+    <entity name="StoreApp" representedClassName="StoreApp" syncable="YES" codeGenerationType="class">
+        <attribute name="bundleIdentifier" optional="NO" attributeType="String"/>
+        <attribute name="name" optional="NO" attributeType="String"/>
+        <attribute name="version" optional="YES" attributeType="String"/>
+        <attribute name="developerName" optional="NO" attributeType="String"/>
+        <uniquenessConstraints>
+            <uniquenessConstraint>
+                <constraint value="bundleIdentifier"/>
+            </uniquenessConstraint>
+        </uniquenessConstraints>
+    </entity>
+    <entity name="RefreshAttempt" representedClassName="RefreshAttempt" syncable="YES" codeGenerationType="class">
+        <attribute name="identifier" optional="YES" attributeType="String"/>
+        <attribute name="bundleIdentifier" optional="NO" attributeType="String"/>
+        <attribute name="date" optional="NO" attributeType="Date" usesScalarValueType="NO"/>
+        <attribute name="succeeded" optional="NO" attributeType="Boolean" defaultValueString="YES" usesScalarValueType="YES"/>
+        <attribute name="errorMessage" optional="YES" attributeType="String"/>
+        <attribute name="method" optional="YES" attributeType="String"/>
+        <attribute name="expirationDate" optional="YES" attributeType="Date" usesScalarValueType="NO"/>
+        <relationship name="installedApp" optional="YES" maxCount="1" deletionRule="Nullify" destinationEntity="InstalledApp" inverseName="refreshAttempts" inverseEntity="InstalledApp"/>
+        <fetchIndex name="byBundleIdentifierAndDate">
+            <fetchIndexElement property="bundleIdentifier" type="Binary" order="ascending"/>
+            <fetchIndexElement property="date" type="Binary" order="ascending"/>
+        </fetchIndex>
+    </entity>
+    <entity name="Team" representedClassName="Team" syncable="YES" codeGenerationType="class">
+        <attribute name="identifier" optional="NO" attributeType="String"/>
+        <attribute name="name" optional="NO" attributeType="String"/>
+        <uniquenessConstraints>
+            <uniquenessConstraint>
+                <constraint value="identifier"/>
+            </uniquenessConstraint>
+        </uniquenessConstraints>
+    </entity>
+    <entity name="AppID" representedClassName="AppID" syncable="YES" codeGenerationType="class">
+        <attribute name="identifier" optional="YES" attributeType="String"/>
+        <attribute name="bundleIdentifier" optional="NO" attributeType="String"/>
+        <attribute name="teamIdentifier" optional="YES" attributeType="String"/>
+        <attribute name="creationDate" optional="YES" attributeType="Date" usesScalarValueType="NO"/>
+        <attribute name="expirationDate" optional="YES" attributeType="Date" usesScalarValueType="NO"/>
+        <uniquenessConstraints>
+            <uniquenessConstraint>
+                <constraint value="bundleIdentifier"/>
+                <constraint value="teamIdentifier"/>
+            </uniquenessConstraint>
+        </uniquenessConstraints>
+    </entity>
+    <elements>
+        <element name="MigrationRecord" positionX="-63" positionY="-18" width="128" height="75"/>
+        <element name="InstalledApp" positionX="128" positionY="-18" width="128" height="240"/>
+        <element name="InstalledExtension" positionX="288" positionY="-18" width="128" height="180"/>
+        <element name="Source" positionX="448" positionY="-18" width="128" height="120"/>
+        <element name="StoreApp" positionX="608" positionY="-18" width="128" height="120"/>
+        <element name="RefreshAttempt" positionX="128" positionY="288" width="128" height="165"/>
+        <element name="Team" positionX="288" positionY="288" width="128" height="90"/>
+        <element name="AppID" positionX="448" positionY="288" width="128" height="135"/>
+    </elements>
+</model>
