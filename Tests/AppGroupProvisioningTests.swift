@@ -470,6 +470,10 @@ final class AppGroupProvisioningTests: XCTestCase {
 
 final class AppFeatureProvisioningTests: XCTestCase {
 
+    private let team = "ABCDE12345"
+    private let base = "group.com.nicsrvdev.livestore"
+    private var adjustedBase: String { base + "." + team }
+
     /// 宿主 entitlements 声明形态（Resources/
     /// LiveStore.entitlements 展开后）。
     private var hostEntitlements: [String: any Sendable] {
