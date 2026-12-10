@@ -2258,6 +2258,71 @@ check("回环连接入口只保留高级连接配置（2026-12-10）",
       and 'LS("cat.advanced.connection")' in _cat
       and '"cat.advanced.connection"' in _strings)
 
+# 防重犯（Build #186 / 5257bfc）：第二个 XCTestCase 类引用第一个类的
+# private fixture（team/base/adjustedBase），本地无 Swift 工具链、
+# validate 不查作用域，推上去排队十几分钟才在 CI 编译失败。本检查
+# 只拦这一形态：同一文件内某 XCTestCase 类裸引用另一 XCTestCase 类
+# 的 private/fileprivate 成员，且该名在本类无任何绑定（成员/局部/
+# 函数/循环变量）也无文件级声明。宁可漏检（局部同名遮蔽、参数名）
+# 不误报；漏检仍由 CI 兜底。
+def _strip_for_scope(text):
+    text = re.sub(r'"""(?:\\.|[^\\])*?"""', '""""""', text, flags=re.S)
+    text = re.sub(r'"(?:\\.|[^"\\])*"', '""', text)
+    text = re.sub(r"//[^\n]*", "", text)
+    return re.sub(r"/\*.*?\*/", "", text, flags=re.S)
+
+
+_scope_hits = []
+for _p in sorted((ROOT / "Tests").rglob("*.swift")):
+    _t = _strip_for_scope(_p.read_text())
+    _classes = []
+    for _m in re.finditer(r"\bclass\s+(\w+)\s*:\s*[^{]*\bXCTestCase\b[^{]*\{", _t):
+        _end = _match_brace(_t, _m.end() - 1)
+        _body = _t[_m.end():_end]
+        _priv, _own = set(), set()
+        for _ln in _top_level_lines(_body):
+            _dm = re.match(
+                r"\s*(?:@\w+(?:\([^)]*\))?\s+)*"
+                r"((?:(?:private|fileprivate|internal|public|open|final|static|"
+                r"class|lazy|weak|unowned|override|mutating|nonmutating)\s+)*)"
+                r"(?:let|var|func)\s+(\w+)", _ln)
+            if _dm:
+                _own.add(_dm.group(2))
+                if "private" in _dm.group(1) or "fileprivate" in _dm.group(1):
+                    _priv.add(_dm.group(2))
+        _bound = (set(re.findall(r"\b(?:let|var)\s+(\w+)", _body))
+                  | set(re.findall(r"\bfunc\s+(\w+)", _body)) | _own
+                  | set(re.findall(r"\bfor\s+(?:case\s+)?(\w+)\s+in\b", _body)))
+        _classes.append({"name": _m.group(1), "start": _m.end(),
+                         "end": _end, "body": _body,
+                         "priv": _priv, "bound": _bound})
+    _outside = _t
+    for _c in sorted(_classes, key=lambda c: -c["start"]):
+        _outside = (_outside[:_c["start"]]
+                    + " " * (_c["end"] - _c["start"])
+                    + _outside[_c["end"]:])
+    _file_decl = set(re.findall(
+        r"\b(?:let|var|func|class|struct|enum|actor|protocol|typealias)\s+(\w+)",
+        _outside))
+    for _c in _classes:
+        _others = {}
+        for _o in _classes:
+            if _o is not _c:
+                for _n in _o["priv"]:
+                    _others.setdefault(_n, _o["name"])
+        for _name, _owner in _others.items():
+            if _name in _c["bound"] or _name in _file_decl:
+                continue
+            _um = re.search(rf"(?<![\w.]){re.escape(_name)}\b(?!\s*:)",
+                            _c["body"])
+            if _um:
+                _line = _t[:_c["start"] + _um.start()].count("\n") + 1
+                _scope_hits.append(
+                    f"{_p.relative_to(ROOT)}:{_line} {_c['name']} 引用 "
+                    f"{_owner} 的 private {_name}")
+check("测试类不跨类引用 private 成员", not _scope_hits,
+      "; ".join(_scope_hits[:5]))
+
 # ---------------------------------------------------------------- 总结
 print(f"\n{len(PASS)} 通过，{len(FAIL)} 失败"
       + (f"，{len(SKIP)} 跳过" if SKIP else ""))
