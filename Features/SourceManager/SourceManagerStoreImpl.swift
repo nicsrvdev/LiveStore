@@ -435,7 +435,8 @@ public final class SourceManagerStoreImpl: SourceManagerStore {
     ///   失败时抛 `AppError`（诚实报错）。
     public func beginInstall(
         app: SourceApp,
-        sourceID: String
+        sourceID: String,
+        forcedTarget: InstallationTarget? = nil
     ) async throws -> PendingSourceInstall? {
         guard let version = app.latestVersion(
             betaUpdatesEnabled: configuration.isBetaUpdatesEnabled,
@@ -450,6 +451,12 @@ public final class SourceManagerStoreImpl: SourceManagerStore {
             downloadURL: version.downloadURL,
             sourceID: sourceID
         )
+        // 更新已装应用（srv 2026-12-11）：直达其原安装目标
+        // 覆盖，不弹选择位置；新装才走 D-11 判定。
+        if let forcedTarget {
+            try await install(pending, target: forcedTarget)
+            return nil
+        }
         let resolver = InstallTargetResolver(
             configuration: configuration, database: database
         )

@@ -516,6 +516,30 @@ final class SourceManagerTests: XCTestCase {
         XCTAssertEqual(installer.requests.first?.target, .sideloaded)
     }
 
+    func testUpdateForcedTargetSkipsChoicePrompt() async throws {
+        // 更新已装应用直达原目标覆盖，即使选择提示开着
+        // 也不弹选择（srv 2026-12-11）。
+        let configuration = makeConfiguration()
+        configuration.promptInstallTarget = true
+        let installer = StubInstallationService()
+        let store = makeStore(
+            configuration: configuration, installationService: installer
+        )
+        let guestPending = try await store.beginInstall(
+            app: exampleApp(), sourceID: "example.com/apps.json",
+            forcedTarget: .guest
+        )
+        XCTAssertNil(guestPending)
+        XCTAssertEqual(installer.requests.last?.target, .guest)
+        let sideloadPending = try await store.beginInstall(
+            app: exampleApp(), sourceID: "example.com/apps.json",
+            forcedTarget: .sideloaded
+        )
+        XCTAssertNil(sideloadPending)
+        XCTAssertEqual(installer.requests.last?.target, .sideloaded)
+        XCTAssertEqual(installer.requests.count, 2)
+    }
+
     func testInstallWithoutServiceThrowsHonestly() async {
         let configuration = makeConfiguration()
         configuration.promptInstallTarget = false

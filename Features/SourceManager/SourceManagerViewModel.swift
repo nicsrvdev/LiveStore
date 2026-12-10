@@ -189,14 +189,19 @@ public final class SourceManagerViewModel: ObservableObject {
 
     /// 源内安装：D-11 直达则直接装；需要选择则置
     /// pendingInstallChoice 等 UI sheet 回调。
-    public func install(app: SourceApp, sourceID: String) {
+    public func install(
+        app: SourceApp,
+        sourceID: String,
+        forcedTarget: InstallationTarget? = nil
+    ) {
         guard !installingBundleIdentifiers.contains(app.bundleIdentifier) else { return }
         installingBundleIdentifiers.insert(app.bundleIdentifier)
         Task {
             defer { installingBundleIdentifiers.remove(app.bundleIdentifier) }
             do {
                 if let pending = try await store.beginInstall(
-                    app: app, sourceID: sourceID
+                    app: app, sourceID: sourceID,
+                    forcedTarget: forcedTarget
                 ) {
                     pendingInstallChoice = pending
                 }
@@ -207,7 +212,9 @@ public final class SourceManagerViewModel: ObservableObject {
     }
 
     /// 更新行一键更新（侧载页 / 源页 / 首页箭头共用）：
-    /// 与源内安装同一判定/管线。
+    /// 直达已装目标覆盖（客人→容器、侧载→侧载），
+    /// 不弹选择安装位置（srv 2026-12-11）；目标未知才
+    /// 回退 D-11 判定。
     public func installUpdate(_ update: SourceAppUpdate) {
         guard let record = record(sourceID: update.sourceID),
               let app = record.apps.first(where: {
@@ -223,7 +230,10 @@ public final class SourceManagerViewModel: ObservableObject {
             errorMessage = message
             return
         }
-        install(app: app, sourceID: update.sourceID)
+        install(
+            app: app, sourceID: update.sourceID,
+            forcedTarget: update.installedTarget
+        )
     }
 
     /// 选择 sheet 选定目标。
