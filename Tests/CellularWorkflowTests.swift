@@ -161,7 +161,8 @@ final class CellularWorkflowTests: XCTestCase {
         XCTAssertTrue(step.finished)
         XCTAssertTrue(step.cellularEnabled, "陈旧纸条必须要求开数据兜底")
         XCTAssertEqual(step.state, "interrupted")
-        XCTAssertFalse(coordinator.finishSession(continuation: "unknown"))
+        // Finish 容错（2026-12-10）：无会话/传错参容错清理返回 true，幂等不吞通知。
+        XCTAssertTrue(coordinator.finishSession(continuation: "unknown"))
     }
 
     func testOrphanSessionClosedAsInterrupted() async throws {
