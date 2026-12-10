@@ -236,6 +236,13 @@ final class ShortcutRenewalIntentTests: XCTestCase {
             return self.readyBatch()
         }
         XCTAssertEqual(repeatedBegin.continuation, begin.continuation)
+        // 取文件段是 beginCellular 返回后由后台 Task.detached
+        // 点火：首张纸条立即返回时可能尚未调度，立即断言
+        // prepareRuns.count == 1 是竞态（CI #194 0≠1，
+        // 同 #191 类 Wi-Fi 点火竞态，已用 waitFor 修过）。
+        // 先等点火再断言不重复：若重复 Begin 误点火，
+        // 计数为 2，条件永不成立，waitFor 照常失败。
+        await waitFor("取文件段应已点火") { prepareRuns.count == 1 }
         XCTAssertEqual(prepareRuns.count, 1)
 
         // Continue 轮询到宣布关数据。
