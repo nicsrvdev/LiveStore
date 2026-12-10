@@ -373,13 +373,19 @@ public final class SourceManagerStoreImpl: SourceManagerStore {
         }
     }
 
-    /// 某应用的更新徽章数据（无更新为 nil）：源内原始 ID
-    /// 与已装记录 ID（重签 ID）任一命中即返回，源详情与
-    /// 首页客人卡共用同一匹配口径。
+    /// 某应用的更新徽章数据（无更新为 nil）：已装记录 ID
+    /// 精确命中优先（首页客人卡按客人记录 ID 查，客人 /
+    /// 侧载双条目时不串到侧载条目），其次源内原始 ID
+    /// 命中（源详情按源 ID 查）；均大小写不敏感。
     public func update(forBundleIdentifier bundleIdentifier: String) -> SourceAppUpdate? {
-        updates.first {
-            $0.bundleIdentifier == bundleIdentifier
-                || $0.installedBundleIdentifier == bundleIdentifier
+        let query = bundleIdentifier.lowercased()
+        if let exact = updates.first(where: {
+            $0.installedBundleIdentifier?.lowercased() == query
+        }) {
+            return exact
+        }
+        return updates.first {
+            $0.bundleIdentifier.lowercased() == query
         }
     }
 
@@ -403,6 +409,13 @@ public final class SourceManagerStoreImpl: SourceManagerStore {
                     originalBundleIdentifier: object.value(
                         forKey: "originalBundleIdentifier"
                     ) as? String,
+                    resignedBundleIdentifier: object.value(
+                        forKey: "resignedBundleIdentifier"
+                    ) as? String,
+                    // 目标决定展示面：客人更新不进侧载页，
+                    // 侧载更新靠剥团队后缀匹配源原始 ID。
+                    target: (object.value(forKey: "target") as? String)
+                        .flatMap(InstallationTarget.init(rawValue:)),
                     version: object.value(forKey: "version") as? String ?? ""
                 )
             }

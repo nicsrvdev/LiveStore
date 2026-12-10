@@ -741,6 +741,349 @@ final class SourceManagerTests: XCTestCase {
         XCTAssertEqual(updates.last?.sourceID, "b.example.com/apps.json")
     }
 
+    // MARK: - Bundle ID 匹配（侧载重签后缀 / 客人原始 ID）
+
+    func testBundleIDMatcherExactAndCaseInsensitive() {
+        func installed(_ id: String) -> InstalledAppVersion {
+            InstalledAppVersion(bundleIdentifier: id, version: "1.0")
+        }
+        // 客人记录 ID 即原始 ID：精确匹配（首页箭头口径）。
+        XCTAssertEqual(
+            SourceBundleIDMatcher.matchQuality(
+                installed: installed("com.example.app"),
+                sourceBundleIdentifier: "com.example.app"
+            ),
+            .exact
+        )
+        // 大小写不敏感（源 / 记录任一侧大小写不同）。
+        XCTAssertTrue(SourceBundleIDMatcher.matches(
+            installed: installed("Com.Example.App"),
+            sourceBundleIdentifier: "com.example.app"
+        ))
+        XCTAssertTrue(SourceBundleIDMatcher.matches(
+            installed: installed("com.example.app"),
+            sourceBundleIdentifier: "COM.EXAMPLE.APP"
+        ))
+        // 前缀形似但组件不同：不匹配。
+        XCTAssertFalse(SourceBundleIDMatcher.matches(
+            installed: installed("com.example.application"),
+            sourceBundleIdentifier: "com.example.app"
+        ))
+        XCTAssertFalse(SourceBundleIDMatcher.matches(
+            installed: installed("com.example.app2"),
+            sourceBundleIdentifier: "com.example.app"
+        ))
+        XCTAssertFalse(SourceBundleIDMatcher.matches(
+            installed: installed("com.example"),
+            sourceBundleIdentifier: "com.example.app"
+        ))
+        // 畸形 ID 不匹配、不崩。
+        XCTAssertFalse(SourceBundleIDMatcher.matches(
+            installed: installed(""),
+            sourceBundleIdentifier: "com.example.app"
+        ))
+        XCTAssertFalse(SourceBundleIDMatcher.matches(
+            installed: installed("com..app"),
+            sourceBundleIdentifier: "com.example.app"
+        ))
+        XCTAssertFalse(SourceBundleIDMatcher.matches(
+            installed: installed("com.example.app"),
+            sourceBundleIdentifier: ""
+        ))
+    }
+
+    func testBundleIDMatcherStripsTeamSuffix() {
+        func installed(_ id: String) -> InstalledAppVersion {
+            InstalledAppVersion(
+                bundleIdentifier: id, target: .sideloaded, version: "1.0"
+            )
+        }
+        // 侧载重签 ID = 原始 ID + "." + 10 位团队 ID：
+        // 剥后缀弱匹配（原始 ID 列未落盘时的唯一通路）。
+        XCTAssertEqual(
+            SourceBundleIDMatcher.matchQuality(
+                installed: installed("com.example.app.ABCDE12345"),
+                sourceBundleIdentifier: "com.example.app"
+            ),
+            .teamSuffixStripped
+        )
+        // 团队后缀大小写不敏感，源 ID 大小写亦然。
+        XCTAssertTrue(SourceBundleIDMatcher.matches(
+            installed: installed("com.example.app.abcde12345"),
+            sourceBundleIdentifier: "Com.Example.App"
+        ))
+        // 重签 ID 单独携带（记录 ID 为原始 ID）同样匹配。
+        XCTAssertTrue(SourceBundleIDMatcher.matches(
+            installed: InstalledAppVersion(
+                bundleIdentifier: "com.example.other",
+                resignedBundleIdentifier: "com.example.app.ABCDE12345",
+                target: .sideloaded,
+                version: "1.0"
+            ),
+            sourceBundleIdentifier: "com.example.app"
+        ))
+    }
+
+    func testBundleIDMatcherDoesNotStripExtensionIDs() {
+        func matches(_ id: String) -> Bool {
+            SourceBundleIDMatcher.matches(
+                installed: InstalledAppVersion(
+                    bundleIdentifier: id, version: "1.0"
+                ),
+                sourceBundleIdentifier: "com.example.app"
+            )
+        }
+        // 扩展 ID 不误剥：普通扩展后缀。
+        XCTAssertFalse(matches("com.example.app.widget"))
+        XCTAssertFalse(matches("com.example.app.shareextension"))
+        // 恰 10 位的已知扩展后缀不当团队 ID。
+        XCTAssertFalse(matches("com.example.app.livewidget"))
+        XCTAssertFalse(matches("com.example.app.LiveWidget"))
+        // 重签扩展形态（原始.TEAMID.widget）后缀含点，
+        // 不匹配主应用。
+        XCTAssertFalse(matches("com.example.app.ABCDE12345.widget"))
+        // 后缀长度非 10 / 含非字母数字：不剥。
+        XCTAssertFalse(matches("com.example.app.ABCDE1234"))
+        XCTAssertFalse(matches("com.example.app.ABCDE123456"))
+        XCTAssertFalse(matches("com.example.app.ABCDE-2345"))
+        XCTAssertFalse(matches("com.example.app.ABCDE_2345"))
+    }
+
+    func testBundleIDMatcherOriginalIDIsAuthoritative() {
+        // 原始 ID 携带时按它匹配（记录 ID 是重签形态）。
+        XCTAssertTrue(SourceBundleIDMatcher.matches(
+            installed: InstalledAppVersion(
+                bundleIdentifier: "com.example.app.ABCDE12345",
+                originalBundleIdentifier: "com.example.app",
+                target: .sideloaded,
+                version: "1.0"
+            ),
+            sourceBundleIdentifier: "com.example.app"
+        ))
+        // 原始 ID 本身带团队后缀时剥后缀匹配。
+        XCTAssertTrue(SourceBundleIDMatcher.matches(
+            installed: InstalledAppVersion(
+                bundleIdentifier: "com.example.app.ABCDE12345",
+                originalBundleIdentifier: "com.example.app.ABCDE12345",
+                target: .sideloaded,
+                version: "1.0"
+            ),
+            sourceBundleIdentifier: "com.example.app"
+        ))
+        // 原始 ID 指向别的应用时，记录 ID 与源 ID 形似
+        // 也不认（不串应用）。
+        XCTAssertFalse(SourceBundleIDMatcher.matches(
+            installed: InstalledAppVersion(
+                bundleIdentifier: "com.example.app.ABCDE12345",
+                originalBundleIdentifier: "com.example.other",
+                target: .sideloaded,
+                version: "1.0"
+            ),
+            sourceBundleIdentifier: "com.example.app"
+        ))
+    }
+
+    // MARK: - 客人 / 侧载更新分开展示
+
+    private func updateSource(
+        apps: [(String, String, String)]
+    ) -> SourceRecord {
+        SourceRecord(
+            id: "example.com/apps.json",
+            sourceURL: URL(string: "https://example.com/apps.json")!,
+            name: "Example",
+            apps: apps.map { name, bundleID, version in
+                SourceApp(
+                    name: name,
+                    bundleIdentifier: bundleID,
+                    versions: [SourceAppVersion(
+                        version: version,
+                        downloadURL: URL(
+                            string: "https://example.com/\(bundleID).ipa"
+                        )!
+                    )]
+                )
+            }
+        )
+    }
+
+    func testGuestUpdateExcludedFromSideloadedUpdates() {
+        // 真机形态：客人应用 1.3.1、源内 1.3.2。客人
+        // 更新进全量列表（首页箭头 / 源页），不进侧载页。
+        let updates = SourceUpdateDetector.updates(
+            installed: [
+                InstalledAppVersion(
+                    bundleIdentifier: "com.example.insav",
+                    target: .guest,
+                    version: "1.3.1"
+                ),
+            ],
+            sources: [updateSource(apps: [
+                ("INSAV", "com.example.insav", "1.3.2"),
+            ])],
+            betaUpdatesEnabled: false,
+            betaTrack: "nightly"
+        )
+        XCTAssertEqual(updates.count, 1)
+        XCTAssertEqual(updates.first?.installedTarget, .guest)
+        XCTAssertTrue(
+            SourceUpdateDetector.sideloadedUpdates(from: updates)
+                .isEmpty
+        )
+    }
+
+    func testSideloadedResignedIDMatchesSourceUpdate() {
+        // 侧载记录 ID 带团队后缀、原始 ID 未落盘：
+        // 剥后缀匹配到源更新，且进侧载页列表。
+        let updates = SourceUpdateDetector.updates(
+            installed: [
+                InstalledAppVersion(
+                    bundleIdentifier: "com.example.app.ABCDE12345",
+                    target: .sideloaded,
+                    version: "1.0"
+                ),
+            ],
+            sources: [updateSource(apps: [
+                ("App", "com.example.app", "1.1"),
+            ])],
+            betaUpdatesEnabled: false,
+            betaTrack: "nightly"
+        )
+        XCTAssertEqual(updates.count, 1)
+        XCTAssertEqual(
+            updates.first?.installedBundleIdentifier,
+            "com.example.app.ABCDE12345"
+        )
+        XCTAssertEqual(
+            SourceUpdateDetector.sideloadedUpdates(from: updates)
+                .map(\.latestVersion),
+            ["1.1"]
+        )
+    }
+
+    func testGuestAndSideloadedSameAppAreSeparateUpdates() {
+        // 同一应用客人版与侧载版并存、版本不同：两条
+        // 独立更新，侧载页只见侧载那条（版本不串）。
+        let updates = SourceUpdateDetector.updates(
+            installed: [
+                InstalledAppVersion(
+                    bundleIdentifier: "com.example.app",
+                    target: .guest,
+                    version: "1.0"
+                ),
+                InstalledAppVersion(
+                    bundleIdentifier: "com.example.app.ABCDE12345",
+                    target: .sideloaded,
+                    version: "1.1"
+                ),
+            ],
+            sources: [updateSource(apps: [
+                ("App", "com.example.app", "1.2"),
+            ])],
+            betaUpdatesEnabled: false,
+            betaTrack: "nightly"
+        )
+        XCTAssertEqual(updates.count, 2)
+        XCTAssertEqual(Set(updates.map(\.id)).count, 2)
+        let sideloaded = SourceUpdateDetector
+            .sideloadedUpdates(from: updates)
+        XCTAssertEqual(sideloaded.count, 1)
+        XCTAssertEqual(sideloaded.first?.installedVersion, "1.1")
+        // 首页客人卡按客人记录 ID 查，命中客人条目
+        //（已装版本 1.0），不串侧载条目。
+        let guest = updates.first {
+            $0.installedBundleIdentifier == "com.example.app"
+        }
+        XCTAssertEqual(guest?.installedVersion, "1.0")
+        XCTAssertEqual(guest?.installedTarget, .guest)
+    }
+
+    func testExactMatchBeatsTeamSuffixStrip() {
+        // 原始 ID 末段恰为 10 位的应用：与源内同名 ID
+        // 精确匹配时，不被剥后缀误认成另一源应用。
+        let updates = SourceUpdateDetector.updates(
+            installed: [
+                InstalledAppVersion(
+                    bundleIdentifier: "com.example.app.ABCDE12345",
+                    target: .guest,
+                    version: "1.0"
+                ),
+            ],
+            sources: [updateSource(apps: [
+                ("Short", "com.example.app", "9.9"),
+                ("Long", "com.example.app.ABCDE12345", "2.0"),
+            ])],
+            betaUpdatesEnabled: false,
+            betaTrack: "nightly"
+        )
+        XCTAssertEqual(updates.map(\.appName), ["Long"])
+        XCTAssertEqual(updates.first?.latestVersion, "2.0")
+    }
+
+    func testUnknownTargetUpdateNotShownAsSideloaded() {
+        // 目标未知（旧记录 / 手工构造）不冒充侧载。
+        let updates = SourceUpdateDetector.updates(
+            installed: [
+                InstalledAppVersion(
+                    bundleIdentifier: "com.example.app", version: "1.0"
+                ),
+            ],
+            sources: [updateSource(apps: [
+                ("App", "com.example.app", "1.1"),
+            ])],
+            betaUpdatesEnabled: false,
+            betaTrack: "nightly"
+        )
+        XCTAssertEqual(updates.count, 1)
+        XCTAssertTrue(
+            SourceUpdateDetector.sideloadedUpdates(from: updates)
+                .isEmpty
+        )
+    }
+
+    func testStoreUpdateLookupPrefersGuestRecord() async throws {
+        // Store 级：客人 + 侧载双条目时，按客人记录 ID
+        // 查（首页箭头）命中客人条目；ViewModel 侧载
+        // 列表只含侧载条目。
+        let url = URL(string: "https://example.com/apps.json")!
+        let store = makeStore(
+            fetcher: StubFetcher(responses: [
+                url.absoluteString: sourceJSON(apps: exampleAppJSON)
+            ]),
+            installed: [
+                InstalledAppVersion(
+                    bundleIdentifier: "com.example.app",
+                    target: .guest,
+                    version: "1.0"
+                ),
+                InstalledAppVersion(
+                    bundleIdentifier: "com.example.app.ABCDE12345",
+                    target: .sideloaded,
+                    version: "1.5"
+                ),
+            ]
+        )
+        try await store.addSource(url: url)
+        XCTAssertEqual(store.updates.count, 2)
+        XCTAssertEqual(
+            store.update(forBundleIdentifier: "com.example.app")?
+                .installedVersion,
+            "1.0"
+        )
+        XCTAssertEqual(
+            store.update(
+                forBundleIdentifier: "com.example.app.abcde12345"
+            )?.installedVersion,
+            "1.5"
+        )
+        let viewModel = SourceManagerViewModel(store: store)
+        XCTAssertEqual(viewModel.updates.count, 2)
+        XCTAssertEqual(
+            viewModel.sideloadedUpdates.map(\.installedVersion),
+            ["1.5"]
+        )
+    }
+
     // MARK: - 更新徽标进度状态
 
     func testUpdateBadgeProgressState() {

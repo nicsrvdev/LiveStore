@@ -35,7 +35,9 @@ import UniformTypeIdentifiers
 // - 长按行菜单：刷新 / 停用·启用 / 删除记录（无设备卸载
 //   命令，只删记录，确认文案如实说明）。
 // - 更新区（Wave 4b）：源管理更新检测真数据（已装版本 vs 源
-//   最新版，Beta 通道消费在此）；无更新时真实空态。
+//   最新版，Beta 通道消费在此），仅侧载安装的应用更新
+//   （客人更新在首页图标 / 源页，不进侧载页）；无侧载
+//   更新时真实空态。
 // 刷新中心 ViewModel 经 environmentObject 注入；安装服务经 init
 // 注入（可选）。服务不可用时对应按钮禁用并配门控说明，
 // 不做假刷新、不写假步骤。
@@ -381,11 +383,12 @@ struct MyAppsView: View {
         RefreshHistoryText.header(entry: refreshCenter.historyHeader)
     }
 
-    /// 更新分区（Wave 4b）：真更新行 + 一键更新；无更新空态。
+    /// 更新分区（Wave 4b）：仅侧载应用的真更新行 + 一键
+    /// 更新；无侧载更新空态（客人更新不在此显示）。
     /// 安装目标选择 sheet 由根视图单点呈现。
     @ViewBuilder
     private var updatesSection: some View {
-        if sourceManager.updates.isEmpty {
+        if sourceManager.sideloadedUpdates.isEmpty {
             AppEmptyState(
                 title: LS("myapps.updates.empty.title"),
                 detail: LS("myapps.updates.empty.detail")
@@ -393,7 +396,7 @@ struct MyAppsView: View {
         } else {
             AppGroupCard {
                 ForEach(
-                    Array(sourceManager.updates.enumerated()),
+                    Array(sourceManager.sideloadedUpdates.enumerated()),
                     id: \.element.id
                 ) { index, update in
                     AppListRow(
@@ -404,7 +407,7 @@ struct MyAppsView: View {
                             update.latestVersion
                         ),
                         trailing: .value(LS("sources.detail.update.action")),
-                        showsDivider: index < sourceManager.updates.count - 1
+                        showsDivider: index < sourceManager.sideloadedUpdates.count - 1
                     )
                     .contentShape(Rectangle())
                     .onTapGesture {
