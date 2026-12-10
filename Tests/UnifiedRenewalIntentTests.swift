@@ -440,4 +440,41 @@ final class UnifiedRenewalIntentTests: XCTestCase {
             state.networkType,
             NetworkEnvironmentKind.cellular.localizedName)
     }
+
+    func testCellularHungPipelineTerminalCarriesFailureWithoutThrowing() async {
+        // srv 2026-12-10 19:24 蜂窝快捷指令空转：管线挂住
+        // 时统一入口的循环必须在总时限内拿到终局纸条
+        // （失败记 1、期望开数据），不抛错、不耗尽 20 轮。
+        let coordinator = CellularWorkflowCoordinator(
+            sessionFileURL: temporarySessionURL(),
+            toggleConfirmationTimeout: 10,
+            continuePollTimeout: 5,
+            sessionTimeout: 0.6
+        )
+        coordinator.setRefreshHandler {
+            try await Task.sleep(nanoseconds: 60_000_000_000)
+            return RefreshAllResult(results: [], finishedAt: Date())
+        }
+        let runner = UnifiedRenewalRunner(
+            probeNetworkKind: { .cellular },
+            beginCellularWorkflow: { coordinator.begin() },
+            beginSegmentedWorkflow: { _ in
+                throw AppError.runtime(reason: "must not segment")
+            }
+        )
+        let begin = await runner.run()
+        XCTAssertFalse(begin.finished)
+        XCTAssertTrue(begin.cellularEnabled)
+        let terminal = await coordinator.continueSession(
+            continuation: begin.continuation)
+        XCTAssertTrue(terminal.finished, "挂住管线必须超时终局")
+        XCTAssertTrue(terminal.cellularEnabled, "终局期望开数据")
+        XCTAssertEqual(terminal.state, "interrupted")
+        XCTAssertEqual(terminal.successCount, 0)
+        XCTAssertEqual(terminal.failureCount, 1)
+        XCTAssertFalse(terminal.errorMessage.isEmpty)
+        XCTAssertEqual(
+            terminal.networkType,
+            NetworkEnvironmentKind.cellular.localizedName)
+    }
 }

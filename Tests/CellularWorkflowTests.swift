@@ -81,6 +81,20 @@ private final class OpenedBox: @unchecked Sendable {
     func append(_ url: String) { lock.withLock { _urls.append(url) } }
 }
 
+/// 计数盒（管线点火次数等，handler 闭包内记录）。
+private final class IntBox: @unchecked Sendable {
+    private let lock = NSLock()
+    private var _value = 0
+    var value: Int { lock.withLock { _value } }
+    @discardableResult
+    func increment() -> Int {
+        lock.withLock {
+            _value += 1
+            return _value
+        }
+    }
+}
+
 /// 开关结果盒（工作流 handler 内记录 manager 返回值）。
 private final class ToggleResultBox: @unchecked Sendable {
     private let lock = NSLock()
@@ -983,5 +997,127 @@ final class CellularWorkflowTests: XCTestCase {
         _ = await coordinator.continueSession(
             continuation: wifi.continuation)
         XCTAssertEqual(pipelineRuns, 2)
+    }
+
+    // MARK: 会话总时限看门狗（srv 2026-12-10 19:23/19:24 蜂窝空转）
+
+    func testHungPipelineExpiresToTerminalStepWithinContinue() async {
+        // 管线在首个开关请求前挂住（取描述文件无界等待）：
+        // Continue 不得每轮返回同一张 running 纸条耗尽
+        // 快捷指令 20 轮；总时限到即取消管线、终局
+        // interrupted 带失败数，循环正常退出。
+        let coordinator = CellularWorkflowCoordinator(
+            sessionFileURL: temporarySessionURL(),
+            toggleConfirmationTimeout: 10,
+            continuePollTimeout: 5,
+            sessionTimeout: 0.6
+        )
+        let cancelled = ToggleResultBox()
+        coordinator.setRefreshHandler {
+            try await withTaskCancellationHandler {
+                try await Task.sleep(nanoseconds: 60_000_000_000)
+            } onCancel: {
+                cancelled.value = true
+            }
+            return RefreshAllResult(results: [], finishedAt: Date())
+        }
+        let begin = coordinator.begin()
+        XCTAssertFalse(begin.finished)
+        let started = Date()
+        let terminal = await coordinator.continueSession(
+            continuation: begin.continuation)
+        XCTAssertLessThan(
+            Date().timeIntervalSince(started), 4,
+            "超时终局必须在本轮 Continue 内交付，不等 20 轮耗尽")
+        XCTAssertTrue(terminal.finished)
+        XCTAssertTrue(terminal.cellularEnabled, "终局期望开数据")
+        XCTAssertEqual(terminal.state, "interrupted")
+        XCTAssertEqual(terminal.successCount, 0)
+        XCTAssertEqual(terminal.failureCount, 1)
+        XCTAssertFalse(terminal.errorMessage.isEmpty)
+        // 管线任务被取消（不继续占单飞队列毒化下一批）。
+        for _ in 0..<40 where cancelled.value != true {
+            try? await Task.sleep(nanoseconds: 50_000_000)
+        }
+        XCTAssertEqual(cancelled.value, true, "超时必须取消挂住的管线")
+        XCTAssertTrue(
+            coordinator.finishSession(continuation: begin.continuation))
+        XCTAssertFalse(coordinator.hasActiveSession)
+    }
+
+    func testExpiredSessionDoesNotPoisonNextBegin() async throws {
+        // 空转后尾部 Finish 传错参未清理的超时会话：下一轮
+        // begin 必须终局取消旧管线并重新点火新会话，而不是
+        // 返回同一张 running 纸条让新一轮继续空转。
+        let coordinator = CellularWorkflowCoordinator(
+            sessionFileURL: temporarySessionURL(),
+            toggleConfirmationTimeout: 10,
+            continuePollTimeout: 5,
+            sessionTimeout: 0.5
+        )
+        let runs = IntBox()
+        coordinator.setRefreshHandler {
+            if runs.increment() == 1 {
+                try await Task.sleep(nanoseconds: 60_000_000_000)
+            }
+            return RefreshAllResult(results: [
+                RefreshResult(
+                    bundleIdentifier: "com.example.a", isSuccess: true,
+                    method: .intentCellular, finishedAt: Date())
+            ], finishedAt: Date())
+        }
+        let first = coordinator.begin()
+        XCTAssertFalse(first.finished)
+        try await Task.sleep(nanoseconds: 700_000_000)
+        let second = coordinator.begin()
+        XCTAssertNotEqual(
+            second.continuation, first.continuation,
+            "超时毒化会话不得被下一轮 begin 原样返回")
+        XCTAssertFalse(second.finished)
+        XCTAssertTrue(second.cellularEnabled)
+        let terminal = await coordinator.continueSession(
+            continuation: second.continuation)
+        XCTAssertTrue(terminal.finished)
+        XCTAssertEqual(terminal.successCount, 1)
+        XCTAssertEqual(terminal.failureCount, 0)
+        XCTAssertEqual(runs.value, 2, "新会话必须真点火新管线")
+    }
+
+    func testExpiryAfterDataOffAnnouncedGetsRestoreRoundFirst() async {
+        // 已宣布关数据后管线挂住超时：终局交付前先给一轮
+        // 开数据恢复纸条（D-3），下一轮才给真实终局，
+        // 不让循环带着关着的数据退出。
+        let coordinator = CellularWorkflowCoordinator(
+            sessionFileURL: temporarySessionURL(),
+            toggleConfirmationTimeout: 10,
+            continuePollTimeout: 5,
+            sessionTimeout: 2.5
+        )
+        coordinator.setRefreshHandler { [weak coordinator] in
+            guard let coordinator else {
+                throw AppError.runtime(reason: "gone")
+            }
+            _ = await coordinator.requestToggleAndWait(desired: false)
+            try await Task.sleep(nanoseconds: 60_000_000_000)
+            return RefreshAllResult(results: [], finishedAt: Date())
+        }
+        let begin = coordinator.begin()
+        let offStep = await coordinator.continueSession(
+            continuation: begin.continuation)
+        XCTAssertFalse(offStep.finished)
+        XCTAssertFalse(offStep.cellularEnabled, "先宣布关数据")
+        // 确认关数据后管线挂住：本轮 Continue 轮询中跨过
+        // 总时限，返回开数据恢复轮而非直接终局。
+        let restore = await coordinator.continueSession(
+            continuation: begin.continuation)
+        XCTAssertFalse(restore.finished, "恢复轮未结束，循环先开数据")
+        XCTAssertTrue(restore.cellularEnabled, "恢复轮要求打开蜂窝数据")
+        XCTAssertEqual(restore.state, "dataOnRequested")
+        let terminal = await coordinator.continueSession(
+            continuation: begin.continuation)
+        XCTAssertTrue(terminal.finished)
+        XCTAssertTrue(terminal.cellularEnabled)
+        XCTAssertEqual(terminal.state, "interrupted")
+        XCTAssertEqual(terminal.failureCount, 1)
     }
 }
