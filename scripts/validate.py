@@ -1995,6 +1995,27 @@ check("整份日志导出（2026-12-10）",
           "settings.tech.log.export.header.title",
           "settings.tech.log.export.header.window")))
 
+# 日志删除防回潮（srv 2026-12-10）：左划删一组 + 清除全部
+# 二次确认；删除状态（墓碑键 + 水位线）持久化，加载出口
+# 统一过滤已删（页面 / 汇总 / 导出同口径），不得回潮
+# 只删界面行、刷新即复活的假删除。
+check("日志删除（2026-12-10）",
+      "struct ErrorLogDeletionState" in _settings_vm
+      and "errorLogDeletionState.v1" in _settings_vm
+      and "errorLogDeletionState.visible(from: loaded)" in _settings_vm
+      and "func deleteErrorLogGroup" in _settings_vm
+      and "func clearAllErrorLogs" in _settings_vm
+      and "deleteErrorLogGroup(group)" in _settings_sub
+      and "clearAllErrorLogs()" in _settings_sub
+      and "ErrorLogSwipeRow" in _settings_sub
+      and all(k in _xc for k in (
+          "settings.tech.log.clearAll",
+          "settings.tech.log.clearAll.confirm.title",
+          "settings.tech.log.clearAll.confirm.message",
+          "settings.tech.log.deleted",
+          "settings.tech.log.cleared",
+          "settings.tech.log.delete.failed")))
+
 # TimeInterval(整数算术) 会让类型检查超时（2026-12-10
 # CI 两轮同行失败），测试里用显式 TimeInterval 常量相加。
 _notif_tests = (ROOT / "Tests/RenewalNotificationTests.swift").read_text(
