@@ -318,4 +318,88 @@ final class RenewalNotificationTests: XCTestCase {
         XCTAssertTrue(noVersion.body.contains("ExampleApp"))
         XCTAssertFalse(noVersion.body.contains("1.2.3"))
     }
+
+    /// D8：到期警告按描述文件过期日调度（约 7 天），
+    /// 不是证书到期日（约 1 年）：取最早未过期 profile，
+    /// 排过期前 24 h / 6 h 两档。
+    func testExpiryWarningPlanUsesProfileExpiration() {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let day: TimeInterval = 86_400
+        let soon = ProfileExpiryWarningTarget(
+            bundleIdentifier: "com.example.soon",
+            profileExpirationDate: now.addingTimeInterval(3 * day))
+        let later = ProfileExpiryWarningTarget(
+            bundleIdentifier: "com.example.later",
+            profileExpirationDate: now.addingTimeInterval(day * 6))
+        let expired = ProfileExpiryWarningTarget(
+            bundleIdentifier: "com.example.expired",
+            profileExpirationDate: now.addingTimeInterval(-day))
+        let plan = RenewalNotificationService.expiryWarningPlan(
+            targets: [later, expired, soon], now: now)
+        XCTAssertEqual(plan.map(\.milestoneHours), [24, 6])
+        XCTAssertEqual(
+            plan.map(\.target.bundleIdentifier),
+            ["com.example.soon", "com.example.soon"])
+        XCTAssertEqual(
+            plan[0].fireDate,
+            soon.profileExpirationDate.addingTimeInterval(-86_400))
+        XCTAssertEqual(
+            plan[1].fireDate,
+            soon.profileExpirationDate.addingTimeInterval(-21_600))
+    }
+
+    /// D8：无未过期 profile 目标时计划为空（诚实降级，
+    /// 不拿证书日期顶替）；已过触发时刻的档位不补排。
+    func testExpiryWarningPlanEmptyAndPastMilestones() {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let day: TimeInterval = 86_400
+        XCTAssertTrue(RenewalNotificationService.expiryWarningPlan(
+            targets: [], now: now).isEmpty)
+        XCTAssertTrue(RenewalNotificationService.expiryWarningPlan(
+            targets: [ProfileExpiryWarningTarget(
+                bundleIdentifier: "com.example.expired",
+                profileExpirationDate: now.addingTimeInterval(-day))],
+            now: now).isEmpty)
+        // 12 h 后过期：24 h 档已过触发时刻，只排 6 h 档。
+        let plan = RenewalNotificationService.expiryWarningPlan(
+            targets: [ProfileExpiryWarningTarget(
+                bundleIdentifier: "com.example.soon",
+                profileExpirationDate: now.addingTimeInterval(43_200))],
+            now: now)
+        XCTAssertEqual(plan.map(\.milestoneHours), [6])
+    }
+
+    /// D8：通知被开关 / 方式抑制时有明确原因可记日志；
+    /// 应发送时原因为 nil，与 shouldNotify 判定一致。
+    func testSuppressionReasons() {
+        XCTAssertNotNil(
+            RenewalNotificationService.completionSuppressionReason(
+                enabled: false, mode: .all,
+                summary: summary(success: 1, failure: 1)))
+        XCTAssertNotNil(
+            RenewalNotificationService.completionSuppressionReason(
+                enabled: true, mode: .failuresOnly,
+                summary: summary(success: 2, failure: 0)))
+        XCTAssertNil(
+            RenewalNotificationService.completionSuppressionReason(
+                enabled: true, mode: .failuresOnly,
+                summary: summary(success: 1, failure: 1)))
+        XCTAssertNil(
+            RenewalNotificationService.completionSuppressionReason(
+                enabled: true, mode: .all,
+                summary: summary(success: 2, failure: 0)))
+
+        XCTAssertNotNil(
+            RenewalNotificationService.installSuppressionReason(
+                enabled: false, mode: .all, isSuccess: false))
+        XCTAssertNotNil(
+            RenewalNotificationService.installSuppressionReason(
+                enabled: true, mode: .failuresOnly, isSuccess: true))
+        XCTAssertNil(
+            RenewalNotificationService.installSuppressionReason(
+                enabled: true, mode: .failuresOnly, isSuccess: false))
+        XCTAssertNil(
+            RenewalNotificationService.installSuppressionReason(
+                enabled: true, mode: .all, isSuccess: true))
+    }
 }

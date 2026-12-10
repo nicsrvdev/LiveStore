@@ -47,20 +47,111 @@ public protocol PortalSessionProvider: AnyObject, Sendable {
 /// 再重新登录，并附 Apple 原文，不直接断言真过期误导重登。
 public enum DeveloperPortalErrorMapping {
 
-    /// Apple 原文是否为 session expired 类拒绝。
+    /// Apple 原文是否为 session expired 类拒绝。只认明确
+    /// 短语（session expired / session has expired /
+    /// session is expired / expired session），不再用
+    /// 「同时含 session 与 expired」宽判——如 "session
+    /// token for the expired certificate" 不是会话过期，
+    /// 误判会触发无谓的整批重试并掩盖真错误（D6）。
     public static func isSessionExpiredMessage(_ message: String) -> Bool {
         let lowered = message.lowercased()
-        return lowered.contains("session") && lowered.contains("expired")
+        return lowered.contains("session expired")
+            || lowered.contains("session has expired")
+            || lowered.contains("session is expired")
+            || lowered.contains("expired session")
     }
 
     /// 原始错误是否为 Apple 的 session expired 类拒绝（映射前
     /// 判定；映射后文案已本地化，不能靠文案反推）。
+    ///
+    /// 可识别形态（D6，只认明确 session expired 证据，
+    /// HTTP 401 / 403 本身不算——也可能是凭据问题）：
+    /// - `ServerError.underlyingError` 的 Apple 原文；
+    /// - `ServerError` 其余分支的 reason / 响应载荷里带
+    ///   明确短语（门户以非标准形态返回时落这些分支）；
+    /// - `DeveloperPortalError` 各 case 携带的 cause /
+    ///   message 带明确短语（resultCodeHandler 包装形态）；
+    /// - 其余 `LocalizedError` / `NSError`（含 HTTP 层
+    ///   包装错误）的描述带明确短语。
+    /// 已映射的 `AppError` 一律不认：映射后文案不能反推
+    /// 可重试性，避免重试环。
     public static func isSessionExpired(_ error: Error) -> Bool {
-        guard let serverError = error as? ServerError,
-              case .underlyingError(_, let message) = serverError else {
-            return false
+        sessionExpiredAppleMessage(error) != nil
+    }
+
+    /// 错误里明确的 session expired 原文（无则 nil）：
+    /// 最终文案附 Apple 原文用；载荷形态只回规范短语，
+    /// 不把整段响应载荷塞进用户文案。
+    public static func sessionExpiredAppleMessage(
+        _ error: Error
+    ) -> String? {
+        if error is AppError {
+            return nil
         }
-        return isSessionExpiredMessage(message)
+        if let serverError = error as? ServerError {
+            switch serverError {
+            case .underlyingError(_, let message):
+                return isSessionExpiredMessage(message) ? message : nil
+            case .badServerResponse(let reason, let payload):
+                if isSessionExpiredMessage(reason) { return reason }
+                return isSessionExpiredMessage(payload)
+                    ? "Your session has expired. Please log in."
+                    : nil
+            case .invalidResponseFormat(let payload),
+                 .missingKey(_, let payload):
+                return isSessionExpiredMessage(payload)
+                    ? "Your session has expired. Please log in."
+                    : nil
+            }
+        }
+        if let portalError = error as? DeveloperPortalError {
+            for cause in developerPortalErrorCauses(portalError)
+            where isSessionExpiredMessage(cause) {
+                return cause
+            }
+            return nil
+        }
+        if let description = (error as? LocalizedError)?.errorDescription,
+           isSessionExpiredMessage(description) {
+            return description
+        }
+        let nsDescription = (error as NSError).localizedDescription
+        return isSessionExpiredMessage(nsDescription)
+            ? nsDescription : nil
+    }
+
+    /// `DeveloperPortalError` 各 case 携带的原文串。
+    private static func developerPortalErrorCauses(
+        _ error: DeveloperPortalError
+    ) -> [String] {
+        switch error {
+        case .unknown(let cause),
+             .incorrectCredentials(let cause),
+             .appSpecificPasswordRequired(let cause),
+             .incorrectVerificationCode(let cause),
+             .invalid2FAResponse(let cause):
+            return cause.map { [$0] } ?? []
+        case .invalidParameters(let cause),
+             .deviceAlreadyRegistered(let cause),
+             .invalidCertificateRequest(let cause),
+             .bundleIdentifierUnavailable(let cause),
+             .maximumAppIDLimitReached(let cause),
+             .authenticationHandshakeFailed(let cause),
+             .invalidAnisetteData(let cause),
+             .tooManyCertificates(let cause),
+             .tooManyAttempts(let cause):
+            return [cause]
+        case .accountRepairRequired(_, let message):
+            return [message]
+        case .noTeams, .invalidDeviceID, .certificateDoesNotExist,
+             .invalidAppIDName, .invalidBundleIdentifier,
+             .appIDDoesNotExist, .invalidAppGroup,
+             .appGroupDoesNotExist,
+             .invalidProvisioningProfileIdentifier,
+             .provisioningProfileDoesNotExist,
+             .requiresTwoFactorAuthentication, .userCancelled:
+            return []
+        }
     }
 
     /// session expired 的用户文案：重试优先，Apple 原文附注。
@@ -158,28 +249,96 @@ public enum DeveloperPortalErrorMapping {
 /// 注释）；此处每次尝试都记录模式 / 现拉耗时 / 头指纹 /
 /// clientTime 年龄，每次门户请求一条日志，下次真机可直接
 /// 判别头是否真换新、年龄是否超窗、Apple 秒拒还是慢拒。
+///
+/// D2 后每个门户请求前都现拉新头（见
+/// `PortalPerRequestFreshSession`），整批回放同一份头
+/// 的根因已除；本重试保留作瞬时拒绝（单份新头仍被
+/// Apple 以 session expired 拒）的整批兜底，刷新与
+/// 安装签名两条路径共用（D6）。
+
+/// 重试阶段现拉新会话（Anisette 头）本身失败的标记错误。
+///
+/// 与重试阶段门户请求失败区分：现拉失败时重试根本没打
+/// 到门户，最终文案必须保留首次的 session expired 原始
+/// 信息并附现拉失败原因（D6），不能只报现拉失败把
+/// Apple 的拒绝吞掉，也不能套「现拉后仍被拒」文案
+/// （那是现拉成功、门户仍拒的形态）。
+struct PortalFreshSessionFetchFailed: Error {
+    var underlying: Error
+}
+
 public enum PortalSessionExpiredRetry {
 
     /// 执行 `attempt`；仅当其以 session expired 失败时执行
     /// 一次 `retryWithFreshSession`。最终错误经 `mapError`
     /// 映射，第二个参数标明是否已现拉头重试过（文案区分用）。
+    ///
+    /// 重试阶段现拉新头失败（`PortalFreshSessionFetchFailed`）
+    /// 时，最终错误以首次 session expired 为主文案
+    /// （`afterFreshRetry: false` 的重试优先口径），并附
+    /// 现拉失败原文，类别保持映射结果的类别。
     public static func run<T>(
         attempt: () async throws -> T,
         retryWithFreshSession: () async throws -> T,
         mapError: (Error, _ afterFreshRetry: Bool) -> Error
     ) async throws -> T {
+        let originalError: Error
         do {
             return try await attempt()
         } catch {
             guard DeveloperPortalErrorMapping.isSessionExpired(error) else {
                 throw mapError(error, false)
             }
+            originalError = error
         }
         do {
             return try await retryWithFreshSession()
+        } catch let fetchFailed as PortalFreshSessionFetchFailed {
+            let mapped = mapError(originalError, false)
+            let fetchDetail: String
+            if let appError = fetchFailed.underlying as? AppError {
+                fetchDetail = appError.message
+            } else {
+                fetchDetail = SigningErrorMapping.underlyingDetail(
+                    fetchFailed.underlying
+                )
+            }
+            if let appError = mapped as? AppError {
+                throw SigningErrorMapping.appendingDetail(
+                    fetchDetail, to: appError
+                )
+            }
+            throw mapped
         } catch {
             throw mapError(error, true)
         }
+    }
+}
+
+/// 每个门户请求前现拉一份新会话（D2）。
+///
+/// one-time password 是一次性的：整批共用一份 session
+/// 时，fetchAppIDs / addAppID / 每个扩展的 download
+/// 回放同一份头，Apple 可在后续请求以 session expired
+/// 拒绝（蜂窝慢网 + 进程挂起拉长间隔时尤甚）。改为
+/// 每个门户请求前经 `currentPortalSession()` 现拉新头，
+/// 请求日志逐条记头指纹，可证明每请求新头。
+///
+/// 取舍：远程 Anisette 模式下每请求多一趟现拉往返
+/// （整批 1 + 扩展数次），本机 ODA / 离线模式现拉是
+/// 本机生成、无网络往返但有 CPU 成本。门户请求本就
+/// 串行执行，不并发打 Anisette 服务器；正确性（头
+/// 不回放）优先于省往返。若现拉失败，该请求直接以
+/// 现拉错误失败（不回退旧头），整批语义与此前一致。
+public enum PortalPerRequestFreshSession {
+
+    /// 现拉一份新会话并用它执行单个门户请求。
+    public static func run<T>(
+        freshSession: () async throws -> PortalSession,
+        operation: (PortalSession) async throws -> T
+    ) async throws -> T {
+        let session = try await freshSession()
+        return try await operation(session)
     }
 }
 
@@ -365,9 +524,91 @@ public enum SigningErrorMapping {
             : composed)
     }
 
-    /// 全量映射：`AppError` 原样、`ServerError` 走门户
-    /// 映射、`LocalizedError` 透传描述、其余兜底并保留
-    /// 原文（不再吞成无信息整句）。
+    /// `NetworkError` 的可读文案：描述为空 / nil 的
+    /// case（requestTimedOut / notConnected，以及
+    /// connectionFailed / invalidResponse 的空 reason）
+    /// 复用现有本地化键给可读句，不把空串塞进历史
+    /// 记录（D10）。
+    public static func networkErrorReason(
+        _ error: NetworkError
+    ) -> String {
+        switch error {
+        case .requestTimedOut:
+            return LocalizedText.string("health.error.deviceCallTimeout")
+        case .notConnected:
+            return LocalizedText.string("loopback.status.notConnected")
+        case .connectionFailed(let reason):
+            return readableNetworkReason(reason, error: error)
+        case .invalidResponse(let reason):
+            return readableNetworkReason(reason, error: error)
+        case .loopbackUnreachable:
+            return error.errorDescription
+                ?? LocalizedText.string("loopback.status.notConnected")
+        case .daemonNotListening:
+            return error.errorDescription
+                ?? LocalizedText.string("loopback.status.notConnected")
+        }
+    }
+
+    private static func readableNetworkReason(
+        _ reason: String, error: NetworkError
+    ) -> String {
+        let trimmed = reason.trimmingCharacters(
+            in: .whitespacesAndNewlines
+        )
+        if !trimmed.isEmpty {
+            return trimmed
+        }
+        return LocalizedText.string(
+            "signing.error.failedRetryDetail",
+            underlyingDetail(error)
+        )
+    }
+
+    /// 给已映射 `AppError` 追加一行详情，类别不变
+    /// （重试现拉失败时保留原始文案并附现拉原因用）。
+    static func appendingDetail(
+        _ detail: String, to appError: AppError
+    ) -> AppError {
+        let trimmed = detail.trimmingCharacters(
+            in: .whitespacesAndNewlines
+        )
+        guard !trimmed.isEmpty else { return appError }
+        switch appError {
+        case .signing(let reason):
+            return .signing(reason: "\(reason)\n\(trimmed)")
+        case .network(let reason):
+            return .network(reason: "\(reason)\n\(trimmed)")
+        case .runtime(let reason):
+            return .runtime(reason: "\(reason)\n\(trimmed)")
+        case .migration(let reason):
+            return .migration(reason: "\(reason)\n\(trimmed)")
+        case .validation(let reason):
+            return .validation(reason: "\(reason)\n\(trimmed)")
+        case .storage(let reason):
+            return .storage(reason: "\(reason)\n\(trimmed)")
+        case .unknown(let reason):
+            return .unknown(reason: "\(reason)\n\(trimmed)")
+        }
+    }
+
+    /// 全量映射，类别如实（D10）：非签名类错误不得
+    /// 包装成「签名失败」类别，刷新历史的类别与文案
+    /// 必须对得上真实失败层。
+    /// - `AppError` 原样；
+    /// - `ServerError` / session expired 形态走门户映射
+    ///   （network 类别）；
+    /// - `DeveloperPortalError` 是门户 / 账号层失败，
+    ///   归 network，不冒充签名失败；
+    /// - `NetworkError` / `URLError` 归 network，描述
+    ///   为空时给可读文案（见 `networkErrorReason`）；
+    /// - `SignerError` / `CertificateError` 是真签名层
+    ///   失败，归 signing；
+    /// - 其余 `LocalizedError` 只透传描述、归 unknown，
+    ///   不猜类别；
+    /// - 非 `LocalizedError`（已证实可达的
+    ///   `DecodingError` profile 解析形态）兜底 signing
+    ///   并保留原文。
     public static func appError(
         for error: Error, afterFreshRetry: Bool = false
     ) -> AppError {
@@ -379,10 +620,62 @@ public enum SigningErrorMapping {
                 for: serverError, afterFreshRetry: afterFreshRetry
             )
         }
-        if let localized = error as? LocalizedError,
-           let description = localized.errorDescription,
-           !description.isEmpty {
-            return .signing(reason: description)
+        if let appleMessage = DeveloperPortalErrorMapping
+            .sessionExpiredAppleMessage(error) {
+            return afterFreshRetry
+                ? DeveloperPortalErrorMapping
+                    .sessionExpiredAfterFreshRetryAppError(
+                        appleMessage: appleMessage
+                    )
+                : DeveloperPortalErrorMapping.sessionExpiredAppError(
+                    appleMessage: appleMessage
+                )
+        }
+        if let networkError = error as? NetworkError {
+            return .network(reason: networkErrorReason(networkError))
+        }
+        if let urlError = error as? URLError {
+            let description = urlError.localizedDescription
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            return .network(reason: description.isEmpty
+                ? LocalizedText.string(
+                    "signing.error.failedRetryDetail",
+                    underlyingDetail(error)
+                )
+                : description)
+        }
+        if error is DeveloperPortalError {
+            let description = (error as? LocalizedError)?
+                .errorDescription?
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            return .network(reason: (description?.isEmpty == false)
+                ? description!
+                : LocalizedText.string(
+                    "signing.error.failedRetryDetail",
+                    underlyingDetail(error)
+                ))
+        }
+        if error is SignerError || error is CertificateError {
+            let description = (error as? LocalizedError)?
+                .errorDescription?
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            return .signing(reason: (description?.isEmpty == false)
+                ? description!
+                : LocalizedText.string(
+                    "signing.error.failedRetryDetail",
+                    underlyingDetail(error)
+                ))
+        }
+        if let localized = error as? LocalizedError {
+            if let description = localized.errorDescription?
+                .trimmingCharacters(in: .whitespacesAndNewlines),
+               !description.isEmpty {
+                return .unknown(reason: description)
+            }
+            return .unknown(reason: LocalizedText.string(
+                "signing.error.failedRetryDetail",
+                underlyingDetail(error)
+            ))
         }
         return failedRetryAppError(detail: underlyingDetail(error))
     }
@@ -648,19 +941,65 @@ public enum ResignedAppIDResolver {
         case blocked(earliestExpiration: Date?)
     }
 
+    /// App ID 是否已过期（过期日未知不算过期：不猜，
+    /// 计数与复用都保留，门户结果如实透传）。
+    public static func isExpiredAppID(
+        expirationDate: Date?,
+        now: Date = Date()
+    ) -> Bool {
+        guard let expirationDate else { return false }
+        return expirationDate <= now
+    }
+
+    /// 未过期 App ID 数（配额计数口径，D7）：已过期项
+    /// 的名额已释放，不得再占计数；过期日未知项计数
+    /// （无法证明已释放）。
+    public static func activeAppIDCount(
+        expirationDates: [Date?],
+        now: Date = Date()
+    ) -> Int {
+        expirationDates.filter {
+            !isExpiredAppID(expirationDate: $0, now: now)
+        }.count
+    }
+
     /// 配额判定：仅免费团队受 10/7 天上限约束，达上限
     /// 时点名最早过期日（对齐原版 registerAppID 的本地
     /// fail-fast，不花一趟门户往返换 Apple 的 9120）。
     /// 付费 / 类型未知团队不本地拦截，门户结果如实透传。
+    ///
+    /// `earliestExpiration` 只取未来日期（D7）：已过期
+    /// 项的名额已释放，文案绝不报过去的日期误导等待。
     public static func quotaDecision(
         registeredCount: Int,
         isFreeTeam: Bool,
-        expirationDates: [Date]
+        expirationDates: [Date],
+        now: Date = Date()
     ) -> QuotaDecision {
         guard isFreeTeam, registeredCount >= freeTeamAppIDLimit else {
             return .allowed
         }
-        return .blocked(earliestExpiration: expirationDates.min())
+        return .blocked(
+            earliestExpiration: expirationDates.filter { $0 > now }.min()
+        )
+    }
+
+    /// 配额判定（按过期日列表计数版）：计数与最早过期
+    /// 日都排除已过期项（D7），调用方直接传
+    /// fetchAppIDs 返回的全部过期日（含未知 nil）。
+    public static func quotaDecision(
+        expirationDates: [Date?],
+        isFreeTeam: Bool,
+        now: Date = Date()
+    ) -> QuotaDecision {
+        quotaDecision(
+            registeredCount: activeAppIDCount(
+                expirationDates: expirationDates, now: now
+            ),
+            isFreeTeam: isFreeTeam,
+            expirationDates: expirationDates.compactMap { $0 },
+            now: now
+        )
     }
 }
 
@@ -875,6 +1214,108 @@ public enum EmbeddedProfileUsability: Equatable, Sendable {
             )
         }
         return .usable
+    }
+}
+
+/// 门户下载描述文件的实读校验（D7）。
+///
+/// 下载后、注入 / 签名前必须校验：此前下载结果不校验
+/// 就注入，`FetchedProvisioningProfile.bundleIdentifier`
+/// 还填 App ID 的 ID，profile 实际内容错配（过期 /
+/// 别的 App 的 profile / 别的团队）被掩盖，失败推迟
+/// 到安装阶段且原因不明。
+///
+/// 校验口径：从 profile 原始字节重新解析（实读内容，
+/// 不信任结构体字段——字段可与字节不一致），以实读值
+/// 为准核对：
+/// - `ExpirationDate` 未过期；
+/// - 实读 Bundle ID（entitlements
+///   application-identifier 去团队前缀）与目标 App ID
+///   一致（大小写不敏感）；
+/// - 实读 `TeamIdentifier` 与门户团队一致；
+/// - application-identifier 的团队前缀与实读团队
+///   一致（能实读多少校验多少）。
+/// 任一不过明确报错、不注入。返回实读 profile（保留
+/// 门户 profile identifier），调用方的 bundleIdentifier
+/// / expirationDate 一律取实读值。
+public enum DownloadedProfileValidation {
+
+    public static func validatedProfile(
+        _ profile: ProvisioningProfile,
+        bundleIdentifier expectedBundleIdentifier: String,
+        teamIdentifier expectedTeamIdentifier: String,
+        now: Date = Date()
+    ) throws -> ProvisioningProfile {
+        let actual: ProvisioningProfile
+        do {
+            actual = try ProvisioningProfile(data: profile.data)
+        } catch {
+            throw SigningErrorMapping.failedRetryAppError(
+                detail: "Downloaded provisioning profile for "
+                    + "\(expectedBundleIdentifier) could not be "
+                    + "parsed from its data: "
+                    + SigningErrorMapping.underlyingDetail(error)
+            )
+        }
+        guard actual.expirationDate > now else {
+            throw SigningErrorMapping.failedRetryAppError(
+                detail: "Downloaded provisioning profile for "
+                    + "\(expectedBundleIdentifier) is already "
+                    + "expired (expirationDate "
+                    + "\(actual.expirationDate)); refusing to "
+                    + "inject an expired profile"
+            )
+        }
+        guard actual.bundleIdentifier.lowercased()
+            == expectedBundleIdentifier.lowercased()
+        else {
+            throw SigningErrorMapping.failedRetryAppError(
+                detail: "Downloaded provisioning profile bundle "
+                    + "identifier mismatch: expected "
+                    + "\(expectedBundleIdentifier), profile "
+                    + "contains \(actual.bundleIdentifier); "
+                    + "refusing to inject a mismatched profile"
+            )
+        }
+        guard actual.teamIdentifier == expectedTeamIdentifier else {
+            throw SigningErrorMapping.failedRetryAppError(
+                detail: "Downloaded provisioning profile team "
+                    + "mismatch: expected team "
+                    + "\(expectedTeamIdentifier), profile team "
+                    + "\(actual.teamIdentifier); refusing to "
+                    + "inject a mismatched profile"
+            )
+        }
+        if let applicationIdentifier = actual.entitlements[
+            "application-identifier"
+        ] as? String,
+           let dot = applicationIdentifier.firstIndex(of: ".") {
+            let prefix = String(
+                applicationIdentifier[..<dot]
+            )
+            let suffix = String(
+                applicationIdentifier[
+                    applicationIdentifier.index(after: dot)...
+                ]
+            )
+            guard prefix == actual.teamIdentifier,
+                  suffix.lowercased()
+                    == actual.bundleIdentifier.lowercased()
+            else {
+                throw SigningErrorMapping.failedRetryAppError(
+                    detail: "Downloaded provisioning profile "
+                        + "application-identifier "
+                        + "\(applicationIdentifier) does not "
+                        + "match its team "
+                        + "\(actual.teamIdentifier) and bundle "
+                        + "identifier \(actual.bundleIdentifier); "
+                        + "refusing to inject it"
+                )
+            }
+        }
+        var validated = actual
+        validated.identifier = profile.identifier
+        return validated
     }
 }
 
@@ -1330,33 +1771,25 @@ public final class SideSignAdapterImpl: SideSignServiceProvider, Sendable {
     /// 从门户取回新描述文件（刷新注入用）。未登录明确失败，不回落
     /// 内置旧描述文件。
     ///
-    /// session expired 自动现拉头重试一次（见
-    /// `PortalSessionExpiredRetry`）：四步蜂窝路径管线脱离
-    /// intent 执行、蜂窝慢网，预取时现拉的一次性头可能在整批
-    /// 门户请求打完前过期；重试时重新 `currentPortalSession()`
-    /// 现拉新头再整批请求。重试仍失败才按真过期文案报错。
+    /// 每个门户请求前现拉新会话（D2，见
+    /// `PortalPerRequestFreshSession`）：fetchAppIDs /
+    /// addAppID / 每个扩展的 download 各用一份新头，不再
+    /// 整批回放同一份 one-time password；逐请求日志记头
+    /// 指纹可证明每请求新头。
+    ///
+    /// session expired 自动整批重试一次（见
+    /// `PortalSessionExpiredRetry`）：重试同样每请求现拉；
+    /// 首轮已新建的 App ID 在重试的 fetchAppIDs 里可见、
+    /// 走复用，不重复占额度。重试现拉失败时最终文案保留
+    /// 首次 session expired 原始信息（D6）。
     public func fetchProvisioningProfiles(
         targets: [ProvisioningProfileFetchTarget]
     ) async throws -> [FetchedProvisioningProfile] {
-        // 首次会话也在 attempt 内现拉：现拉耗时 / 头指纹 /
-        // clientTime 年龄与重试同口径记录，判别「重试是否
-        // 真换新头」不再靠猜（13:39 重试约 1 s 即失败，
-        // 旧日志无现拉记录无法判别）。
-        let firstFingerprint = FingerprintBox()
-        return try await PortalSessionExpiredRetry.run(
+        try await PortalSessionExpiredRetry.run(
             attempt: {
-                let portalSession = try await self.requirePortalSessionLogged(
-                    attemptLabel: "first",
-                    targets: targets
-                )
-                firstFingerprint.set(
-                    PortalRequestDiagnostics.otpFingerprint(
-                        portalSession.session.anisetteData.oneTimePassword
-                    )
-                )
-                return try await self.fetchProvisioningProfilesOnce(
+                try await self.fetchProvisioningProfilesOnce(
                     targets: targets,
-                    portalSession: portalSession
+                    attemptLabel: "first"
                 )
             },
             retryWithFreshSession: {
@@ -1368,23 +1801,9 @@ public final class SideSignAdapterImpl: SideSignServiceProvider, Sendable {
                 // 无操作；保留调用防缓存回潮时重试又回放
                 // 同一份已被拒绝的头。
                 AnisetteDataManager.shared.clearCache()
-                let freshSession = try await self.requirePortalSessionLogged(
-                    attemptLabel: "retry",
-                    targets: targets
-                )
-                let freshFingerprint = PortalRequestDiagnostics
-                    .otpFingerprint(
-                        freshSession.session.anisetteData.oneTimePassword
-                    )
-                if let first = firstFingerprint.get() {
-                    self.logger.info(
-                        "门户重试头指纹：首次 \(first)，重试 \(freshFingerprint)，\(first == freshFingerprint ? "同一份头（现拉未换新！）" : "已换新头")",
-                        category: .signing
-                    )
-                }
                 return try await self.fetchProvisioningProfilesOnce(
                     targets: targets,
-                    portalSession: freshSession
+                    attemptLabel: "retry"
                 )
             },
             mapError: { error, afterFreshRetry in
@@ -1393,25 +1812,93 @@ public final class SideSignAdapterImpl: SideSignServiceProvider, Sendable {
         )
     }
 
-    /// 跨 attempt/retry 闭包传递头指纹的小盒子。
-    private final class FingerprintBox: @unchecked Sendable {
-        private let lock = NSLock()
-        private var value: String?
-        func set(_ newValue: String) { lock.withLock { value = newValue } }
-        func get() -> String? { lock.withLock { value } }
+    /// 单个门户请求入口（D2）：请求前现拉新会话，团队与
+    /// 整批预期团队核对（现拉期间用户切团队时整批中止，
+    /// 不把 A 团队的 App ID 拿去 B 团队下载），再以新头
+    /// 发请求并记指纹日志。原始错误不映射直接抛出
+    /// （重试判定用）；重试阶段现拉失败打标记
+    /// （`PortalFreshSessionFetchFailed`），最终文案保留
+    /// 首次 session expired 信息（D6）。
+    private func portalRequest<T>(
+        _ name: String,
+        attemptLabel: String,
+        expectedTeamIdentifier: String?,
+        operation: (PortalSession) async throws -> T
+    ) async throws -> T {
+        try await PortalPerRequestFreshSession.run(
+            freshSession: {
+                do {
+                    return try await self.requirePortalSessionLogged(
+                        attemptLabel: attemptLabel,
+                        context: name
+                    )
+                } catch {
+                    if attemptLabel == "retry" {
+                        throw PortalFreshSessionFetchFailed(
+                            underlying: error
+                        )
+                    }
+                    throw error
+                }
+            },
+            operation: { freshSession in
+                if let expectedTeamIdentifier,
+                   freshSession.team.identifier
+                       != expectedTeamIdentifier {
+                    throw SigningErrorMapping.failedRetryAppError(
+                        detail: "Portal team changed during the "
+                            + "batch: expected team "
+                            + "\(expectedTeamIdentifier), fresh "
+                            + "session team "
+                            + "\(freshSession.team.identifier); "
+                            + "aborting instead of mixing teams"
+                    )
+                }
+                return try await self.portalRequestLogged(
+                    name,
+                    portalSession: freshSession
+                ) {
+                    try await operation(freshSession)
+                }
+            }
+        )
+    }
+
+    /// 过滤 fetchAppIDs 返回的已过期 App ID（D7 规划层）：
+    /// 已过期项名额已释放，不参与复用规划、未知模式扩展
+    /// 的已注册判定与配额计数；目标 ID 只有过期项时按
+    /// 未注册处理（可新建，不复用过期项下载）。
+    private func filteringExpiredAppIDs(
+        _ registered: [SideSign.AppID],
+        now: Date = Date()
+    ) -> [SideSign.AppID] {
+        let active = registered.filter {
+            !ResignedAppIDResolver.isExpiredAppID(
+                expirationDate: $0.expirationDate, now: now
+            )
+        }
+        let removed = registered.count - active.count
+        if removed > 0 {
+            logger.info(
+                "fetchAppIDs 返回 \(registered.count) 个 App ID，其中 \(removed) 个已过期，规划与配额计数已排除",
+                category: .signing
+            )
+        }
+        return active
     }
 
     /// 现拉门户会话并记判别日志：模式 / 服务器 host /
     /// 现拉耗时成败 / 头指纹 / clientTime 与年龄。现拉
     /// 失败原样抛出（不回退旧头），日志记失败原因。
+    /// 每请求现拉（D2）时 context 为请求名，逐条日志的
+    /// 头指纹即每请求新头的证据。
     private func requirePortalSessionLogged(
         attemptLabel: String,
-        targets: [ProvisioningProfileFetchTarget]
+        context: String
     ) async throws -> PortalSession {
         let mode = PortalRequestDiagnostics.anisetteModeDescription(
             configuration: configuration
         )
-        let targetIDs = targets.map(\.bundleIdentifier).joined(separator: ",")
         let started = Date()
         do {
             let portalSession = try await requirePortalSession()
@@ -1423,14 +1910,14 @@ public final class SideSignAdapterImpl: SideSignServiceProvider, Sendable {
             let ageText = age.map { String(format: "%.1fs", $0) }
                 ?? "unparseable"
             logger.info(
-                "门户取描述文件[\(attemptLabel)] 现拉 Anisette 成功：模式 \(mode)，耗时 \(String(format: "%.2fs", elapsed))，头指纹 \(PortalRequestDiagnostics.otpFingerprint(anisette.oneTimePassword))，clientTime \(anisette.clientTime)（年龄 \(ageText)），目标 \(targetIDs)",
+                "门户请求[\(attemptLabel)] \(context) 现拉 Anisette 成功：模式 \(mode)，耗时 \(String(format: "%.2fs", elapsed))，头指纹 \(PortalRequestDiagnostics.otpFingerprint(anisette.oneTimePassword))，clientTime \(anisette.clientTime)（年龄 \(ageText)）",
                 category: .signing
             )
             return portalSession
         } catch {
             let elapsed = Date().timeIntervalSince(started)
             logger.warning(
-                "门户取描述文件[\(attemptLabel)] 现拉 Anisette 失败：模式 \(mode)，耗时 \(String(format: "%.2fs", elapsed))，目标 \(targetIDs)，错误 \(PortalRequestDiagnostics.portalErrorDetail(error))",
+                "门户请求[\(attemptLabel)] \(context) 现拉 Anisette 失败：模式 \(mode)，耗时 \(String(format: "%.2fs", elapsed))，错误 \(PortalRequestDiagnostics.portalErrorDetail(error))",
                 category: .signing
             )
             throw error
@@ -1485,33 +1972,46 @@ public final class SideSignAdapterImpl: SideSignServiceProvider, Sendable {
 
     /// 单次整批取描述文件；原始门户错误不映射直接抛出，供
     /// `PortalSessionExpiredRetry` 按原始错误判定是否重试，
-    /// 最终映射在重试逻辑出口统一做。
+    /// 最终映射在重试逻辑出口统一做。每个门户请求前现拉
+    /// 新会话（D2）；整批团队以首个请求现拉到的团队为
+    /// 准，后续现拉团队不一致整批中止。
     ///
     /// 扩展模式在此统一决策（`ProfileFetchPlanner`）：
     /// 共用主 profile 的扩展跳过、不注册；单独注册的扩展
     /// 逐个注册 / 复用；模式未知的扩展只复用门户上已
     /// 注册的 App ID，未注册保守跳过（不占额度）。已注册
-    /// 列表整批只取一次，新建的 App ID 回填列表，配额
-    /// 计数随整批推进。
+    /// 列表整批只取一次（已过期项先过滤，D7），新建的
+    /// App ID 回填列表，配额计数随整批推进。下载的
+    /// profile 逐个实读校验（D7），返回的
+    /// bundleIdentifier / expirationDate 取实读值。
     private func fetchProvisioningProfilesOnce(
         targets: [ProvisioningProfileFetchTarget],
-        portalSession: PortalSession
+        attemptLabel: String
     ) async throws -> [FetchedProvisioningProfile] {
         // 入参约定（刷新管线）：首项为主应用，其余为带模式
         // 的扩展。记录 ID 修复后即重签 ID，解析时不双重
         // 追加团队后缀；旧记录的原始 ID 同样按「重签优先
         // 复用、原始已注册复用、只新建重签」解析
-        // （P8-026）。返回的 bundleIdentifier 是实际 App
-        // ID 的 ID——注入侧只用描述文件字节，该字段仅作
-        // 错误文案与标识，改实值不破注入匹配。
-        var registered = try await portalRequestLogged(
+        // （P8-026）。
+        var team: SideSign.Team?
+        var registered = try await portalRequest(
             "fetchAppIDs",
-            portalSession: portalSession
-        ) {
-            try await self.portal.fetchAppIDs(
-                for: portalSession.team, session: portalSession.session
+            attemptLabel: attemptLabel,
+            expectedTeamIdentifier: nil
+        ) { freshSession in
+            team = freshSession.team
+            return try await self.portal.fetchAppIDs(
+                for: freshSession.team, session: freshSession.session
             )
         }
+        guard let team else {
+            // portalRequest 成功必已现拉到会话并回填团队；
+            // 真发生时带原文报错，不吞成无信息整句。
+            throw SigningErrorMapping.failedRetryAppError(
+                detail: "fetchAppIDs succeeded without a portal team"
+            )
+        }
+        registered = filteringExpiredAppIDs(registered)
         var fetched: [FetchedProvisioningProfile] = []
         for (index, target) in targets.enumerated() {
             let action = ProfileFetchPlanner.action(
@@ -1519,7 +2019,7 @@ public final class SideSignAdapterImpl: SideSignServiceProvider, Sendable {
                 mainBundleIdentifier: index == 0
                     ? nil : targets.first?.bundleIdentifier,
                 registeredBundleIdentifiers: registered.map(\.bundleIdentifier),
-                teamIdentifier: portalSession.team.identifier
+                teamIdentifier: team.identifier
             )
             switch action {
             case .skipSharedMainProfile:
@@ -1544,7 +2044,8 @@ public final class SideSignAdapterImpl: SideSignServiceProvider, Sendable {
                 name: target.bundleIdentifier,
                 allowCreation: action == .registerOrReuse,
                 registered: &registered,
-                portalSession: portalSession
+                team: team,
+                attemptLabel: attemptLabel
             ) else {
                 // 规划时已注册、解析时不见（并发删除等）：
                 // 保守跳过，不为未知模式新建。
@@ -1554,19 +2055,29 @@ public final class SideSignAdapterImpl: SideSignServiceProvider, Sendable {
                 )
                 continue
             }
-            let profile = try await portalRequestLogged(
+            let downloaded = try await portalRequest(
                 "downloadProvisioningProfile(\(target.bundleIdentifier))",
-                portalSession: portalSession
-            ) {
+                attemptLabel: attemptLabel,
+                expectedTeamIdentifier: team.identifier
+            ) { freshSession in
                 try await self.portal.downloadProvisioningProfile(
                     for: appID,
                     isTeamProfile: true,
-                    team: portalSession.team,
-                    session: portalSession.session
+                    team: freshSession.team,
+                    session: freshSession.session
                 )
             }
+            // 实读校验（D7）：过期 / Bundle ID 错配 / 团队
+            // 错配明确报错不注入；返回字段取实读值，不填
+            // App ID 的 ID 掩盖错配。
+            let profile = try DownloadedProfileValidation
+                .validatedProfile(
+                    downloaded,
+                    bundleIdentifier: appID.bundleIdentifier,
+                    teamIdentifier: team.identifier
+                )
             fetched.append(FetchedProvisioningProfile(
-                bundleIdentifier: appID.bundleIdentifier,
+                bundleIdentifier: profile.bundleIdentifier,
                 data: profile.data,
                 expirationDate: profile.expirationDate
             ))
@@ -1688,8 +2199,38 @@ public final class SideSignAdapterImpl: SideSignServiceProvider, Sendable {
                 ))
             }
         }
-        let downloaded = try await downloadTeamProfiles(
-            for: appBundle, portalSession: portalSession
+        // 安装签名路径与刷新路径同等重试（D6）：门户操作
+        // 报 session expired 时现拉新头整批重试一次；此前
+        // 本路径无重试且内层先映射，原始形态丢失。每个
+        // 门户请求前现拉新会话（D2）；入参 portalSession
+        // 只定整批团队与已登录判定，其头不回放。重试现拉
+        // 失败时最终文案保留首次 session expired 信息。
+        // 首轮已新建的 App ID 在重试 fetchAppIDs 里可见、
+        // 走复用，不重复占额度。
+        let team = portalSession.team
+        let downloaded = try await PortalSessionExpiredRetry.run(
+            attempt: {
+                try await self.downloadTeamProfiles(
+                    for: appBundle,
+                    team: team,
+                    attemptLabel: "first"
+                )
+            },
+            retryWithFreshSession: {
+                self.logger.info(
+                    "安装签名门户报 session expired，现拉 Anisette 头自动重试一次下载描述文件",
+                    category: .signing
+                )
+                AnisetteDataManager.shared.clearCache()
+                return try await self.downloadTeamProfiles(
+                    for: appBundle,
+                    team: team,
+                    attemptLabel: "retry"
+                )
+            },
+            mapError: { error, afterFreshRetry in
+                self.mapError(error, afterFreshRetry: afterFreshRetry)
+            }
         )
         // 门户团队与签名证书团队不一致时，描述文件不含
         // 本机证书，签出也装不上：诚实报错，不硬签。
@@ -1706,7 +2247,10 @@ public final class SideSignAdapterImpl: SideSignServiceProvider, Sendable {
         return downloaded
     }
 
-    /// 从门户下载主应用与扩展的团队描述文件。
+    /// 从门户下载主应用与扩展的团队描述文件（单次整批；
+    /// 原始门户错误不映射直接抛出，供
+    /// `PortalSessionExpiredRetry` 判定重试，最终映射在
+    /// 出口统一做）。每个门户请求前现拉新会话（D2）。
     ///
     /// 扩展模式按包内内嵌描述文件证据识别（与刷新管线
     /// 同一判定）：扩展内嵌 profile 与主 profile 相同
@@ -1717,19 +2261,23 @@ public final class SideSignAdapterImpl: SideSignServiceProvider, Sendable {
     /// 下载，App ID 按重签规则解析（见
     /// `ResignedAppIDResolver`），新建占免费团队额度、
     /// 达上限本地 fail-fast 点名最早过期日。已注册列表
-    /// 整批只取一次，新建回填。
+    /// 整批只取一次（已过期项先过滤，D7），新建回填。
+    /// 下载的 profile 逐个实读校验（D7）后才配给包。
     private func downloadTeamProfiles(
         for appBundle: AppBundle,
-        portalSession: PortalSession
+        team: SideSign.Team,
+        attemptLabel: String
     ) async throws -> [ResolvedProfile] {
-        var registered: [SideSign.AppID]
-        do {
-            registered = try await portal.fetchAppIDs(
-                for: portalSession.team, session: portalSession.session
+        var registered = try await portalRequest(
+            "fetchAppIDs",
+            attemptLabel: attemptLabel,
+            expectedTeamIdentifier: team.identifier
+        ) { freshSession in
+            try await self.portal.fetchAppIDs(
+                for: freshSession.team, session: freshSession.session
             )
-        } catch {
-            throw mapError(error)
         }
+        registered = filteringExpiredAppIDs(registered)
         var resolved: [ResolvedProfile] = []
         var mainProfile: ProvisioningProfile?
         for bundle in appBundle.allAppBundles {
@@ -1763,51 +2311,54 @@ public final class SideSignAdapterImpl: SideSignServiceProvider, Sendable {
                 ))
                 continue
             }
-            let appID: SideSign.AppID
-            do {
-                guard let resolvedAppID = try await resolveAppID(
-                    for: bundle.bundleIdentifier,
-                    parentBundleIdentifier: isMain
-                        ? nil : appBundle.bundleIdentifier,
-                    // 扩展 name 带父名（对齐原版 preferredName），
-                    // 门户列表里可辨认；非法字符在新建出口统一清洗。
-                    name: isMain
-                        ? bundle.name
-                        : "\(appBundle.name) \(bundle.name)",
-                    allowCreation: true,
-                    registered: &registered,
-                    portalSession: portalSession
-                ) else {
-                    // allowCreation=true 时 resolveAppID 不应
-                    // 返回 nil；真发生时把判别信息带进原文，
-                    // 不再吞成无信息整句（见 SigningErrorMapping）。
-                    throw SigningErrorMapping.failedRetryAppError(
-                        detail: "resolveAppID returned nil for "
-                            + "\(bundle.bundleIdentifier) "
-                            + "despite allowCreation"
-                    )
-                }
-                appID = resolvedAppID
-            } catch {
-                // resolveAppID 抛原始门户错误，本路径无重试，出口映射。
-                throw mapError(error)
+            guard let appID = try await resolveAppID(
+                for: bundle.bundleIdentifier,
+                parentBundleIdentifier: isMain
+                    ? nil : appBundle.bundleIdentifier,
+                // 扩展 name 带父名（对齐原版 preferredName），
+                // 门户列表里可辨认；非法字符在新建出口统一清洗。
+                name: isMain
+                    ? bundle.name
+                    : "\(appBundle.name) \(bundle.name)",
+                allowCreation: true,
+                registered: &registered,
+                team: team,
+                attemptLabel: attemptLabel
+            ) else {
+                // allowCreation=true 时 resolveAppID 不应
+                // 返回 nil；真发生时把判别信息带进原文，
+                // 不再吞成无信息整句（见 SigningErrorMapping）。
+                throw SigningErrorMapping.failedRetryAppError(
+                    detail: "resolveAppID returned nil for "
+                        + "\(bundle.bundleIdentifier) "
+                        + "despite allowCreation"
+                )
             }
-            do {
-                let profile = try await portal.downloadProvisioningProfile(
+            let downloaded = try await portalRequest(
+                "downloadProvisioningProfile(\(bundle.bundleIdentifier))",
+                attemptLabel: attemptLabel,
+                expectedTeamIdentifier: team.identifier
+            ) { freshSession in
+                try await self.portal.downloadProvisioningProfile(
                     for: appID,
                     isTeamProfile: true,
-                    team: portalSession.team,
-                    session: portalSession.session
+                    team: freshSession.team,
+                    session: freshSession.session
                 )
-                if isMain { mainProfile = profile }
-                resolved.append(ResolvedProfile(
-                    bundle: bundle, profile: profile,
-                    targetBundleIdentifier: profile.bundleIdentifier
-                ))
-            } catch {
-                logger.debug("下载描述文件失败（\(bundle.bundleIdentifier)）：\(error.localizedDescription)", category: .signing)
-                throw mapError(error)
             }
+            // 实读校验（D7）：过期 / Bundle ID 错配 / 团队
+            // 错配明确报错，不拿错配 profile 硬签。
+            let profile = try DownloadedProfileValidation
+                .validatedProfile(
+                    downloaded,
+                    bundleIdentifier: appID.bundleIdentifier,
+                    teamIdentifier: team.identifier
+                )
+            if isMain { mainProfile = profile }
+            resolved.append(ResolvedProfile(
+                bundle: bundle, profile: profile,
+                targetBundleIdentifier: profile.bundleIdentifier
+            ))
         }
         return resolved
     }
@@ -1819,19 +2370,22 @@ public final class SideSignAdapterImpl: SideSignServiceProvider, Sendable {
     /// 计数推进。`allowCreation == false`（刷新时模式
     /// 未知的扩展）未注册返回 nil，绝不新建占额度。
     /// 免费团队达 10 个上限时本地 fail-fast 并点名最早
-    /// 过期日，不花门户往返换 9120。
+    /// 过期日，不花门户往返换 9120；计数与最早过期日
+    /// 排除已过期项（D7）。新建请求前现拉新会话（D2），
+    /// 原始门户错误不映射直接抛出（重试判定用）。
     private func resolveAppID(
         for bundleIdentifier: String,
         parentBundleIdentifier: String?,
         name: String,
         allowCreation: Bool,
         registered: inout [SideSign.AppID],
-        portalSession: PortalSession
+        team: SideSign.Team,
+        attemptLabel: String
     ) async throws -> SideSign.AppID? {
         let candidates = ResignedAppIDResolver.candidates(
             original: bundleIdentifier,
             parentOriginal: parentBundleIdentifier,
-            teamIdentifier: portalSession.team.identifier
+            teamIdentifier: team.identifier
         )
         if let reused = ResignedAppIDResolver.existingBundleIdentifier(
             candidates: candidates,
@@ -1844,9 +2398,8 @@ public final class SideSignAdapterImpl: SideSignServiceProvider, Sendable {
         guard allowCreation else { return nil }
         if case .blocked(let earliestExpiration) =
             ResignedAppIDResolver.quotaDecision(
-                registeredCount: registered.count,
-                isFreeTeam: portalSession.team.type == .free,
-                expirationDates: registered.compactMap(\.expirationDate)
+                expirationDates: registered.map(\.expirationDate),
+                isFreeTeam: team.type == .free
             ) {
             throw AppError.signing(reason: Self.appIDQuotaMessage(
                 earliestExpiration: earliestExpiration
@@ -1862,37 +2415,37 @@ public final class SideSignAdapterImpl: SideSignServiceProvider, Sendable {
                     + bundleIdentifier
             )
         }
-        do {
-            // name 与 identifier 分开：门户 name 只许字母 /
-            // 数字 / 空格，调用方传的显示名或 Bundle ID
-            // 都必须先清洗（见 AppIDNameSanitizer），
-            // identifier 原样传。
-            let created = try await portal.addAppID(
+        // name 与 identifier 分开：门户 name 只许字母 /
+        // 数字 / 空格，调用方传的显示名或 Bundle ID
+        // 都必须先清洗（见 AppIDNameSanitizer），
+        // identifier 原样传。
+        let created = try await portalRequest(
+            "addAppID(\(creationID))",
+            attemptLabel: attemptLabel,
+            expectedTeamIdentifier: team.identifier
+        ) { freshSession in
+            try await self.portal.addAppID(
                 withName: AppIDNameSanitizer.sanitizedName(
                     name: name, bundleIdentifier: creationID
                 ),
                 bundleIdentifier: creationID,
-                team: portalSession.team,
-                session: portalSession.session
+                team: freshSession.team,
+                session: freshSession.session
             )
-            registered.append(created)
-            return created
-        } catch let error as AppError {
-            throw error
-        } catch {
-            // 原始门户错误不映射直接抛出：调用方决定是否按
-            // session expired 现拉头重试，最终映射在出口统一做。
-            logger.debug("新建 App ID 失败（\(bundleIdentifier)）：\(error.localizedDescription)", category: .signing)
-            throw error
         }
+        registered.append(created)
+        return created
     }
 
     /// App ID 配额达上限的用户文案：有点名最早过期日的
-    /// 版本与无日期版本（门户未给过期日时不编造日期）。
+    /// 版本与无日期版本（门户未给过期日时不编造日期；
+    /// 已过期日期绝不报，D7 防御——配额判定已过滤，
+    /// 此处再兜一层）。
     private static func appIDQuotaMessage(
-        earliestExpiration: Date?
+        earliestExpiration: Date?,
+        now: Date = Date()
     ) -> String {
-        guard let earliestExpiration else {
+        guard let earliestExpiration, earliestExpiration > now else {
             return LocalizedText.string("signing.error.appIDQuotaReached")
         }
         let formatter = DateFormatter()
