@@ -1108,6 +1108,50 @@ final class SourceManagerTests: XCTestCase {
         )
     }
 
+    func testUpdateSectionDataExcludesGuestIncludesResignedSideloaded() async throws {
+        // 更新区（MyApps / 源页底部）共用 ViewModel 的
+        // sideloadedUpdates：容器应用（如 INSAV 1.3.1→
+        // 1.3.2）不进更新区；侧载记录 ID 带团队后缀、
+        // 与源内原始 ID 不一致时剥后缀匹配后进更新区。
+        let apps = """
+        [{"name": "INSAV", "bundleIdentifier": "com.example.insav",
+          "versions": [{"version": "1.3.2",
+            "downloadURL": "https://example.com/insav.ipa"}]},
+         {"name": "Side", "bundleIdentifier": "com.example.side",
+          "versions": [{"version": "2.0",
+            "downloadURL": "https://example.com/side.ipa"}]}]
+        """
+        let url = URL(string: "https://example.com/apps.json")!
+        let store = makeStore(
+            fetcher: StubFetcher(responses: [
+                url.absoluteString: sourceJSON(apps: apps)
+            ]),
+            installed: [
+                InstalledAppVersion(
+                    bundleIdentifier: "com.example.insav",
+                    target: .guest,
+                    version: "1.3.1"
+                ),
+                InstalledAppVersion(
+                    bundleIdentifier: "com.example.side.ABCDE12345",
+                    target: .sideloaded,
+                    version: "1.0"
+                ),
+            ]
+        )
+        try await store.addSource(url: url)
+        let viewModel = SourceManagerViewModel(store: store)
+        XCTAssertEqual(viewModel.updates.count, 2)
+        XCTAssertEqual(
+            viewModel.sideloadedUpdates.map(\.appName), ["Side"]
+        )
+        XCTAssertEqual(
+            viewModel.sideloadedUpdates.first?
+                .installedBundleIdentifier,
+            "com.example.side.ABCDE12345"
+        )
+    }
+
     // MARK: - 更新徽标进度状态
 
     func testUpdateBadgeProgressState() {
