@@ -1379,13 +1379,12 @@ if re.search(r"\btoggles\s*:\s*\[String\s*:\s*Bool\]", _detail):
 check("设置死端行清零（无 pending / 假开关，Wave 4a）",
       not _pending_bad, "; ".join(_pending_bad[:5]))
 
-# 快捷指令删除钉死（srv 2026-12-10）：选择应用（Widget 配置
-# intent，只隐藏不删定义）/ 查看应用 ViewApp（legacy）/
-# Refresh All Apps（legacy，与续签全部应用重复）/ 刷新指定应用 /
-# 开始Wi-Fi续签（12:46 统一续签动作自动分流取代）。
-# 删除项符号与文件不得回潮；保留项（统一续签全部应用、四步蜂窝
-# 开始/继续/结束 + Step、安装 IPA）必须仍在；开始蜂窝续签只隐藏
-# 兼容现有自动化，不删定义。
+# 快捷指令形态钉死（srv 2026-12-11 改版）：开始 Wi-Fi 续签 /
+# 开始·继续·结束蜂窝续签（97 版 Begin/Continue/Finish + Step
+# 纸条循环）为保留项；旧统一续签（应用自动判网络分流，
+# RefreshAllAppsIntent / UnifiedRenewalRunner）删除不兼容、
+# 不得回潮；选择应用（Widget 配置 intent，只隐藏不删定义）/
+# 查看应用 ViewApp（legacy）/ 刷新指定应用同删。
 _shortcut_bad = []
 for _rel in ("Automation/Intents.intentdefinition",
              "Automation/ViewApp.intentdefinition",
@@ -1398,8 +1397,8 @@ for _p in files:
     for _sym in ("RefreshAppIntent", "LegacyIntentHandlers",
                  "LegacyRefreshAllIntentHandler",
                  "LegacyViewAppIntentHandler", "ViewAppIntent",
-                 "BeginWiFiRenewalIntent",
-                 "intent.refreshApp.", "intent.wifiRenewal."):
+                 "struct RefreshAllAppsIntent", "UnifiedRenewalRunner",
+                 "beginSegmented(", "intent.refreshApp."):
         if _sym in _text:
             _shortcut_bad.append(
                 f"{_p.relative_to(ROOT)} 含 {_sym}")
@@ -1414,7 +1413,7 @@ if "static var isDiscoverable: Bool = false" not in _select:
     _shortcut_bad.append("SelectAppIntent 未隐藏（isDiscoverable）")
 _refresh_intents = (ROOT / "Automation/RefreshIntents.swift").read_text(
     errors="ignore")
-for _sym in ("RefreshAllAppsIntent",
+for _sym in ("BeginWiFiRenewalIntent",
              "BeginCellularRenewalIntent",
              "ContinueCellularRenewalIntent",
              "FinishCellularRenewalIntent",
@@ -1422,7 +1421,7 @@ for _sym in ("RefreshAllAppsIntent",
              "LiveStoreAppShortcuts"):
     if _sym not in _refresh_intents:
         _shortcut_bad.append(f"保留项 {_sym} 缺失")
-check("快捷指令四项删除且保留项完整（srv 2026-12-10）",
+check("快捷指令续签改版形态且旧统一续签删除（srv 2026-12-11）",
       not _shortcut_bad, "; ".join(_shortcut_bad[:5]))
 
 # ---------------------------------------------------------------- 硬编码中文防回潮（批次 2）
@@ -2165,8 +2164,9 @@ check("续签四象限审计修复（2026-12-10）",
       and "batchToggleInFlight" in _toggle
       and "beginBackgroundTask" in _refresh_impl
       and 'emitStage("mode:' in _refresh_impl
-      and "restoreRoundDelivered" in _coord
-      and "announcedDesiredCellularEnabled" in _coord
+      and "preparedBatch" in _coord
+      and "resultSnapshots" in _coord
+      and "finalized" in _coord
       and "isGuestRefresh" in _store
       and "PortalPerRequestFreshSession" in _adapter
       and "DownloadedProfileValidation" in _adapter
@@ -2202,22 +2202,28 @@ check("隐藏应用分区另起一行（2026-12-10）",
       and "testHomeFilterHiddenSectionOrdering" in _hidden_section_tests
       and "HomeAppListFilter.sections(" in _hidden_section_tests)
 
-# Wi-Fi intent 分段 + Finish 容错 + 通知只发一次防回潮
-# （srv 2026-12-10 真机：Wi-Fi 快捷指令 timeout/未知错误、
-# 蜂窝无通知、结束续签参数误绑已结束）：统一入口 Wi-Fi /
-# unknown 必须分段点火立即返回未结束纸条（开启蜂窝=是，
-# 现有循环不误关数据），不得在 perform 内同步 await 整批；
-# 分段会话不算工作流会话（管线模式不翻 workflowToggle）；
-# Finish 传错参已终局容错清理、运行中不误取消、重复幂等；
-# 完成回调 init 同步接线，通知发送结论与抑制原因必记日志、
-# 终局只发一次。
+# 快捷指令续签改版防回潮（srv 2026-12-11）：开始 Wi-Fi
+# 点火即返回未结束纸条、带接续标识轮询（不得 perform 内
+# 同步等整批撞 intent 时限）；蜂窝 Begin 取齐落盘、
+# Continue 确认关数据只注入、Finish 写历史发通知只一次；
+# 应用内不判网络分流（快捷指令获取网络信息选入口），
+# 探测只保留给应用内直刷 / 转跳四象限；Finish 传错参
+# 已终局容错、运行中不误取消、重复幂等；完成回调 init
+# 同步接线，通知只发一次。
 _intents = (ROOT / "Automation/RefreshIntents.swift").read_text(encoding="utf-8")
 _notif = (ROOT / "Automation/RenewalNotifications.swift").read_text(encoding="utf-8")
-check("Wi-Fi intent 分段与 Finish 容错（2026-12-10）",
-      "beginSegmentedWorkflow" in _intents
-      and "refreshAllViaPipeline" not in _intents
-      and "beginSegmented(" in _coord
-      and '"segmented"' in _coord
+_shortcut_tests = (ROOT / "Tests/ShortcutRenewalIntentTests.swift").read_text(encoding="utf-8")
+check("快捷指令续签改版（Wi-Fi 点火轮询 + 蜂窝三段 + Finish 只一次，2026-12-11）",
+      "BeginWiFiRenewalIntent" in _intents
+      and "refreshAllForShortcutWiFi" in _intents
+      and "prepareCellularRefreshAll" in _intents
+      and "injectPreparedCellularRefresh" in _intents
+      and "finalizeCellularRefresh" in _intents
+      and "probeNetworkKind" not in _intents
+      and "beginWiFi(" in _coord
+      and "beginCellular(" in _coord
+      and "continueCellular(" in _coord
+      and "finishCellular(" in _coord
       and "hasActiveWorkflowSession" in _coord
       and "coordinator.hasActiveWorkflowSession" in _toggle
       and "looksLikeFinishedBoolean" in _coord
@@ -2227,21 +2233,23 @@ check("Wi-Fi intent 分段与 Finish 容错（2026-12-10）",
       and "已发送" in _notif
       and "completionHandler: { summary, method in" in _di
       and "await refreshServiceImpl.setCompletionHandler" not in _di
-      and "testWiFiReturnsUnfinishedSegmentedStepImmediately"
-          in (ROOT / "Tests/UnifiedRenewalIntentTests.swift").read_text(encoding="utf-8")
-      and "testFinishWithFinishedBooleanAfterTerminalCleansUp"
-          in (ROOT / "Tests/UnifiedRenewalIntentTests.swift").read_text(encoding="utf-8")
+      and "testWiFiReturnsUnfinishedStepImmediatelyAndPollsToTerminal"
+          in _shortcut_tests
+      and "testCellularLoopAnnouncesOffThenOnThenFinishFinalizesOnce"
+          in _shortcut_tests
+      and "testOrphanInjectResumesFromPersistedBatch" in _shortcut_tests
+      and "testLegacyUnifiedArchiveClosedAsInterrupted" in _shortcut_tests
       and "testBatchNotificationClaimedOnlyOncePerBatch"
           in (ROOT / "Tests/RenewalNotificationTests.swift").read_text(encoding="utf-8")
       and "ShortcutJumpGate.isJumpAllowed" in _refresh_impl
+      and "forcedMode: .directWiFi" in _refresh_impl
       and "armShortcutJumpAuthorization" in _toggle
       and "batchUsedShortcutJump" in _toggle
-      and "unknown 去重" in _coord
       and "testShortcutJumpGateMatrix"
           in (ROOT / "Tests/CellularWorkflowTests.swift").read_text(encoding="utf-8")
       and "testForegroundRestoreNeverJumpsWhenDataReallyOff"
           in (ROOT / "Tests/CellularWorkflowTests.swift").read_text(encoding="utf-8")
-      and "testUnknownSegmentedDedupesWithinWindow"
+      and "testWorkflowToggleModeNeverJumpsOrFakesDataOff"
           in (ROOT / "Tests/CellularWorkflowTests.swift").read_text(encoding="utf-8"))
 
 # 设置去重防回潮（srv 2026-12-10）：签名大类不再单列

@@ -9,9 +9,11 @@
 // Silent / override 直刷」的要求对 LiveStore 不再适用（replycore
 // fork 不受影响）。判定顺序：
 //
-// 1. Wi-Fi 可用 → 直刷，不开关数据（4 步）。
-// 2. 四步工作流会话进行中 → 快捷指令负责开关数据，管线在开关点
-//    挂起等 Continue 确认（锁屏续签靠它；srv 未说动，保留原样）。
+// 1. Wi-Fi 可用（且无蜂窝会话）→ 直刷，不开关数据。
+// 2. 快捷指令蜂窝会话进行中（Begin/Continue/Finish）→
+//    workflowToggle：自动续签让路、应用内批次整批拦截
+//    （开关数据由快捷指令原生动作负责，管线不再挂起等
+//    Continue 确认；分段管线由协调员驱动）。
 // 3. 蜂窝（应用内）→ TurnOffData / TurnOnData 快捷指令跳转
 //    开关数据（6 步）。不再有「直接尝试」回退：非 Wi-Fi 直连尝试
 //    即蜂窝直刷，与上述决定冲突。
@@ -36,7 +38,7 @@ import Foundation
 public struct RefreshEnvironment: Sendable, Equatable {
     /// 网络环境种类（共享探测结论，含不可知降级）。
     public var networkKind: NetworkEnvironmentKind
-    /// 四步蜂窝工作流会话进行中。
+    /// 快捷指令蜂窝续签会话进行中。
     public var hasActiveWorkflowSession: Bool
 
     /// 底层有 Wi-Fi 接口。
@@ -68,7 +70,8 @@ public struct RefreshEnvironment: Sendable, Equatable {
 public enum RefreshMode: String, Sendable, Equatable, CaseIterable {
     /// Wi-Fi 直刷。
     case directWiFi
-    /// 四步工作流开关数据（快捷指令负责，管线挂起等确认）。
+    /// 快捷指令蜂窝会话进行中（开关由快捷指令负责；
+    /// 应用内批次拦截、自动续签让路）。
     case workflowToggle
     /// TurnOffData / TurnOnData 快捷指令跳转开关数据。
     case shortcutJumps
@@ -97,16 +100,17 @@ public enum RefreshMode: String, Sendable, Equatable, CaseIterable {
 
 /// 模式判定（纯函数）。
 public enum RefreshModeDecision {
-    /// Wi-Fi 直刷 > 工作流会话 > 蜂窝转跳 > 不可知诚实失败。
-    /// 工作流优先于不可知：四步关数据期间可能无任何接口，
-    /// 探测为 unknown 是预期状态，不能误杀锁屏续签。
+    /// 蜂窝会话 > Wi-Fi 直刷 > 蜂窝转跳 > 不可知诚实失败。
+    /// 会话优先于一切：三步进行中应用内批次不得借 Wi-Fi
+    /// 直刷与会话重复刷同一批，自动续签同样让路；关数据
+    /// 期间可能无任何接口，探测 unknown 是预期状态。
     /// 见文件头注释与 srv 决定。
     public static func decide(_ environment: RefreshEnvironment) -> RefreshMode {
-        if environment.networkKind == .wifi {
-            return .directWiFi
-        }
         if environment.hasActiveWorkflowSession {
             return .workflowToggle
+        }
+        if environment.networkKind == .wifi {
+            return .directWiFi
         }
         if environment.networkKind == .cellular {
             return .shortcutJumps
@@ -125,8 +129,8 @@ public enum RefreshModeDecision {
 /// 本决策提示：蜂窝转跳必先确认（取消不执行），总开关关 /
 /// 网络不可知诚实告知且不执行（不转跳、不直刷）。
 public enum ManualRefreshPromptDecision: Sendable, Equatable {
-    /// 直接执行：Wi-Fi 直刷、四步工作流（快捷指令负责开关
-    /// 数据）、或非手动触发（自动续签已在药丸确认过，快捷
+    /// 直接执行：Wi-Fi 直刷、蜂窝会话进行中（管线整批
+    /// 拦截并如实报错，不在此弹窗）、或非手动触发（自动
     /// 指令 / 后台不经应用内入口；管线自身的拦截仍生效）。
     case proceed
     /// 蜂窝转跳：执行前弹确认，确认才转跳，取消不执行。
@@ -198,14 +202,14 @@ public enum ShortcutJumpGate {
     }
 }
 
-/// 蜂窝数据开关执行方（Phase 5 Wave 2 实现：快捷指令跳转 + 四步工作流
-/// 挂起确认 + 持久化镜像恢复）。刷新管线只依赖本协议，不直接碰
-/// Shortcuts URL 或工作流会话。
+/// 蜂窝数据开关执行方（快捷指令跳转 + 持久化镜像恢复；
+/// 快捷指令蜂窝会话的开关由工头原生动作负责，不经本协议）。
+/// 刷新管线只依赖本协议，不直接碰 Shortcuts URL。
 public protocol CellularDataToggling: AnyObject, Sendable {
-    /// 是否有进行中的四步工作流会话。
+    /// 是否有进行中的快捷指令蜂窝续签会话。
     var hasActiveWorkflowSession: Bool { get }
 
-    /// 判定时刻的环境结论（共享异步探测 + 工作流会话）。
+    /// 判定时刻的环境结论（共享异步探测 + 蜂窝会话）。
     func environment() async -> RefreshEnvironment
 
     /// 按模式在注入前关数据。
