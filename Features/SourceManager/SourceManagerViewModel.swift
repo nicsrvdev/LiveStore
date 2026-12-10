@@ -78,8 +78,13 @@ public final class SourceManagerViewModel: ObservableObject {
         installingBundleIdentifiers.contains(bundleIdentifier)
     }
 
-    public func update(forBundleIdentifier bundleIdentifier: String) -> SourceAppUpdate? {
-        store.update(forBundleIdentifier: bundleIdentifier)
+    /// 更新查询透传：首页客人卡传 `target: .guest` 只认
+    /// 容器内更新；源详情不传，按源 ID 查任一目标。
+    public func update(
+        forBundleIdentifier bundleIdentifier: String,
+        target: InstallationTarget? = nil
+    ) -> SourceAppUpdate? {
+        store.update(forBundleIdentifier: bundleIdentifier, target: target)
     }
 
     // MARK: - 动作

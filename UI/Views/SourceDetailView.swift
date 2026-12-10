@@ -4,9 +4,11 @@ import SwiftUI
 //
 // Phase 7 Wave 4b（P1）新增：源信息头（名称/副标题/地址/
 // 上次刷新/失败诚实展示）、应用列表（版本、更新徽章、
-// 源内安装按钮）、新闻条目。安装经 ViewModel 走 D-11 判定，
-// needsChoice 时本页呈现选择 sheet（与 SourcesView 同一
-// pendingInstallChoice 状态，任一页呈现即可）。
+// 源内安装按钮）、新闻条目。首次安装经 ViewModel 走
+// D-11 判定，needsChoice 时本页呈现选择 sheet（与
+// SourcesView 同一 pendingInstallChoice 状态，任一页
+// 呈现即可）；已有更新时走 installUpdate 直达原安装
+// 目标覆盖，不弹选择安装位置（与应用详情页同口径）。
 // 批次 3 P10：应用行主体点按进 SourceAppDetailView。
 
 struct SourceDetailView: View {
@@ -209,7 +211,14 @@ struct SourceDetailView: View {
                     isEnabled: !installing,
                     gateNote: installing ? LS("sources.detail.installing.note") : nil
                 ) {
-                    viewModel.install(app: app, sourceID: sourceID)
+                    // 更新直达原目标覆盖（客人→容器、
+                    // 侧载→侧载），不弹选择位置；首次
+                    // 安装才走 D-11 二选一判定。
+                    if let update {
+                        viewModel.installUpdate(update)
+                    } else {
+                        viewModel.install(app: app, sourceID: sourceID)
+                    }
                 }
             }
         }
