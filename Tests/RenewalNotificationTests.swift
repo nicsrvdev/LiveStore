@@ -92,6 +92,31 @@ final class RenewalNotificationTests: XCTestCase {
             enabled: false, mode: .all, isSuccess: false))
     }
 
+    /// 系统 completion handler 必须在主线程调用（1.0 (18)
+    /// 真机 async 代理桥接在协作线程池调用 UIKit completion
+    /// 抛 "Call must be made on main thread" 的回归守卫）：
+    /// 后台线程调用时切主线程执行。
+    func testRunOnMainThreadFromBackground() {
+        let done = expectation(description: "work runs on main thread")
+        DispatchQueue.global(qos: .userInitiated).async {
+            XCTAssertFalse(Thread.isMainThread)
+            RenewalNotificationService.runOnMainThread {
+                XCTAssertTrue(Thread.isMainThread)
+                done.fulfill()
+            }
+        }
+        wait(for: [done], timeout: 5)
+    }
+
+    /// 已在主线程时同步执行，不引入异步延迟（willPresent
+    /// 展示时序不变）。
+    @MainActor
+    func testRunOnMainThreadSynchronousOnMain() {
+        var ran = false
+        RenewalNotificationService.runOnMainThread { ran = true }
+        XCTAssertTrue(ran)
+    }
+
     func testInstallContent() {
         let success = RenewalNotificationService.installContent(
             appName: "ExampleApp", errorMessage: nil)

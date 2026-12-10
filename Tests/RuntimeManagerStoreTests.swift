@@ -245,6 +245,51 @@ final class RuntimeManagerStoreTests: XCTestCase {
         XCTAssertNil(GuestLaunchEntry(defaults: testDefaults, paths: paths).selectedRelativePath)
     }
 
+    /// 未捕获异常中转原文（含完整调用栈）不得原样上弹窗：
+    /// 只呈现简短通用文案，完整原文走 error 日志
+    /// （1.0 (18) 真机「操作失败」弹窗带整页调用栈回归）。
+    func testPresentedLaunchErrorMessageStripsCallStack() {
+        let raw = "Call must be made on main thread\nCall stack: [\"0 UIKitCore 0x0\", \"1 LiveStore 0x0\"]"
+        let presented = RuntimeManagerStoreImpl.presentedLaunchErrorMessage(raw)
+        XCTAssertEqual(presented, LocalizedText.string("common.error.operationFailed"))
+        XCTAssertFalse(presented.contains("Call stack"))
+        XCTAssertFalse(presented.contains("UIKitCore"))
+    }
+
+    func testPresentedLaunchErrorMessageKeepsSingleLineReason() {
+        XCTAssertEqual(
+            RuntimeManagerStoreImpl.presentedLaunchErrorMessage("guest launch failed"),
+            "guest launch failed"
+        )
+        // 多行原文只取首行；空原文回落通用文案。
+        XCTAssertEqual(
+            RuntimeManagerStoreImpl.presentedLaunchErrorMessage("first line\ninternal detail"),
+            "first line"
+        )
+        XCTAssertEqual(
+            RuntimeManagerStoreImpl.presentedLaunchErrorMessage(""),
+            LocalizedText.string("common.error.operationFailed")
+        )
+        let long = String(repeating: "长", count: 300)
+        XCTAssertEqual(
+            RuntimeManagerStoreImpl.presentedLaunchErrorMessage(long).count, 201
+        )
+    }
+
+    func testHandleLaunchEntryWithCallStackErrorPresentsShortMessage() async {
+        let (store, _, _, _) = makeStore()
+        testDefaults.set(
+            "Call must be made on main thread\nCall stack: [\"0 UIKitCore 0x0\"]",
+            forKey: GuestLaunchEntry.Keys.launchError
+        )
+        await store.handleLaunchEntry()
+        XCTAssertEqual(
+            appState.lastLaunchError,
+            LocalizedText.string("common.error.operationFailed")
+        )
+        XCTAssertNil(GuestLaunchEntry(defaults: testDefaults, paths: paths).readLaunchError())
+    }
+
     /// Wave L (L1): a launch failure recorded by the C entry point before
     /// the UI started is surfaced and cleared, without launching anything.
     func testHandleLaunchEntrySurfacesRecordedLaunchError() async {

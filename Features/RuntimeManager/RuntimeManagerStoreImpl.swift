@@ -105,7 +105,12 @@ public final class RuntimeManagerStoreImpl: RuntimeManagerStore {
                 context: "客人启动失败（启动核心）",
                 category: .runtime
             )
-            appState.lastLaunchError = launchError
+            // 弹窗只给简短文案：未捕获异常经 `error` 键中转的
+            // 原文含完整调用栈（LCBootstrap exceptionHandler），
+            // 原样弹出对用户无意义（1.0 (18) 真机「操作失败」
+            // 弹窗带整页调用栈）；完整原文已在上面落 error
+            // 日志，排查去日志页看。
+            appState.lastLaunchError = Self.presentedLaunchErrorMessage(launchError)
             launchEntry.clearLaunchError()
         }
         guard let selectedPath = launchEntry.selectedRelativePath else {
@@ -137,5 +142,27 @@ public final class RuntimeManagerStoreImpl: RuntimeManagerStore {
             launchEntry.clear()
         }
         await refresh()
+    }
+
+    /// 启动失败弹窗文案（纯决策，可单测）：含调用栈的原文
+    /// （未捕获异常中转格式 `<reason>\nCall stack: [...]`）
+    /// 一律换成简短通用文案，完整原文只进日志；其余原文
+    /// （dlopen 失败等单行可读原因）原样呈现，但截断到
+    /// 首行并限长，避免任何多行内部细节直接上弹窗。
+    nonisolated public static func presentedLaunchErrorMessage(_ raw: String) -> String {
+        if raw.contains("Call stack:") {
+            return LocalizedText.string("common.error.operationFailed")
+        }
+        let firstLine = raw
+            .split(separator: "\n", maxSplits: 1, omittingEmptySubsequences: false)
+            .first
+            .map(String.init)?
+            .trimmingCharacters(in: .whitespaces) ?? ""
+        guard !firstLine.isEmpty else {
+            return LocalizedText.string("common.error.operationFailed")
+        }
+        let limit = 200
+        guard firstLine.count > limit else { return firstLine }
+        return String(firstLine.prefix(limit)) + "…"
     }
 }

@@ -374,23 +374,56 @@ public final class RenewalNotificationService: NSObject, @unchecked Sendable {
 // MARK: - UNUserNotificationCenterDelegate
 
 extension RenewalNotificationService: UNUserNotificationCenterDelegate {
+    /// 在主线程执行系统 completion handler（纯调度，可单测）。
+    ///
+    /// 必须用 completion-handler 版代理方法并显式切主线程，
+    /// 不能用 `async` 版：本类非 `@MainActor` 隔离，`async`
+    /// 版经 ObjC 桥接后在协作线程池上恢复，编译器生成的桥接
+    /// 在恢复线程上调用 UIKit 的 completion block，UIKit 随即
+    /// 抛 `NSInternalInconsistencyException: Call must be made
+    /// on main thread`（1.0 (18) 真机：快捷指令续签完成通知
+    /// 点按进 App 后崩溃，调用栈顶帧即 didReceive 的 async
+    /// 续体里对 completion block 的调用）。在 async 方法体内
+    /// `await MainActor.run` 也救不了——桥接调用 completion
+    /// 的线程由方法恢复线程决定，不由体内代码决定。
+    /// 已在主线程时同步执行，避免无谓的异步延迟改变
+    /// willPresent 的展示时序。
+    static func runOnMainThread(_ work: @escaping @Sendable () -> Void) {
+        if Thread.isMainThread {
+            work()
+        } else {
+            Task { @MainActor in work() }
+        }
+    }
+
     /// 前台展示：横幅 + 声音（base 策略）。
     public func userNotificationCenter(
         _ center: UNUserNotificationCenter,
-        willPresent notification: UNNotification
-    ) async -> UNNotificationPresentationOptions {
-        [.banner, .sound]
+        willPresent notification: UNNotification,
+        withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
+    ) {
+        nonisolated(unsafe) let finish = completionHandler
+        Self.runOnMainThread { finish([.banner, .sound]) }
     }
 
     /// 点按通知：打开应用内界面（我的应用/刷新记录入口）。
+    /// 路由先于 completion 执行且同在主线程，UIKit 做快照 /
+    /// 状态恢复时路由已落定；completion 在每条路径上恰好
+    /// 调用一次（深链解析失败也必须调用，否则系统一直等）。
     public func userNotificationCenter(
         _ center: UNUserNotificationCenter,
-        didReceive response: UNNotificationResponse
-    ) async {
+        didReceive response: UNNotificationResponse,
+        withCompletionHandler completionHandler: @escaping () -> Void
+    ) {
         let deepLink = response.notification.request.content.userInfo["deepLink"] as? String
             ?? Self.tapDeepLink
-        guard let url = URL(string: deepLink) else { return }
         let handler = lock.withLock { tapHandler }
-        handler?(url)
+        nonisolated(unsafe) let finish = completionHandler
+        Self.runOnMainThread {
+            if let url = URL(string: deepLink) {
+                handler?(url)
+            }
+            finish()
+        }
     }
 }
