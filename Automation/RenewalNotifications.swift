@@ -16,6 +16,30 @@ public enum RenewalNotificationMode: String, Sendable, Equatable, CaseIterable {
     case failuresOnly
 }
 
+/// 到期警告的调度目标：一个侧载应用的描述文件过期日
+/// （D8）。到期警告按 profile expirationDate 调度，
+/// 不按签名证书到期日——免费账号 profile 约 7 天、
+/// 证书约 1 年，按证书调度等于永不警告，应用先过期
+/// 打不开。数据源由集成方注入（活动侧载记录的
+/// expirationDate，经 ProfileExpiration 展示修正后）；
+/// 拿不到时诚实降级记日志、不按证书日期冒充调度。
+public struct ProfileExpiryWarningTarget: Sendable, Equatable {
+    public var bundleIdentifier: String
+    public var displayName: String?
+    /// 描述文件过期日（不是证书到期日）。
+    public var profileExpirationDate: Date
+
+    public init(
+        bundleIdentifier: String,
+        displayName: String? = nil,
+        profileExpirationDate: Date
+    ) {
+        self.bundleIdentifier = bundleIdentifier
+        self.displayName = displayName
+        self.profileExpirationDate = profileExpirationDate
+    }
+}
+
 /// 续签通知服务。
 public final class RenewalNotificationService: NSObject, @unchecked Sendable {
 
@@ -31,6 +55,11 @@ public final class RenewalNotificationService: NSObject, @unchecked Sendable {
     private let configuration: Configuration
     private let center: UNUserNotificationCenter
     private let logger: UnifiedLogger
+    /// 描述文件到期目标数据源（D8，DI 接线到活动侧载
+    /// 记录）；nil 表示数据源未接线，到期警告诚实降级
+    /// 记日志、不调度，绝不回退证书到期日。
+    private let profileExpiryTargetsProvider:
+        (@Sendable () async -> [ProfileExpiryWarningTarget])?
     private let lock = NSLock()
     /// 点按路由回调（DI 接线到 AppRouter）。
     private var tapHandler: (@Sendable (URL) -> Void)?
@@ -38,11 +67,15 @@ public final class RenewalNotificationService: NSObject, @unchecked Sendable {
     public init(
         configuration: Configuration,
         center: UNUserNotificationCenter = .current(),
-        logger: UnifiedLogger = .shared
+        logger: UnifiedLogger = .shared,
+        profileExpiryTargetsProvider:
+            (@Sendable () async -> [ProfileExpiryWarningTarget])? = nil
     ) {
         self.configuration = configuration
         self.center = center
         self.logger = logger
+        self.profileExpiryTargetsProvider =
+            profileExpiryTargetsProvider
         super.init()
     }
 
@@ -301,16 +334,66 @@ public final class RenewalNotificationService: NSObject, @unchecked Sendable {
         return String(reason.prefix(limit)) + "…"
     }
 
+    /// 通知被抑制的原因（日志判别用，非用户文案）。
+    public enum NotificationSuppressionReason: String, Sendable {
+        case disabled
+        case emptyBatch
+        case failuresOnlyAllSucceeded
+        case failuresOnlyInstallSucceeded
+    }
+
+    /// 完成通知被抑制的原因（纯决策，可单测；nil =
+    /// 应发送）。被开关 / 方式抑制时必须记日志（D8），
+    /// 否则「没收到通知」无从判别是抑制还是故障。
+    public static func completionSuppressionReason(
+        enabled: Bool,
+        mode: RenewalNotificationMode,
+        summary: RefreshAllResult
+    ) -> NotificationSuppressionReason? {
+        if !enabled {
+            return .disabled
+        }
+        if summary.results.isEmpty {
+            return .emptyBatch
+        }
+        if mode == .failuresOnly, summary.failureCount == 0 {
+            return .failuresOnlyAllSucceeded
+        }
+        return nil
+    }
+
+    /// 安装通知被抑制的原因（纯决策，可单测；nil =
+    /// 应发送）。
+    public static func installSuppressionReason(
+        enabled: Bool,
+        mode: RenewalNotificationMode,
+        isSuccess: Bool
+    ) -> NotificationSuppressionReason? {
+        if !enabled {
+            return .disabled
+        }
+        if mode == .failuresOnly, isSuccess {
+            return .failuresOnlyInstallSucceeded
+        }
+        return nil
+    }
+
     /// 管线完成回调入口（接 `RefreshServiceImpl.setCompletionHandler`）。
     public func handleBatchCompletion(summary: RefreshAllResult, method: RefreshMethod) async {
         let mode = RenewalNotificationMode(
             rawValue: configuration.renewalNotificationMode
         ) ?? .all
-        guard Self.shouldNotifyCompletion(
+        if let reason = Self.completionSuppressionReason(
             enabled: configuration.isRenewalNotificationEnabled,
             mode: mode,
             summary: summary
-        ) else { return }
+        ) {
+            logger.info(
+                "续签完成通知被抑制：\(reason.rawValue)（方式 \(mode.rawValue)，成功 \(summary.successCount)，失败 \(summary.failureCount)）",
+                category: .automation
+            )
+            return
+        }
         let content = Self.completionContent(summary: summary, method: method)
         await post(
             identifier: "\(Self.completionIdentifierPrefix).\(UUID().uuidString)",
@@ -397,11 +480,17 @@ public final class RenewalNotificationService: NSObject, @unchecked Sendable {
         let mode = RenewalNotificationMode(
             rawValue: configuration.renewalNotificationMode
         ) ?? .all
-        guard Self.shouldNotifyInstall(
+        if let reason = Self.installSuppressionReason(
             enabled: configuration.isRenewalNotificationEnabled,
             mode: mode,
             isSuccess: errorMessage == nil
-        ) else { return }
+        ) {
+            logger.info(
+                "安装完成通知被抑制：\(reason.rawValue)（方式 \(mode.rawValue)，结果 \(errorMessage == nil ? "成功" : "失败")）",
+                category: .automation
+            )
+            return
+        }
         let content = Self.installContent(
             appName: appName, version: version, errorMessage: errorMessage
         )
@@ -451,12 +540,12 @@ public final class RenewalNotificationService: NSObject, @unchecked Sendable {
     }
 
     /// 到期警告标题/正文（本地化，详细版）：标题带剩余
-    /// 时长口径（24 h / 6 h 里程碑），正文报证书确切到期
-    /// 时刻与处理动作。口径说明：`nextExpiry` 是签名证书
-    /// 到期日（`nextCertificateExpiry`），不是某个应用的
-    /// 描述文件到期日，没有对应应用名可报——不拿最近到期
-    /// 应用名硬凑（两者日期不同，报了是误导）；应用级
-    /// 到期警告需另立调度口径，见汇报遗留。
+    /// 时长口径（24 h / 6 h 里程碑），正文报确切到期
+    /// 时刻与处理动作。`nextExpiry` 是描述文件过期日
+    /// （D8，见 `ProfileExpiryWarningTarget`），不是证书
+    /// 到期日。注：现有 xcstrings 文案仍写「签名证书」
+    /// （本文件不得改 xcstrings），集成方需同步改文案为
+    /// 描述文件口径，见汇报跨界需求。
     public static func expiryContent(
         nextExpiry: Date,
         milestoneHours: Int
@@ -477,34 +566,104 @@ public final class RenewalNotificationService: NSObject, @unchecked Sendable {
         )
     }
 
-    /// 按最近证书过期日调度 24 h / 6 h 警告（先清旧的再排新的）。
-    /// 通知未授权时静默跳过（不调度、不记 warning，P8-023）。
+    /// 到期警告调度计划的一项（纯决策，可单测）。
+    public struct ExpiryWarningPlanItem: Sendable, Equatable {
+        public var milestoneHours: Int
+        public var fireDate: Date
+        public var target: ProfileExpiryWarningTarget
+    }
+
+    /// 按描述文件过期日算调度计划（纯决策，D8）：取
+    /// 最早的未过期 profile 过期日，排过期前 24 h / 6 h
+    /// 两档；已过触发时刻的档位不排（不补发过期警告）。
+    /// 全部已过期 / 无目标时计划为空，调用方记日志诚实
+    /// 降级，不拿证书到期日顶替。
+    public static func expiryWarningPlan(
+        targets: [ProfileExpiryWarningTarget],
+        now: Date = Date()
+    ) -> [ExpiryWarningPlanItem] {
+        guard let next = targets
+            .filter({ $0.profileExpirationDate > now })
+            .min(by: {
+                $0.profileExpirationDate < $1.profileExpirationDate
+            })
+        else {
+            return []
+        }
+        return [24, 6].compactMap { hours in
+            let fireDate = next.profileExpirationDate
+                .addingTimeInterval(-TimeInterval(hours) * 3600)
+            guard fireDate > now else { return nil }
+            return ExpiryWarningPlanItem(
+                milestoneHours: hours,
+                fireDate: fireDate,
+                target: next
+            )
+        }
+    }
+
+    /// 旧入口（调用方传证书到期日）：到期警告已改按
+    /// 描述文件过期日调度（D8），传入的证书日期不再
+    /// 用作调度依据。有 profile 数据源时经数据源重排；
+    /// 数据源未接线时诚实降级记日志并清掉旧的证书口径
+    /// 待发警告，不冒充已调度。集成方接线后应改调
+    /// `scheduleExpiryWarnings(profileTargets:)` 或注入
+    /// `profileExpiryTargetsProvider`。
     public func scheduleExpiryWarnings(nextExpiry: Date?) async {
+        if let profileExpiryTargetsProvider {
+            let targets = await profileExpiryTargetsProvider()
+            await scheduleExpiryWarnings(profileTargets: targets)
+            return
+        }
+        logger.warning(
+            "到期警告数据源未接线（需描述文件过期日，D8）：旧入口传入的证书到期日不再用作调度依据，本次不调度并清掉旧待发警告",
+            category: .automation
+        )
+        await removePendingExpiryWarnings()
+    }
+
+    /// 按描述文件过期日调度 24 h / 6 h 警告（先清旧的
+    /// 再排新的，D8）。开关关 / 无未过期目标 / 通知未
+    /// 授权时不调度并记日志（抑制可判别，不静默）。
+    public func scheduleExpiryWarnings(
+        profileTargets: [ProfileExpiryWarningTarget],
+        now: Date = Date()
+    ) async {
+        let plan = Self.expiryWarningPlan(
+            targets: profileTargets, now: now
+        )
         let settings = await center.notificationSettings()
         guard Self.shouldScheduleExpiryWarnings(
             authorizationStatus: settings.authorizationStatus,
             isEnabled: configuration.isRenewalNotificationEnabled,
-            hasExpiry: nextExpiry != nil
-        ), let nextExpiry else {
-            if configuration.isRenewalNotificationEnabled, nextExpiry != nil {
+            hasExpiry: !plan.isEmpty
+        ) else {
+            if !configuration.isRenewalNotificationEnabled {
+                logger.info(
+                    "到期警告被抑制：续签通知开关关闭，不调度",
+                    category: .automation
+                )
+            } else if plan.isEmpty {
+                logger.info(
+                    "到期警告无可调度目标：无未过期的描述文件过期日（目标 \(profileTargets.count) 个），不按证书到期日顶替调度",
+                    category: .automation
+                )
+            } else {
                 logger.debug(
                     "通知未授权（\(settings.authorizationStatus.rawValue)），到期警告调度静默跳过",
                     category: .automation
                 )
             }
-            // 未授权时也清掉旧的待发警告，避免授权恢复后误发过期警告。
+            // 未授权 / 被抑制时也清掉旧的待发警告，避免
+            // 授权恢复后误发过期警告。
             await removePendingExpiryWarnings()
             return
         }
         await removePendingExpiryWarnings()
-        let milestones: [(id: String, hours: Int)] = [("24h", 24), ("6h", 6)]
-        for milestone in milestones {
-            let fireDate = nextExpiry.addingTimeInterval(
-                -TimeInterval(milestone.hours) * 3600
-            )
-            guard fireDate > Date() else { continue }
+        for item in plan {
             let text = Self.expiryContent(
-                nextExpiry: nextExpiry, milestoneHours: milestone.hours
+                nextExpiry: item.target.profileExpirationDate,
+                milestoneHours: item.milestoneHours
             )
             let content = UNMutableNotificationContent()
             content.title = text.title
@@ -512,18 +671,23 @@ public final class RenewalNotificationService: NSObject, @unchecked Sendable {
             content.sound = .default
             content.userInfo = ["deepLink": Self.tapDeepLink]
             let components = Calendar.current.dateComponents(
-                [.year, .month, .day, .hour, .minute, .second], from: fireDate
+                [.year, .month, .day, .hour, .minute, .second],
+                from: item.fireDate
             )
             let trigger = UNCalendarNotificationTrigger(
                 dateMatching: components, repeats: false
             )
             let request = UNNotificationRequest(
-                identifier: "\(Self.expiryIdentifierPrefix).\(milestone.id)",
+                identifier: "\(Self.expiryIdentifierPrefix).\(item.milestoneHours)h",
                 content: content,
                 trigger: trigger
             )
             do {
                 try await center.add(request)
+                logger.info(
+                    "到期警告已调度：\(item.target.bundleIdentifier) 描述文件过期 \(Self.formattedDateTime(item.target.profileExpirationDate))，提前 \(item.milestoneHours) h 警告",
+                    category: .automation
+                )
             } catch {
                 // 权限在调度中途被撤：与未授权同口径静默跳过；
                 // 其余失败记 warning（相同文案由日志层去重限频）。

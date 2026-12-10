@@ -13,6 +13,14 @@
 //   上次刷新 + 8 天的行必为证书口径旧值（免费 profile
 //   最长 7 天），按上次刷新 + 7 天修正；付费团队 profile
 //   可达约 1 年，不动；团队类型未知不动，不猜。
+//
+// D9：存量修正此前只有判定函数、未接入非宿主行读取 /
+// 列表路径，非宿主侧载行仍显示 364 天。本文件提供
+// 列表层可直接调用的展示入口（`displayExpiration` /
+// `nonHostDisplayExpiration` / 记录版重载）；列表接线
+// 点（fetchInstalledApps 等）在未分配文件，需集成方
+// 把 expirationDate 改为经本入口取值并传入
+// refreshedDate / isFreeTeam / isHost（见汇报跨界需求）。
 
 import Foundation
 import SideSign
@@ -82,6 +90,58 @@ public enum ProfileExpiration {
         guard expiration > threshold else { return nil }
         return refreshedDate.addingTimeInterval(
             Double(freeProfileLifetimeDays) * day
+        )
+    }
+
+    /// 列表展示过期日（D9 入口）：存量证书口径旧值修正
+    /// 后展示，无需修正时原样返回（含 nil 未知）。
+    /// 列表 / 倒计时 / 到期警告等一切按行过期日展示的
+    /// 路径都应经此取值，不要直读落盘 expirationDate，
+    /// 否则非宿主存量行继续显示约 364 天。
+    public static func displayExpiration(
+        expiration: Date?,
+        refreshedDate: Date,
+        isFreeTeam: Bool?
+    ) -> Date? {
+        correctedLegacyExpiration(
+            expiration: expiration,
+            refreshedDate: refreshedDate,
+            isFreeTeam: isFreeTeam
+        ) ?? expiration
+    }
+
+    /// 非宿主行展示过期日（D9）：宿主自条目有 embedded
+    /// 同步纠正路径（HostSelfEntry.expirationToSync，
+    /// 只进不退 + 窗口纠正），不在此二次修正，避免与
+    /// 宿主口径打架；非宿主行走存量修正。
+    public static func nonHostDisplayExpiration(
+        expiration: Date?,
+        refreshedDate: Date,
+        isFreeTeam: Bool?,
+        isHost: Bool
+    ) -> Date? {
+        guard !isHost else { return expiration }
+        return displayExpiration(
+            expiration: expiration,
+            refreshedDate: refreshedDate,
+            isFreeTeam: isFreeTeam
+        )
+    }
+
+    /// 记录版入口：列表层拿到 `InstalledAppRecord` 后
+    /// 直接调用；isHost 由调用方按宿主 Bundle ID 判定
+    /// （HostSelfEntry.isHost），isFreeTeam 由账号层
+    /// 团队类型提供（未知传 nil，不猜、不修正）。
+    public static func displayExpiration(
+        for record: InstalledAppRecord,
+        isHost: Bool,
+        isFreeTeam: Bool?
+    ) -> Date? {
+        nonHostDisplayExpiration(
+            expiration: record.expirationDate,
+            refreshedDate: record.refreshedDate,
+            isFreeTeam: isFreeTeam,
+            isHost: isHost
         )
     }
 }
