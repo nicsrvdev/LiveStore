@@ -32,7 +32,7 @@ import UIKit
 //   选择持久化（Configuration 既有键，布局值新增 "icons"）；
 // - 卡片点按启动客人应用，长按菜单对齐原版 fork
 //   （容器单选组 / 数据文件夹 / 三种启动模式 / 添加到
-//   主屏幕子菜单 / 设置 / 删除两段确认，显隐见
+//   主屏幕子菜单 / 设置 / 卸载两段确认，显隐见
 //   `GuestMenuVisibility`）；
 // - 下载细线 / 圆圈：`AppState.downloadProgressByTask` 真实
 //   进度，圆圈可拖动吸附、位置持久化、× 真取消；
@@ -761,11 +761,16 @@ final class HomeViewModel: ObservableObject {
         }
     }
 
-    /// 删除客人应用（原版 uninstall）：删 bundle 本体 +
-    /// 数据库记录；deleteData 为 true 时再经容器服务删
-    /// 全部容器数据文件夹（第二段确认选「删除」）。
+    /// 卸载客人应用（原版 uninstall，共享 / 私有 bundle
+    /// 同等对待）：运行中先停（舞台容器关窗注销 + 运行时
+    /// 状态清除），再删 bundle 本体（两根全扫）+ 数据库
+    /// 记录；deleteData 为 true 时再经容器服务删全部容器
+    /// 数据文件夹（共享 / 私有数据根都查，第二段确认选
+    /// 「删除」），为 false 时数据文件夹原样保留。
     /// bundle 删除失败不删记录、不删数据；数据删除失败
-    /// 时应用已删，如实弹窗说明，不假装全部完成。
+    /// 时应用已删，如实弹窗说明，不假装全部完成。成功后
+    /// 就地移除列表行（计数随 apps 派生即时更新）再重载
+    /// 校准，并发布小组件快照。
     @MainActor
     func deleteGuest(
         _ app: InstalledAppListItem,
@@ -773,13 +778,34 @@ final class HomeViewModel: ObservableObject {
         containerService: (any ContainerService)?,
         database: DatabaseStack?,
         certificateService: (any CertificateService)?,
-        appStateExpiry: Date?
+        appStateExpiry: Date?,
+        runtimeService: (any RuntimeService)? = nil,
+        publishWidgetData: (@Sendable () async -> Void)? = nil
     ) async {
         guard let database else { return }
-        // 容器清单须在删 bundle 前取（菜单快照）。
-        let containerIDs = deleteData
-            ? (guestMenuInfo[app.id]?.containers.map(\.id) ?? [])
-            : []
+        // 容器全集须在删 bundle 前取：菜单快照 + 实扫
+        // 记录合并（共享 / 私有同 Bundle ID 并存时快照
+        // 只含私有优先一份，见 GuestUninstallPlan）。
+        let scannedContainerIDs = GuestAppRecord.scanAll(
+            paths: .standard
+        )
+        .filter { $0.id == app.id }
+        .flatMap { $0.containers.map(\.folderName) }
+        let containerIDs = GuestUninstallPlan.containerIDs(
+            snapshot: guestMenuInfo[app.id]?.containers.map(\.id) ?? [],
+            scanned: scannedContainerIDs
+        )
+        // 运行中先停再删：舞台容器关窗 + 注销（运行点随
+        // MultitaskRunningAppsChanged 刷新）；运行时状态
+        // 表一并清（未运行抛 notRunning，非失败，忽略）。
+        _ = await MultitaskManager.terminateApps(
+            containers: containerIDs
+        )
+        if let runtimeService {
+            try? await runtimeService.terminateGuest(
+                bundleID: app.id
+            )
+        }
         do {
             _ = try GuestAppFiles.deleteGuestBundles(bundleID: app.id)
             _ = try await database.deleteInstalledApp(bundleID: app.id)
@@ -788,26 +814,38 @@ final class HomeViewModel: ObservableObject {
             actionError = error.localizedDescription
             return
         }
+        // 就地移除：列表与底部计数即时更新，不等重载
+        // 返回（重载随后校准全表）。
+        apps.removeAll { $0.id == app.id }
+        guestMenuInfo.removeValue(forKey: app.id)
         var dataError: Error? = nil
-        if deleteData, let containerService {
-            for containerID in containerIDs {
-                // 文件夹已不在磁盘的容器跳过（服务会对
-                // 不存在目录抛 notFound，那不是删除失败）。
-                let paths = RuntimePaths.standard
-                let exists = [paths.dataPath, paths.lcGroupDataPath]
-                    .contains {
-                        FileManager.default.fileExists(
-                            atPath: $0.appendingPathComponent(containerID).path
+        if deleteData {
+            if let containerService {
+                for containerID in containerIDs {
+                    // 文件夹已不在磁盘的容器跳过（服务会对
+                    // 不存在目录抛 notFound，那不是删除失败）。
+                    let paths = RuntimePaths.standard
+                    let exists = [paths.dataPath, paths.lcGroupDataPath]
+                        .contains {
+                            FileManager.default.fileExists(
+                                atPath: $0.appendingPathComponent(containerID).path
+                            )
+                        }
+                    guard exists else { continue }
+                    do {
+                        try await containerService.deleteContainer(
+                            containerID: containerID, deleteData: true
                         )
+                    } catch {
+                        dataError = dataError ?? error
                     }
-                guard exists else { continue }
-                do {
-                    try await containerService.deleteContainer(
-                        containerID: containerID, deleteData: true
-                    )
-                } catch {
-                    dataError = dataError ?? error
                 }
+            } else if !containerIDs.isEmpty {
+                // 选了删数据但容器服务未接线：数据实际保留，
+                // 如实报错，不假装删干净。
+                dataError = AppError.storage(
+                    reason: LS("home.uninstall.data.unavailable")
+                )
             }
         }
         await load(
@@ -815,6 +853,11 @@ final class HomeViewModel: ObservableObject {
             certificateService: certificateService,
             appStateExpiry: appStateExpiry
         )
+        // 小组件快照随记录变化发布（与安装 / 刷新完成
+        // 同挂点语义；发布失败只记日志，不阻断卸载结果）。
+        if let publishWidgetData {
+            await publishWidgetData()
+        }
         if let dataError {
             UnifiedLogger.shared.error(
                 dataError,
@@ -1058,7 +1101,7 @@ struct HomeView: View {
         // confirmUninstall）：确认后有容器数据且容器服务
         // 可达时进第二段问是否删数据，否则直接删。
         .confirmationDialog(
-            LS("home.delete.confirm.title"),
+            LS("home.uninstall.confirm.title"),
             isPresented: Binding(
                 get: { viewModel.pendingDelete != nil },
                 set: { if !$0 { viewModel.pendingDelete = nil } }
@@ -1066,7 +1109,7 @@ struct HomeView: View {
             titleVisibility: .visible
         ) {
             if let app = viewModel.pendingDelete {
-                Button(LS("home.menu.delete"), role: .destructive) {
+                Button(LS("home.menu.uninstall"), role: .destructive) {
                     viewModel.pendingDelete = nil
                     if menuVisibility(for: app).showsDeleteDataPrompt {
                         // 等第一段弹窗关闭动画结束再呈现
@@ -1088,9 +1131,7 @@ struct HomeView: View {
         } message: {
             if let app = viewModel.pendingDelete {
                 Text(String(
-                    format: String(
-                        localized: "Delete %@ from LiveStore?"
-                    ),
+                    format: LS("home.uninstall.confirm.message"),
                     app.name
                 ))
             }
@@ -1144,7 +1185,23 @@ struct HomeView: View {
                 containerService: containerService,
                 database: database,
                 certificateService: certificateService,
-                appStateExpiry: await appState.certificateExpiryDate
+                appStateExpiry: await appState.certificateExpiryDate,
+                runtimeService: runtimeService,
+                publishWidgetData: database.map { database in
+                    {
+                        do {
+                            try await WidgetDataPublisher(
+                                database: database
+                            ).publish()
+                        } catch {
+                            UnifiedLogger.shared.error(
+                                error,
+                                context: "卸载后小组件数据发布失败",
+                                category: .core
+                            )
+                        }
+                    }
+                }
             )
         }
     }
@@ -1469,7 +1526,7 @@ struct HomeView: View {
     /// 客人长按菜单（对齐原版 fork 顺序）：容器单选组
     /// （>1 时）→ 打开数据文件夹 → 单任务 / 多任务 /
     /// 小窗口启动 → 添加到主屏幕子菜单 → 设置 →
-    /// 删除（红色；隐藏开关只在客人设置页）。
+    /// 卸载（红色，共享 / 私有都出现；隐藏开关只在客人设置页）。
     @ViewBuilder
     private func guestContextMenu(
         _ app: InstalledAppListItem
@@ -1591,7 +1648,7 @@ struct HomeView: View {
             Button(role: .destructive, action: {
                 viewModel.pendingDelete = app
             }) {
-                Label(LS("home.menu.delete"), systemImage: "trash")
+                Label(LS("home.menu.uninstall"), systemImage: "trash")
             }
         }
     }

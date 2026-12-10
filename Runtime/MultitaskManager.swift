@@ -77,6 +77,28 @@ public extension NSNotification {
         return true
     }
 
+    /// Stop every listed container that is running on stage
+    /// (guest uninstall: stop first, then delete the bundle /
+    /// data). Native windows get the close request so the
+    /// guest scene really terminates (base red-X path, same
+    /// as `MultitaskServiceImpl.closeAppOnStage`); the
+    /// virtual host's close signal is the unregister itself.
+    /// Returns the containers that were actually running.
+    public class func terminateApps(
+        containers: [String]
+    ) async -> [String] {
+        var stopped: [String] = []
+        for container in containers where isUsing(container: container) {
+            await MultitaskWindowManager.requestClose(
+                dataUUID: container
+            )
+            if terminateApp(container: container) {
+                stopped.append(container)
+            }
+        }
+        return stopped
+    }
+
     @objc public class func isUsing(container: String) -> Bool {
         lock.lock()
         defer { lock.unlock() }

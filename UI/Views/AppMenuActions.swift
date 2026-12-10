@@ -11,8 +11,13 @@ import Foundation
 // launchGuest(bundleID:mode:)）、添加到主屏幕子菜单
 // （复制启动链接 / 保存应用图标 / 创建 App Clip）、
 // 设置（GuestAppSettingsView sheet；隐藏开关只在
-// 设置页，长按菜单不重复提供，srv 2026-12-10）、删除
-// （红色，非共享才出现；两段确认，第二段问是否删数据）。
+// 设置页，长按菜单不重复提供，srv 2026-12-10）、卸载
+// （红色；两段确认，第二段问是否删数据）。卸载对共享 /
+// 私有 bundle 都出现：LiveStore 自装客人一律落在 App
+// Group 共享根（InstallationServiceImpl.appsDirectory =
+// lcGroupBundlePath），沿原版「共享无卸载」会让自装客人
+// 全部没有卸载入口（srv 2026-12-10 真机看不到删除项的
+// 根因）；删包后端 deleteGuestBundles 本就扫两根。
 // 客人无「刷新」：原版客人无刷新概念，刷新是侧载续签
 // 链路（P8-019）。
 // 菜单构建时按 GuestMenuVisibility 显隐（数据来自首页
@@ -112,8 +117,8 @@ struct GuestMenuContainer: Sendable, Equatable, Identifiable {
 struct GuestAppMenuInfo: Sendable, Equatable {
     /// bundle 文件夹路径（保存图标 / App Clip 生成用）。
     var bundlePath: URL
-    /// 共享 bundle（App Group 下）：原版无数据文件夹、
-    /// 无卸载。
+    /// 共享 bundle（App Group 下）：原版无数据文件夹；
+    /// 卸载不按此隐藏（自装客人都在共享根，见文件头）。
     var isShared: Bool
     /// 该应用的容器（LCContainers 顺序，首个为当前）。
     var containers: [GuestMenuContainer]
@@ -137,8 +142,9 @@ struct GuestMenuVisibility: Equatable {
     var showsAddToHomeScreen: Bool
     /// 设置：恒出现（原版同；sheet 内按服务接线呈现）。
     var showsSettings: Bool
-    /// 删除（红色）：非共享（原版 uninstall 同）且
-    /// 数据库接线。bundle 已不在磁盘时仍可删记录。
+    /// 卸载（红色）：数据库接线即出现，共享 / 私有
+    /// bundle 同等对待（自装客人在共享根）；bundle 已
+    /// 不在磁盘时仍可删记录。
     var showsDelete: Bool
     /// 删除第二段「是否删数据」确认：有容器数据且容器
     /// 服务可达（deleteContainer）；否则一段确认直接删
@@ -160,9 +166,31 @@ struct GuestMenuVisibility: Equatable {
         showsLaunchModes = canLaunch
         showsAddToHomeScreen = info != nil
         showsSettings = true
-        showsDelete = canModify && !isShared
+        showsDelete = canModify
         showsDeleteDataPrompt = canManageContainers
             && !containers.isEmpty
+    }
+}
+
+/// 客人卸载计划（纯逻辑，单测钉死）。
+enum GuestUninstallPlan {
+
+    /// 卸载时要停 / 删数据的容器 folderName 全集：菜单
+    /// 快照与删包前实扫记录合并去重、保序。快照只取
+    /// 私有优先的一份 bundle 记录，共享 / 私有同 Bundle
+    /// ID 并存时另一份的容器不在快照里，只按快照删会漏
+    /// 数据、漏停运行中容器。
+    static func containerIDs(
+        snapshot: [String],
+        scanned: [String]
+    ) -> [String] {
+        var seen: Set<String> = []
+        var result: [String] = []
+        for id in snapshot + scanned
+        where !id.isEmpty && seen.insert(id).inserted {
+            result.append(id)
+        }
+        return result
     }
 }
 
