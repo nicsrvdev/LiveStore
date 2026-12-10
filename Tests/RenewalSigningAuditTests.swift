@@ -344,9 +344,14 @@ final class RenewalSigningAuditTests: XCTestCase {
                     "\(teamIdentifier).\(bundleIdentifier)"
             ],
         ]
-        return try PropertyListSerialization.data(
+        // 真实 profile 是 CMS 容器，XML 前有签名头字节；
+        // 解析器 Scanner 在 0 位置 scanUpToString 返回 nil，
+        // fixture 必须带前缀才与真实数据同形。
+        var data = Data([0x30, 0x82, 0x00, 0x00])
+        data.append(try PropertyListSerialization.data(
             fromPropertyList: dict, format: .xml, options: 0
-        )
+        ))
+        return data
     }
 
     private func makeDownloadedProfile(

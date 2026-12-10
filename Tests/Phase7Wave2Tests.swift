@@ -496,7 +496,7 @@ final class Phase7Wave2Tests: XCTestCase {
         XCTAssertEqual(summary.failureCount, 0)
         XCTAssertEqual(
             recorder.stages,
-            ["preparing", "fetchingProfiles", "togglingDataOff",
+            ["preparing", "mode:directWiFi", "fetchingProfiles", "togglingDataOff",
              "injectingProfiles", "togglingDataOn", "finishing"]
         )
     }

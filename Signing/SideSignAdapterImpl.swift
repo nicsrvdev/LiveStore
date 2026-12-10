@@ -666,6 +666,12 @@ public enum SigningErrorMapping {
                     underlyingDetail(error)
                 ))
         }
+        if error is DecodingError {
+            // DecodingError 在新 SDK 也是 LocalizedError，
+            // 必须先于通用分支：profile 解析失败归 signing
+            // 并保留原文（见上方类别口径）。
+            return failedRetryAppError(detail: underlyingDetail(error))
+        }
         if let localized = error as? LocalizedError {
             if let description = localized.errorDescription?
                 .trimmingCharacters(in: .whitespacesAndNewlines),
