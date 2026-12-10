@@ -10806,13 +10806,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Your certificate expires in 24 hours. Open LiveStore and refresh to prevent expiration."
+            "value": "Your signing certificate expires at %@ (in about %lld hours). Open LiveStore and renew to keep your apps working."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "证书将在 24 小时后过期。打开 LiveStore 续签以免过期。"
+            "value": "签名证书将于 %@ 到期（约 %lld 小时后）。请打开 LiveStore 处理续签，避免应用过期无法打开。"
           }
         }
       }
@@ -10822,13 +10822,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Expiring Soon"
+            "value": "Certificate Expiring · About %lld Hours Left"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "即将过期"
+            "value": "证书即将过期 · 剩余约 %lld 小时"
           }
         }
       }
@@ -10838,13 +10838,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Your certificate expires in 6 hours! Refresh now to prevent expiration."
+            "value": "Your signing certificate expires at %@ (in about %lld hours)! Open LiveStore and renew now to keep your apps working."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "证书将在 6 小时后过期！请立即续签。"
+            "value": "签名证书将于 %@ 到期（约 %lld 小时后）！请立即打开 LiveStore 处理续签，避免应用过期无法打开。"
           }
         }
       }
@@ -10854,29 +10854,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Expiring Extremely Soon"
+            "value": "Certificate Expiring Very Soon · About %lld Hours Left"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "即将过期"
-          }
-        }
-      }
-    },
-    "notification.renewal.failure.body": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Renewed %d, failed %d: %@"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "成功 %d 个，失败 %d 个：%@"
+            "value": "证书马上过期 · 剩余约 %lld 小时"
           }
         }
       }
@@ -10886,29 +10870,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Renewal Incomplete"
+            "value": "Renewal Incomplete · %lld succeeded / %lld failed"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "续签未全部完成"
-          }
-        }
-      }
-    },
-    "notification.renewal.success.body": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Successfully renewed %d app(s)."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "成功续签 %d 个应用。"
+            "value": "续签未全部完成 · 成功 %lld / 失败 %lld"
           }
         }
       }
@@ -10918,13 +10886,253 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Renewal Complete"
+            "value": "Renewal Complete · %lld succeeded / %lld failed"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "续签完成"
+            "value": "续签完成 · 成功 %lld / 失败 %lld"
+          }
+        }
+      }
+    },
+    "notification.renewal.allFailed.title": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Renewal Failed · %lld succeeded / %lld failed"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "续签失败 · 成功 %lld / 失败 %lld"
+          }
+        }
+      }
+    },
+    "notification.renewal.line.success": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "✓ %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "✓ %@"
+          }
+        }
+      }
+    },
+    "notification.renewal.line.successDays": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "✓ %@ — %lld days left"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "✓ %@ — 剩余 %lld 天"
+          }
+        }
+      }
+    },
+    "notification.renewal.line.successRemaining": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "✓ %@ — %@ left (expires %@)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "✓ %@ — 剩余 %@（到期 %@）"
+          }
+        }
+      }
+    },
+    "notification.renewal.line.failure": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "✗ %@ — %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "✗ %@ — %@"
+          }
+        }
+      }
+    },
+    "notification.renewal.line.failureNoReason": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "✗ %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "✗ %@"
+          }
+        }
+      }
+    },
+    "notification.renewal.moreApps": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "…and %lld more app(s). Open LiveStore for the refresh history"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "…另有 %lld 个应用，打开 LiveStore 查看刷新记录"
+          }
+        }
+      }
+    },
+    "notification.methodLine": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Method: %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "方式：%@"
+          }
+        }
+      }
+    },
+    "notification.finishedLine": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Finished: %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "完成时间：%@"
+          }
+        }
+      }
+    },
+    "notification.remaining.daysHours": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld d %lld h"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld 天 %lld 小时"
+          }
+        }
+      }
+    },
+    "notification.remaining.hoursMinutes": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld h %lld min"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld 小时 %lld 分钟"
+          }
+        }
+      }
+    },
+    "notification.remaining.minutes": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld min"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld 分钟"
+          }
+        }
+      }
+    },
+    "notification.remaining.expired": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Expired"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已到期"
+          }
+        }
+      }
+    },
+    "notification.install.reasonLine": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reason: %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "原因：%@"
+          }
+        }
+      }
+    },
+    "notification.install.unknownApp": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "App"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "应用"
           }
         }
       }
@@ -14145,18 +14353,178 @@
         }
       }
     },
-    "settings.tech.log.share": {
+    "settings.tech.log.share.full": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Share Log"
+            "value": "Export Full Log"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "分享日志"
+            "value": "导出整份日志"
+          }
+        }
+      }
+    },
+    "settings.tech.log.share.filtered": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Export Filtered Log"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "导出筛选后日志"
+          }
+        }
+      }
+    },
+    "settings.tech.log.share.footnote": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Full export contains every loaded entry without deduplication or filtering, oldest first. Logs are read from the last 24 hours, up to 2000 entries; the file header states the count and time range."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "整份导出包含全部已读取条目，不去重、不筛选，时间正序。日志读取范围为最近 24 小时、最多 2000 条，文件头会注明条数与时间范围。"
+          }
+        }
+      }
+    },
+    "settings.tech.log.export.header.title": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "LiveStore Log Export (Full)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "LiveStore 日志导出（整份）"
+          }
+        }
+      }
+    },
+    "settings.tech.log.export.header.filteredTitle": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "LiveStore Log Export (Filtered)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "LiveStore 日志导出（筛选后）"
+          }
+        }
+      }
+    },
+    "settings.tech.log.export.header.exportedAt": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Exported at: %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "导出时间：%@"
+          }
+        }
+      }
+    },
+    "settings.tech.log.export.header.count": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Entries: %lld (no deduplication, no filtering, oldest first)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "条目数：%lld 条（不去重、不筛选，时间正序）"
+          }
+        }
+      }
+    },
+    "settings.tech.log.export.header.range": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Time range: %@ to %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "时间范围：%@ 至 %@"
+          }
+        }
+      }
+    },
+    "settings.tech.log.export.header.rangeEmpty": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Time range: no entries"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "时间范围：无条目"
+          }
+        }
+      }
+    },
+    "settings.tech.log.export.header.window": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Read window: last %lld hours, up to %lld entries (read-side limit; anything beyond is not in this file)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "读取窗口：最近 %lld 小时、最多 %lld 条（读取侧上限，超出部分不在本文件中）"
+          }
+        }
+      }
+    },
+    "settings.tech.log.export.header.filteredCount": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Groups: %lld (level filter: %@, duplicate messages folded)"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "组数：%lld 组（级别筛选：%@，同消息去重折叠）"
           }
         }
       }
@@ -21030,13 +21398,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "App Installed"
+            "value": "App Installed · %@"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "应用安装完成"
+            "value": "应用安装完成 · %@"
           }
         }
       }
@@ -21062,13 +21430,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Installation Failed"
+            "value": "Installation Failed · %@"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "应用安装失败"
+            "value": "应用安装失败 · %@"
           }
         }
       }
@@ -21078,13 +21446,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "%@ failed to install: %@"
+            "value": "%@ failed to install."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "%@ 安装失败：%@"
+            "value": "%@ 安装失败。"
           }
         }
       }
@@ -21094,13 +21462,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Apple still reports that the session has expired after an automatic retry with fresh Anisette data. The sign-in session has likely truly expired; please sign in to your Apple ID again."
+            "value": "Apple still rejected the request after an automatic retry with fresh Anisette data. This is often a network egress or Anisette header issue rather than a truly expired sign-in; check the log and try again."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "现拉 Anisette 头自动重试后 Apple 仍报会话过期，登录会话可能真的已过期，请重新登录。"
+            "value": "现拉 Anisette 头自动重试后 Apple 仍拒绝，常见原因是网络出口或 Anisette 头问题，不一定是登录真的过期；请查看日志后重试。"
           }
         }
       }

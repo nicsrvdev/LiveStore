@@ -607,4 +607,87 @@ password: "test" + "pass",
             )
         )
     }
+
+    // MARK: - 整份日志导出（srv 2026-12-10）
+
+    /// 整份导出：全部条目不去重、不筛选，时间正序，
+    /// 文件头注明条数、时间范围与 24 h / 2000 读取上限。
+    func testFullErrorLogTextKeepsDuplicatesOldestFirst() {
+        let base = Date(timeIntervalSince1970: 1_700_000_000)
+        let entries = [
+            ErrorLogEntry(
+                date: base.addingTimeInterval(120), category: "refresh",
+                level: .error, message: "重复错误"),
+            ErrorLogEntry(
+                date: base, category: "ui",
+                level: .info, message: "最早一条"),
+            ErrorLogEntry(
+                date: base.addingTimeInterval(60), category: "refresh",
+                level: .error, message: "重复错误"),
+            ErrorLogEntry(
+                date: base.addingTimeInterval(180), category: "core",
+                level: nil, message: "无级别条目"),
+        ]
+        let text = SettingsDetailViewModel.fullErrorLogText(
+            entries: entries, exportedAt: base.addingTimeInterval(3600))
+        let lines = text.components(separatedBy: "\n")
+        // 文件头 5 行 + 空行 + 4 条原文（重复不折叠、无 ×N）。
+        XCTAssertEqual(lines.count, 10)
+        XCTAssertTrue(text.contains("4"))
+        XCTAssertTrue(text.contains("24"))
+        XCTAssertTrue(text.contains("2000"))
+        XCTAssertFalse(text.contains("×2"))
+        XCTAssertEqual(
+            text.components(separatedBy: "重复错误").count - 1, 2)
+        // 时间正序：最早一条在重复错误之前，无级别条目最后。
+        let body = Array(lines.dropFirst(6))
+        XCTAssertTrue(body[0].contains("最早一条"))
+        XCTAssertTrue(body[1].contains("重复错误"))
+        XCTAssertTrue(body[2].contains("重复错误"))
+        XCTAssertTrue(body[3].contains("无级别条目"))
+        XCTAssertTrue(body[1].contains("[refresh] [error]"))
+    }
+
+    /// 整份导出空日志：文件头如实报 0 条、无时间范围。
+    func testFullErrorLogTextEmpty() {
+        let text = SettingsDetailViewModel.fullErrorLogText(
+            entries: [], exportedAt: Date(timeIntervalSince1970: 0))
+        XCTAssertTrue(text.contains("0"))
+        XCTAssertTrue(text.contains("2000"))
+    }
+
+    /// 筛选后导出：文件头注明筛选与去重口径，正文折叠行。
+    func testFilteredErrorLogTextHeader() {
+        let groups = [
+            ErrorLogGroup(
+                latestDate: Date(timeIntervalSince1970: 1_700_000_000),
+                category: "refresh", level: .error,
+                message: "重复错误", count: 3),
+        ]
+        let text = SettingsDetailViewModel.filteredErrorLogText(
+            groups: groups, filter: .error,
+            exportedAt: Date(timeIntervalSince1970: 1_700_003_600))
+        XCTAssertTrue(text.contains("error"))
+        XCTAssertTrue(text.contains("重复错误 ×3"))
+        XCTAssertTrue(text.contains("2000"))
+    }
+
+    /// 导出文件名带日期时间，整份 / 筛选后可区分。
+    func testErrorLogExportFileName() throws {
+        let date = Date(timeIntervalSince1970: 1_766_000_000)
+        let utc = try XCTUnwrap(TimeZone(secondsFromGMT: 0))
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = utc
+        formatter.dateFormat = "yyyyMMdd-HHmmss"
+        let stamp = formatter.string(from: date)
+        XCTAssertEqual(
+            SettingsDetailViewModel.errorLogExportFileName(
+                scope: .full, date: date, timeZone: utc),
+            "LiveStore-Log-\(stamp).txt")
+        XCTAssertEqual(
+            SettingsDetailViewModel.errorLogExportFileName(
+                scope: .filtered, date: date, timeZone: utc),
+            "LiveStore-Log-Filtered-\(stamp).txt")
+    }
 }

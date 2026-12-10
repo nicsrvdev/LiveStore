@@ -512,9 +512,10 @@ public final class DependencyContainer: ObservableObject {
                 // 通知同开关同方式）。安装可能新建证书，顺带
                 // 按最新过期日重排到期警告。
                 await installationServiceImpl.setInstallOutcomeHandler {
-                    appName, errorMessage in
+                    appName, version, errorMessage in
                     await renewalNotifications.handleInstallOutcome(
-                        appName: appName, errorMessage: errorMessage
+                        appName: appName, version: version,
+                        errorMessage: errorMessage
                     )
                     let nextExpiry = try? await certificateService
                         .nextCertificateExpiry()

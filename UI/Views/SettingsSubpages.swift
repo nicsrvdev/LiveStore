@@ -1329,13 +1329,23 @@ struct ErrorLogView: View {
                 ) {
                     Task { await viewModel.loadErrorLog() }
                 }
+                // 整份导出为默认主入口（全部原始条目不去重
+                // 不筛选）；筛选后导出保留页面所见口径。
                 AppListRow(
-                    title: LS("settings.tech.log.share"),
+                    title: LS("settings.tech.log.share.full"),
+                    style: .link,
+                    trailing: .none,
+                    showsDivider: true
+                ) {
+                    logURL = viewModel.exportErrorLogFile(scope: .full)
+                }
+                AppListRow(
+                    title: LS("settings.tech.log.share.filtered"),
                     style: .link,
                     trailing: .none,
                     showsDivider: logURL != nil
                 ) {
-                    logURL = viewModel.exportErrorLogFile()
+                    logURL = viewModel.exportErrorLogFile(scope: .filtered)
                 }
                 if let logURL {
                     ShareLink(item: logURL) {
@@ -1352,6 +1362,7 @@ struct ErrorLogView: View {
                 viewModel: viewModel,
                 actions: [.errorLogRefresh, .errorLogExport]
             )
+            AppFootnote(LS("settings.tech.log.share.footnote"))
 
             // 最低日志级别设置（P8-023）：四档单选，点选即
             // 持久化并就近反馈（P8-013）。
@@ -1391,7 +1402,8 @@ struct ErrorLogView: View {
             AppFootnote(LS("settings.tech.log.minimum.footnote"))
 
             // 级别筛选（P8-023）：全部 / 各级别精确匹配，
-            // 与下方去重折叠列表联动，导出同为筛选后内容。
+            // 与下方去重折叠列表联动；整份导出不受筛选
+            // 影响，「筛选后」导出才用当前筛选。
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
                     ForEach(

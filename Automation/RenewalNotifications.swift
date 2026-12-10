@@ -123,28 +123,153 @@ public final class RenewalNotificationService: NSObject, @unchecked Sendable {
         }
     }
 
-    /// 完成通知标题/正文（本地化）。
+    /// 正文逐应用分行的上限：超过只报余数，详情看刷新记录，
+    /// 避免通知正文被系统截断后连方式 / 时间都看不到。
+    public static let maxDetailLines = 10
+
+    /// 完成通知标题/正文（本地化，详细版 srv 2026-12-10）：
+    /// 标题带成功 / 失败概况；正文逐应用分行（显示名优先、
+    /// 退化 Bundle ID，成功带剩余时长与到期时刻、失败带
+    /// 可读化截断原因），末尾方式与完成时间。长按展开看全文。
     public static func completionContent(
-        summary: RefreshAllResult
+        summary: RefreshAllResult,
+        method: RefreshMethod? = nil
     ) -> (title: String, body: String) {
+        let titleKey: String
         if summary.failureCount == 0 {
-            return (
-                NSLocalizedString("notification.renewal.success.title", comment: ""),
-                String(
-                    format: NSLocalizedString("notification.renewal.success.body", comment: ""),
-                    summary.successCount
+            titleKey = "notification.renewal.success.title"
+        } else if summary.successCount == 0 {
+            titleKey = "notification.renewal.allFailed.title"
+        } else {
+            titleKey = "notification.renewal.failure.title"
+        }
+        let title = String(
+            format: NSLocalizedString(titleKey, comment: ""),
+            summary.successCount, summary.failureCount
+        )
+        var lines = summary.results.prefix(maxDetailLines).map {
+            detailLine(for: $0, asOf: summary.finishedAt)
+        }
+        let overflow = summary.results.count - lines.count
+        if overflow > 0 {
+            lines.append(String(
+                format: NSLocalizedString("notification.renewal.moreApps", comment: ""),
+                overflow
+            ))
+        }
+        if let method = method ?? summary.results.first?.method {
+            lines.append(String(
+                format: NSLocalizedString("notification.methodLine", comment: ""),
+                methodLabel(method)
+            ))
+        }
+        lines.append(String(
+            format: NSLocalizedString("notification.finishedLine", comment: ""),
+            formattedDateTime(summary.finishedAt)
+        ))
+        return (title, lines.joined(separator: "\n"))
+    }
+
+    /// 单个应用的详情行：✓/✗ + 显示名（退化 Bundle ID）+
+    /// 成功剩余时长 / 失败原因。
+    static func detailLine(for result: RefreshResult, asOf date: Date) -> String {
+        let name = result.displayName.flatMap { $0.isEmpty ? nil : $0 }
+            ?? result.bundleIdentifier
+        guard result.isSuccess else {
+            let reason = readableReason(result.errorDescription ?? "")
+            guard !reason.isEmpty else {
+                return String(
+                    format: NSLocalizedString("notification.renewal.line.failureNoReason", comment: ""),
+                    name
                 )
+            }
+            return String(
+                format: NSLocalizedString("notification.renewal.line.failure", comment: ""),
+                name, truncatedReason(reason)
             )
         }
-        let firstFailure = summary.results.first(where: { !$0.isSuccess })?.errorDescription ?? ""
-        return (
-            NSLocalizedString("notification.renewal.failure.title", comment: ""),
-            String(
-                format: NSLocalizedString("notification.renewal.failure.body", comment: ""),
-                summary.successCount, summary.failureCount,
-                Self.truncatedReason(firstFailure)
+        if let expirationDate = result.expirationDate {
+            return String(
+                format: NSLocalizedString("notification.renewal.line.successRemaining", comment: ""),
+                name,
+                remainingText(until: expirationDate, asOf: date),
+                formattedDateTime(expirationDate)
             )
+        }
+        if let daysRemaining = result.daysRemaining {
+            return String(
+                format: NSLocalizedString("notification.renewal.line.successDays", comment: ""),
+                name, daysRemaining
+            )
+        }
+        return String(
+            format: NSLocalizedString("notification.renewal.line.success", comment: ""),
+            name
         )
+    }
+
+    /// 剩余时长文案（几天几小时；不足 1 小时报分钟，
+    /// 已过期如实报已到期，不报负数）。
+    static func remainingText(until expirationDate: Date, asOf date: Date) -> String {
+        let seconds = expirationDate.timeIntervalSince(date)
+        guard seconds > 0 else {
+            return NSLocalizedString("notification.remaining.expired", comment: "")
+        }
+        let totalMinutes = Int(seconds / 60)
+        let days = totalMinutes / (24 * 60)
+        let hours = (totalMinutes % (24 * 60)) / 60
+        if days > 0 {
+            return String(
+                format: NSLocalizedString("notification.remaining.daysHours", comment: ""),
+                days, hours
+            )
+        }
+        if hours > 0 {
+            return String(
+                format: NSLocalizedString("notification.remaining.hoursMinutes", comment: ""),
+                hours, totalMinutes % 60
+            )
+        }
+        return String(
+            format: NSLocalizedString("notification.remaining.minutes", comment: ""),
+            max(1, totalMinutes)
+        )
+    }
+
+    /// 刷新方式标签（与刷新历史同键同口径，不另造一套）。
+    public static func methodLabel(_ method: RefreshMethod) -> String {
+        switch method {
+        case .inAppManual:
+            return NSLocalizedString("refresh.method.inAppManual", comment: "")
+        case .intentWiFi:
+            return NSLocalizedString("refresh.method.intentWiFi", comment: "")
+        case .intentCellular:
+            return NSLocalizedString("refresh.method.intentCellular", comment: "")
+        case .silentCellular:
+            return NSLocalizedString("refresh.method.silentCellular", comment: "")
+        case .directLoopback:
+            return NSLocalizedString("refresh.method.directLoopback", comment: "")
+        case .background:
+            return NSLocalizedString("refresh.method.background", comment: "")
+        case .autoRefresh:
+            return NSLocalizedString("refresh.method.autoRefresh", comment: "")
+        case .autoRenewSkipped:
+            return NSLocalizedString("autoRenew.skipped.title", comment: "")
+        }
+    }
+
+    /// 通知里的日期时刻（本地化缩略日期 + 时刻）。
+    static func formattedDateTime(_ date: Date) -> String {
+        date.formatted(date: .abbreviated, time: .shortened)
+    }
+
+    /// 失败原因可读化：折叠换行 / 连续空白为单空格并去首尾，
+    /// 多行堆栈式错误在通知里也是一行可读文案。
+    public static func readableReason(_ reason: String) -> String {
+        reason
+            .components(separatedBy: .whitespacesAndNewlines)
+            .filter { !$0.isEmpty }
+            .joined(separator: " ")
     }
 
     /// 失败原因截断（通知正文不塞长错误）。
@@ -163,7 +288,7 @@ public final class RenewalNotificationService: NSObject, @unchecked Sendable {
             mode: mode,
             summary: summary
         ) else { return }
-        let content = Self.completionContent(summary: summary)
+        let content = Self.completionContent(summary: summary, method: method)
         await post(
             identifier: "\(Self.completionIdentifierPrefix).\(UUID().uuidString)",
             title: content.title,
@@ -191,36 +316,61 @@ public final class RenewalNotificationService: NSObject, @unchecked Sendable {
         }
     }
 
-    /// 安装通知标题/正文（本地化；新键待补 xcstrings，
-    /// 见汇报清单：notification.install.*）。
+    /// 安装通知标题/正文（本地化，详细版）：标题带应用名，
+    /// 正文分行报应用名 + 版本、结果、失败原因与完成时间。
+    /// 版本未知时只报应用名，不编造版本号。
     public static func installContent(
         appName: String?,
-        errorMessage: String?
+        version: String? = nil,
+        errorMessage: String?,
+        finishedAt: Date = Date()
     ) -> (title: String, body: String) {
-        let name = appName ?? ""
+        let name = appName.flatMap { $0.isEmpty ? nil : $0 }
+            ?? NSLocalizedString("notification.install.unknownApp", comment: "")
+        let display = version.flatMap { $0.isEmpty ? nil : $0 }
+            .map { "\(name) \($0)" } ?? name
+        var lines: [String] = []
+        let title: String
         if let errorMessage {
-            return (
-                NSLocalizedString("notification.install.failure.title", comment: ""),
-                String(
-                    format: NSLocalizedString("notification.install.failure.body", comment: ""),
-                    name, Self.truncatedReason(errorMessage)
-                )
-            )
-        }
-        return (
-            NSLocalizedString("notification.install.success.title", comment: ""),
-            String(
-                format: NSLocalizedString("notification.install.success.body", comment: ""),
+            title = String(
+                format: NSLocalizedString("notification.install.failure.title", comment: ""),
                 name
             )
-        )
+            lines.append(String(
+                format: NSLocalizedString("notification.install.failure.body", comment: ""),
+                display
+            ))
+            let reason = readableReason(errorMessage)
+            if !reason.isEmpty {
+                lines.append(String(
+                    format: NSLocalizedString("notification.install.reasonLine", comment: ""),
+                    truncatedReason(reason)
+                ))
+            }
+        } else {
+            title = String(
+                format: NSLocalizedString("notification.install.success.title", comment: ""),
+                name
+            )
+            lines.append(String(
+                format: NSLocalizedString("notification.install.success.body", comment: ""),
+                display
+            ))
+        }
+        lines.append(String(
+            format: NSLocalizedString("notification.finishedLine", comment: ""),
+            formattedDateTime(finishedAt)
+        ))
+        return (title, lines.joined(separator: "\n"))
     }
 
     /// 安装管线结果入口（接
     /// `InstallationServiceImpl.setInstallOutcomeHandler`；
     /// 下载与安装是同一条管线，只在整条完成 / 失败时发一次，
     /// 下载单独完成不发，避免双响）。
-    public func handleInstallOutcome(appName: String?, errorMessage: String?) async {
+    public func handleInstallOutcome(
+        appName: String?, version: String? = nil, errorMessage: String?
+    ) async {
         let mode = RenewalNotificationMode(
             rawValue: configuration.renewalNotificationMode
         ) ?? .all
@@ -229,7 +379,9 @@ public final class RenewalNotificationService: NSObject, @unchecked Sendable {
             mode: mode,
             isSuccess: errorMessage == nil
         ) else { return }
-        let content = Self.installContent(appName: appName, errorMessage: errorMessage)
+        let content = Self.installContent(
+            appName: appName, version: version, errorMessage: errorMessage
+        )
         await post(
             identifier: "\(Self.installIdentifierPrefix).\(UUID().uuidString)",
             title: content.title,
@@ -275,6 +427,33 @@ public final class RenewalNotificationService: NSObject, @unchecked Sendable {
             && nsError.code == UNError.Code.notificationsNotAllowed.rawValue
     }
 
+    /// 到期警告标题/正文（本地化，详细版）：标题带剩余
+    /// 时长口径（24 h / 6 h 里程碑），正文报证书确切到期
+    /// 时刻与处理动作。口径说明：`nextExpiry` 是签名证书
+    /// 到期日（`nextCertificateExpiry`），不是某个应用的
+    /// 描述文件到期日，没有对应应用名可报——不拿最近到期
+    /// 应用名硬凑（两者日期不同，报了是误导）；应用级
+    /// 到期警告需另立调度口径，见汇报遗留。
+    public static func expiryContent(
+        nextExpiry: Date,
+        milestoneHours: Int
+    ) -> (title: String, body: String) {
+        let titleKey = milestoneHours <= 6
+            ? "notification.expiry.6h.title" : "notification.expiry.24h.title"
+        let bodyKey = milestoneHours <= 6
+            ? "notification.expiry.6h.body" : "notification.expiry.24h.body"
+        return (
+            String(
+                format: NSLocalizedString(titleKey, comment: ""),
+                milestoneHours
+            ),
+            String(
+                format: NSLocalizedString(bodyKey, comment: ""),
+                formattedDateTime(nextExpiry), milestoneHours
+            )
+        )
+    }
+
     /// 按最近证书过期日调度 24 h / 6 h 警告（先清旧的再排新的）。
     /// 通知未授权时静默跳过（不调度、不记 warning，P8-023）。
     public func scheduleExpiryWarnings(nextExpiry: Date?) async {
@@ -295,16 +474,18 @@ public final class RenewalNotificationService: NSObject, @unchecked Sendable {
             return
         }
         await removePendingExpiryWarnings()
-        let milestones: [(id: String, before: TimeInterval, titleKey: String, bodyKey: String)] = [
-            ("24h", 24 * 3600, "notification.expiry.24h.title", "notification.expiry.24h.body"),
-            ("6h", 6 * 3600, "notification.expiry.6h.title", "notification.expiry.6h.body"),
-        ]
+        let milestones: [(id: String, hours: Int)] = [("24h", 24), ("6h", 6)]
         for milestone in milestones {
-            let fireDate = nextExpiry.addingTimeInterval(-milestone.before)
+            let fireDate = nextExpiry.addingTimeInterval(
+                -TimeInterval(milestone.hours) * 3600
+            )
             guard fireDate > Date() else { continue }
+            let text = Self.expiryContent(
+                nextExpiry: nextExpiry, milestoneHours: milestone.hours
+            )
             let content = UNMutableNotificationContent()
-            content.title = NSLocalizedString(milestone.titleKey, comment: "")
-            content.body = NSLocalizedString(milestone.bodyKey, comment: "")
+            content.title = text.title
+            content.body = text.body
             content.sound = .default
             content.userInfo = ["deepLink": Self.tapDeepLink]
             let components = Calendar.current.dateComponents(

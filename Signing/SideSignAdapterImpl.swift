@@ -74,15 +74,16 @@ public enum DeveloperPortalErrorMapping {
     }
 
     /// 已用现拉 Anisette 头自动重试一次仍被报 session expired
-    /// 的文案：瞬时头失效已被重试排除，此时才提示会话很可能
-    /// 真过期、需要重新登录，与首次瞬时失效文案明确区分。
+    /// 的文案：中性表述——2026-12-10 真机证据（Wi-Fi 前一
+    /// 分钟成功、蜂窝重试仍拒）证明会话可活着而 Apple 仍拒，
+    /// 不断言真过期、不催重新登录，引导看日志后重试。
     public static func sessionExpiredAfterFreshRetryAppError(
         appleMessage: String
     ) -> AppError {
         let key = "account.error.sessionExpiredAfterRetry"
         let main = LocalizedText.string(key)
         let resolvedMain = main == key
-            ? "Apple still reports that the session has expired after an automatic retry with fresh Anisette data. The sign-in session has likely truly expired; please sign in to your Apple ID again."
+            ? "Apple still rejected the request after an automatic retry with fresh Anisette data. This is often a network egress or Anisette header issue rather than a truly expired sign-in; check the log and try again."
             : main
         return withAppleDetail(resolvedMain, appleMessage: appleMessage)
     }

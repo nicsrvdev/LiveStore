@@ -254,7 +254,8 @@ public actor RefreshServiceImpl: RefreshService {
                 let result = failureResult(
                     bundleID: record.bundleIdentifier,
                     method: historyMethod,
-                    message: message
+                    message: message,
+                    displayName: record.name
                 )
                 blocked.append(result)
                 await recordHistory(result, expirationDate: nil)
@@ -296,7 +297,10 @@ public actor RefreshServiceImpl: RefreshService {
         let hostDescriptor = hostDescriptorProvider()
         for record in records {
             if Task.isCancelled {
-                let result = cancelledResult(bundleID: record.bundleIdentifier, method: historyMethod)
+                let result = cancelledResult(
+                    bundleID: record.bundleIdentifier, method: historyMethod,
+                    displayName: record.name
+                )
                 resultsByBundleID[record.bundleIdentifier] = result
                 await recordHistory(result, expirationDate: nil)
                 continue
@@ -329,7 +333,8 @@ public actor RefreshServiceImpl: RefreshService {
                 let result = failureResult(
                     bundleID: record.bundleIdentifier,
                     method: historyMethod,
-                    message: error.localizedDescription
+                    message: error.localizedDescription,
+                    displayName: record.name
                 )
                 resultsByBundleID[record.bundleIdentifier] = result
                 await recordHistory(result, expirationDate: nil)
@@ -358,7 +363,8 @@ public actor RefreshServiceImpl: RefreshService {
                 for (record, profiles) in ready {
                     if Task.isCancelled {
                         let result = cancelledResult(
-                            bundleID: record.bundleIdentifier, method: historyMethod
+                            bundleID: record.bundleIdentifier, method: historyMethod,
+                            displayName: record.name
                         )
                         resultsByBundleID[record.bundleIdentifier] = result
                         await recordHistory(result, expirationDate: nil)
@@ -382,7 +388,9 @@ public actor RefreshServiceImpl: RefreshService {
                             isSuccess: true,
                             method: historyMethod,
                             finishedAt: Date(),
-                            daysRemaining: expiration.map(daysRemaining(until:))
+                            daysRemaining: expiration.map(daysRemaining(until:)),
+                            displayName: record.name,
+                            expirationDate: expiration
                         )
                         resultsByBundleID[record.bundleIdentifier] = result
                         await recordHistory(result, expirationDate: expiration)
@@ -390,7 +398,8 @@ public actor RefreshServiceImpl: RefreshService {
                         let result = failureResult(
                             bundleID: record.bundleIdentifier,
                             method: historyMethod,
-                            message: error.localizedDescription
+                            message: error.localizedDescription,
+                            displayName: record.name
                         )
                         resultsByBundleID[record.bundleIdentifier] = result
                         await recordHistory(result, expirationDate: nil)
@@ -402,7 +411,8 @@ public actor RefreshServiceImpl: RefreshService {
                     let result = failureResult(
                         bundleID: record.bundleIdentifier,
                         method: historyMethod,
-                        message: error.localizedDescription
+                        message: error.localizedDescription,
+                        displayName: record.name
                     )
                     resultsByBundleID[record.bundleIdentifier] = result
                     await recordHistory(result, expirationDate: nil)
@@ -459,7 +469,8 @@ public actor RefreshServiceImpl: RefreshService {
                 bundleIdentifier: bundleID,
                 isSuccess: true,
                 method: method,
-                finishedAt: Date()
+                finishedAt: Date(),
+                displayName: guest.displayName
             )
             await recordHistory(result, expirationDate: nil)
             await emitStage("finishing")
@@ -503,14 +514,17 @@ public actor RefreshServiceImpl: RefreshService {
                 isSuccess: true,
                 method: method,
                 finishedAt: Date(),
-                daysRemaining: status.daysRemaining
+                daysRemaining: status.daysRemaining,
+                displayName: guest.displayName
             )
             await recordHistory(result, expirationDate: nil)
             await emitStage("finishing")
             return result
         } catch {
             let result = failureResult(
-                bundleID: bundleID, method: method, message: error.localizedDescription
+                bundleID: bundleID, method: method,
+                message: error.localizedDescription,
+                displayName: guest.displayName
             )
             await recordHistory(result, expirationDate: nil)
             await emitStage("finishing")
@@ -522,6 +536,8 @@ public actor RefreshServiceImpl: RefreshService {
         var bundleURL: URL
         var dontSign: Bool
         var tweakFolder: String?
+        /// 客人应用显示名（Info.plist 实读，未知为 nil）。
+        var displayName: String?
     }
 
     private func locateGuest(bundleID: String) -> GuestLocation? {
@@ -543,7 +559,9 @@ public actor RefreshServiceImpl: RefreshService {
                 return GuestLocation(
                     bundleURL: candidate,
                     dontSign: appInfo["dontSign"] as? Bool ?? false,
-                    tweakFolder: appInfo["LCTweakFolder"] as? String
+                    tweakFolder: appInfo["LCTweakFolder"] as? String,
+                    displayName: info["CFBundleDisplayName"] as? String
+                        ?? info["CFBundleName"] as? String
                 )
             }
         }
@@ -554,7 +572,7 @@ public actor RefreshServiceImpl: RefreshService {
 
     private func failureResult(
         bundleID: String, method: RefreshMethod, message: String,
-        logFailure: Bool = true
+        logFailure: Bool = true, displayName: String? = nil
     ) -> RefreshResult {
         // 刷新失败的统一出口：结果进历史与弹窗的同时记 error
         // 日志（P8-023；此前只有批次 info，失败原因进不了
@@ -571,16 +589,19 @@ public actor RefreshServiceImpl: RefreshService {
             isSuccess: false,
             method: method,
             finishedAt: Date(),
-            errorDescription: message
+            errorDescription: message,
+            displayName: displayName
         )
     }
 
-    private func cancelledResult(bundleID: String, method: RefreshMethod) -> RefreshResult {
+    private func cancelledResult(
+        bundleID: String, method: RefreshMethod, displayName: String? = nil
+    ) -> RefreshResult {
         // 用户取消不是失败，不记 error 日志。
         failureResult(
             bundleID: bundleID, method: method,
             message: LocalizedText.string("refresh.message.cancelled"),
-            logFailure: false
+            logFailure: false, displayName: displayName
         )
     }
 

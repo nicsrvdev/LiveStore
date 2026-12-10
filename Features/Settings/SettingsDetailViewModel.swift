@@ -200,6 +200,14 @@ public enum ErrorLogLevelFilter: String, CaseIterable, Equatable, Sendable {
     }
 }
 
+/// 日志导出范围（srv 2026-12-10 整份导出）：整份 = 已读取
+/// 的全部原始条目，不去重、不筛选；筛选后 = 页面所见的
+/// 当前级别筛选 + 去重折叠内容。默认整份。
+public enum ErrorLogExportScope: String, Equatable, Sendable {
+    case full
+    case filtered
+}
+
 /// 备份文件格式（配置 + 配对文件；证书不进备份——.p12 带密码
 /// 单独导出，见备份页说明）。
 public struct SettingsBackup: Codable, Sendable {
@@ -1285,6 +1293,11 @@ public final class SettingsDetailViewModel: ObservableObject {
         }
     }
 
+    /// 日志读取窗口（小时）与原始条目上限：读取侧限制，
+    /// 导出文件头必须如实注明，不假装无限全量。
+    public nonisolated static let errorLogWindowHours = 24
+    public nonisolated static let errorLogEntryLimit = 2000
+
     /// 读本进程 os_log（UnifiedLogger 子系统），最新在前。
     /// 日志只走 os_log、无落盘文件（核实 Core/Logging.swift），
     /// 故从 OSLogStore 读。原始条目上限由 500 提到 2000：
@@ -1299,7 +1312,9 @@ public final class SettingsDetailViewModel: ObservableObject {
             ) {
                 let store = try OSLogStore(scope: .currentProcessIdentifier)
                 let position = store.position(
-                    date: Date().addingTimeInterval(-24 * 3600)
+                    date: Date().addingTimeInterval(
+                        -TimeInterval(Self.errorLogWindowHours) * 3600
+                    )
                 )
                 let entries = try store.getEntries(
                     at: position,
@@ -1319,7 +1334,7 @@ public final class SettingsDetailViewModel: ObservableObject {
                         osLogLevel: Self.logLevel(from: logEntry.level)
                     ))
                 }
-                return Array(parsed.suffix(2000).reversed())
+                return Array(parsed.suffix(Self.errorLogEntryLimit).reversed())
             }.value
             errorLogEntries = loaded
             errorLogText = Self.errorLogText(
@@ -1329,13 +1344,126 @@ public final class SettingsDetailViewModel: ObservableObject {
         }
     }
 
-    /// 错误日志导出文件（分享用）：导出当前筛选 + 去重后
-    /// 页面所见内容，而非未筛选原文。
-    public func exportErrorLogFile() -> URL? {
+    /// 整份日志导出文本（纯函数，可单测）：全部原始条目
+    /// 不去重、不筛选，按时间正序（旧→新，便于顺读判读；
+    /// 页面列表仍是最新在前）。文件头注明导出时间、条数、
+    /// 实际时间范围与读取窗口上限（最近 24 小时 / 最多
+    /// 2000 条），不假装无限全量。
+    public nonisolated static func fullErrorLogText(
+        entries: [ErrorLogEntry], exportedAt: Date
+    ) -> String {
+        let formatter = ISO8601DateFormatter()
+        let ordered = entries.sorted { $0.date < $1.date }
+        var lines = [
+            NSLocalizedString(
+                "settings.tech.log.export.header.title", comment: ""),
+            String(
+                format: NSLocalizedString(
+                    "settings.tech.log.export.header.exportedAt", comment: ""),
+                formatter.string(from: exportedAt)),
+            String(
+                format: NSLocalizedString(
+                    "settings.tech.log.export.header.count", comment: ""),
+                ordered.count),
+        ]
+        if let first = ordered.first, let last = ordered.last {
+            lines.append(String(
+                format: NSLocalizedString(
+                    "settings.tech.log.export.header.range", comment: ""),
+                formatter.string(from: first.date),
+                formatter.string(from: last.date)))
+        } else {
+            lines.append(NSLocalizedString(
+                "settings.tech.log.export.header.rangeEmpty", comment: ""))
+        }
+        lines.append(String(
+            format: NSLocalizedString(
+                "settings.tech.log.export.header.window", comment: ""),
+            errorLogWindowHours, errorLogEntryLimit))
+        lines.append("")
+        lines.append(contentsOf: ordered.map { entry in
+            var line = "\(formatter.string(from: entry.date))"
+                + " [\(entry.category)]"
+            if let level = entry.level {
+                line += " [\(level.rawValue)]"
+            }
+            line += " \(entry.message)"
+            return line
+        })
+        return lines.joined(separator: "\n")
+    }
+
+    /// 筛选后日志导出文本（纯函数，可单测）：文件头注明
+    /// 筛选级别与去重口径，正文为页面所见折叠行。
+    public nonisolated static func filteredErrorLogText(
+        groups: [ErrorLogGroup], filter: ErrorLogLevelFilter,
+        exportedAt: Date
+    ) -> String {
+        let formatter = ISO8601DateFormatter()
+        let header = [
+            NSLocalizedString(
+                "settings.tech.log.export.header.filteredTitle", comment: ""),
+            String(
+                format: NSLocalizedString(
+                    "settings.tech.log.export.header.exportedAt", comment: ""),
+                formatter.string(from: exportedAt)),
+            String(
+                format: NSLocalizedString(
+                    "settings.tech.log.export.header.filteredCount",
+                    comment: ""),
+                groups.count, filter.rawValue),
+            String(
+                format: NSLocalizedString(
+                    "settings.tech.log.export.header.window", comment: ""),
+                errorLogWindowHours, errorLogEntryLimit),
+            "",
+        ]
+        return (header + [errorLogText(for: groups)])
+            .joined(separator: "\n")
+    }
+
+    /// 导出文件名（纯函数，可单测）：带本地日期时间，
+    /// 如 LiveStore-Log-20261210-134100.txt；筛选后带
+    /// Filtered 标记，两份同秒导出也不互相覆盖。
+    public nonisolated static func errorLogExportFileName(
+        scope: ErrorLogExportScope, date: Date,
+        timeZone: TimeZone = .current
+    ) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = timeZone
+        formatter.dateFormat = "yyyyMMdd-HHmmss"
+        let stamp = formatter.string(from: date)
+        switch scope {
+        case .full:
+            return "LiveStore-Log-\(stamp).txt"
+        case .filtered:
+            return "LiveStore-Log-Filtered-\(stamp).txt"
+        }
+    }
+
+    /// 错误日志导出文件（分享用）：默认整份原始日志
+    /// （不去重、不筛选、时间正序）；`.filtered` 导出
+    /// 当前筛选 + 去重后页面所见内容。
+    public func exportErrorLogFile(
+        scope: ErrorLogExportScope = .full
+    ) -> URL? {
+        let exportedAt = Date()
         let url = FileManager.default.temporaryDirectory
-            .appendingPathComponent("LiveStore-ErrorLog.txt")
+            .appendingPathComponent(Self.errorLogExportFileName(
+                scope: scope, date: exportedAt))
+        let text: String
+        switch scope {
+        case .full:
+            text = Self.fullErrorLogText(
+                entries: errorLogEntries, exportedAt: exportedAt)
+        case .filtered:
+            text = Self.filteredErrorLogText(
+                groups: displayedErrorLogGroups,
+                filter: errorLogLevelFilter, exportedAt: exportedAt)
+        }
         do {
-            try Self.errorLogText(for: displayedErrorLogGroups)
+            try text
                 .write(to: url, atomically: true, encoding: .utf8)
             report(
                 .errorLogExport,

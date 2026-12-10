@@ -48,13 +48,140 @@ final class RenewalNotificationTests: XCTestCase {
         let success = RenewalNotificationService.completionContent(
             summary: summary(success: 3, failure: 0))
         XCTAssertFalse(success.title.isEmpty)
-        XCTAssertTrue(success.body.contains("3"))
+        // 标题带概况：成功 3 / 失败 0。
+        XCTAssertTrue(success.title.contains("3"))
+        XCTAssertTrue(success.title.contains("0"))
+        // 正文逐应用分行（无显示名退化 Bundle ID）+ 方式 + 时间。
+        XCTAssertTrue(success.body.contains("✓ com.example.ok0"))
+        XCTAssertTrue(success.body.contains("✓ com.example.ok2"))
+        XCTAssertGreaterThanOrEqual(
+            success.body.components(separatedBy: "\n").count, 5)
 
         let failure = RenewalNotificationService.completionContent(
             summary: summary(success: 1, failure: 2))
-        XCTAssertTrue(failure.body.contains("1"))
-        XCTAssertTrue(failure.body.contains("2"))
-        XCTAssertTrue(failure.body.contains("回环端点不可达"))
+        XCTAssertTrue(failure.title.contains("1"))
+        XCTAssertTrue(failure.title.contains("2"))
+        XCTAssertTrue(failure.body.contains("✓ com.example.ok0"))
+        // 每个失败应用各一行带原因，不再只报首个失败。
+        XCTAssertTrue(failure.body.contains("✗ com.example.bad0"))
+        XCTAssertTrue(failure.body.contains("✗ com.example.bad1"))
+        XCTAssertEqual(
+            failure.body.components(separatedBy: "回环端点不可达").count - 1, 2)
+    }
+
+    /// 全失败：标题概况 0 成功、逐行失败原因。
+    func testCompletionContentAllFailed() {
+        let content = RenewalNotificationService.completionContent(
+            summary: summary(success: 0, failure: 2),
+            method: .intentWiFi)
+        XCTAssertTrue(content.title.contains("0"))
+        XCTAssertTrue(content.title.contains("2"))
+        XCTAssertFalse(content.body.contains("✓"))
+        XCTAssertTrue(content.body.contains("✗ com.example.bad0"))
+        XCTAssertTrue(content.body.contains("✗ com.example.bad1"))
+        // 方式行报 Wi-Fi（zh/en 均含 Wi-Fi 字样）。
+        XCTAssertTrue(content.body.contains("Wi-Fi"))
+    }
+
+    /// 显示名优先于 Bundle ID；成功行带剩余几天几小时与
+    /// 到期时刻；只有剩余天数时退化报天数。
+    func testCompletionContentDisplayNameAndRemaining() {
+        let finished = Date(timeIntervalSince1970: 1_700_000_000)
+        let expiry = finished.addingTimeInterval(
+            TimeInterval(6 * 24 * 3600 + 23 * 3600 + 30 * 60))
+        let summary = RefreshAllResult(results: [
+            RefreshResult(
+                bundleIdentifier: "com.example.a", isSuccess: true,
+                method: .intentCellular, finishedAt: finished,
+                daysRemaining: 7, displayName: "LiveStore",
+                expirationDate: expiry),
+            RefreshResult(
+                bundleIdentifier: "com.example.b", isSuccess: true,
+                method: .intentCellular, finishedAt: finished,
+                daysRemaining: 5, displayName: "AppB"),
+            RefreshResult(
+                bundleIdentifier: "com.example.c", isSuccess: false,
+                method: .intentCellular, finishedAt: finished,
+                errorDescription: "签名失败", displayName: "AppC"),
+        ], finishedAt: finished)
+        let content = RenewalNotificationService.completionContent(
+            summary: summary, method: .intentCellular)
+        XCTAssertTrue(content.body.contains("✓ LiveStore"))
+        XCTAssertTrue(content.body.contains("6"))
+        XCTAssertTrue(content.body.contains("23"))
+        XCTAssertTrue(content.body.contains("✓ AppB"))
+        XCTAssertTrue(content.body.contains("5"))
+        XCTAssertTrue(content.body.contains("✗ AppC"))
+        XCTAssertTrue(content.body.contains("签名失败"))
+        XCTAssertFalse(content.body.contains("com.example.a"))
+    }
+
+    /// 长失败原因可读化（折叠换行）后合理截断，不撑爆正文。
+    func testCompletionContentLongReasonTruncated() {
+        let longReason = "第一行错误\n\n" + String(repeating: "长", count: 300)
+        let summary = RefreshAllResult(results: [
+            RefreshResult(
+                bundleIdentifier: "com.example.bad", isSuccess: false,
+                method: .inAppManual, finishedAt: Date(),
+                errorDescription: longReason, displayName: "BadApp"),
+        ], finishedAt: Date())
+        let content = RenewalNotificationService.completionContent(
+            summary: summary)
+        XCTAssertTrue(content.body.contains("✗ BadApp"))
+        XCTAssertTrue(content.body.contains("第一行错误 长"))
+        XCTAssertTrue(content.body.contains("…"))
+        XCTAssertFalse(content.body.contains(String(repeating: "长", count: 200)))
+        // 原因折叠为一行：正文行数 = 详情 + 方式 + 时间。
+        XCTAssertEqual(content.body.components(separatedBy: "\n").count, 3)
+    }
+
+    /// 应用过多时详情行封顶并报余数，方式 / 时间行不被挤掉。
+    func testCompletionContentCapsDetailLines() {
+        let content = RenewalNotificationService.completionContent(
+            summary: summary(success: 15, failure: 0))
+        let lines = content.body.components(separatedBy: "\n")
+        XCTAssertEqual(
+            lines.count,
+            RenewalNotificationService.maxDetailLines + 3)
+        XCTAssertTrue(content.body.contains("5"))
+    }
+
+    /// 方式映射：每种方式有可读标签（非原始值），
+    /// Wi-Fi / 蜂窝 / 应用内 / 自动 / 后台互不相同。
+    func testMethodLabelMapping() {
+        let labels = RefreshMethod.allCases.map {
+            RenewalNotificationService.methodLabel($0)
+        }
+        for (method, label) in zip(RefreshMethod.allCases, labels) {
+            XCTAssertFalse(label.isEmpty)
+            XCTAssertNotEqual(label, method.rawValue)
+        }
+        let wifi = RenewalNotificationService.methodLabel(.intentWiFi)
+        let cellular = RenewalNotificationService.methodLabel(.intentCellular)
+        XCTAssertTrue(wifi.contains("Wi-Fi"))
+        XCTAssertTrue(
+            cellular.contains("Cellular") || cellular.contains("蜂窝"))
+        let distinct: Set<String> = [
+            wifi, cellular,
+            RenewalNotificationService.methodLabel(.inAppManual),
+            RenewalNotificationService.methodLabel(.autoRefresh),
+            RenewalNotificationService.methodLabel(.background),
+        ]
+        XCTAssertEqual(distinct.count, 5)
+    }
+
+    /// 到期警告：标题带剩余小时口径，正文带确切到期时刻。
+    func testExpiryContent() {
+        let expiry = Date(timeIntervalSince1970: 1_700_000_000)
+        let day = RenewalNotificationService.expiryContent(
+            nextExpiry: expiry, milestoneHours: 24)
+        XCTAssertTrue(day.title.contains("24"))
+        XCTAssertTrue(day.body.contains("24"))
+        let six = RenewalNotificationService.expiryContent(
+            nextExpiry: expiry, milestoneHours: 6)
+        XCTAssertTrue(six.title.contains("6"))
+        XCTAssertTrue(six.body.contains("6"))
+        XCTAssertNotEqual(day.title, six.title)
     }
 
     func testTruncatedReason() {
@@ -119,12 +246,24 @@ final class RenewalNotificationTests: XCTestCase {
 
     func testInstallContent() {
         let success = RenewalNotificationService.installContent(
-            appName: "ExampleApp", errorMessage: nil)
-        XCTAssertFalse(success.title.isEmpty)
-        XCTAssertTrue(success.body.contains("ExampleApp"))
+            appName: "ExampleApp", version: "1.2.3 (45)",
+            errorMessage: nil)
+        // 标题带应用名，正文带版本与完成时间行。
+        XCTAssertTrue(success.title.contains("ExampleApp"))
+        XCTAssertTrue(success.body.contains("ExampleApp 1.2.3 (45)"))
+        XCTAssertEqual(success.body.components(separatedBy: "\n").count, 2)
         let failure = RenewalNotificationService.installContent(
-            appName: "ExampleApp", errorMessage: "签名失败")
-        XCTAssertTrue(failure.body.contains("ExampleApp"))
-        XCTAssertTrue(failure.body.contains("签名失败"))
+            appName: "ExampleApp", version: "1.2.3",
+            errorMessage: "签名失败\n请重试")
+        XCTAssertTrue(failure.title.contains("ExampleApp"))
+        XCTAssertTrue(failure.body.contains("ExampleApp 1.2.3"))
+        // 原因可读化折叠为一行。
+        XCTAssertTrue(failure.body.contains("签名失败 请重试"))
+        XCTAssertEqual(failure.body.components(separatedBy: "\n").count, 3)
+        // 版本未知只报应用名，不编造版本号。
+        let noVersion = RenewalNotificationService.installContent(
+            appName: "ExampleApp", errorMessage: nil)
+        XCTAssertTrue(noVersion.body.contains("ExampleApp"))
+        XCTAssertFalse(noVersion.body.contains("1.2.3"))
     }
 }
