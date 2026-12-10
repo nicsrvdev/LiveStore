@@ -61,11 +61,13 @@ public actor InstallationServiceImpl: InstallationService {
     private var installCompletionHandler: (@Sendable () async -> Void)?
 
     /// 安装结果回调（通知接线）：整条管线成功报
-    /// (应用名, nil)，失败（非用户取消）报 (应用名?, 失败
-    /// 文案)；用户取消不报（不发噪音通知）。DI 接到
+    /// (应用名, 版本, nil)，失败（非用户取消）报
+    /// (应用名?, 版本?, 失败文案)；用户取消不报（不发
+    /// 噪音通知）。版本为 IPA 元数据实读的
+    /// 「版本号 (构建号)」，未知为 nil 不编造。DI 接到
     /// RenewalNotificationService.handleInstallOutcome。
     private var installOutcomeHandler:
-        (@Sendable (String?, String?) async -> Void)?
+        (@Sendable (String?, String?, String?) async -> Void)?
 
     /// 导入前自动获取证书回调（P8-027）：ID 签名检查发现
     /// 无可用活动证书时调用，DI 接到账户 VM 的
@@ -182,11 +184,22 @@ public actor InstallationServiceImpl: InstallationService {
 
     /// 设置安装结果回调（成功 / 失败各一次；取消不调用）。
     public func setInstallOutcomeHandler(
-        _ handler: (@Sendable (String?, String?) async -> Void)?
+        _ handler: (@Sendable (String?, String?, String?) async -> Void)?
     ) {
         installOutcomeHandler = handler
     }
 
+    /// 通知用版本文案：「版本号 (构建号)」；构建号缺失或
+    /// 与版本号相同时只报版本号；元数据无版本时 nil。
+    private static func versionText(metadata: IPAMetadata?) -> String? {
+        guard let version = metadata?.version, !version.isEmpty else {
+            return nil
+        }
+        if let build = metadata?.buildNumber, !build.isEmpty, build != version {
+            return "\(version) (\(build))"
+        }
+        return version
+    }
 
     private func emitStage(_ stage: String) async {
         await stageHandler?(stage)
@@ -291,7 +304,10 @@ public actor InstallationServiceImpl: InstallationService {
             await downloadProgressHandler?(task.id, nil)
             await installCompletionHandler?()
             await installOutcomeHandler?(
-                activeMetadata?.displayName ?? record.bundleIdentifier, nil
+                activeMetadata?.displayName ?? record.bundleIdentifier,
+                Self.versionText(metadata: activeMetadata)
+                    ?? record.appVersion,
+                nil
             )
             return record
         } catch {
@@ -310,6 +326,7 @@ public actor InstallationServiceImpl: InstallationService {
             await taskManager.setFailure(id: task.id, errorCode: appError.code, message: appError.message)
             await installOutcomeHandler?(
                 activeMetadata?.displayName ?? activeMetadata?.bundleIdentifier,
+                Self.versionText(metadata: activeMetadata),
                 appError.message
             )
             throw appError

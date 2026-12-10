@@ -1896,6 +1896,60 @@ _pc = (ROOT / "Automation/PermissionCenter.swift").read_text(
 check("PermissionCenter.status nonisolated",
       "nonisolated static func status(" in _pc)
 
+# 通知内容详细化防回潮（srv 2026-12-10）：续签完成通知
+# 标题概况 + 逐应用详情行（显示名/剩余时长/失败原因）+
+# 方式 + 时间；安装通知带版本；到期警告带确切到期时刻。
+# 不得回潮为只有成功数 / 首个失败原因的简版文案。
+_notif_detail = (ROOT / "Automation/RenewalNotifications.swift").read_text(
+    encoding="utf-8")
+_refresh_svc = (ROOT / "Services/RefreshService.swift").read_text(
+    encoding="utf-8")
+_install_impl = (ROOT / "Services/InstallationServiceImpl.swift").read_text(
+    encoding="utf-8")
+check("通知内容详细化（2026-12-10）",
+      "detailLine(for:" in _notif_detail
+      and "maxDetailLines" in _notif_detail
+      and "methodLabel" in _notif_detail
+      and "expiryContent" in _notif_detail
+      and "notification.renewal.success.body" not in _notif_detail
+      and "var displayName" in _refresh_svc
+      and "var expirationDate" in _refresh_svc
+      and "(@Sendable (String?, String?, String?) async -> Void)?"
+      in _install_impl
+      and all(k in _xc for k in (
+          "notification.renewal.allFailed.title",
+          "notification.renewal.line.successRemaining",
+          "notification.renewal.line.failure",
+          "notification.renewal.moreApps",
+          "notification.methodLine",
+          "notification.finishedLine",
+          "notification.remaining.daysHours",
+          "notification.install.reasonLine",
+          "notification.install.unknownApp")))
+
+# 整份日志导出防回潮（srv 2026-12-10）：默认整份原始
+# 条目（不去重不筛选、时间正序、文件头注明 24 h / 2000
+# 读取上限），筛选后为次选；文件名带日期时间，不得
+# 回潮固定名 LiveStore-ErrorLog.txt + 筛选折叠内容冒充整份。
+_settings_vm = (ROOT / "Features/Settings/SettingsDetailViewModel.swift").read_text(
+    encoding="utf-8")
+_settings_sub = (ROOT / "UI/Views/SettingsSubpages.swift").read_text(
+    encoding="utf-8")
+check("整份日志导出（2026-12-10）",
+      "enum ErrorLogExportScope" in _settings_vm
+      and "fullErrorLogText" in _settings_vm
+      and "errorLogExportFileName" in _settings_vm
+      and "scope: ErrorLogExportScope = .full" in _settings_vm
+      and "LiveStore-ErrorLog.txt" not in _settings_vm
+      and "exportErrorLogFile(scope: .full)" in _settings_sub
+      and "exportErrorLogFile(scope: .filtered)" in _settings_sub
+      and all(k in _xc for k in (
+          "settings.tech.log.share.full",
+          "settings.tech.log.share.filtered",
+          "settings.tech.log.share.footnote",
+          "settings.tech.log.export.header.title",
+          "settings.tech.log.export.header.window")))
+
 # ---------------------------------------------------------------- 总结
 print(f"\n{len(PASS)} 通过，{len(FAIL)} 失败"
       + (f"，{len(SKIP)} 跳过" if SKIP else ""))

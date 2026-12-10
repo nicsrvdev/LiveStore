@@ -24,6 +24,13 @@ public struct RefreshResult: Sendable, Equatable {
     /// 刷新后描述文件剩余天数（成功时有值；按新描述
     /// 文件 ExpirationDate 算，不按证书到期日）。
     public var daysRemaining: Int?
+    /// 应用显示名（通知详情行用；未知为 nil，通知退化
+    /// 显示 Bundle ID）。
+    public var displayName: String?
+    /// 刷新后描述文件到期时刻（成功且实读到新描述文件
+    /// 时有值；通知据此报「几天几小时」剩余时长。客人
+    /// 重签不填——其口径是证书到期日，不冒充描述文件）。
+    public var expirationDate: Date?
 
     /// 创建一个刷新结果。
     public init(
@@ -32,7 +39,9 @@ public struct RefreshResult: Sendable, Equatable {
         method: RefreshMethod,
         finishedAt: Date,
         errorDescription: String? = nil,
-        daysRemaining: Int? = nil
+        daysRemaining: Int? = nil,
+        displayName: String? = nil,
+        expirationDate: Date? = nil
     ) {
         self.bundleIdentifier = bundleIdentifier
         self.isSuccess = isSuccess
@@ -40,6 +49,8 @@ public struct RefreshResult: Sendable, Equatable {
         self.finishedAt = finishedAt
         self.errorDescription = errorDescription
         self.daysRemaining = daysRemaining
+        self.displayName = displayName
+        self.expirationDate = expirationDate
     }
 }
 
