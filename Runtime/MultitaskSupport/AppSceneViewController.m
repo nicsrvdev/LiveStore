@@ -74,11 +74,26 @@
     NSBundle* bundle = [LCSharedUtils findBundleWithBundleId:bundleId isSharedAppOut:&isSharedApp];
     NSString* selectedPath = bundle.bundlePath ?: _bundleId;
     NSURL *docURL = [NSFileManager.defaultManager URLsForDirectory:NSDocumentDirectory inDomains:NSUserDomainMask].lastObject;
+    // (1<<11) is NSURLBookmarkCreationWithSecurityScope
+    // without the read-only bit: the appex needs write access
+    // too, because its dlopen mmap fallback temporarily
+    // renames the guest executable into its own Documents
+    // when the bundle path is not an executable-permitted
+    // path for the appex. Creation failures are logged with
+    // the path instead of swallowed: a missing bundle
+    // bookmark surfaces later as a sandbox mmap error with
+    // no hint which grant was absent.
+    NSMutableArray<NSString *> *bookmarkPaths = [NSMutableArray array];
     void (^addBookmark)(NSURL *) = ^(NSURL *url) {
         if (!url) return;
-        NSData *bookmark = [url bookmarkDataWithOptions:(1<<11) includingResourceValuesForKeys:0 relativeToURL:0 error:0];
+        NSError *bookmarkError = nil;
+        NSData *bookmark = [url bookmarkDataWithOptions:(1<<11) includingResourceValuesForKeys:0 relativeToURL:0 error:&bookmarkError];
         if (bookmark) {
             [bookmarks addObject:bookmark];
+            [bookmarkPaths addObject:url.path ?: @"?"];
+        } else {
+            NSLog(@"[AppSceneVC] bookmark creation failed path=%@ error=%@",
+                  url.path, bookmarkError);
         }
     };
     if ([NSUserDefaults.standardUserDefaults boolForKey:@"LCSharePrivateDataWithLiveProcess"]) {
@@ -95,8 +110,8 @@
         }
         addBookmark([rootURL URLByAppendingPathComponent:@"Tweaks"]);
     }
-    NSLog(@"[AppSceneVC] multitask handoff selected=%@ container=%@ shared=%d bookmarks=%lu",
-          selectedPath, _dataUUID, isSharedApp, (unsigned long)bookmarks.count);
+    NSLog(@"[AppSceneVC] multitask handoff selected=%@ container=%@ shared=%d bookmarks=%lu paths=%@",
+          selectedPath, _dataUUID, isSharedApp, (unsigned long)bookmarks.count, bookmarkPaths);
     NSMutableDictionary *userInfo = @{
         @"hostUrlScheme": NSUserDefaults.lcAppUrlScheme,
         @"selected": selectedPath,

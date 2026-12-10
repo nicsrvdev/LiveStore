@@ -673,7 +673,51 @@ static NSString* invokeAppMain(NSString *selectedApp, NSString *selectedContaine
     // ignore setting handler from guest app
     litehook_rebind_symbol(LITEHOOK_REBIND_GLOBAL, NSSetUncaughtExceptionHandler, hook_do_nothing, nil);
     
-    BOOL hookDlopen = !isSideStore && !isSharedBundle && LCSharedUtils.certificatePassword && isLiveProcess;
+    // Shared guests used to be excluded from the dlopen mmap
+    // hook on the assumption that the app-group container is
+    // always a permitted executable path for this appex. That
+    // holds only when the appex's signed entitlements carry
+    // the same group form the host installed the guest into.
+    // After a sideload resign the two can differ (bare vs
+    // team-suffixed): the host-passed security-scoped bookmark
+    // then lets this process find and read the bundle, but a
+    // bookmark grants file access, not executable mmap, so
+    // dlopen died with "file system sandbox blocked mmap()"
+    // while classic launch in the host worked (device report
+    // 1.0 (20), shared guest under LiveStore/Applications).
+    // The hook only intervenes after a PROT_EXEC mmap has
+    // already failed, so enabling it for shared guests too
+    // changes nothing when the group really is entitled and
+    // gives the rename-to-appex-Documents retry otherwise.
+    BOOL hookDlopen = [LCSharedUtils
+        multitaskDlopenHookEnabledWithCertificate:LCSharedUtils.certificatePassword != nil
+                                    isLiveProcess:isLiveProcess
+                                      isSideStore:isSideStore];
+    if (isLiveProcess) {
+        // Discriminating log: which groups this appex is
+        // actually entitled to, whether the guest bundle sits
+        // under one of those containers, and whether the mmap
+        // fallback is armed. Together with the bookmark log in
+        // LiveProcess main this separates "group mismatch,
+        // bookmark-only access" from a signing problem.
+        NSArray<NSString *> *entitled = LCSharedUtils.entitledAppGroupIdentifiers;
+        BOOL bundleUnderEntitledContainer = NO;
+        for (NSString *group in entitled) {
+            NSURL *container = [NSFileManager.defaultManager
+                containerURLForSecurityApplicationGroupIdentifier:group];
+            if (container && [bundlePath hasPrefix:container.path]) {
+                bundleUnderEntitledContainer = YES;
+                break;
+            }
+        }
+        NSLog(@"[LCBootstrap] multitask dlopen prep shared=%d hookDlopen=%d "
+              @"certPresent=%d entitledGroups=%@ appGroupID=%@ "
+              @"bundleUnderEntitledContainer=%d bundle=%@ exec=%@",
+              isSharedBundle, hookDlopen,
+              LCSharedUtils.certificatePassword != nil,
+              entitled, [LCSharedUtils appGroupID],
+              bundleUnderEntitledContainer, bundlePath, @(appExecPath));
+    }
     DyldHooksInit([guestAppInfo[@"hideLiveStore"] boolValue], hookDlopen, [guestAppInfo[@"spoofSDKVersion"] unsignedIntValue]);
     
     if([guestContainerInfo[@"spoofIdentifierForVendor"] boolValue]) {
@@ -742,7 +786,11 @@ static NSString* invokeAppMain(NSString *selectedApp, NSString *selectedContaine
         } else {
             appError = @"dlopen: an unknown error occurred";
         }
-        NSLog(@"[LCBootstrap] %@", appError);
+        // appError stays the raw dlerror text: the host shows
+        // a readable summary and keeps this verbatim behind
+        // its copy button.
+        NSLog(@"[LCBootstrap] dlopen failed shared=%d hookDlopen=%d exec=%@ error=%@",
+              isSharedBundle, hookDlopen, @(appExecPath), appError);
         *path = oldPath;
         return appError;
     }

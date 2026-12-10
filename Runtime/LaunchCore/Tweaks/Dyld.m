@@ -7,6 +7,10 @@
 #include <dlfcn.h>
 #include <stdlib.h>
 #include <sys/mman.h>
+#include <errno.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <unistd.h>
 #import "litehook.h"
 #import "LCMachOUtils.h"
 #include "mach_excServer.h"
@@ -618,16 +622,49 @@ void* jitless_hook_mmap(void *addr, size_t len, int prot, int flags, int fd, off
     void *map = __mmap(addr, len, prot, flags, fd, offset);
     // only handle mapping __TEXT segment from fd outside of permitted path
     if (map != MAP_FAILED || !(prot & PROT_EXEC) || fd < 0) return map;
-    
+
     // to get around `file system sandbox blocked mmap()` we temporarily move it to permitted path
+    // (the LiveProcess appex's own Documents, via LP_HOME_PATH).
+    // This now also covers shared app-group guests whose group
+    // this appex is not entitled to: the host bookmark grants
+    // file read/write (so the rename out of the bundle works)
+    // but not executable mmap in place.
     char filePath[PATH_MAX];
     if (fcntl(fd, F_GETPATH, filePath) != 0) return map;
+    const char *lpHome = getenv("LP_HOME_PATH");
+    if (!lpHome || !lpHome[0]) {
+        NSLog(@"[Dyld] sandbox mmap fallback unavailable: LP_HOME_PATH unset, file=%s", filePath);
+        return map;
+    }
+    char documentsPath[PATH_MAX];
+    snprintf(documentsPath, sizeof(documentsPath), "%s/Documents", lpHome);
+    // The appex container may not have a Documents directory
+    // yet; without it the rename below fails silently and the
+    // original sandbox error is all the user ever sees.
+    mkdir(documentsPath, 0755);
     char newTmpPath[PATH_MAX];
-    sprintf(newTmpPath, "%s/Documents/.fd%d.dylib", getenv("LP_HOME_PATH"), fd);
-    rename(filePath, newTmpPath);
+    // pid in the name: several LiveProcess instances share the
+    // appex container and can hold the same fd number, so a
+    // bare .fd<N> name can collide across guests.
+    snprintf(newTmpPath, sizeof(newTmpPath), "%s/.fd%d-%d.dylib",
+             documentsPath, (int)getpid(), fd);
+    if (rename(filePath, newTmpPath) != 0) {
+        NSLog(@"[Dyld] sandbox mmap fallback rename failed errno=%d (%s) from=%s to=%s",
+              errno, strerror(errno), filePath, newTmpPath);
+        return map;
+    }
     map = __mmap(addr, len, prot, flags, fd, offset);
-    rename(newTmpPath, filePath);
-    
+    if (map == MAP_FAILED) {
+        NSLog(@"[Dyld] sandbox mmap fallback mmap still failed errno=%d (%s) file=%s",
+              errno, strerror(errno), filePath);
+    }
+    if (rename(newTmpPath, filePath) != 0) {
+        // The guest file is stranded in the appex Documents;
+        // log loudly, the next launch would report it missing.
+        NSLog(@"[Dyld] sandbox mmap fallback restore failed errno=%d (%s) from=%s to=%s",
+              errno, strerror(errno), newTmpPath, filePath);
+    }
+
     return map;
 }
 

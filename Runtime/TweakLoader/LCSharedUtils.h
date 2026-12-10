@@ -46,6 +46,27 @@
 + (NSBundle*)findBundleWithBundleId:(NSString*)bundleId isSharedAppOut:(bool*)isSharedAppOut;
 + (void)dumpPreferenceToPath:(NSString*)plistLocationTo dataUUID:(NSString*)dataUUID;
 + (NSString*)findDefaultContainerWithBundleId:(NSString*)bundleId;
+// Multitask dlopen sandbox fallback decision (pure, unit-tested).
+// The dyld mmap hook only acts when an executable mmap already
+// failed, so enabling it for shared (app-group) guests too is a
+// no-op when the appex really is entitled to the group holding
+// the guest, and the only recovery when it is not (bare vs
+// team-suffixed group after a resign: the security-scoped
+// bookmark then grants file read/write but not executable
+// mmap, and dlopen dies with "file system sandbox blocked
+// mmap()"). Shared-ness is therefore deliberately not an input.
++ (BOOL)multitaskDlopenHookEnabledWithCertificate:(BOOL)hasCertificate
+                                    isLiveProcess:(BOOL)isLiveProcess
+                                      isSideStore:(BOOL)isSideStore;
+// Application-groups from this process's actual signed
+// entitlements (empty when unreadable); diagnostic use only.
++ (NSArray<NSString *> *)entitledAppGroupIdentifiers;
+// Guest launch error presentation (pure classification,
+// unit-tested): kind is a Localizable key; the readable
+// message is a short explanation plus next step, while the
+// raw error stays untouched for the copy button / logs.
++ (NSString *)guestLaunchErrorKindForRawMessage:(NSString *)rawMessage;
++ (NSString *)readableGuestLaunchErrorMessage:(NSString *)rawMessage;
 + (NSArray<NSString*>*)lcUnorderedUrlSchemes;
 + (NSArray<NSString*>*)lcUrlSchemes;
 @end
