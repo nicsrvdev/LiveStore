@@ -1102,6 +1102,14 @@ final class RuntimeTests: XCTestCase {
         XCTAssertTrue(MultitaskManager.isMultitasking())
         XCTAssertTrue(MultitaskManager.isUsing(container: "c1"))
         XCTAssertFalse(MultitaskManager.isUsing(container: "c2"))
+        // Host close simulated: exit cleanup unregisters.
+        // terminateApp alone must not unregister (fake close).
+        MultitaskManager.virtualWindowCloserOverride = { container in
+            MultitaskManager.unregisterMultitaskContainer(
+                container: container
+            )
+            return true
+        }
         XCTAssertTrue(MultitaskManager.terminateApp(container: "c1"))
         XCTAssertFalse(MultitaskManager.isMultitasking())
         XCTAssertFalse(MultitaskManager.terminateApp(container: "c1"))
@@ -1247,6 +1255,16 @@ final class RuntimeTests: XCTestCase {
         try makeGuest(jitNeeded: false, dontSign: true)
         MultitaskManager.resetForTests()
         MultitaskManager.registerMultitaskContainer(container: "11111111-1111-1111-1111-111111111111")
+        // Simulate the host window's real close: the guest's
+        // exit cleanup unregisters the container. (Unregistering
+        // alone, with no host close, is the fake close this
+        // guards against — see the orphan test below.)
+        MultitaskManager.virtualWindowCloserOverride = { container in
+            MultitaskManager.unregisterMultitaskContainer(
+                container: container
+            )
+            return true
+        }
         let (service, _) = makeMultitaskService()
         try await service.closeAppOnStage(bundleID: "com.example.guest")
         XCTAssertFalse(MultitaskManager.isMultitasking())
@@ -1257,6 +1275,90 @@ final class RuntimeTests: XCTestCase {
             XCTAssertEqual(error.code, "runtime")
         }
         MultitaskManager.resetForTests()
+    }
+
+    // MARK: - Real guest close (no fake unregister)
+
+    @MainActor
+    func testTerminateAppWithNoHostFailsAndStaysRegistered() {
+        MultitaskManager.resetForTests()
+        defer { MultitaskManager.resetForTests() }
+        MultitaskManager.registerMultitaskContainer(container: "ORPHAN")
+        MultitaskManager.virtualWindowCloserOverride = { _ in false }
+        MultitaskManager.nativeWindowCloserOverride = { _ in false }
+        // No host window: dispatch fails and the registry entry
+        // stays — unregistering here was the fake close.
+        XCTAssertFalse(
+            MultitaskManager.terminateApp(container: "ORPHAN")
+        )
+        XCTAssertTrue(MultitaskManager.isUsing(container: "ORPHAN"))
+        // Not registered at all: also false.
+        XCTAssertFalse(
+            MultitaskManager.terminateApp(container: "NEVER-RAN")
+        )
+    }
+
+    func testTerminateAppsTimeoutDoesNotReportStopped() async {
+        MultitaskManager.resetForTests()
+        defer { MultitaskManager.resetForTests() }
+        MultitaskManager.registerMultitaskContainer(container: "STUCK")
+        // Close dispatched but the guest never exits (no
+        // unregister): not reported stopped, entry stays.
+        MultitaskManager.virtualWindowCloserOverride = { _ in true }
+        let stopped = await MultitaskManager.terminateApps(
+            containers: ["STUCK"], timeoutSeconds: 0.2
+        )
+        XCTAssertEqual(stopped, [])
+        XCTAssertTrue(MultitaskManager.isUsing(container: "STUCK"))
+    }
+
+    func testTerminateGuestClosesStageGuestNotLaunchedHere() async throws {
+        try makeGuest(jitNeeded: false, dontSign: true)
+        MultitaskManager.resetForTests()
+        defer { MultitaskManager.resetForTests() }
+        let containerID = "11111111-1111-1111-1111-111111111111"
+        MultitaskManager.registerMultitaskContainer(
+            container: containerID
+        )
+        MultitaskManager.virtualWindowCloserOverride = { container in
+            MultitaskManager.unregisterMultitaskContainer(
+                container: container
+            )
+            return true
+        }
+        let (service, _) = makeRuntimeService()
+        // In-memory state is .notRunning (not launched here),
+        // but the stage guest really closes.
+        try await service.terminateGuest(
+            bundleID: "com.example.guest"
+        )
+        XCTAssertFalse(MultitaskManager.isUsing(container: containerID))
+        let state = try await service.guestState(
+            bundleID: "com.example.guest"
+        )
+        XCTAssertEqual(state, .terminated)
+    }
+
+    func testTerminateGuestWithNoHostThrowsAndKeepsRegistration() async throws {
+        try makeGuest(jitNeeded: false, dontSign: true)
+        MultitaskManager.resetForTests()
+        defer { MultitaskManager.resetForTests() }
+        let containerID = "11111111-1111-1111-1111-111111111111"
+        MultitaskManager.registerMultitaskContainer(
+            container: containerID
+        )
+        MultitaskManager.virtualWindowCloserOverride = { _ in false }
+        MultitaskManager.nativeWindowCloserOverride = { _ in false }
+        let (service, _) = makeRuntimeService()
+        do {
+            try await service.terminateGuest(
+                bundleID: "com.example.guest"
+            )
+            XCTFail("closing a hostless stage guest should throw")
+        } catch let error as AppError {
+            XCTAssertEqual(error.code, "runtime")
+        }
+        XCTAssertTrue(MultitaskManager.isUsing(container: containerID))
     }
 
     // MARK: - Wave 3: FanQuickSwitchMachine

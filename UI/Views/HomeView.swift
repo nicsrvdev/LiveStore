@@ -322,23 +322,33 @@ final class HomeViewModel: ObservableObject {
         info?.containers.map(\.id) ?? []
     }
 
-    /// 关闭是否成功（纯逻辑，单测钉死）：舞台容器真停
-    /// 了、或运行时状态真清了，任一成立即成功；两者
-    /// 都没发生（角标过期 / 未接线）如实报失败。
+    /// 关闭是否成功（纯逻辑，单测钉死）：点按时在舞台
+    /// 注册的容器必须全部真停（退出清理注销后
+    /// terminateApps 才计入 stopped）；只清运行时状态
+    /// 不算关掉舞台客人——那正是假关闭（红角标消失、
+    /// 客人还在悬浮岛里）。无注册容器时（角标过期 /
+    /// 经典模式）运行时状态清了才算成功。
     static func closeSucceeded(
+        registeredContainers: [String],
         stoppedContainers: [String],
         runtimeTerminated: Bool
     ) -> Bool {
-        !stoppedContainers.isEmpty || runtimeTerminated
+        if !registeredContainers.isEmpty {
+            return Set(registeredContainers)
+                .isSubset(of: Set(stoppedContainers))
+        }
+        return runtimeTerminated
     }
 
     /// 点按关闭角标关闭运行中客人：复用卸载的先停路径
-    /// ——MultitaskManager.terminateApps 关窗 + 注销
-    /// （原生窗口发关闭请求、虚拟宿主以注销为关闭信号），
-    /// 再清运行时状态。成功后立即刷新运行集合，呼吸灯
-    /// 与角标即时消失（通知刷新为第二重保障）；失败记
-    /// 日志并经 actionError 弹窗，不静默。重复点按由
-    /// closingGuestIDs 门挡住。
+    /// ——MultitaskManager.terminateApps 真关窗（虚拟
+    /// closeWindow 杀进程 / 原生发关闭请求）并等退出
+    /// 清理注销，再清运行时状态。真停后刷新运行集合，
+    /// 角标随注销消失（通知刷新为第二重保障）；没真
+    /// 停（无宿主窗口 / 超时仍活着）角标保留、记日志
+    /// 并经 actionError 弹窗，不静默、不先消角标。重
+    /// 复点按由 closingGuestIDs 门挡住（关闭等待期间
+    /// 角标转圈）。
     @MainActor
     func closeRunningGuest(
         _ app: InstalledAppListItem,
@@ -347,14 +357,23 @@ final class HomeViewModel: ObservableObject {
         guard !closingGuestIDs.contains(app.id) else { return }
         closingGuestIDs.insert(app.id)
         defer { closingGuestIDs.remove(app.id) }
+        let containers = Self.containersToClose(
+            info: guestMenuInfo[app.id]
+        )
+        let registered = containers.filter {
+            MultitaskManager.isUsing(container: $0)
+        }
         let stopped = await MultitaskManager.terminateApps(
-            containers: Self.containersToClose(
-                info: guestMenuInfo[app.id]
-            )
+            containers: containers
         )
         var runtimeTerminated = false
         var runtimeError: Error? = nil
-        if let runtimeService {
+        // 舞台没真停时不清运行时状态：客人还活着，状态
+        // 必须与之一致（也避免 terminateGuest 对同一批
+        // 容器再等一轮）。
+        let stageStopped = registered.isEmpty
+            || Set(registered).isSubset(of: Set(stopped))
+        if stageStopped, let runtimeService {
             do {
                 try await runtimeService.terminateGuest(
                     bundleID: app.id
@@ -369,6 +388,7 @@ final class HomeViewModel: ObservableObject {
         }
         refreshRunningContainers()
         if Self.closeSucceeded(
+            registeredContainers: registered,
             stoppedContainers: stopped,
             runtimeTerminated: runtimeTerminated
         ) {

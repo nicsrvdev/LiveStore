@@ -360,7 +360,12 @@ static const CGFloat LCResizeHandleSize = 44;
     if([_appSceneVC isAppRunning]) {
         [_appSceneVC terminate];
     } else {
-        [self appSceneVCAppDidExit:self.appSceneVC];
+        // Process already gone (or never spawned): run the full
+        // exit cleanup, not just the delegate callback — cleanup
+        // is what unregisters the container, and skipping it left
+        // a stale registry entry (home badge stuck on, dock icon
+        // removed) after closing a dead guest.
+        [_appSceneVC appTerminationCleanUp];
     }
 }
 

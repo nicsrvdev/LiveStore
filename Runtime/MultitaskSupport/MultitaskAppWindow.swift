@@ -158,6 +158,18 @@ struct MultitaskAppInfo {
         }
     }
 
+    /// Drop a container's native-window entry once its window
+    /// closes or its guest exits. Without this the entry outlived
+    /// the window: `terminateApp` would post the close request to
+    /// nobody and report success (a fake close), and
+    /// `openExistingAppWindow` would resurrect a dead window
+    /// instead of launching fresh.
+    class func removeAppWindow(dataUUID: String) {
+        lock.lock()
+        defer { lock.unlock() }
+        appDictStorage.removeValue(forKey: dataUUID)
+    }
+
     /// The registered info for a container, if a native window was
     /// opened for it.
     class func appInfo(dataUUID: String) -> MultitaskAppInfo? {
@@ -319,7 +331,11 @@ struct AppSceneViewSwiftUI: UIViewControllerRepresentable {
     }
 
     func makeCoordinator() -> Coordinator {
-        Coordinator(onAppInitialize: onAppInitialize, onExit: {
+        let dataUUID = self.dataUUID
+        return Coordinator(onAppInitialize: onAppInitialize, onExit: {
+            // Guest exited: its native window is gone, so the
+            // registry entry goes too (see removeAppWindow).
+            MultitaskWindowManager.removeAppWindow(dataUUID: dataUUID)
             show = false
         })
     }
@@ -412,6 +428,7 @@ struct MultitaskAppWindow: View {
                 // Red-X close request from the app list: end this window's app.
                 if let dataUUID = out.userInfo?["dataUUID"] as? String, dataUUID == appInfo.dataUUID {
                     didRequestManualClose = true
+                    MultitaskWindowManager.removeAppWindow(dataUUID: dataUUID)
                     show = false
                     requestSceneDestruction(isManual: true)
                 }

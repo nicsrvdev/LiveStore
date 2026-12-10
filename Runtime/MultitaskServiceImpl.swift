@@ -17,10 +17,11 @@
 //
 // Wave 5a: opening an already-running guest in native mode brings
 // its existing native window to the front instead of relaunching
-// (base `openExistingAppWindow`), and `closeAppOnStage` posts
-// `MultitaskCloseWindowRequested` so the native window really
-// closes (terminates the guest and destroys its scene), not just
-// unregisters the container.
+// (base `openExistingAppWindow`). `closeAppOnStage` goes through
+// `MultitaskManager.terminateApps`, which really closes the
+// window in either mode (virtual `closeWindow()` / native close
+// request) and only reports success once the guest's exit cleanup
+// unregistered it — never by unregistering alone.
 
 import Foundation
 
@@ -136,18 +137,25 @@ public final class MultitaskServiceImpl: MultitaskService, @unchecked Sendable {
     public func closeAppOnStage(bundleID: String) async throws {
         try BundleIDValidator.validate(bundleID)
         guard let record = GuestAppRecord.scanAll(paths: paths).first(where: { $0.id == bundleID }),
-              let container = record.containers.first else {
+              !record.containers.isEmpty else {
             throw AppError.validation(reason: LocalizedText.string("multitask.error.appNotFoundOrNoContainer", bundleID))
         }
-        guard MultitaskManager.isUsing(container: container.folderName) else {
+        // Every registered container of this guest, not just the
+        // first: the running one is not necessarily containers[0].
+        let registered = record.containers.map(\.folderName)
+            .filter { MultitaskManager.isUsing(container: $0) }
+        guard !registered.isEmpty else {
             throw AppError.runtime(reason: LocalizedText.string("multitask.error.appNotOnStage", bundleID))
         }
-        // Really close the window: the native window hosting this
-        // container listens for the request, terminates the guest
-        // and destroys its scene (base red-X path). The virtual
-        // host has no listener; unregistering below is its close
-        // signal, as before.
-        await MultitaskWindowManager.requestClose(dataUUID: container.folderName)
-        _ = MultitaskManager.terminateApp(container: container.folderName)
+        // Really close (virtual closeWindow / native close
+        // request) and wait for the exit cleanup to unregister.
+        // Anything still registered afterwards did not close —
+        // report it instead of pretending.
+        let stopped = await MultitaskManager.terminateApps(
+            containers: registered
+        )
+        guard stopped.count == registered.count else {
+            throw AppError.runtime(reason: LocalizedText.string("multitask.error.appNotOnStage", bundleID))
+        }
     }
 }
