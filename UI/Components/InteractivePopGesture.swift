@@ -19,6 +19,39 @@ import UIKit
 //   主栈上，不触碰 sheet 的手势与下拉关闭。
 // - 与 ScrollView 的关系：pop 是屏幕边缘 pan，系统按触点位置
 //   优先于纵向滚动。
+// - 与 List 左划删除的关系（srv 2026-12-11 刷新记录页
+//   左边缘右划返回失效）：换掉系统 delegate 后，系统
+//   原有的手势失败关系一并丢失，List 的 swipeActions
+//   pan 可抢先于边缘 pop（ScrollView 的 pan 本就礼让
+//   边缘手势，故设置页正常、记录页失效）。故显式恢复：
+//   非边缘 pan 必须等 pop 失败才开始。触点不在左边缘
+//   或向左划（删单条）时 pop 立即失败，删除照常；
+//   左边缘向右划时 pop 胜出、删除不触发——方向与
+//   触点位置双重区分，不冲突。记录页另挂探针，在其
+//   出现时重申安装（与 GuestAppSettingsView 同口径）。
+
+/// pop 放行与失败关系的纯判定（单测钉死，UIKit 类型
+/// 只在控制器里翻译成布尔）。
+enum InteractivePopDecision {
+    /// 放行：必须是主栈的 pop 识别器、栈深大于 1
+    /// （首页无处可退）、且无转场进行中。
+    static func shouldBegin(
+        isPopRecognizer: Bool,
+        stackDepth: Int,
+        isTransitioning: Bool
+    ) -> Bool {
+        isPopRecognizer && stackDepth > 1 && !isTransitioning
+    }
+
+    /// 其它 pan（List 左划删除 / 滚动）是否必须等 pop
+    /// 失败：非边缘 pan 是，边缘 pan 本身否（不自等）。
+    static func shouldBeRequiredToFailBy(
+        otherIsPan: Bool,
+        otherIsEdgePan: Bool
+    ) -> Bool {
+        otherIsPan && !otherIsEdgePan
+    }
+}
 
 extension View {
     /// 根页调用一次：为主导航栈安装边缘右划返回的放行判定。
@@ -93,13 +126,54 @@ private final class InteractivePopGestureController:
     func gestureRecognizerShouldBegin(
         _ gestureRecognizer: UIGestureRecognizer
     ) -> Bool {
+        guard let navigationController else { return false }
+        return InteractivePopDecision.shouldBegin(
+            isPopRecognizer: gestureRecognizer
+                === navigationController
+                    .interactivePopGestureRecognizer,
+            // 栈深 1（首页）无处可退；转场中不重复触发。
+            stackDepth: navigationController.viewControllers.count,
+            isTransitioning:
+                navigationController.transitionCoordinator != nil
+        )
+    }
+
+    /// 恢复系统原有失败关系：List 左划删除 / 滚动等
+    /// 非边缘 pan 等 pop 失败才开始（见文件头）。pop
+    /// 只在左边缘向右划时成功，左划删单条不受影响。
+    func gestureRecognizer(
+        _ gestureRecognizer: UIGestureRecognizer,
+        shouldBeRequiredToFailBy otherGestureRecognizer:
+            UIGestureRecognizer
+    ) -> Bool {
         guard let navigationController,
               gestureRecognizer
-                === navigationController.interactivePopGestureRecognizer,
-              // 栈深 1（首页）无处可退；转场进行中不重复触发。
-              navigationController.viewControllers.count > 1,
-              navigationController.transitionCoordinator == nil
+                === navigationController.interactivePopGestureRecognizer
         else { return false }
-        return true
+        return InteractivePopDecision.shouldBeRequiredToFailBy(
+            otherIsPan: otherGestureRecognizer
+                is UIPanGestureRecognizer,
+            otherIsEdgePan: otherGestureRecognizer
+                is UIScreenEdgePanGestureRecognizer
+        )
+    }
+
+    /// pop 不等任何其它手势失败，边缘右划立即响应。
+    func gestureRecognizer(
+        _ gestureRecognizer: UIGestureRecognizer,
+        shouldRequireFailureOf otherGestureRecognizer:
+            UIGestureRecognizer
+    ) -> Bool {
+        false
+    }
+
+    /// pop 不与其它手势同时识别，避免返回与左划删除
+    /// / 滚动同帧叠加。
+    func gestureRecognizer(
+        _ gestureRecognizer: UIGestureRecognizer,
+        shouldRecognizeSimultaneouslyWith otherGestureRecognizer:
+            UIGestureRecognizer
+    ) -> Bool {
+        false
     }
 }

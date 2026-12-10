@@ -18,16 +18,16 @@ import SwiftUI
 // 首页客人应用图标，布局菜单选择并持久化；中档即上述
 // 原有尺寸（默认，视觉不变），大档图标 / 字号放大且
 // 网格列数减少，小档反之。尺寸度量集中在 IconSize。
-// 运行中客人角标（srv 2026-12-10）：绿色呼吸灯骑在
-// 图标左边缘中点，右上角骑可点按的红色关闭角标；
+// 运行中客人角标（srv 2026-12-10，2026-12-11 去除
+// 左侧绿色呼吸灯）：仅右上角骑可点按的红色关闭角标；
 // 角标挂在图标本体上，三种布局共用同一位置口径，
 // 不再挂卡片右上角。关闭动作由调用方注入，点按角标
 // 走 Button 手势，优先于卡片外层的点按启动。
 // 可更新客人徽标（srv 2026-12-10 软件源更新改版）：
 // 图标下方中间骑更新箭头，点按直接更新；更新中箭头
 // 位置同高度内改显进度条（真实下载进度或不定进度，
-// 口径见 SourceUpdateBadge）。与呼吸灯（左边缘）、
-// 关闭角标（右上角）锚点互不冲突；拖动 / 重新排序
+// 口径见 SourceUpdateBadge）。与关闭角标（右上角）
+// 锚点互不冲突；拖动 / 重新排序
 // 时由调用方不传状态，徽标不渲染不响应。
 
 struct AppCard: View {
@@ -197,15 +197,6 @@ struct AppCard: View {
             }
         }
 
-        /// 运行中指示点直径（中档 10 为原值），随图标缩放。
-        var runningDotSize: CGFloat {
-            switch self {
-            case .small: return 8
-            case .medium: return 10
-            case .large: return 12
-            }
-        }
-
         /// 关闭角标可见直径，随图标缩放；骑在图标右上角，
         /// 只占角部、不遮图标主体（小档图标 40 时角标 16，
         /// 中心压角、半个在图标外）。
@@ -258,21 +249,15 @@ struct AppCard: View {
     }
 
     /// 运行中角标显隐与锚点（纯逻辑，单测钉死）：
-    /// 呼吸灯锚图标左边缘中点，关闭角标锚图标右上角，
-    /// 两者不冲突；仅运行中显示，关闭角标还需调用方
-    /// 注入关闭动作（无动作不渲染假按钮）。
+    /// 关闭角标锚图标右上角，仅运行中显示，且需调用方
+    /// 注入关闭动作（无动作不渲染假按钮）。左侧绿色
+    /// 呼吸灯已按 srv 2026-12-11 要求去除，不再渲染。
     enum RunningBadgeLayout {
-        /// 呼吸灯锚点（图标坐标系比例）：左边缘中点。
-        static let runningDotAnchor = CGPoint(x: 0, y: 0.5)
         /// 关闭角标锚点（图标坐标系比例）：右上角。
         static let closeBadgeAnchor = CGPoint(x: 1, y: 0)
         /// 更新徽标锚点（图标坐标系比例）：下边缘中点
-        /// （图标下方中间），与呼吸灯 / 关闭角标不冲突。
+        /// （图标下方中间），与关闭角标不冲突。
         static let updateBadgeAnchor = CGPoint(x: 0.5, y: 1)
-
-        static func showsRunningDot(isRunning: Bool) -> Bool {
-            isRunning
-        }
 
         static func showsCloseBadge(
             isRunning: Bool,
@@ -311,8 +296,8 @@ struct AppCard: View {
     let layout: Layout
     /// 客人应用图标尺寸档位；默认中档（原有尺寸）。
     let iconSize: IconSize
-    /// 是否运行中：true 时图标左边缘显示绿色呼吸灯，
-    /// 右上角显示关闭角标（需同时注入关闭动作）。
+    /// 是否运行中：true 时图标右上角显示关闭角标
+    /// （需同时注入关闭动作）。
     let isRunning: Bool
     /// 关闭进行中：角标禁用防重复点按，关闭完成 /
     /// 失败后由调用方复位。
@@ -462,20 +447,9 @@ struct AppCard: View {
                 : iconSize.fixedIconCornerRadius,
             style: .continuous
         ))
-        // 运行中角标挂图标本体（clip 之后不被图标圆角
-        // 裁掉）：呼吸灯骑左边缘中点，关闭角标骑右上角。
-        // overlay 对齐先把角标放进图标内侧，再偏移半个
-        // 角标 / 热区，使其中心正压锚点（边缘 / 角上）。
-        .overlay(alignment: .leading) {
-            if RunningBadgeLayout.showsRunningDot(
-                isRunning: isRunning
-            ) {
-                RunningDotView(size: iconSize.runningDotSize)
-                    .offset(x: -iconSize.runningDotSize / 2)
-                    .allowsHitTesting(false)
-                    .accessibilityHidden(true)
-            }
-        }
+        // 关闭角标挂图标本体（clip 之后不被图标圆角
+        // 裁掉），骑右上角：overlay 对齐先把角标放进
+        // 图标内侧，再偏移半个热区，使其中心正压角上。
         .overlay(alignment: .topTrailing) {
             if RunningBadgeLayout.showsCloseBadge(
                 isRunning: isRunning,
@@ -631,39 +605,6 @@ struct AppCard: View {
                     endPoint: .bottomTrailing
                 )
             )
-    }
-}
-
-/// 运行中绿色呼吸灯：骑在图标左边缘中点（位置由
-/// AppCard 的 overlay 决定），明暗与轻微缩放一起缓动；
-/// 系统「减弱动态效果」开启时静止显示。不拦截点按，
-/// 无障碍语义由卡片的 Running 值承担。
-private struct RunningDotView: View {
-    let size: CGFloat
-
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var isBreathing = false
-
-    var body: some View {
-        Circle()
-            .fill(Color.green)
-            .frame(width: size, height: size)
-            .overlay(Circle().stroke(Color.white, lineWidth: 1.5))
-            .shadow(
-                color: Color.green.opacity(isBreathing ? 0.55 : 0.2),
-                radius: isBreathing ? 4 : 1.5, x: 0, y: 0
-            )
-            .opacity(isBreathing ? 1 : 0.65)
-            .scaleEffect(isBreathing ? 1.18 : 1)
-            .onAppear {
-                guard !reduceMotion else { return }
-                withAnimation(
-                    .easeInOut(duration: 1.6)
-                        .repeatForever(autoreverses: true)
-                ) {
-                    isBreathing = true
-                }
-            }
     }
 }
 

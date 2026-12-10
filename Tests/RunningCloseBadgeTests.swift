@@ -1,7 +1,7 @@
 // RunningCloseBadgeTests.swift — 运行中客人关闭角标
 //
-// 覆盖（srv 2026-12-10）：呼吸灯 / 关闭角标仅运行中
-// 显示、锚点（左边缘中点 / 右上角不冲突）、三档图标
+// 覆盖（srv 2026-12-10，2026-12-11 去左侧呼吸灯）：
+// 关闭角标仅运行中显示、锚点（右上角）、三档图标
 // 下角标与热区度量、关闭容器全集与成功判定、点按
 // 关闭接线（舞台注销 + 运行时清除 + 运行集合即时
 // 刷新）、关闭无对象时如实报错不静默。
@@ -38,8 +38,6 @@ final class RunningCloseBadgeTests: XCTestCase {
 
     func testBadgesOnlyShowWhileRunning() {
         typealias Layout = AppCard.RunningBadgeLayout
-        XCTAssertTrue(Layout.showsRunningDot(isRunning: true))
-        XCTAssertFalse(Layout.showsRunningDot(isRunning: false))
         // 关闭角标：运行中且注入了关闭动作才显示，
         // 无动作不渲染假按钮。
         XCTAssertTrue(Layout.showsCloseBadge(
@@ -58,14 +56,12 @@ final class RunningCloseBadgeTests: XCTestCase {
 
     func testBadgeAnchorsDoNotConflict() {
         typealias Layout = AppCard.RunningBadgeLayout
-        // 呼吸灯在图标左边（左边缘中点），关闭角标在
-        // 图标右上角，两锚点不重合。
-        XCTAssertEqual(Layout.runningDotAnchor.x, 0)
-        XCTAssertEqual(Layout.runningDotAnchor.y, 0.5)
+        // 关闭角标在图标右上角，与更新徽标的下边缘
+        // 中点锚点不重合（左侧呼吸灯已去除）。
         XCTAssertEqual(Layout.closeBadgeAnchor.x, 1)
         XCTAssertEqual(Layout.closeBadgeAnchor.y, 0)
         XCTAssertNotEqual(
-            Layout.runningDotAnchor, Layout.closeBadgeAnchor
+            Layout.closeBadgeAnchor, Layout.updateBadgeAnchor
         )
     }
 
@@ -80,9 +76,6 @@ final class RunningCloseBadgeTests: XCTestCase {
             )
             XCTAssertLessThan(
                 tier.closeBadgeSize, tier.fixedIconSide / 2 + 1
-            )
-            XCTAssertLessThan(
-                tier.runningDotSize, tier.closeBadgeSize
             )
         }
         // 三档单调缩放：大档角标 / 热区不小于小档。
@@ -189,7 +182,7 @@ final class RunningCloseBadgeTests: XCTestCase {
         )
 
         // 舞台容器注销、运行时状态清除、运行集合即时
-        // 刷新（呼吸灯与角标随 isRunning 变 false 消失），
+        // 刷新（角标随 isRunning 变 false 消失），
         // 无错误弹窗，关闭门复位。
         XCTAssertFalse(
             MultitaskManager.isUsing(container: "RUN-CLOSE")
