@@ -281,13 +281,15 @@ final class CellularPromptTests: XCTestCase {
         await waitForPrompt(store)
         let promptID = store.pendingManualPrompt?.id
 
-        // 提示挂起期间的新触发：不叠第二个弹窗，按取消处理。
+        // 提示挂起期间的异类新触发：不叠第二个弹窗，Store
+        // 单飞门控拒绝并给可见错误（D7；同类触发则合并）。
         do {
             _ = try await store.refresh(bundleID: "com.example.a")
-            XCTFail("提示期间新触发应按取消处理")
-        } catch is CancellationError {
+            XCTFail("提示期间异类新触发应被拒绝")
+        } catch is AppError {
+            // 预期：正在刷新…可见说明，不静默取消。
         } catch {
-            XCTFail("应抛 CancellationError，实际 \(error)")
+            XCTFail("应抛 AppError，实际 \(error)")
         }
         XCTAssertEqual(store.pendingManualPrompt?.id, promptID, "仍是同一次提示")
 
