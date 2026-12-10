@@ -6,7 +6,10 @@
 // - 客人应用：就地重签 bundle + tweaks（Phase 2 SPI），不注入、
 //   不占侧载名额、不开关数据。
 // - refreshAll：活动侧载应用过期日升序串行；描述文件整批先取，
-//   数据开关整批只开关一次；单应用失败不中断其余。
+//   数据开关整批只开关一次；单应用失败不中断其余。快捷指令
+//   入口（srv 2026-12-11 改版）：Wi-Fi 强制直刷不探测分流；
+//   蜂窝三步 prepare（取文件落盘）/ inject（只注入）/
+//   finalize（写历史+通知），与整批共用 fetch/inject 段。
 // - 单飞：所有批次串行排队，手动 / 快捷指令 / 自动续签不并发竞态。
 //   运行登记（runningBatch / bundleIDs / taskID）只在批次真正
 //   开始执行时写入、结束清除：排队中的批次不冒充运行中，取消
@@ -256,10 +259,186 @@ public actor RefreshServiceImpl: RefreshService {
     }
 
     public func refreshAll(method: RefreshMethod) async throws -> RefreshAllResult {
-        // 全部刷新包含宿主自身（自续签，原版语义）：先确保
-        // 自条目记录存在且活动，再读活动侧载列表。自条目
-        // 生成失败不拖垮整批——记日志，其余应用照常刷新，
-        // 宿主缺席在日志中可见，不静默冒充已包含。
+        let records = try await refreshAllRecords()
+        return try await enqueue(
+            bundleIDs: records.map(\.bundleIdentifier)
+        ) { [self] in
+            await runSideloadedBatch(records: records, method: method)
+        }
+    }
+
+    /// 快捷指令 Wi-Fi 入口：网络判断交快捷指令，管线不探测、
+    /// 不分流，强制直刷模式跑同一管线（历史 / 通知照常）。
+    public func refreshAllForShortcutWiFi() async throws -> RefreshAllResult {
+        let records = try await refreshAllRecords()
+        return try await enqueue(
+            bundleIDs: records.map(\.bundleIdentifier)
+        ) { [self] in
+            await runSideloadedBatch(
+                records: records, method: .intentWiFi, forcedMode: .directWiFi
+            )
+        }
+    }
+
+    /// 蜂窝第一步：关数据前整批取齐描述文件。只取文件，
+    /// 不探测网络（快捷指令已判定蜂窝）、不开关数据、
+    /// 不写历史、不发通知；结果落盘进协调员会话。
+    public func prepareCellularRefreshAll() async throws -> PreparedRefreshBatch {
+        let records = try await refreshAllRecords()
+        return try await enqueue(
+            bundleIDs: records.map(\.bundleIdentifier)
+        ) { [self] in
+            let backgroundTask = backgroundTaskFactory()
+            await backgroundTask.begin()
+            await emitStage("fetchingProfiles")
+            let fetched = await fetchProfiles(
+                records: records, method: .intentCellular,
+                networkKind: .cellular, mode: .workflowToggle
+            )
+            await backgroundTask.end()
+            var byBundleID: [String: PreparedAppRefresh] = [:]
+            for (record, profiles) in fetched.ready {
+                byBundleID[record.bundleIdentifier] = PreparedAppRefresh(
+                    bundleIdentifier: record.bundleIdentifier,
+                    displayName: record.name,
+                    profiles: profiles.map {
+                        PreparedProvisioningProfile(
+                            bundleIdentifier: $0.bundleIdentifier,
+                            data: $0.data,
+                            expirationDate: $0.expirationDate
+                        )
+                    }
+                )
+            }
+            for failure in fetched.failures {
+                byBundleID[failure.bundleIdentifier] = PreparedAppRefresh(
+                    bundleIdentifier: failure.bundleIdentifier,
+                    displayName: failure.displayName,
+                    fetchErrorMessage: failure.errorDescription
+                        ?? LocalizedText.string("refresh.error.failed"),
+                    fetchFinishedAt: failure.finishedAt
+                )
+            }
+            let batch = PreparedRefreshBatch(
+                apps: records.compactMap { byBundleID[$0.bundleIdentifier] }
+            )
+            logger.info(
+                "蜂窝第一步取描述文件完成：\(batch.apps.count) 个应用，可注入 \(batch.apps.filter(\.isReadyToInject).count) 个，取文件失败 \(batch.apps.filter { $0.fetchErrorMessage != nil }.count) 个（历史与通知待结束步）",
+                category: .refresh
+            )
+            return batch
+        }
+    }
+
+    /// 蜂窝第二步：只注入准备批次。调用本身即关数据确认
+    /// （快捷指令关数据后才调本步），不轮询接口否决整批；
+    /// 回环探活 / 注入真失败逐应用如实记。历史与通知待
+    /// 结束步，本步只产出结果快照落盘会话。
+    public func injectPreparedCellularRefresh(
+        _ batch: PreparedRefreshBatch
+    ) async -> [RefreshResultSnapshot] {
+        let result = try? await enqueue(
+            bundleIDs: batch.apps.map(\.bundleIdentifier)
+        ) { [self] in
+            let backgroundTask = backgroundTaskFactory()
+            await backgroundTask.begin()
+            await emitStage("injectingProfiles")
+            let ready: [(record: InstalledAppRecord, profiles: [FetchedProvisioningProfile])] =
+                batch.apps.filter(\.isReadyToInject).map { app in
+                    (
+                        record: InstalledAppRecord(
+                            bundleIdentifier: app.bundleIdentifier,
+                            name: app.displayName ?? app.bundleIdentifier,
+                            target: "sideloaded",
+                            isActive: true,
+                            expirationDate: nil,
+                            refreshedDate: Date(),
+                            extensionBundleIdentifiers: [],
+                            isHidden: false,
+                            iconData: nil
+                        ),
+                        profiles: app.profiles.map {
+                            FetchedProvisioningProfile(
+                                bundleIdentifier: $0.bundleIdentifier,
+                                data: $0.data,
+                                expirationDate: $0.expirationDate
+                            )
+                        }
+                    )
+                }
+            let injected = await injectProfiles(
+                ready: ready, method: .intentCellular,
+                networkKind: .cellular
+            )
+            await backgroundTask.end()
+            var byBundleID: [String: RefreshResultSnapshot] = [:]
+            for app in batch.apps where !app.isReadyToInject {
+                byBundleID[app.bundleIdentifier] = RefreshResultSnapshot(
+                    bundleIdentifier: app.bundleIdentifier,
+                    isSuccess: false,
+                    finishedAt: app.fetchFinishedAt ?? Date(),
+                    errorMessage: app.fetchErrorMessage
+                        ?? LocalizedText.string("refresh.error.failed"),
+                    displayName: app.displayName
+                )
+            }
+            for result in injected {
+                byBundleID[result.bundleIdentifier] =
+                    RefreshResultSnapshot(result: result)
+            }
+            let snapshots = batch.apps.compactMap { byBundleID[$0.bundleIdentifier] }
+            logger.info(
+                "蜂窝第二步注入完成：成功 \(snapshots.filter(\.isSuccess).count)，失败 \(snapshots.filter { !$0.isSuccess }.count)（历史与通知待结束步）",
+                category: .refresh
+            )
+            return snapshots
+        }
+        // enqueue 本身不抛错（work 不抛）；nil 只作防御，
+        // 逐应用记失败不假装注入成功。
+        return result ?? batch.apps.map {
+            RefreshResultSnapshot(
+                bundleIdentifier: $0.bundleIdentifier,
+                isSuccess: false,
+                finishedAt: Date(),
+                errorMessage: LocalizedText.string("refresh.error.failed"),
+                displayName: $0.displayName
+            )
+        }
+    }
+
+    /// 蜂窝结束步：逐应用写历史 + 完成回调发一次通知。
+    /// 幂等认领在协调员（落盘 finalized），本方法只执行。
+    public func finalizeCellularRefresh(
+        results: [RefreshResultSnapshot]
+    ) async -> RefreshAllResult {
+        let refreshResults = results.map {
+            $0.refreshResult(method: .intentCellular)
+        }
+        for result in refreshResults {
+            await recordHistory(result, expirationDate: result.expirationDate)
+        }
+        let summary = RefreshAllResult(results: refreshResults, finishedAt: Date())
+        await emitStage("finishing")
+        if let completionHandler {
+            await completionHandler(summary, .intentCellular)
+        } else {
+            logger.warning(
+                "蜂窝结束步完成回调未接线，续签通知未发（成功 \(summary.successCount)，失败 \(summary.failureCount)）",
+                category: .refresh
+            )
+        }
+        logger.info(
+            "蜂窝结束步落盘完成：成功 \(summary.successCount)，失败 \(summary.failureCount)，历史已写、通知已发",
+            category: .refresh
+        )
+        return summary
+    }
+
+    /// 全部刷新的应用名单：包含宿主自身（自续签，原版
+    /// 语义），先确保自条目记录存在且活动，再读活动侧载
+    /// 列表。自条目生成失败不拖垮整批——记日志，其余
+    /// 应用照常刷新，宿主缺席在日志中可见。
+    private func refreshAllRecords() async throws -> [InstalledAppRecord] {
         let descriptor = hostDescriptorProvider()
         do {
             _ = try await HostSelfEntry.ensureRecord(
@@ -271,15 +450,10 @@ public actor RefreshServiceImpl: RefreshService {
                 category: .refresh
             )
         }
-        let records = HostSelfEntry.overlayingHostExtensions(
+        return HostSelfEntry.overlayingHostExtensions(
             try await database.activeSideloadedApps(),
             descriptor: descriptor
         )
-        return try await enqueue(
-            bundleIDs: records.map(\.bundleIdentifier)
-        ) { [self] in
-            await runSideloadedBatch(records: records, method: method)
-        }
     }
 
     public func refreshStatus(bundleID: String) async throws -> UnifiedTask? {
@@ -348,7 +522,8 @@ public actor RefreshServiceImpl: RefreshService {
 
     private func runSideloadedBatch(
         records: [InstalledAppRecord],
-        method: RefreshMethod
+        method: RefreshMethod,
+        forcedMode: RefreshMode? = nil
     ) async -> RefreshAllResult {
         // 后台保活覆盖整批：应用内转跳 Shortcuts 后进程不被
         // 挂起（关数据核实轮询 / 注入 / 恢复继续跑），锁屏
@@ -356,14 +531,17 @@ public actor RefreshServiceImpl: RefreshService {
         // 过期处理在保活实现内。
         let backgroundTask = backgroundTaskFactory()
         await backgroundTask.begin()
-        let result = await runSideloadedBatchBody(records: records, method: method)
+        let result = await runSideloadedBatchBody(
+            records: records, method: method, forcedMode: forcedMode
+        )
         await backgroundTask.end()
         return result
     }
 
     private func runSideloadedBatchBody(
         records: [InstalledAppRecord],
-        method: RefreshMethod
+        method: RefreshMethod,
+        forcedMode: RefreshMode? = nil
     ) async -> RefreshAllResult {
         // 阶段耗时汇总（srv 2026-12-11 应用内 Wi-Fi 等
         // 10 多秒判别）：探测 / 取描述文件（Anisette 现拉
@@ -381,10 +559,21 @@ public actor RefreshServiceImpl: RefreshService {
         await taskManager.setProgress(id: task.id, progress: 0.05, stage: .preparing)
         await emitStage("preparing")
 
+        // forcedMode（快捷指令 Wi-Fi 入口）：网络判断已由
+        // 快捷指令完成，管线不探测、不分流；环境按 Wi-Fi
+        // 记日志口径。应用内 / 自动续签 forcedMode=nil，
+        // 探测与模式判定原样不变。
         let probeStarted = Date()
-        let environment = await toggler.environment()
+        let environment: RefreshEnvironment
+        let mode: RefreshMode
+        if let forcedMode {
+            environment = RefreshEnvironment(networkKind: .wifi)
+            mode = forcedMode
+        } else {
+            environment = await toggler.environment()
+            mode = RefreshModeDecision.decide(environment)
+        }
         let probeSeconds = Date().timeIntervalSince(probeStarted)
-        let mode = RefreshModeDecision.decide(environment)
         // 步进卡跟随管线实际模式（双探测不一致时换序自愈，
         // Store 侧 StepProgress 已接线 mode: 事件）。
         await emitStage("mode:\(mode.rawValue)")
@@ -398,7 +587,20 @@ public actor RefreshServiceImpl: RefreshService {
         //   刷新明确失败，不执行 TurnOffData / TurnOnData 转跳，
         //   更不恢复直刷。Wi-Fi 直刷与四步工作流不受影响。
         let blockedMessage: String?
-        if mode == .unknownNetwork {
+        if mode == .workflowToggle {
+            // 快捷指令蜂窝三步会话进行中（第一步取文件 /
+            // 等关数据 / 第二步注入 / 等恢复）：应用内批次
+            // 不再加入工作流挂起等确认（旧 Continue 通道已
+            // 删除），诚实拦截写历史，等三步结束后再刷。
+            // 自动续签在模式判定处已让路，不经此拦截。
+            blockedMessage = LocalizedText.string(
+                "refresh.message.cellularWorkflowActive"
+            )
+            logger.warning(
+                "快捷指令蜂窝续签进行中，应用内批次整批不执行（不加入三步会话）",
+                category: .refresh
+            )
+        } else if mode == .unknownNetwork {
             blockedMessage = LocalizedText.string(
                 "refresh.message.networkEnvironmentUnknown"
             )
@@ -478,66 +680,16 @@ public actor RefreshServiceImpl: RefreshService {
             id: task.id, progress: 0.15, stage: TaskStage(rawValue: "fetchingProfiles")
         )
         await emitStage("fetchingProfiles")
-        var ready: [(record: InstalledAppRecord, profiles: [FetchedProvisioningProfile])] = []
-        // 扩展模式识别（共用主 profile / 单独注册 /
-        // 未知保守）在管线层统一决策：目标在此按证据
-        // 组装、适配器按模式注册 / 复用 / 跳过，应用内
-        // 与快捷指令（Wi-Fi / 四步）共用同一路径（见
-        // HostSelfEntry.profileFetchTargets）。
-        let hostDescriptor = hostDescriptorProvider()
-        for record in records {
-            if Task.isCancelled {
-                let result = cancelledResult(
-                    bundleID: record.bundleIdentifier, method: historyMethod,
-                    displayName: record.name
-                )
-                resultsByBundleID[record.bundleIdentifier] = result
-                await recordHistory(result, expirationDate: nil)
-                continue
-            }
-            // 逐应用取 profile 阶段计时（串行）：与门户
-            // 请求日志对齐判别耗时花在现拉、门户还是
-            // 进程挂起间隔。
-            let fetchStarted = Date()
-            do {
-                let targets = HostSelfEntry.profileFetchTargets(
-                    record: record, descriptor: hostDescriptor
-                )
-                logger.info(
-                    "取描述文件开始：\(record.bundleIdentifier)（网络 \(environment.networkKind.rawValue)，模式 \(mode.rawValue)）",
-                    category: .refresh
-                )
-                let profiles = try await adapter.fetchProvisioningProfiles(
-                    targets: targets
-                )
-                fetchSeconds += Date().timeIntervalSince(fetchStarted)
-                logger.info(
-                    "取描述文件完成：\(record.bundleIdentifier)，\(profiles.count) 份，耗时 \(String(format: "%.2fs", Date().timeIntervalSince(fetchStarted)))",
-                    category: .refresh
-                )
-                ready.append((record, profiles))
-            } catch {
-                // 阶段判别日志：阶段 / 网络 / 模式 / 耗时 /
-                // 底层原文齐全。侧载刷新不本地重签（无
-                // CMS / 时间戳 / OCSP 网络依赖），失败若
-                // 发生在此阶段即门户取 profile 阶段——数据
-                // 尚未关闭（整批先取、后关数据注入），与
-                // 关数据后的回环注入无关；原文区分 Apple
-                // 拒绝 / 网络错误 / profile 解析失败。
-                fetchSeconds += Date().timeIntervalSince(fetchStarted)
-                logger.warning(
-                    "取描述文件失败：\(record.bundleIdentifier)，阶段 fetchingProfiles，网络 \(environment.networkKind.rawValue)，模式 \(mode.rawValue)，耗时 \(String(format: "%.2fs", Date().timeIntervalSince(fetchStarted)))，原文 \(SigningErrorMapping.underlyingDetail(error))",
-                    category: .refresh
-                )
-                let result = failureResult(
-                    bundleID: record.bundleIdentifier,
-                    method: historyMethod,
-                    message: error.localizedDescription,
-                    displayName: record.name
-                )
-                resultsByBundleID[record.bundleIdentifier] = result
-                await recordHistory(result, expirationDate: nil)
-            }
+        let fetchStageStarted = Date()
+        let fetched = await fetchProfiles(
+            records: records, method: historyMethod,
+            networkKind: environment.networkKind, mode: mode
+        )
+        fetchSeconds = Date().timeIntervalSince(fetchStageStarted)
+        let ready = fetched.ready
+        for failure in fetched.failures {
+            resultsByBundleID[failure.bundleIdentifier] = failure
+            await recordHistory(failure, expirationDate: nil)
         }
 
         // 2) 数据开关（整批一次）→ 探针 → 注入 → 恢复数据。
@@ -591,103 +743,19 @@ public actor RefreshServiceImpl: RefreshService {
                 defer {
                     injectSeconds = Date().timeIntervalSince(injectStageStarted)
                 }
-                do {
-                    await taskManager.setProgress(
-                        id: task.id, progress: 0.5, stage: TaskStage(rawValue: "injectingProfiles")
+                await taskManager.setProgress(
+                    id: task.id, progress: 0.5, stage: TaskStage(rawValue: "injectingProfiles")
+                )
+                await emitStage("injectingProfiles")
+                let injected = await injectProfiles(
+                    ready: ready, method: historyMethod,
+                    networkKind: environment.networkKind, mode: mode
+                )
+                for result in injected {
+                    resultsByBundleID[result.bundleIdentifier] = result
+                    await recordHistory(
+                        result, expirationDate: result.expirationDate
                     )
-                    await emitStage("injectingProfiles")
-                    // 注入前补 connect：绑定配置 + 有已存配对文件时
-                    // 幂等启动 core；失败抛错走整批失败，不伪造。
-                    try await loopbackProvider.connect()
-                    // 注入前就绪门：真连上才放行；被拒绝（守护进程未
-                    // 监听，蜂窝冷启动）先一次重新发现 + 等待重试，仍
-                    // 不通抛诚实错误（未监听含开一次 Wi-Fi 的提示）。
-                    try await loopbackProvider.ensureLoopbackReadyForInstall()
-                    for (record, profiles) in ready {
-                        if Task.isCancelled {
-                            let result = cancelledResult(
-                                bundleID: record.bundleIdentifier, method: historyMethod,
-                                displayName: record.name
-                            )
-                            resultsByBundleID[record.bundleIdentifier] = result
-                            await recordHistory(result, expirationDate: nil)
-                            continue
-                        }
-                        let injectStarted = Date()
-                        do {
-                            for profile in profiles {
-                                let response = try await loopbackProvider.execute(
-                                    request: DeviceRequest(
-                                        command: "installProvisioningProfile",
-                                        parameters: ["profileBase64": profile.data.base64EncodedString()]
-                                    )
-                                )
-                                guard response.isSuccess else {
-                                    // 设备侧原文进失败文案与日志，不再
-                                    // 只给通用句藏起真原因；无原文时
-                                    // 退回通用句。
-                                    let detail = response.errorDescription?
-                                        .trimmingCharacters(in: .whitespacesAndNewlines)
-                                    logger.warning(
-                                        "注入描述文件被设备拒绝：\(profile.bundleIdentifier)，原文 \(detail ?? "（设备未提供错误描述）")",
-                                        category: .refresh
-                                    )
-                                    if let detail, !detail.isEmpty {
-                                        throw AppError.network(reason: LocalizedText.string(
-                                            "refresh.error.injectProfileFailedWithDetail",
-                                            profile.bundleIdentifier, detail
-                                        ))
-                                    }
-                                    throw AppError.network(reason: LocalizedText.string("refresh.error.injectProfileFailed", profile.bundleIdentifier))
-                                }
-                            }
-                            let expiration = profiles.first?.expirationDate
-                            let result = RefreshResult(
-                                bundleIdentifier: record.bundleIdentifier,
-                                isSuccess: true,
-                                method: historyMethod,
-                                finishedAt: Date(),
-                                daysRemaining: expiration.map(daysRemaining(until:)),
-                                displayName: record.name,
-                                expirationDate: expiration
-                            )
-                            resultsByBundleID[record.bundleIdentifier] = result
-                            await recordHistory(result, expirationDate: expiration)
-                            logger.info(
-                                "注入描述文件完成：\(record.bundleIdentifier)，阶段 injectingProfiles，耗时 \(String(format: "%.2fs", Date().timeIntervalSince(injectStarted)))",
-                                category: .refresh
-                            )
-                        } catch {
-                            logger.warning(
-                                "注入描述文件失败：\(record.bundleIdentifier)，阶段 injectingProfiles，网络 \(environment.networkKind.rawValue)，模式 \(mode.rawValue)，耗时 \(String(format: "%.2fs", Date().timeIntervalSince(injectStarted)))，原文 \(SigningErrorMapping.underlyingDetail(error))",
-                                category: .refresh
-                            )
-                            let result = failureResult(
-                                bundleID: record.bundleIdentifier,
-                                method: historyMethod,
-                                message: error.localizedDescription,
-                                displayName: record.name
-                            )
-                            resultsByBundleID[record.bundleIdentifier] = result
-                            await recordHistory(result, expirationDate: nil)
-                        }
-                    }
-                } catch {
-                    // 探针失败等整批错误：尚未出结果的应用全部记失败。
-                    logger.warning(
-                        "注入前整批失败：阶段 injectingProfiles（connect/回环探针），网络 \(environment.networkKind.rawValue)，模式 \(mode.rawValue)，原文 \(SigningErrorMapping.underlyingDetail(error))",
-                        category: .refresh
-                    )
-                    for (record, _) in ready where resultsByBundleID[record.bundleIdentifier] == nil {
-                        let result = failureResult(
-                            bundleID: record.bundleIdentifier,
-                            method: historyMethod,
-                            message: error.localizedDescription,
-                            displayName: record.name
-                        )
-                        resultsByBundleID[record.bundleIdentifier] = result
-                        await recordHistory(result, expirationDate: nil)
-                    }
                 }
             }
             // 无论注入、整批失败还是关数据失败，都尝试恢复
@@ -739,6 +807,166 @@ public actor RefreshServiceImpl: RefreshService {
             category: .refresh
         )
         return summary
+    }
+
+    // MARK: - 取文件 / 注入共用段（整批管线与蜂窝三步共用）
+
+    /// 整批先取描述文件（数据还开着，门户请求走正常网络）：
+    /// 逐应用串行，单应用失败不中断其余。只产出 ready /
+    /// failures，不写历史——整批管线随即落盘，蜂窝第一步
+    /// 落盘会话、结束步才写历史。扩展模式识别在管线层
+    /// 统一决策（见 HostSelfEntry.profileFetchTargets），
+    /// 应用内与快捷指令共用同一路径。
+    private func fetchProfiles(
+        records: [InstalledAppRecord],
+        method: RefreshMethod,
+        networkKind: NetworkEnvironmentKind,
+        mode: RefreshMode
+    ) async -> (
+        ready: [(record: InstalledAppRecord, profiles: [FetchedProvisioningProfile])],
+        failures: [RefreshResult]
+    ) {
+        var ready: [(record: InstalledAppRecord, profiles: [FetchedProvisioningProfile])] = []
+        var failures: [RefreshResult] = []
+        let hostDescriptor = hostDescriptorProvider()
+        for record in records {
+            if Task.isCancelled {
+                failures.append(cancelledResult(
+                    bundleID: record.bundleIdentifier, method: method,
+                    displayName: record.name
+                ))
+                continue
+            }
+            let fetchStarted = Date()
+            do {
+                let targets = HostSelfEntry.profileFetchTargets(
+                    record: record, descriptor: hostDescriptor
+                )
+                logger.info(
+                    "取描述文件开始：\(record.bundleIdentifier)（网络 \(networkKind.rawValue)，模式 \(mode.rawValue)）",
+                    category: .refresh
+                )
+                let profiles = try await adapter.fetchProvisioningProfiles(
+                    targets: targets
+                )
+                logger.info(
+                    "取描述文件完成：\(record.bundleIdentifier)，\(profiles.count) 份，耗时 \(String(format: "%.2fs", Date().timeIntervalSince(fetchStarted)))",
+                    category: .refresh
+                )
+                ready.append((record, profiles))
+            } catch {
+                // 阶段判别日志：失败在此阶段即门户取 profile
+                // 阶段——数据尚未关闭，与关数据后的回环注入
+                // 无关；原文区分 Apple 拒绝 / 网络 / 解析。
+                logger.warning(
+                    "取描述文件失败：\(record.bundleIdentifier)，阶段 fetchingProfiles，网络 \(networkKind.rawValue)，模式 \(mode.rawValue)，耗时 \(String(format: "%.2fs", Date().timeIntervalSince(fetchStarted)))，原文 \(SigningErrorMapping.underlyingDetail(error))",
+                    category: .refresh
+                )
+                failures.append(failureResult(
+                    bundleID: record.bundleIdentifier,
+                    method: method,
+                    message: error.localizedDescription,
+                    displayName: record.name
+                ))
+            }
+        }
+        return (ready, failures)
+    }
+
+    /// 注入整批描述文件（回环，只走本地通道）：注入前
+    /// connect + 就绪门，整批失败时 ready 应用逐个记
+    /// 失败；单应用注入失败不中断其余。只产出结果，
+    /// 不写历史（落盘时机由调用方定，见 fetchProfiles）。
+    private func injectProfiles(
+        ready: [(record: InstalledAppRecord, profiles: [FetchedProvisioningProfile])],
+        method: RefreshMethod,
+        networkKind: NetworkEnvironmentKind,
+        mode: RefreshMode = .workflowToggle
+    ) async -> [RefreshResult] {
+        var results: [RefreshResult] = []
+        do {
+            // 注入前补 connect：绑定配置 + 有已存配对文件时
+            // 幂等启动 core；失败抛错走整批失败，不伪造。
+            try await loopbackProvider.connect()
+            // 注入前就绪门：真连上才放行；被拒绝（守护进程
+            // 未监听，蜂窝冷启动）先一次重新发现 + 等待
+            // 重试，仍不通抛诚实错误。
+            try await loopbackProvider.ensureLoopbackReadyForInstall()
+        } catch {
+            logger.warning(
+                "注入前整批失败：阶段 injectingProfiles（connect/回环探针），网络 \(networkKind.rawValue)，模式 \(mode.rawValue)，原文 \(SigningErrorMapping.underlyingDetail(error))",
+                category: .refresh
+            )
+            return ready.map { record, _ in
+                failureResult(
+                    bundleID: record.bundleIdentifier,
+                    method: method,
+                    message: error.localizedDescription,
+                    displayName: record.name
+                )
+            }
+        }
+        for (record, profiles) in ready {
+            if Task.isCancelled {
+                results.append(cancelledResult(
+                    bundleID: record.bundleIdentifier, method: method,
+                    displayName: record.name
+                ))
+                continue
+            }
+            let injectStarted = Date()
+            do {
+                for profile in profiles {
+                    let response = try await loopbackProvider.execute(
+                        request: DeviceRequest(
+                            command: "installProvisioningProfile",
+                            parameters: ["profileBase64": profile.data.base64EncodedString()]
+                        )
+                    )
+                    guard response.isSuccess else {
+                        let detail = response.errorDescription?
+                            .trimmingCharacters(in: .whitespacesAndNewlines)
+                        logger.warning(
+                            "注入描述文件被设备拒绝：\(profile.bundleIdentifier)，原文 \(detail ?? "（设备未提供错误描述）")",
+                            category: .refresh
+                        )
+                        if let detail, !detail.isEmpty {
+                            throw AppError.network(reason: LocalizedText.string(
+                                "refresh.error.injectProfileFailedWithDetail",
+                                profile.bundleIdentifier, detail
+                            ))
+                        }
+                        throw AppError.network(reason: LocalizedText.string("refresh.error.injectProfileFailed", profile.bundleIdentifier))
+                    }
+                }
+                let expiration = profiles.first?.expirationDate
+                results.append(RefreshResult(
+                    bundleIdentifier: record.bundleIdentifier,
+                    isSuccess: true,
+                    method: method,
+                    finishedAt: Date(),
+                    daysRemaining: expiration.map(daysRemaining(until:)),
+                    displayName: record.name,
+                    expirationDate: expiration
+                ))
+                logger.info(
+                    "注入描述文件完成：\(record.bundleIdentifier)，阶段 injectingProfiles，耗时 \(String(format: "%.2fs", Date().timeIntervalSince(injectStarted)))",
+                    category: .refresh
+                )
+            } catch {
+                logger.warning(
+                    "注入描述文件失败：\(record.bundleIdentifier)，阶段 injectingProfiles，网络 \(networkKind.rawValue)，模式 \(mode.rawValue)，耗时 \(String(format: "%.2fs", Date().timeIntervalSince(injectStarted)))，原文 \(SigningErrorMapping.underlyingDetail(error))",
+                    category: .refresh
+                )
+                results.append(failureResult(
+                    bundleID: record.bundleIdentifier,
+                    method: method,
+                    message: error.localizedDescription,
+                    displayName: record.name
+                ))
+            }
+        }
+        return results
     }
 
     // MARK: - 客人刷新

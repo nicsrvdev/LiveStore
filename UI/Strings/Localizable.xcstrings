@@ -11265,6 +11265,22 @@
         }
       }
     },
+    "refresh.message.cellularWorkflowActive": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A cellular renewal from Shortcuts is in progress; try again after it finishes"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "快捷指令蜂窝续签进行中，结束后再刷新"
+          }
+        }
+      }
+    },
     "refresh.message.dataTurnOffFailed": {
       "localizations": {
         "en": {
