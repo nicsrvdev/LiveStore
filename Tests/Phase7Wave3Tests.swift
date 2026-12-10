@@ -451,11 +451,11 @@ final class Phase7Wave3Tests: XCTestCase {
     func testHomeFilterHiddenSectionOrdering() {
         // 名称交错：纯按名排序会混排，分区后必须分开。
         let apps = [
-            makeItem("com.example.zulu", name: "Zulu", hidden: true),
-            makeItem("com.example.mike", name: "Mike"),
-            makeItem("com.example.alpha", name: "Alpha", hidden: true),
-            makeItem("com.example.delta", name: "Delta"),
-            makeItem("com.example.hotel", name: "Hotel", hidden: true),
+            makeItem("com.q.zulu", name: "Zula", hidden: true),
+            makeItem("com.q.mike", name: "Mike"),
+            makeItem("com.q.alpha", name: "Alpha", hidden: true),
+            makeItem("com.q.delta", name: "Delta"),
+            makeItem("com.q.hotel", name: "Hotel", hidden: true),
         ]
         // 升序：普通区升序 + 隐藏区升序。
         var visible = HomeAppListFilter.visibleApps(
@@ -463,29 +463,30 @@ final class Phase7Wave3Tests: XCTestCase {
         )
         XCTAssertEqual(
             visible.map(\.name),
-            ["Delta", "Mike", "Alpha", "Hotel", "Zulu"])
+            ["Delta", "Mike", "Alpha", "Hotel", "Zula"])
         // 降序：两区各自降序，隐藏区仍整段在后。
         visible = HomeAppListFilter.visibleApps(
             apps, searchText: "", showHidden: true, sortAscending: false
         )
         XCTAssertEqual(
             visible.map(\.name),
-            ["Mike", "Delta", "Zulu", "Hotel", "Alpha"])
+            ["Mike", "Delta", "Zula", "Hotel", "Alpha"])
         // 未解锁：不含隐藏应用，隐藏区为空。
         visible = HomeAppListFilter.visibleApps(
             apps, searchText: "", showHidden: false, sortAscending: true
         )
         XCTAssertEqual(visible.map(\.name), ["Delta", "Mike"])
         XCTAssertTrue(HomeAppListFilter.sections(visible).hidden.isEmpty)
-        // 搜索结果同样分区（"a" 命中 Delta / Alpha / Zulu）。
+        // 搜索结果同样分区（"a" 命中 Delta / Alpha / Zula；
+        // bundle ID 用 com.q 前缀避免 example 含 a 全命中）。
         visible = HomeAppListFilter.visibleApps(
             apps, searchText: "a", showHidden: true, sortAscending: true
         )
-        XCTAssertEqual(visible.map(\.name), ["Delta", "Alpha", "Zulu"])
+        XCTAssertEqual(visible.map(\.name), ["Delta", "Alpha", "Zula"])
         visible = HomeAppListFilter.visibleApps(
             apps, searchText: "a", showHidden: true, sortAscending: false
         )
-        XCTAssertEqual(visible.map(\.name), ["Delta", "Zulu", "Alpha"])
+        XCTAssertEqual(visible.map(\.name), ["Delta", "Zula", "Alpha"])
         // sections 切分：区内保持传入顺序，与排序无关。
         let mixed = [
             makeItem("com.example.h1", name: "HiddenB", hidden: true),
@@ -504,7 +505,7 @@ final class Phase7Wave3Tests: XCTestCase {
         XCTAssertEqual(onlyHidden.hidden.map(\.name), ["HiddenB"])
         // 隐藏 / 取消隐藏即时联动：变更后重排到所属区。
         let hiddenNow = HomeViewModel.applyingGuestHiddenChange(
-            apps, bundleID: "com.example.delta", hidden: true
+            apps, bundleID: "com.q.delta", hidden: true
         )
         visible = HomeAppListFilter.visibleApps(
             hiddenNow, searchText: "", showHidden: true,
@@ -512,9 +513,9 @@ final class Phase7Wave3Tests: XCTestCase {
         )
         XCTAssertEqual(
             visible.map(\.name),
-            ["Mike", "Alpha", "Delta", "Hotel", "Zulu"])
+            ["Mike", "Alpha", "Delta", "Hotel", "Zula"])
         let unhiddenNow = HomeViewModel.applyingGuestHiddenChange(
-            apps, bundleID: "com.example.alpha", hidden: false
+            apps, bundleID: "com.q.alpha", hidden: false
         )
         visible = HomeAppListFilter.visibleApps(
             unhiddenNow, searchText: "", showHidden: true,
@@ -522,7 +523,7 @@ final class Phase7Wave3Tests: XCTestCase {
         )
         XCTAssertEqual(
             visible.map(\.name),
-            ["Alpha", "Delta", "Mike", "Hotel", "Zulu"])
+            ["Alpha", "Delta", "Mike", "Hotel", "Zula"])
     }
 
     // MARK: 数据库显隐 / 停用 / 删除 / 图标落盘
