@@ -475,8 +475,17 @@ public final class CellularWorkflowCoordinator: @unchecked Sendable {
                 )
                 return
             }
+            let pipelineStarted = Date()
             do {
                 let summary = try await handler()
+                // 管线总耗时入日志：与管线内逐阶段日志对齐，
+                // 判别时间花在取描述文件、等开关确认还是注入；
+                // 单应用有记录、另一应用无记录时先看此处是否
+                // 有结束行（无结束行 = 管线未跑完 / 进程被杀）。
+                self.logger.info(
+                    "蜂窝续签管线结束：\(summary.successCount) 成功 \(summary.failureCount) 失败，总耗时 \(String(format: "%.2fs", Date().timeIntervalSince(pipelineStarted)))",
+                    category: .automation
+                )
                 if summary.results.isEmpty {
                     self.markFinished(
                         continuation: continuation,

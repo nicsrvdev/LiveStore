@@ -3,8 +3,10 @@
 // 底层签名 SPI 的实现：把 `SideSignServiceProvider` 的调用翻译为 SideSign
 //（`AppBundleSigner` / `PKCS12Parser` / `CertificateParser`）的操作。
 // 本文件只做翻译与错误映射，不含业务决策；证书的来源与去向由调用方决定。
-// 错误约定：全部失败都以 Core 的 `AppError` 抛出；底层错误的原始内容只进
-// 调试日志，绝不原样作为用户可见的原因。
+// 错误约定：全部失败都以 Core 的 `AppError` 抛出；底层错误原文
+// （类型 / domain / code / 描述，截断，不含请求头 / 令牌 / 响应
+// 载荷）同时进日志与刷新记录——只给整理文案会把蜂窝失败吞成
+// 无信息整句、无法判别（见 SigningErrorMapping）。
 
 import Foundation
 import SideSign
@@ -252,7 +254,137 @@ public enum PortalRequestDiagnostics {
                 return "missingKey key=\(key)"
             }
         }
-        return error.localizedDescription
+        return SigningErrorMapping.underlyingDetail(error)
+    }
+}
+
+/// 底层错误 → `AppError` 的共享映射（纯函数，可单测）。
+///
+/// 2026-12-10 15:06 真机蜂窝统一续签刷新记录只有
+/// 「签名失败：签名失败，请重试。」：`AppError.signing` 的
+/// 模板「签名失败：%@」套上本身已是整句的
+/// `signing.error.failedRetry`，双重前缀且底层原文丢失。
+/// 能落到该兜底的错误是非 `LocalizedError`（或描述为
+/// nil）的底层错误——已证实可达的一类是门户下载描述文件
+/// 后 `ProvisioningProfile(data:)` 解析失败抛的
+/// `DecodingError`（CMS 边界 / 缺键 / 类型不符，蜂窝慢网
+/// 截断或 Apple 返回形态变化时触发），原文只进了 debug
+/// 日志，刷新记录与 error 日志都看不到，无法判别。
+///
+/// 修复口径：reason 不再自带「签名失败」整句（模板已带），
+/// 改为「请重试 + 原文」；底层原文（类型 / domain / code /
+/// 描述，截断）同时进刷新记录与日志。原文只含错误自身
+/// 描述，不含请求头、令牌或响应载荷（`ServerError` 的
+/// 载荷分支在 `DeveloperPortalErrorMapping` 单独处理，
+/// 此处只取响应码与 Apple 原文）。
+public enum SigningErrorMapping {
+
+    /// 原文进记录 / 日志的截断上限（字符）。
+    public static let detailLimit = 400
+
+    /// 底层错误的原文细节：类型 + domain/code + 描述。
+    ///
+    /// `DecodingError` 不是 `LocalizedError`，
+    /// `localizedDescription` 只剩系统泛化句，判别信息在
+    /// context 的 debugDescription 与 codingPath 里，必须
+    /// 显式取出；其余错误走 NSError 桥接的 domain/code
+    /// 与描述，非 NSError 形态退回 `String(describing:)`。
+    public static func underlyingDetail(_ error: Error) -> String {
+        let detail: String
+        if let serverError = error as? ServerError {
+            switch serverError {
+            case .underlyingError(let code, let message):
+                detail = "ServerError code=\(code) message=\(message)"
+            case .badServerResponse(let reason, _):
+                detail = "ServerError badServerResponse reason=\(reason)"
+            case .invalidResponseFormat(let payload):
+                detail = "ServerError invalidResponseFormat payloadBytes=\(payload.utf8.count)"
+            case .missingKey(let key, _):
+                detail = "ServerError missingKey key=\(key)"
+            }
+        } else if let decodingError = error as? DecodingError {
+            detail = decodingDetail(decodingError)
+        } else if let appError = error as? AppError {
+            detail = "AppError code=\(appError.code) message=\(appError.message)"
+        } else {
+            let nsError = error as NSError
+            let described = String(describing: error)
+            let message = (error as? LocalizedError)?.errorDescription
+                ?? nsError.localizedDescription
+            detail = "\(type(of: error)) domain=\(nsError.domain) "
+                + "code=\(nsError.code) \(message)"
+                + (described == message ? "" : " [\(described)]")
+        }
+        return truncated(detail)
+    }
+
+    private static func decodingDetail(_ error: DecodingError) -> String {
+        let context: DecodingError.Context
+        let kind: String
+        switch error {
+        case .dataCorrupted(let value):
+            kind = "dataCorrupted"
+            context = value
+        case .keyNotFound(let key, let value):
+            kind = "keyNotFound(\(key.stringValue))"
+            context = value
+        case .typeMismatch(let type, let value):
+            kind = "typeMismatch(\(type))"
+            context = value
+        case .valueNotFound(let type, let value):
+            kind = "valueNotFound(\(type))"
+            context = value
+        @unknown default:
+            return "DecodingError \(error)"
+        }
+        let path = context.codingPath.map(\.stringValue)
+            .joined(separator: ".")
+        return "DecodingError \(kind) "
+            + "path=\(path.isEmpty ? "-" : path) "
+            + context.debugDescription
+    }
+
+    private static func truncated(_ detail: String) -> String {
+        let flattened = detail
+            .components(separatedBy: .whitespacesAndNewlines)
+            .filter { !$0.isEmpty }
+            .joined(separator: " ")
+        guard flattened.count > detailLimit else { return flattened }
+        return String(flattened.prefix(detailLimit)) + "…"
+    }
+
+    /// 兜底签名失败：reason 只说请重试并附原文，不再自带
+    /// 「签名失败」整句与 `error.message.signing` 模板叠
+    /// 双重前缀。新键补进 xcstrings 前走英文源文案兜底
+    /// （与 sessionExpired 文案同惯例），原文不丢。
+    public static func failedRetryAppError(detail: String) -> AppError {
+        let key = "signing.error.failedRetryDetail"
+        let composed = LocalizedText.string(key, truncated(detail))
+        return .signing(reason: composed == key
+            ? "Please try again.\nOriginal error: \(truncated(detail))"
+            : composed)
+    }
+
+    /// 全量映射：`AppError` 原样、`ServerError` 走门户
+    /// 映射、`LocalizedError` 透传描述、其余兜底并保留
+    /// 原文（不再吞成无信息整句）。
+    public static func appError(
+        for error: Error, afterFreshRetry: Bool = false
+    ) -> AppError {
+        if let appError = error as? AppError {
+            return appError
+        }
+        if let serverError = error as? ServerError {
+            return DeveloperPortalErrorMapping.appError(
+                for: serverError, afterFreshRetry: afterFreshRetry
+            )
+        }
+        if let localized = error as? LocalizedError,
+           let description = localized.errorDescription,
+           !description.isEmpty {
+            return .signing(reason: description)
+        }
+        return failedRetryAppError(detail: underlyingDetail(error))
     }
 }
 
@@ -1646,9 +1778,14 @@ public final class SideSignAdapterImpl: SideSignServiceProvider, Sendable {
                     registered: &registered,
                     portalSession: portalSession
                 ) else {
-                    throw AppError.signing(reason: LocalizedText.string(
-                        "signing.error.failedRetry"
-                    ))
+                    // allowCreation=true 时 resolveAppID 不应
+                    // 返回 nil；真发生时把判别信息带进原文，
+                    // 不再吞成无信息整句（见 SigningErrorMapping）。
+                    throw SigningErrorMapping.failedRetryAppError(
+                        detail: "resolveAppID returned nil for "
+                            + "\(bundle.bundleIdentifier) "
+                            + "despite allowCreation"
+                    )
                 }
                 appID = resolvedAppID
             } catch {
@@ -1718,9 +1855,12 @@ public final class SideSignAdapterImpl: SideSignServiceProvider, Sendable {
         guard let creationID = ResignedAppIDResolver
             .creationBundleIdentifier(candidates: candidates)
         else {
-            throw AppError.signing(reason: LocalizedText.string(
-                "signing.error.failedRetry"
-            ))
+            // candidates 恒非空，此分支为防御；真发生时
+            // 原文带上目标 ID 供判别，不吞成无信息整句。
+            throw SigningErrorMapping.failedRetryAppError(
+                detail: "no creation bundle identifier for "
+                    + bundleIdentifier
+            )
         }
         do {
             // name 与 identifier 分开：门户 name 只许字母 /
@@ -1928,22 +2068,21 @@ public final class SideSignAdapterImpl: SideSignServiceProvider, Sendable {
 
     /// 把 SideSign / 系统错误翻译为 `AppError`。
     ///
-    /// 用户可见的原因只用经过整理的消息；原始错误（含服务端载荷）只进调试日志。
+    /// 映射本体在 `SigningErrorMapping`（纯函数）；此处
+    /// 统一把底层原文记 warning 日志（此前兜底分支只记
+    /// debug，刷新记录与 error 日志都看不到原文，蜂窝
+    /// 失败无法判别）。原文不含请求头 / 令牌 / 响应载荷。
     private func mapError(
         _ error: Error, afterFreshRetry: Bool = false
     ) -> AppError {
-        if let appError = error as? AppError {
-            return appError
-        }
-        if let serverError = error as? ServerError {
-            return DeveloperPortalErrorMapping.appError(
-                for: serverError, afterFreshRetry: afterFreshRetry
+        if !(error is AppError) {
+            logger.warning(
+                "底层错误映射：\(SigningErrorMapping.underlyingDetail(error))",
+                category: .signing
             )
         }
-        if let localized = error as? LocalizedError, let description = localized.errorDescription {
-            return AppError.signing(reason: description)
-        }
-        logger.debug("未分类的底层错误：\(error)", category: .signing)
-        return AppError.signing(reason: LocalizedText.string("signing.error.failedRetry"))
+        return SigningErrorMapping.appError(
+            for: error, afterFreshRetry: afterFreshRetry
+        )
     }
 }
