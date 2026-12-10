@@ -213,7 +213,11 @@ public final class CellularWorkflowCoordinator: @unchecked Sendable {
         let (step, continuationToStart): (CellularRenewalStep, String?) = lock.withLock {
             if let existing = snapshotLocked(), !existing.finished {
                 if pipelineRunningInThisProcess {
-                    logger.debug("蜂窝续签：已有会话 \(existing.continuation)，不重复点火", category: .automation)
+                    // 二次触发返回同一会话的纸条（同一接续
+                    // 标识）：其循环只会把数据设为纸条期望
+                    // 值并 Continue 同一会话，不重复点火、
+                    // 不干扰首批取描述文件。
+                    logger.debug("蜂窝续签：已有会话 \(existing.continuation)，不重复点火，返回现有纸条（期望开=\(existing.desiredCellularEnabled)，序号=\(existing.announcedSequence)）", category: .automation)
                     return (makeStep(from: existing), nil)
                 }
                 var orphaned = existing
@@ -273,7 +277,17 @@ public final class CellularWorkflowCoordinator: @unchecked Sendable {
             return (true, nil)
         }
         guard confirmation.exists else {
-            logger.debug("蜂窝续签：Continue 拒绝陈旧纸条 \(continuation)", category: .automation)
+            // 陈旧纸条不触碰当前会话状态，返回已结束 +
+            // 期望开数据的兜底纸条：调用方循环退出且不
+            // 开关数据，不干扰进行中的首批。记短前缀与
+            // 当前会话对照，判别纸条来源（旧变量残留等）。
+            let currentDescription: String = lock.withLock {
+                guard let current = snapshotLocked() else {
+                    return "no current session"
+                }
+                return "current \(current.continuation.prefix(8)) finished=\(current.finished)"
+            }
+            logger.debug("蜂窝续签：Continue 拒绝陈旧纸条 \(continuation.prefix(8))…（\(currentDescription)）", category: .automation)
             return Self.staleFallbackStep(continuation: continuation)
         }
         if let desired = confirmation.confirmedDesired {

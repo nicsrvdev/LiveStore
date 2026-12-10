@@ -276,7 +276,7 @@ public actor RefreshServiceImpl: RefreshService {
             Task { @MainActor in IdleTimeoutGuard.shared.end(began: idleBegan) }
         }
         logger.info(
-            "刷新批次开始：\(records.count) 个应用，模式 \(mode.rawValue)，方式 \(historyMethod.rawValue)",
+            "刷新批次开始：\(records.count) 个应用，模式 \(mode.rawValue)，方式 \(historyMethod.rawValue)，网络 \(environment.networkKind.rawValue)",
             category: .refresh
         )
 
@@ -301,15 +301,31 @@ public actor RefreshServiceImpl: RefreshService {
                 await recordHistory(result, expirationDate: nil)
                 continue
             }
+            // 逐应用取 profile 阶段计时（串行）：与门户
+            // 请求日志对齐判别耗时花在现拉、门户还是
+            // 进程挂起间隔。
+            let fetchStarted = Date()
             do {
                 let targets = HostSelfEntry.profileFetchTargets(
                     record: record, descriptor: hostDescriptor
                 )
+                logger.info(
+                    "取描述文件开始：\(record.bundleIdentifier)（网络 \(environment.networkKind.rawValue)，模式 \(mode.rawValue)）",
+                    category: .refresh
+                )
                 let profiles = try await adapter.fetchProvisioningProfiles(
                     targets: targets
                 )
+                logger.info(
+                    "取描述文件完成：\(record.bundleIdentifier)，\(profiles.count) 份，耗时 \(String(format: "%.2fs", Date().timeIntervalSince(fetchStarted)))",
+                    category: .refresh
+                )
                 ready.append((record, profiles))
             } catch {
+                logger.warning(
+                    "取描述文件失败：\(record.bundleIdentifier)，耗时 \(String(format: "%.2fs", Date().timeIntervalSince(fetchStarted)))",
+                    category: .refresh
+                )
                 let result = failureResult(
                     bundleID: record.bundleIdentifier,
                     method: historyMethod,
