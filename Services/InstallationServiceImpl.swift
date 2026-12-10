@@ -954,7 +954,12 @@ public actor InstallationServiceImpl: InstallationService {
             profileExpirationDate: target == .sideloaded ? activeProfileExpirationDate : nil,
             appName: activeMetadata?.displayName,
             appVersion: activeMetadata?.version,
-            iconData: activeMetadata?.iconData
+            iconData: activeMetadata?.iconData,
+            // 扩展行只对侧载落盘（刷新续签用）；客人刷新
+            // 不经描述文件管线。无元数据（分步记录）传
+            // nil，不动已有扩展行。
+            extensionBundleIdentifiers: target == .sideloaded
+                ? activeMetadata?.appExtensionBundleIDs : nil
         )
         do {
             try await database.recordInstallation(record)

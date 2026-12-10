@@ -28,6 +28,89 @@ public struct FetchedProvisioningProfile: Sendable, Equatable {
     }
 }
 
+/// 应用扩展的描述文件模式（侧载时选定的语义）。
+///
+/// - `sharedMainProfile`：Keep App Extensions (Use Main
+///   Profile)。扩展与主 App 共用主描述文件，门户上从未为
+///   扩展单独注册 App ID；刷新只取主描述文件，绝不为扩展
+///   新建 App ID 烧免费团队 7 天 10 个额度。
+/// - `separate`：单独注册。每个扩展有自己的 App ID 与
+///   描述文件，刷新逐个注册 / 复用并下载。
+/// - `unknown`：无可靠依据（包文件不在本地、内嵌描述文件
+///   缺失或对不上）。刷新走不占额度的保守路径：扩展 App
+///   ID 已在门户注册才复用下载，未注册绝不新建（按共用
+///   主描述文件处理），不猜模式。
+public enum ExtensionProfileMode: String, Sendable, Equatable {
+    case sharedMainProfile
+    case separate
+    case unknown
+
+    /// 由内嵌描述文件证据判定一个扩展的模式。
+    ///
+    /// 依据是已安装 / 待签包内扩展 `embedded.mobileprovision`
+    /// 的 application-identifier（去掉团队前缀后的 Bundle
+    /// ID）：与主描述文件 / 主 Bundle ID 相同 = 共用主
+    /// profile；与扩展自身 Bundle ID 相同 = 单独注册；
+    /// 缺失、通配或对不上任何一方 = 无依据（unknown）。
+    /// 比较大小写不敏感（Bundle ID 语义）。
+    public static func resolve(
+        mainBundleIdentifier: String,
+        mainProfileBundleIdentifier: String?,
+        extensionBundleIdentifier: String,
+        extensionProfileBundleIdentifier: String?
+    ) -> ExtensionProfileMode {
+        guard let extensionProfile = extensionProfileBundleIdentifier,
+              !extensionProfile.isEmpty,
+              extensionProfile != "*"
+        else {
+            return .unknown
+        }
+        let profile = extensionProfile.lowercased()
+        if profile == mainBundleIdentifier.lowercased()
+            || profile == mainProfileBundleIdentifier?.lowercased() {
+            return .sharedMainProfile
+        }
+        if profile == extensionBundleIdentifier.lowercased() {
+            return .separate
+        }
+        return .unknown
+    }
+}
+
+/// 刷新时要取描述文件的一个目标（主应用或一个扩展）。
+///
+/// 首项为主应用（`extensionMode == nil`），其余为扩展并
+/// 携带其模式判定；管线层（适配器）按模式决定注册 /
+/// 复用 / 跳过，应用内刷新与快捷指令共用同一决策。
+public struct ProvisioningProfileFetchTarget: Sendable, Equatable {
+    public var bundleIdentifier: String
+    /// 扩展模式；主应用为 nil。
+    public var extensionMode: ExtensionProfileMode?
+
+    public init(
+        bundleIdentifier: String,
+        extensionMode: ExtensionProfileMode? = nil
+    ) {
+        self.bundleIdentifier = bundleIdentifier
+        self.extensionMode = extensionMode
+    }
+
+    public static func mainApp(
+        _ bundleIdentifier: String
+    ) -> ProvisioningProfileFetchTarget {
+        ProvisioningProfileFetchTarget(bundleIdentifier: bundleIdentifier)
+    }
+
+    public static func appExtension(
+        _ bundleIdentifier: String,
+        mode: ExtensionProfileMode
+    ) -> ProvisioningProfileFetchTarget {
+        ProvisioningProfileFetchTarget(
+            bundleIdentifier: bundleIdentifier, extensionMode: mode
+        )
+    }
+}
+
 /// 底层签名 SPI。
 ///
 /// 由 Phase 2 的适配器实现：把 `SigningEngine` 的调用翻译为底层签名库的操作。
@@ -91,16 +174,22 @@ public protocol SideSignServiceProvider: AnyObject, Sendable {
     /// - Throws: 解析失败时抛出 Core 的 `AppError`。
     func parseCertificate(p12Data: Data, password: String?) async throws -> CertificateStatus
 
-    /// 从门户取回指定 Bundle ID 的新描述文件（Phase 5 刷新管线）。
+    /// 从门户取回指定目标的新描述文件（Phase 5 刷新管线）。
     ///
-    /// 门户上没有对应 App ID 时会新建（占 7 天 10 个额度，额度不足
-    /// 如实失败）。未登录 Apple 开发者账号时明确失败，绝不用应用内
-    /// 置的旧描述文件冒充刷新（旧文件不延长过期日）。
+    /// 主应用与单独注册的扩展：门户上没有对应 App ID 时
+    /// 新建（占 7 天 10 个额度，额度不足如实失败）。共用
+    /// 主 profile 的扩展不取、不注册；模式未知的扩展只
+    /// 复用门户上已注册的 App ID，未注册跳过（保守共用，
+    /// 不占额度）。未登录 Apple 开发者账号时明确失败，
+    /// 绝不用应用内置的旧描述文件冒充刷新（旧文件不延长
+    /// 过期日）。
     ///
-    /// - Parameter bundleIdentifiers: 主应用 + 扩展的 Bundle ID。
-    /// - Returns: 与入参同序的描述文件列表。
+    /// - Parameter targets: 首项主应用，其余扩展（带模式）。
+    /// - Returns: 实际取回的描述文件（跳过的扩展不在其中）。
     /// - Throws: 未登录 / 门户失败时抛出 Core 的 `AppError`。
-    func fetchProvisioningProfiles(bundleIdentifiers: [String]) async throws -> [FetchedProvisioningProfile]
+    func fetchProvisioningProfiles(
+        targets: [ProvisioningProfileFetchTarget]
+    ) async throws -> [FetchedProvisioningProfile]
 }
 
 // MARK: - 无密码重载（协议方法不允许默认参数，默认值由扩展提供）

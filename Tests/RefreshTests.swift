@@ -16,6 +16,7 @@ private final class FakeAdapter: SideSignServiceProvider, @unchecked Sendable {
     var profileError: Error?
     var expiration = Date().addingTimeInterval(7 * 24 * 3600)
     private(set) var fetchedIdentifiers: [[String]] = []
+    private(set) var fetchedTargets: [[ProvisioningProfileFetchTarget]] = []
     private(set) var signedBundles: [URL] = []
     /// 侧载入口与客人入口分开记录：客人刷新误走侧载入口
     /// （P8-020 同根因）时断言能抓住。
@@ -41,10 +42,20 @@ private final class FakeAdapter: SideSignServiceProvider, @unchecked Sendable {
         CertificateStatus(isValid: true, serialNumber: "1", teamIdentifier: nil,
                           expiryDate: nil, daysRemaining: nil, reason: nil)
     }
-    func fetchProvisioningProfiles(bundleIdentifiers: [String]) async throws -> [FetchedProvisioningProfile] {
-        lock.withLock { fetchedIdentifiers.append(bundleIdentifiers) }
+    func fetchProvisioningProfiles(
+        targets: [ProvisioningProfileFetchTarget]
+    ) async throws -> [FetchedProvisioningProfile] {
+        // 替身镜像管线规划：共用主 profile 的扩展跳过不取，
+        // 其余（主 / 单独 / 未知已注册）逐个返回。
+        let fetched = targets.filter {
+            $0.extensionMode != .sharedMainProfile
+        }.map(\.bundleIdentifier)
+        lock.withLock {
+            fetchedIdentifiers.append(fetched)
+            fetchedTargets.append(targets)
+        }
         if let profileError { throw profileError }
-        return bundleIdentifiers.map {
+        return fetched.map {
             FetchedProvisioningProfile(
                 bundleIdentifier: $0, data: Data($0.utf8), expirationDate: expiration
             )

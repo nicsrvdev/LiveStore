@@ -118,7 +118,9 @@ public final class DatabaseStack: @unchecked Sendable {
             request.predicate = NSPredicate(format: "%K == %@", "bundleIdentifier", record.bundleIdentifier)
             request.fetchLimit = 1
             let existing = try context.fetch(request).first
+            let appObject: NSManagedObject
             if let existing {
+                appObject = existing
                 existing.setValue(record.installedAt, forKey: "refreshedDate")
                 existing.setValue(record.target.rawValue, forKey: "target")
                 if let expiry = record.profileExpirationDate {
@@ -135,6 +137,7 @@ public final class DatabaseStack: @unchecked Sendable {
                 }
             } else {
                 let object = NSEntityDescription.insertNewObject(forEntityName: "InstalledApp", into: context)
+                appObject = object
                 object.setValue(record.bundleIdentifier, forKey: "bundleIdentifier")
                 object.setValue(record.appName ?? record.bundleIdentifier, forKey: "name")
                 object.setValue(record.appVersion ?? "", forKey: "version")
@@ -150,7 +153,81 @@ public final class DatabaseStack: @unchecked Sendable {
                     object.setValue(iconData, forKey: "iconData")
                 }
             }
+            // 扩展行同步：记录携带扩展列表时以本次为准
+            // （重装增删扩展随之增删），nil 时不动已有行
+            // （宿主自条目等无元数据路径）。刷新管线靠
+            // 扩展行拿扩展 ID 续签单独注册的扩展 profile。
+            if let extensionIDs = record.extensionBundleIdentifiers {
+                try Self.syncExtensionRows(
+                    appObject: appObject,
+                    parentBundleIdentifier: record.bundleIdentifier,
+                    extensionBundleIdentifiers: extensionIDs,
+                    installedAt: record.installedAt,
+                    profileExpirationDate: record.profileExpirationDate,
+                    context: context
+                )
+            }
             try context.save()
+        }
+    }
+
+    /// 把一个应用的 InstalledExtension 行同步成给定集合。
+    ///
+    /// 非法 / 与父 ID 相同 / 重复的扩展 ID 跳过（不拖垮
+    /// 整条安装记录）；已存在行按 bundleIdentifier 复用
+    /// （实体唯一约束），父应用变更时重新挂靠。
+    private static func syncExtensionRows(
+        appObject: NSManagedObject,
+        parentBundleIdentifier: String,
+        extensionBundleIdentifiers: [String],
+        installedAt: Date,
+        profileExpirationDate: Date?,
+        context: NSManagedObjectContext
+    ) throws {
+        var desired: [String] = []
+        for identifier in extensionBundleIdentifiers {
+            guard identifier != parentBundleIdentifier,
+                  !desired.contains(identifier),
+                  (try? BundleIDValidator.validate(identifier)) != nil
+            else { continue }
+            desired.append(identifier)
+        }
+        let existing = (appObject.value(forKey: "appExtensions")
+            as? Set<NSManagedObject>) ?? []
+        for row in existing {
+            let identifier = row.value(forKey: "bundleIdentifier") as? String
+            if identifier == nil || !desired.contains(identifier!) {
+                context.delete(row)
+            }
+        }
+        let keptIDs = Set(existing.compactMap {
+            $0.value(forKey: "bundleIdentifier") as? String
+        }.filter { desired.contains($0) })
+        for identifier in desired where !keptIDs.contains(identifier) {
+            let request = NSFetchRequest<NSManagedObject>(
+                entityName: "InstalledExtension"
+            )
+            request.predicate = NSPredicate(
+                format: "%K == %@", "bundleIdentifier", identifier
+            )
+            request.fetchLimit = 1
+            let row = try context.fetch(request).first
+                ?? NSEntityDescription.insertNewObject(
+                    forEntityName: "InstalledExtension", into: context
+                )
+            row.setValue(identifier, forKey: "bundleIdentifier")
+            row.setValue(parentBundleIdentifier, forKey: "parentBundleIdentifier")
+            if row.value(forKey: "name") == nil {
+                row.setValue(identifier, forKey: "name")
+            }
+            if row.value(forKey: "installedDate") == nil {
+                row.setValue(installedAt, forKey: "installedDate")
+            }
+            row.setValue(installedAt, forKey: "refreshedDate")
+            if let profileExpirationDate {
+                row.setValue(profileExpirationDate, forKey: "expirationDate")
+            }
+            row.setValue(appObject, forKey: "parentApp")
         }
     }
 }

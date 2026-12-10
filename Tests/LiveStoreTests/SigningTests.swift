@@ -539,7 +539,7 @@ final class SigningTests: XCTestCase {
         )
 
         do {
-            _ = try await adapter.fetchProvisioningProfiles(bundleIdentifiers: ["com.example.guest"])
+            _ = try await adapter.fetchProvisioningProfiles(targets: [.mainApp("com.example.guest")])
             XCTFail("未登录取门户描述文件应抛出错误，实际未抛出")
         } catch let error as AppError {
             XCTAssertEqual(error.code, "signing")
@@ -575,7 +575,9 @@ final class SigningTests: XCTestCase {
                 CertificateStatus(isValid: true, serialNumber: "1", teamIdentifier: nil,
                                   expiryDate: nil, daysRemaining: nil, reason: nil)
             }
-            func fetchProvisioningProfiles(bundleIdentifiers: [String]) async throws -> [FetchedProvisioningProfile] {
+            func fetchProvisioningProfiles(
+                targets: [ProvisioningProfileFetchTarget]
+            ) async throws -> [FetchedProvisioningProfile] {
                 []
             }
         }
