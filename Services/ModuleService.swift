@@ -340,7 +340,7 @@ public enum ModuleService {
 
     /// 文件签名闭包（GuestSigningBridge，与客人启动签名
     /// 同路径；桥未接线时如实抛错，不假装已签名）。
-    static func bridgeFileSigner(fileURLs: [URL]) async throws {
+    public static func bridgeFileSigner(fileURLs: [URL]) async throws {
         guard let bridge = GuestSigningBridge.shared else {
             throw ModuleServiceError.signingBridgeNotWired
         }
