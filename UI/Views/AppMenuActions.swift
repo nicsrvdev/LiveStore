@@ -234,6 +234,12 @@ enum GuestLaunchURL {
 /// 隐藏应用不计（搜索过滤不影响计数），不单独呈现隐藏数。
 /// 列表默认隐藏隐藏应用，三击底部计数
 /// 显示、再三击隐藏；搜索只过滤当前可见集。
+///
+/// 分区口径（srv 2026-12-10）：隐藏应用显示出来时另起
+/// 一行专门显示，不混在未隐藏应用中，也不用任何标签——
+/// 普通应用在前、隐藏应用在后，各区内保持名称排序方向
+/// （升 / 降序只作用区内），搜索结果同样分区。视图按
+/// `sections` 切分断行，隐藏区从整行起始。
 enum HomeAppListFilter {
 
     static func visibleApps(
@@ -248,11 +254,25 @@ enum HomeAppListFilter {
                 : $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedDescending
         }
         let shown = showHidden ? sorted : sorted.filter { !$0.isHidden }
-        guard !searchText.isEmpty else { return shown }
-        return shown.filter {
+        let matched = searchText.isEmpty ? shown : shown.filter {
             $0.name.localizedCaseInsensitiveContains(searchText)
                 || $0.id.localizedCaseInsensitiveContains(searchText)
         }
+        // 分区：普通在前、隐藏在后，区内保持上面的排序。
+        let parts = sections(matched)
+        return parts.regular + parts.hidden
+    }
+
+    /// 把已过滤 / 已排序的可见集切成普通区与隐藏区，
+    /// 各区内保持传入顺序。视图据此断行：grid / icons
+    /// 两区各一个网格上下排列，区为空不渲染。
+    static func sections(
+        _ apps: [InstalledAppListItem]
+    ) -> (regular: [InstalledAppListItem], hidden: [InstalledAppListItem]) {
+        (
+            regular: apps.filter { !$0.isHidden },
+            hidden: apps.filter(\.isHidden)
+        )
     }
 
     static func hiddenCount(_ apps: [InstalledAppListItem]) -> Int {

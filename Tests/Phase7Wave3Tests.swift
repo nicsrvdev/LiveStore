@@ -415,16 +415,17 @@ final class Phase7Wave3Tests: XCTestCase {
             apps, searchText: "", showHidden: false, sortAscending: true
         )
         XCTAssertEqual(visible.map(\.name), ["Alpha", "Beta"])
-        // 三击显示后含隐藏应用。
+        // 三击显示后含隐藏应用，分区显示：普通在前、
+        // 隐藏另起一行在后（srv 2026-12-10），不混排。
         visible = HomeAppListFilter.visibleApps(
             apps, searchText: "", showHidden: true, sortAscending: true
         )
         XCTAssertEqual(visible.map(\.name), ["Alpha", "Beta", "Hidden"])
-        // 降序。
+        // 降序只作用区内：普通区降序，隐藏区仍在最后。
         visible = HomeAppListFilter.visibleApps(
             apps, searchText: "", showHidden: true, sortAscending: false
         )
-        XCTAssertEqual(visible.map(\.name), ["Hidden", "Beta", "Alpha"])
+        XCTAssertEqual(visible.map(\.name), ["Beta", "Alpha", "Hidden"])
         // 搜索只过滤可见集：隐藏应用未显示时搜不到。
         visible = HomeAppListFilter.visibleApps(
             apps, searchText: "hidden", showHidden: false, sortAscending: true
@@ -442,6 +443,86 @@ final class Phase7Wave3Tests: XCTestCase {
             HomeViewModel.bottomCount(apps: apps, showHiddenApps: false), 2)
         XCTAssertEqual(
             HomeViewModel.bottomCount(apps: apps, showHiddenApps: true), 3)
+    }
+
+    /// 隐藏应用分区（srv 2026-12-10）：显示时另起一行
+    /// 专门显示，不混在未隐藏应用中、无标签；普通在前、
+    /// 隐藏在后，升 / 降序只作用区内，搜索同样分区。
+    func testHomeFilterHiddenSectionOrdering() {
+        // 名称交错：纯按名排序会混排，分区后必须分开。
+        let apps = [
+            makeItem("com.example.zulu", name: "Zulu", hidden: true),
+            makeItem("com.example.mike", name: "Mike"),
+            makeItem("com.example.alpha", name: "Alpha", hidden: true),
+            makeItem("com.example.delta", name: "Delta"),
+            makeItem("com.example.hotel", name: "Hotel", hidden: true),
+        ]
+        // 升序：普通区升序 + 隐藏区升序。
+        var visible = HomeAppListFilter.visibleApps(
+            apps, searchText: "", showHidden: true, sortAscending: true
+        )
+        XCTAssertEqual(
+            visible.map(\.name),
+            ["Delta", "Mike", "Alpha", "Hotel", "Zulu"])
+        // 降序：两区各自降序，隐藏区仍整段在后。
+        visible = HomeAppListFilter.visibleApps(
+            apps, searchText: "", showHidden: true, sortAscending: false
+        )
+        XCTAssertEqual(
+            visible.map(\.name),
+            ["Mike", "Delta", "Zulu", "Hotel", "Alpha"])
+        // 未解锁：不含隐藏应用，隐藏区为空。
+        visible = HomeAppListFilter.visibleApps(
+            apps, searchText: "", showHidden: false, sortAscending: true
+        )
+        XCTAssertEqual(visible.map(\.name), ["Delta", "Mike"])
+        XCTAssertTrue(HomeAppListFilter.sections(visible).hidden.isEmpty)
+        // 搜索结果同样分区（"a" 命中 Delta / Alpha / Zulu）。
+        visible = HomeAppListFilter.visibleApps(
+            apps, searchText: "a", showHidden: true, sortAscending: true
+        )
+        XCTAssertEqual(visible.map(\.name), ["Delta", "Alpha", "Zulu"])
+        visible = HomeAppListFilter.visibleApps(
+            apps, searchText: "a", showHidden: true, sortAscending: false
+        )
+        XCTAssertEqual(visible.map(\.name), ["Delta", "Zulu", "Alpha"])
+        // sections 切分：区内保持传入顺序，与排序无关。
+        let mixed = [
+            makeItem("com.example.h1", name: "HiddenB", hidden: true),
+            makeItem("com.example.r1", name: "RegularZ"),
+            makeItem("com.example.h2", name: "HiddenA", hidden: true),
+            makeItem("com.example.r2", name: "RegularC"),
+        ]
+        let parts = HomeAppListFilter.sections(mixed)
+        XCTAssertEqual(parts.regular.map(\.name), ["RegularZ", "RegularC"])
+        XCTAssertEqual(parts.hidden.map(\.name), ["HiddenB", "HiddenA"])
+        // 空集 / 只有一区时另一区为空（视图不渲染空网格）。
+        XCTAssertTrue(HomeAppListFilter.sections([]).regular.isEmpty)
+        XCTAssertTrue(HomeAppListFilter.sections([]).hidden.isEmpty)
+        let onlyHidden = HomeAppListFilter.sections([mixed[0]])
+        XCTAssertTrue(onlyHidden.regular.isEmpty)
+        XCTAssertEqual(onlyHidden.hidden.map(\.name), ["HiddenB"])
+        // 隐藏 / 取消隐藏即时联动：变更后重排到所属区。
+        let hiddenNow = HomeViewModel.applyingGuestHiddenChange(
+            apps, bundleID: "com.example.delta", hidden: true
+        )
+        visible = HomeAppListFilter.visibleApps(
+            hiddenNow, searchText: "", showHidden: true,
+            sortAscending: true
+        )
+        XCTAssertEqual(
+            visible.map(\.name),
+            ["Mike", "Alpha", "Delta", "Hotel", "Zulu"])
+        let unhiddenNow = HomeViewModel.applyingGuestHiddenChange(
+            apps, bundleID: "com.example.alpha", hidden: false
+        )
+        visible = HomeAppListFilter.visibleApps(
+            unhiddenNow, searchText: "", showHidden: true,
+            sortAscending: true
+        )
+        XCTAssertEqual(
+            visible.map(\.name),
+            ["Alpha", "Delta", "Mike", "Hotel", "Zulu"])
     }
 
     // MARK: 数据库显隐 / 停用 / 删除 / 图标落盘
