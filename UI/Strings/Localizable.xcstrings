@@ -10870,13 +10870,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Renewal Incomplete · %lld succeeded / %lld failed"
+            "value": "Renewal Incomplete"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "续签未全部完成 · 成功 %lld / 失败 %lld"
+            "value": "续签未全部完成"
           }
         }
       }
@@ -10886,13 +10886,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Renewal Complete · %lld succeeded / %lld failed"
+            "value": "Renewal Complete"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "续签完成 · 成功 %lld / 失败 %lld"
+            "value": "续签完成"
           }
         }
       }
@@ -10902,13 +10902,45 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Renewal Failed · %lld succeeded / %lld failed"
+            "value": "Renewal Failed"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "续签失败 · 成功 %lld / 失败 %lld"
+            "value": "续签失败"
+          }
+        }
+      }
+    },
+    "notification.renewal.count.success": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld succeeded"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "成功 %lld"
+          }
+        }
+      }
+    },
+    "notification.renewal.count.successFailure": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld succeeded / %lld failed"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "成功 %lld / 失败 %lld"
           }
         }
       }
