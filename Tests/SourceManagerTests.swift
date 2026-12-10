@@ -530,6 +530,307 @@ final class SourceManagerTests: XCTestCase {
         }
     }
 
+    // MARK: - 自动更新检查节流（srv 2026-12-10）
+
+    func testUpdateCheckThrottlePolicy() {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let hour: TimeInterval = 60 * 60
+        // 启动恒查（每进程一次守卫在 ViewModel）。
+        XCTAssertTrue(SourceUpdateCheckPolicy.shouldCheck(
+            trigger: .launch,
+            lastCheckAt: now.addingTimeInterval(-hour),
+            now: now
+        ))
+        XCTAssertTrue(SourceUpdateCheckPolicy.shouldCheck(
+            trigger: .launch, lastCheckAt: nil, now: now
+        ))
+        // 回前台：从未检查查；不足 12 小时不查；
+        // 恰满 12 小时查；超过查。
+        XCTAssertTrue(SourceUpdateCheckPolicy.shouldCheck(
+            trigger: .foreground, lastCheckAt: nil, now: now
+        ))
+        XCTAssertFalse(SourceUpdateCheckPolicy.shouldCheck(
+            trigger: .foreground,
+            lastCheckAt: now.addingTimeInterval(-11 * hour - 59 * 60),
+            now: now
+        ))
+        XCTAssertTrue(SourceUpdateCheckPolicy.shouldCheck(
+            trigger: .foreground,
+            lastCheckAt: now.addingTimeInterval(-12 * hour),
+            now: now
+        ))
+        XCTAssertTrue(SourceUpdateCheckPolicy.shouldCheck(
+            trigger: .foreground,
+            lastCheckAt: now.addingTimeInterval(-13 * hour),
+            now: now
+        ))
+        // 上次检查时间在未来（时钟回拨）视为到期，
+        // 不被未来时间戳长期锁死。
+        XCTAssertTrue(SourceUpdateCheckPolicy.shouldCheck(
+            trigger: .foreground,
+            lastCheckAt: now.addingTimeInterval(hour),
+            now: now
+        ))
+    }
+
+    /// 计数抓取桩：自动检查是否真联网以抓取次数判定。
+    private final class CountingFetcher: SourceFetching, @unchecked Sendable {
+        private(set) var fetchCount = 0
+        var error: AppError?
+
+        func fetchSourceData(from url: URL) async throws -> Data {
+            fetchCount += 1
+            if let error { throw error }
+            throw AppError.network(reason: "计数桩无响应")
+        }
+    }
+
+    func testAutomaticCheckFailureIsSilentAndStampsLastCheck() async {
+        let configuration = makeConfiguration()
+        let fetcher = CountingFetcher()
+        fetcher.error = AppError.network(reason: "官方源 404 桩")
+        let store = SourceManagerStoreImpl(
+            persistence: makePersistence(),
+            fetcher: fetcher,
+            configuration: configuration,
+            installedVersionsProvider: { [] }
+        )
+        let viewModel = SourceManagerViewModel(store: store)
+        XCTAssertNil(configuration.sourceUpdateLastCheckAt)
+        viewModel.startAutomaticUpdateChecks()
+        // 启动只查一次：重复触发不重查。
+        viewModel.startAutomaticUpdateChecks()
+        for _ in 0..<200 where viewModel.isBusy {
+            try? await Task.sleep(nanoseconds: 5_000_000)
+        }
+        XCTAssertFalse(viewModel.isBusy)
+        XCTAssertEqual(fetcher.fetchCount, 1)
+        // 失败不打扰：不写 errorMessage（只记日志），
+        // 但检查尝试时间已持久化供 12 小时节流。
+        XCTAssertNil(viewModel.errorMessage)
+        XCTAssertNotNil(configuration.sourceUpdateLastCheckAt)
+        XCTAssertEqual(
+            store.lastUpdateCheckAt,
+            configuration.sourceUpdateLastCheckAt
+        )
+        // 刚查过就回前台：节流不重查（须先真进后台）。
+        viewModel.handleAppForeground()
+        viewModel.handleAppBackground()
+        viewModel.handleAppForeground()
+        for _ in 0..<20 where viewModel.isBusy {
+            try? await Task.sleep(nanoseconds: 5_000_000)
+        }
+        XCTAssertEqual(fetcher.fetchCount, 1)
+        // 上次检查拨到 12 小时前再回前台：再查一次。
+        configuration.sourceUpdateLastCheckAt =
+            Date().addingTimeInterval(-12 * 60 * 60)
+        viewModel.handleAppBackground()
+        viewModel.handleAppForeground()
+        for _ in 0..<200 where viewModel.isBusy {
+            try? await Task.sleep(nanoseconds: 5_000_000)
+        }
+        XCTAssertEqual(fetcher.fetchCount, 2)
+        XCTAssertNil(viewModel.errorMessage)
+    }
+
+    func testCheckFailureRecomputesUpdatesFromCache() async throws {
+        // 先成功添加源并检出更新，再换失败抓取检查：
+        // 全部源失败抛错，但更新列表按旧缓存重算保留。
+        let url = URL(string: "https://example.com/apps.json")!
+        let persistence = makePersistence()
+        let installed = [
+            InstalledAppVersion(
+                bundleIdentifier: "com.example.app", version: "1.0"
+            )
+        ]
+        let good = SourceManagerStoreImpl(
+            persistence: persistence,
+            fetcher: StubFetcher(responses: [
+                url.absoluteString: sourceJSON(apps: exampleAppJSON)
+            ]),
+            configuration: makeConfiguration(),
+            installedVersionsProvider: { installed }
+        )
+        try await good.addSource(url: url)
+        XCTAssertEqual(good.updates.count, 1)
+        let failing = SourceManagerStoreImpl(
+            persistence: persistence,
+            fetcher: StubFetcher(error: AppError.network(reason: "桩失败")),
+            configuration: makeConfiguration(),
+            installedVersionsProvider: { installed }
+        )
+        do {
+            try await failing.checkForUpdates()
+            XCTFail("全部源失败应抛错")
+        } catch {
+            XCTAssertEqual((error as? AppError)?.code, "network")
+        }
+        XCTAssertEqual(failing.updates.map(\.latestVersion), ["2.0"])
+    }
+
+    // MARK: - 可更新列表组装
+
+    func testUpdateListAssemblyDedupesSortsAndCarriesInstalledID() {
+        func record(
+            id: String,
+            apps: [(String, String, String)]
+        ) -> SourceRecord {
+            SourceRecord(
+                id: id,
+                sourceURL: URL(string: "https://\(id)")!,
+                name: id,
+                apps: apps.map { name, bundleID, version in
+                    SourceApp(
+                        name: name,
+                        bundleIdentifier: bundleID,
+                        versions: [SourceAppVersion(
+                            version: version,
+                            downloadURL: URL(
+                                string: "https://example.com/\(bundleID)-\(version).ipa"
+                            )!
+                        )]
+                    )
+                }
+            )
+        }
+        let installed = [
+            InstalledAppVersion(
+                bundleIdentifier: "com.example.beta.resigned",
+                originalBundleIdentifier: "com.example.beta",
+                version: "1.0"
+            ),
+            InstalledAppVersion(
+                bundleIdentifier: "com.example.alpha", version: "1.0"
+            ),
+            // 已是最新：不进列表。
+            InstalledAppVersion(
+                bundleIdentifier: "com.example.current", version: "3.0"
+            ),
+            // 源里没有：不进列表。
+            InstalledAppVersion(
+                bundleIdentifier: "com.example.absent", version: "1.0"
+            ),
+        ]
+        let sources = [
+            record(id: "a.example.com/apps.json", apps: [
+                ("Beta", "com.example.beta", "2.0"),
+                ("Alpha", "com.example.alpha", "1.5"),
+                ("Current", "com.example.current", "3.0"),
+            ]),
+            // 同一应用多源：取版本最高者（Beta 2.1 胜 2.0）。
+            record(id: "b.example.com/apps.json", apps: [
+                ("Beta", "com.example.beta", "2.1"),
+                ("Alpha", "com.example.alpha", "1.4"),
+            ]),
+        ]
+        let updates = SourceUpdateDetector.updates(
+            installed: installed,
+            sources: sources,
+            betaUpdatesEnabled: false,
+            betaTrack: "nightly"
+        )
+        // 按名称排序、去重、只留真更新。
+        XCTAssertEqual(updates.map(\.appName), ["Alpha", "Beta"])
+        XCTAssertEqual(updates.map(\.latestVersion), ["1.5", "2.1"])
+        XCTAssertEqual(updates.map(\.installedVersion), ["1.0", "1.0"])
+        // 已装记录 ID 随条目携带（首页客人卡匹配重签 ID）。
+        XCTAssertEqual(
+            updates.last?.installedBundleIdentifier,
+            "com.example.beta.resigned"
+        )
+        XCTAssertEqual(updates.last?.sourceID, "b.example.com/apps.json")
+    }
+
+    // MARK: - 更新徽标进度状态
+
+    func testUpdateBadgeProgressState() {
+        // 未在更新：箭头态，与下载进度无关。
+        XCTAssertEqual(
+            SourceUpdateBadge.state(
+                isUpdating: false,
+                downloadProgressByTask: [UUID(): 0.5]
+            ),
+            .available
+        )
+        // 更新中 + 单个下载任务：真实进度归属明确。
+        XCTAssertEqual(
+            SourceUpdateBadge.state(
+                isUpdating: true,
+                downloadProgressByTask: [UUID(): 0.42]
+            ),
+            .updating(progress: 0.42)
+        )
+        // 进度夹到 0...1。
+        XCTAssertEqual(
+            SourceUpdateBadge.state(
+                isUpdating: true,
+                downloadProgressByTask: [UUID(): 1.7]
+            ),
+            .updating(progress: 1)
+        )
+        XCTAssertEqual(
+            SourceUpdateBadge.state(
+                isUpdating: true,
+                downloadProgressByTask: [UUID(): -0.2]
+            ),
+            .updating(progress: 0)
+        )
+        // 更新中但无下载任务（签名 / 安装阶段）：不定进度。
+        XCTAssertEqual(
+            SourceUpdateBadge.state(
+                isUpdating: true, downloadProgressByTask: [:]
+            ),
+            .updating(progress: nil)
+        )
+        // 多个下载任务归属不明：不定进度，不造假。
+        XCTAssertEqual(
+            SourceUpdateBadge.state(
+                isUpdating: true,
+                downloadProgressByTask: [UUID(): 0.3, UUID(): 0.8]
+            ),
+            .updating(progress: nil)
+        )
+        // 非有限进度按不定进度处理。
+        XCTAssertEqual(
+            SourceUpdateBadge.state(
+                isUpdating: true,
+                downloadProgressByTask: [UUID(): .nan]
+            ),
+            .updating(progress: nil)
+        )
+    }
+
+    func testUpdateBadgeLayoutAnchorAndVisibility() {
+        // 图标下方中间，与呼吸灯（左边缘）/ 关闭角标
+        // （右上角）锚点互不冲突。
+        XCTAssertEqual(
+            AppCard.RunningBadgeLayout.updateBadgeAnchor,
+            CGPoint(x: 0.5, y: 1)
+        )
+        XCTAssertNotEqual(
+            AppCard.RunningBadgeLayout.updateBadgeAnchor,
+            AppCard.RunningBadgeLayout.runningDotAnchor
+        )
+        XCTAssertNotEqual(
+            AppCard.RunningBadgeLayout.updateBadgeAnchor,
+            AppCard.RunningBadgeLayout.closeBadgeAnchor
+        )
+        XCTAssertFalse(AppCard.RunningBadgeLayout.showsUpdateBadge(
+            state: nil, hasUpdateAction: true
+        ))
+        // 可更新态无动作不渲染假按钮；更新中进度条
+        // 只呈现，无动作也显示。
+        XCTAssertFalse(AppCard.RunningBadgeLayout.showsUpdateBadge(
+            state: .available, hasUpdateAction: false
+        ))
+        XCTAssertTrue(AppCard.RunningBadgeLayout.showsUpdateBadge(
+            state: .available, hasUpdateAction: true
+        ))
+        XCTAssertTrue(AppCard.RunningBadgeLayout.showsUpdateBadge(
+            state: .updating(progress: nil), hasUpdateAction: false
+        ))
+    }
+
     func testRefreshFailureRecordedOnRow() async throws {
         let url = URL(string: "https://example.com/apps.json")!
         let persistence = makePersistence()

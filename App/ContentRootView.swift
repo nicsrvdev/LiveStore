@@ -67,6 +67,9 @@ public struct ContentRootView: View {
         // P8-017 健康药丸自动检测：启动立即检一次并监听网络
         // 路径变化；回前台补检（后台错过的路径变化在此兜底）。
         .task {
+            // 软件源更新：启动自动查一次（失败只记日志）；
+            // 结果进共享 updates，源页与首页同源呈现。
+            container.sourceManagerViewModel.startAutomaticUpdateChecks()
             await evaluatePermissionOnboarding()
             container.refreshCenterViewModel.startAutoHealthChecks()
             // 启动 / 登录态恢复后：已登录但无可用活动证书
@@ -77,8 +80,14 @@ public struct ContentRootView: View {
                 .ensureCertificateIfNeeded(trigger: .appLaunch)
         }
         .onChange(of: scenePhase) { _, newPhase in
+            if newPhase == .background {
+                container.sourceManagerViewModel.handleAppBackground()
+            }
             if newPhase == .active {
                 container.refreshCenterViewModel.handleAppForeground()
+                // 后台回前台：距上次源更新检查 ≥12 小时
+                // 才再查（节流在 ViewModel 内判定）。
+                container.sourceManagerViewModel.handleAppForeground()
             }
         }
         // 深链安装 sheet 处理完后补判首启引导（此前因双
@@ -125,6 +134,35 @@ public struct ContentRootView: View {
                 set: { if !$0 { pendingInstallError = nil } }
             ),
             message: pendingInstallError
+        )
+        // 源内安装待选择目标（D-11 needsChoice）单点呈现：
+        // 首页更新箭头 / 源页更新列表 / MyApps 更新分区
+        // 任一发起都在此出选择 sheet，不再各页重复绑定
+        // 同一共享状态（多页同在导航栈时防重复呈现）。
+        .sheet(item: sourcePendingChoiceBinding) { pending in
+            InstallTargetChoiceView(
+                sourceDescription: "\(pending.appName) \(pending.version)",
+                onChoose: {
+                    container.sourceManagerViewModel
+                        .resolveInstallChoice(target: $0)
+                },
+                onCancel: {
+                    container.sourceManagerViewModel.cancelInstallChoice()
+                }
+            )
+            .presentationDetents([.medium])
+        }
+    }
+
+    /// 源内安装待选择绑定：下滑关闭即取消该安装。
+    private var sourcePendingChoiceBinding: Binding<PendingSourceInstall?> {
+        Binding(
+            get: { container.sourceManagerViewModel.pendingInstallChoice },
+            set: {
+                if $0 == nil {
+                    container.sourceManagerViewModel.cancelInstallChoice()
+                }
+            }
         )
     }
 

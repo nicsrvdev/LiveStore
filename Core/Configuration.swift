@@ -379,6 +379,9 @@ public final class Configuration: @unchecked Sendable {
         public static let homeHiddenAppsHintDismissed = "homeHiddenAppsHintDismissed"
         /// 首页证书到期横幅开关（Phase 8 P8-007 新增）；默认开。
         public static let showCertificateExpiryBanner = "showCertificateExpiryBanner"
+        /// 软件源更新上次自动检查尝试时间（Date，标准 suite）；
+        /// 回前台 12 小时节流判定读它，重启保留。
+        public static let sourceUpdateLastCheckAt = "sourceUpdateLastCheckAt"
 
         // MARK: - 标准 suite：设置真开关（Phase 7 Wave 4a 新增 / 补齐）
         /// 诊断分类解锁态（三指上滑三次切换，持久化）。
@@ -991,6 +994,14 @@ public final class Configuration: @unchecked Sendable {
     public var showCertificateExpiryBanner: Bool {
         get { bool(Keys.showCertificateExpiryBanner, in: standard, default: true) }
         set { standard.set(newValue, forKey: Keys.showCertificateExpiryBanner) }
+    }
+
+    /// 软件源更新上次检查尝试时间（自动检查 / 手动刷新全部
+    /// 源都写入，成败都算一次尝试）；从未检查为 nil。
+    /// 回前台自动再查的 12 小时节流据此判定。
+    public var sourceUpdateLastCheckAt: Date? {
+        get { standard.object(forKey: Keys.sourceUpdateLastCheckAt) as? Date }
+        set { standard.set(newValue, forKey: Keys.sourceUpdateLastCheckAt) }
     }
 
     // MARK: - 其他（App Group suite）

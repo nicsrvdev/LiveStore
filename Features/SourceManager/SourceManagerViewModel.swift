@@ -28,6 +28,11 @@ public final class SourceManagerViewModel: ObservableObject {
     @Published public private(set) var pendingInstallChoice: PendingSourceInstall?
     /// 正在安装的应用 Bundle ID 集合（源行进度态）。
     @Published public private(set) var installingBundleIdentifiers: Set<String> = []
+    /// 启动自动检查是否已触发（每进程一次）。
+    private var didStartLaunchUpdateCheck = false
+    /// 是否进过后台（回前台自动检查只认后台回来，
+    /// 不认控制中心等 inactive 往返）。
+    private var wasBackgrounded = false
 
     public init(store: SourceManagerStoreImpl, logger: UnifiedLogger = .shared) {
         self.store = store
@@ -87,6 +92,61 @@ public final class SourceManagerViewModel: ObservableObject {
 
     public func checkForUpdates() {
         run("checkForUpdates") { try await self.store.checkForUpdates() }
+    }
+
+    // MARK: - 自动更新检查（srv 2026-12-10）
+
+    /// 启动自动查一次更新（根视图 .task 调用，每进程
+    /// 一次；重复调用不重查）。结果进共享 `updates`，
+    /// 源页列表与首页客人箭头同源。失败只记日志，
+    /// 不弹窗打扰（官方源 404 等单源失败记在源行）。
+    public func startAutomaticUpdateChecks(now: Date = Date()) {
+        guard !didStartLaunchUpdateCheck else { return }
+        didStartLaunchUpdateCheck = true
+        runAutomaticCheck(trigger: .launch, now: now)
+    }
+
+    /// 进后台标记（根视图 scenePhase 调用）。
+    public func handleAppBackground() {
+        wasBackgrounded = true
+    }
+
+    /// 回前台：曾进后台且距上次检查 ≥12 小时才再查
+    /// （节流判定见 SourceUpdateCheckPolicy，上次检查
+    /// 时间持久化在 Configuration，重启保留）。
+    public func handleAppForeground(now: Date = Date()) {
+        guard wasBackgrounded else { return }
+        wasBackgrounded = false
+        runAutomaticCheck(trigger: .foreground, now: now)
+    }
+
+    private func runAutomaticCheck(
+        trigger: SourceUpdateCheckTrigger,
+        now: Date
+    ) {
+        guard SourceUpdateCheckPolicy.shouldCheck(
+            trigger: trigger,
+            lastCheckAt: store.lastUpdateCheckAt,
+            now: now
+        ) else { return }
+        // 已有源动作在跑（手动刷新全部等）时不并发刷新：
+        // 该动作本身即一次检查并写入检查时间。
+        guard busyAction == nil else { return }
+        busyAction = "checkForUpdates"
+        Task {
+            defer { busyAction = nil }
+            do {
+                try await store.checkForUpdates()
+            } catch {
+                // 自动检查失败不打扰：只记日志，不写
+                // errorMessage；更新列表已按旧缓存重算。
+                logger.error(
+                    error,
+                    context: "自动检查软件源更新失败",
+                    category: .network
+                )
+            }
+        }
     }
 
     /// 添加源：校验输入 → fetch/parse/去重（Store 内）。

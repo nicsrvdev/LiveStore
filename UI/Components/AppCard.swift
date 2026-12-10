@@ -23,6 +23,12 @@ import SwiftUI
 // 角标挂在图标本体上，三种布局共用同一位置口径，
 // 不再挂卡片右上角。关闭动作由调用方注入，点按角标
 // 走 Button 手势，优先于卡片外层的点按启动。
+// 可更新客人徽标（srv 2026-12-10 软件源更新改版）：
+// 图标下方中间骑更新箭头，点按直接更新；更新中箭头
+// 位置同高度内改显进度条（真实下载进度或不定进度，
+// 口径见 SourceUpdateBadge）。与呼吸灯（左边缘）、
+// 关闭角标（右上角）锚点互不冲突；拖动 / 重新排序
+// 时由调用方不传状态，徽标不渲染不响应。
 
 struct AppCard: View {
     enum Layout {
@@ -222,6 +228,33 @@ struct AppCard: View {
             case .large: return 36
             }
         }
+
+        /// 更新箭头可见直径（与关闭角标同档位口径）；
+        /// 更新中进度条占同一高度槽，不撑高卡片。
+        var updateBadgeSize: CGFloat { closeBadgeSize }
+
+        /// 更新箭头点按热区边长（与关闭角标同口径）：
+        /// 中心压图标下边缘中点，向下伸出半个热区。
+        var updateBadgeHitSize: CGFloat { closeBadgeHitSize }
+
+        /// 更新进度条宽度：居中于图标下方，不超过最小
+        /// 图标边长（小档固定图标 40），三档随图标缩放。
+        var updateProgressBarWidth: CGFloat {
+            switch self {
+            case .small: return 26
+            case .medium: return 32
+            case .large: return 38
+            }
+        }
+
+        /// 更新进度条厚度（箭头高度槽内居中）。
+        var updateProgressBarHeight: CGFloat {
+            switch self {
+            case .small: return 5
+            case .medium: return 6
+            case .large: return 6
+            }
+        }
     }
 
     /// 运行中角标显隐与锚点（纯逻辑，单测钉死）：
@@ -233,6 +266,9 @@ struct AppCard: View {
         static let runningDotAnchor = CGPoint(x: 0, y: 0.5)
         /// 关闭角标锚点（图标坐标系比例）：右上角。
         static let closeBadgeAnchor = CGPoint(x: 1, y: 0)
+        /// 更新徽标锚点（图标坐标系比例）：下边缘中点
+        /// （图标下方中间），与呼吸灯 / 关闭角标不冲突。
+        static let updateBadgeAnchor = CGPoint(x: 0.5, y: 1)
 
         static func showsRunningDot(isRunning: Bool) -> Bool {
             isRunning
@@ -243,6 +279,23 @@ struct AppCard: View {
             hasCloseAction: Bool
         ) -> Bool {
             isRunning && hasCloseAction
+        }
+
+        /// 更新徽标显隐：无状态不渲染；可更新态需调用方
+        /// 注入更新动作（无动作不渲染假按钮）；更新中
+        /// 进度条只呈现、不响应，无动作也显示。
+        static func showsUpdateBadge(
+            state: SourceUpdateBadgeState?,
+            hasUpdateAction: Bool
+        ) -> Bool {
+            switch state {
+            case .none:
+                return false
+            case .available:
+                return hasUpdateAction
+            case .updating:
+                return true
+            }
         }
     }
 
@@ -267,6 +320,15 @@ struct AppCard: View {
     /// 点按关闭角标的动作（关闭该运行中客人）；
     /// nil 时不渲染关闭角标。
     let onCloseRunningApp: (() -> Void)?
+    /// 更新徽标状态（图标下方中间箭头 / 进度条）；
+    /// nil 时不渲染（无更新，或拖动 / 重新排序中）。
+    let updateState: SourceUpdateBadgeState?
+    /// 点按更新箭头的动作（直接更新该客人）；
+    /// nil 时可更新态不渲染箭头。
+    let onUpdate: (() -> Void)?
+    /// 更新箭头无障碍标签（调用方带目标版本组装）；
+    /// nil 时按应用名回落。
+    let updateAccessibilityLabel: String?
 
     init(
         name: String,
@@ -279,7 +341,10 @@ struct AppCard: View {
         iconSize: IconSize = .medium,
         isRunning: Bool = false,
         isClosingRunningApp: Bool = false,
-        onCloseRunningApp: (() -> Void)? = nil
+        onCloseRunningApp: (() -> Void)? = nil,
+        updateState: SourceUpdateBadgeState? = nil,
+        onUpdate: (() -> Void)? = nil,
+        updateAccessibilityLabel: String? = nil
     ) {
         self.name = name
         self.subtitle = subtitle
@@ -292,6 +357,9 @@ struct AppCard: View {
         self.isRunning = isRunning
         self.isClosingRunningApp = isClosingRunningApp
         self.onCloseRunningApp = onCloseRunningApp
+        self.updateState = updateState
+        self.onUpdate = onUpdate
+        self.updateAccessibilityLabel = updateAccessibilityLabel
     }
 
     var body: some View {
@@ -420,6 +488,86 @@ struct AppCard: View {
                     )
             }
         }
+        // 更新徽标骑图标下边缘中点（图标下方中间）：
+        // overlay 先贴下边缘内侧，再下移半个槽高使槽
+        // 中心正压下边缘；箭头与进度条共用同一槽高。
+        .overlay(alignment: .bottom) {
+            if RunningBadgeLayout.showsUpdateBadge(
+                state: updateState,
+                hasUpdateAction: onUpdate != nil
+            ), let updateState {
+                updateBadge(state: updateState)
+                    .offset(y: iconSize.updateBadgeHitSize / 2)
+            }
+        }
+    }
+
+    /// 更新徽标：可更新态为强调色圆底白下箭头按钮
+    /// （Button 优先于卡片点按启动，点箭头只更新）；
+    /// 更新中为同槽高进度条，不拦截点按（点卡片仍
+    /// 可启动当前版本）。
+    @ViewBuilder
+    private func updateBadge(state: SourceUpdateBadgeState) -> some View {
+        switch state {
+        case .available:
+            if let onUpdate {
+                Button(action: onUpdate) {
+                    ZStack {
+                        Circle()
+                            .fill(AppColors.accent)
+                            .frame(
+                                width: iconSize.updateBadgeSize,
+                                height: iconSize.updateBadgeSize
+                            )
+                            .overlay(
+                                Circle().stroke(Color.white, lineWidth: 1.5)
+                            )
+                            .shadow(
+                                color: Color.black.opacity(0.25),
+                                radius: 2, x: 0, y: 1
+                            )
+                        Image(systemName: "arrow.down")
+                            .font(.system(
+                                size: iconSize.updateBadgeSize * 0.5,
+                                weight: .bold
+                            ))
+                            .foregroundStyle(.white)
+                    }
+                    .frame(
+                        width: iconSize.updateBadgeHitSize,
+                        height: iconSize.updateBadgeHitSize
+                    )
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(
+                    updateAccessibilityLabel
+                        ?? String(
+                            format: LS("home.update.accessibility.name"),
+                            name
+                        )
+                )
+            }
+        case .updating(let progress):
+            UpdateProgressBarView(
+                progress: progress,
+                width: iconSize.updateProgressBarWidth,
+                height: iconSize.updateProgressBarHeight
+            )
+            .frame(
+                width: iconSize.updateBadgeHitSize,
+                height: iconSize.updateBadgeHitSize
+            )
+            .allowsHitTesting(false)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(String(
+                format: LS("home.update.updating.accessibility"),
+                name
+            ))
+            .accessibilityValue(
+                progress.map { "\(Int(($0 * 100).rounded()))%" } ?? ""
+            )
+        }
     }
 
     /// 关闭角标：红色圆底白 ×（与多任务红 × 同语义），
@@ -516,5 +664,55 @@ private struct RunningDotView: View {
                     isBreathing = true
                 }
             }
+    }
+}
+
+/// 更新进度条（图标下方箭头槽高内居中）：有真实下载
+/// 进度时按比例填充；无真实进度（下载阶段之外 / 进度
+/// 归属不明）时为不定进度——一段强调色在轨道内往返
+/// 滑动，不冒充百分比。系统「减弱动态效果」开启时
+/// 不定段静止居中。不拦截点按，无障碍语义由调用方承担。
+private struct UpdateProgressBarView: View {
+    /// 真实进度 0...1；nil 为不定进度。
+    let progress: Double?
+    let width: CGFloat
+    let height: CGFloat
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var isSliding = false
+
+    var body: some View {
+        ZStack(alignment: .leading) {
+            Capsule()
+                .fill(AppColors.secondaryLabel.opacity(0.35))
+                .overlay(
+                    Capsule().stroke(Color.white.opacity(0.7), lineWidth: 0.5)
+                )
+            if let progress {
+                Capsule()
+                    .fill(AppColors.accent)
+                    .frame(width: width * CGFloat(progress))
+            } else {
+                Capsule()
+                    .fill(AppColors.accent)
+                    .frame(width: width * 0.4)
+                    .offset(
+                        x: reduceMotion
+                            ? width * 0.3
+                            : (isSliding ? width * 0.6 : 0)
+                    )
+            }
+        }
+        .frame(width: width, height: height)
+        .shadow(color: Color.black.opacity(0.2), radius: 1.5, x: 0, y: 0.5)
+        .onAppear {
+            guard progress == nil, !reduceMotion else { return }
+            withAnimation(
+                .easeInOut(duration: 0.9)
+                    .repeatForever(autoreverses: true)
+            ) {
+                isSliding = true
+            }
+        }
     }
 }

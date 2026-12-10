@@ -391,7 +391,12 @@ public struct SourceRow: Sendable, Equatable, Identifiable {
 /// 一条可用更新（已装应用 vs 源最新版本；MyApps「更新」分区
 /// 与源详情更新徽章共用同一判定结果）。
 public struct SourceAppUpdate: Sendable, Equatable, Identifiable {
+    /// 源内应用 Bundle ID（原始 ID）。
     public var bundleIdentifier: String
+    /// 命中更新的已装记录 Bundle ID（重签记录与原始 ID
+    /// 不同时首页客人卡按它匹配）；检测器组装时写入，
+    /// 手工构造可缺省。
+    public var installedBundleIdentifier: String?
     public var appName: String
     public var installedVersion: String
     public var latestVersion: String
@@ -406,6 +411,7 @@ public struct SourceAppUpdate: Sendable, Equatable, Identifiable {
 
     public init(
         bundleIdentifier: String,
+        installedBundleIdentifier: String? = nil,
         appName: String,
         installedVersion: String,
         latestVersion: String,
@@ -417,6 +423,7 @@ public struct SourceAppUpdate: Sendable, Equatable, Identifiable {
         versionDescription: String? = nil
     ) {
         self.bundleIdentifier = bundleIdentifier
+        self.installedBundleIdentifier = installedBundleIdentifier
         self.appName = appName
         self.installedVersion = installedVersion
         self.latestVersion = latestVersion
@@ -521,6 +528,7 @@ public enum SourceUpdateDetector {
                     ) else { continue }
                     let update = SourceAppUpdate(
                         bundleIdentifier: sourceApp.bundleIdentifier,
+                        installedBundleIdentifier: app.bundleIdentifier,
                         appName: sourceApp.name,
                         installedVersion: app.version,
                         latestVersion: latest.version,

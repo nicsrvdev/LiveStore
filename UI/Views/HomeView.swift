@@ -1127,6 +1127,10 @@ final class HomeViewModel: ObservableObject {
 
 struct HomeView: View {
     @EnvironmentObject private var appState: AppState
+    /// 软件源共享状态（与源页同一 updates 列表）：
+    /// 可更新客人在图标下方中间显更新箭头，点按直接
+    /// 更新；更新中同位置显进度条。
+    @EnvironmentObject private var sourceManager: SourceManagerViewModel
     @StateObject private var viewModel: HomeViewModel
 
     private let certificateService: (any CertificateService)?
@@ -1162,6 +1166,10 @@ struct HomeView: View {
     @State private var showIDSignPage = false
     /// 蜂窝转跳确认弹窗（提醒未取消时点按药丸优先弹出）。
     @State private var showAutoRenewPrompt = false
+    /// 本次源更新是否由首页箭头发起：失败弹窗只认首页
+    /// 发起的更新，源页动作的错误仍由源页自己弹窗，
+    /// 不在首页重复呈现。更新结束（成功 / 取消）复位。
+    @State private var didInitiateSourceUpdate = false
 
     /// 创建首页视图。服务均为可选注入；未注入时各业务区显示
     /// 真实空态，对应菜单动作不出现，不填演示数据。
@@ -1386,6 +1394,37 @@ struct HomeView: View {
             ),
             message: viewModel.actionError
         )
+        // 首页箭头发起的源更新失败在此弹窗（源页动作的
+        // 错误不经此呈现，见 didInitiateSourceUpdate）。
+        // 安装目标选择 sheet 由根视图单点呈现。
+        .alert(
+            LS("sources.error.title"),
+            isPresented: Binding(
+                get: {
+                    didInitiateSourceUpdate
+                        && sourceManager.errorMessage != nil
+                },
+                set: {
+                    if !$0 {
+                        didInitiateSourceUpdate = false
+                        sourceManager.errorMessage = nil
+                    }
+                }
+            )
+        ) {
+            Button(LS("common.done"), role: .cancel) {
+                didInitiateSourceUpdate = false
+                sourceManager.errorMessage = nil
+            }
+        } message: {
+            Text(sourceManager.errorMessage ?? "")
+        }
+        .onChange(of: sourceManager.installingBundleIdentifiers) { _, _ in
+            resetSourceUpdateInitiationIfFinished()
+        }
+        .onChange(of: sourceManager.pendingInstallChoice) { _, _ in
+            resetSourceUpdateInitiationIfFinished()
+        }
         // 删除第一段确认（原版 uninstall 的
         // confirmUninstall）：确认后有容器数据且容器服务
         // 可达时进第二段问是否删数据，否则直接删。
@@ -1940,6 +1979,29 @@ struct HomeView: View {
                 )
             }
         } : nil
+        // 可更新客人（与源页同一共享 updates，按客人
+        // Bundle ID / 重签记录 ID 匹配）：图标下方中间
+        // 更新箭头，点按走现有源更新管线；更新中同
+        // 位置进度条（真实下载进度口径见
+        // SourceUpdateBadge）。拖动 / 重新排序时与关闭
+        // 角标同口径不传状态，箭头不渲染不误触。
+        let update = badgeActive
+            ? sourceManager.update(forBundleIdentifier: app.id)
+            : nil
+        let updateState: SourceUpdateBadgeState? = update.map {
+            SourceUpdateBadge.state(
+                isUpdating: sourceManager.isInstalling(
+                    bundleIdentifier: $0.bundleIdentifier
+                ),
+                downloadProgressByTask: appState.downloadProgressByTask
+            )
+        }
+        let updateAction: (() -> Void)? = update.map { update in
+            {
+                didInitiateSourceUpdate = true
+                sourceManager.installUpdate(update)
+            }
+        }
         return AppCard(
             name: app.name,
             subtitle: app.subtitle,
@@ -1959,7 +2021,16 @@ struct HomeView: View {
             isRunning: viewModel.isRunning(app),
             isClosingRunningApp: viewModel.closingGuestIDs
                 .contains(app.id),
-            onCloseRunningApp: closeAction
+            onCloseRunningApp: closeAction,
+            updateState: updateState,
+            onUpdate: updateAction,
+            updateAccessibilityLabel: update.map {
+                String(
+                    format: LS("home.update.accessibility"),
+                    app.name,
+                    $0.latestVersion
+                )
+            }
         )
         .opacity(app.isHidden ? 0.55 : 1)
         .opacity(draggingID == app.id ? 0.35 : 1)
@@ -1979,6 +2050,18 @@ struct HomeView: View {
                 }
             }
         }
+    }
+
+    /// 首页发起的源更新已结束（无安装中、无待选择、
+    /// 无待呈现错误）时复位发起标记，之后源页动作的
+    /// 错误不再误入首页弹窗。
+    private func resetSourceUpdateInitiationIfFinished() {
+        guard didInitiateSourceUpdate,
+              sourceManager.installingBundleIdentifiers.isEmpty,
+              sourceManager.pendingInstallChoice == nil,
+              sourceManager.errorMessage == nil
+        else { return }
+        didInitiateSourceUpdate = false
     }
 
     /// 卡无障碍提示随状态：重新排序只拖、搜索中拖动
