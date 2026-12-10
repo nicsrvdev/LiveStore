@@ -8518,13 +8518,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Continue Cellular Renewal"
+            "value": "Continue Renewal"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "继续蜂窝续签"
+            "value": "继续续签"
           }
         }
       }
@@ -8534,13 +8534,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Finish Cellular Renewal"
+            "value": "Finish Renewal"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "结束蜂窝续签"
+            "value": "结束续签"
           }
         }
       }
@@ -8557,22 +8557,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "续签未全部完成（成功 %1$lld，失败 %2$lld）：%3$@"
-          }
-        }
-      }
-    },
-    "intent.error.wifiRenewalIncomplete": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Wi-Fi renewal did not fully complete (%1$lld succeeded, %2$lld failed): %3$@"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "WiFi续签未全部完成（成功 %1$lld，失败 %2$lld）：%3$@"
           }
         }
       }
@@ -8614,13 +8598,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Refresh all sideloaded apps"
+            "value": "Renew all sideloaded apps; on cellular, returns a step for the shortcut to toggle data and continue"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "续签全部侧载应用"
+            "value": "续签全部侧载应用；蜂窝时返回步骤，由快捷指令开关数据后继续"
           }
         }
       }
@@ -8673,18 +8657,178 @@
         }
       }
     },
-    "intent.step.entity": {
+    "intent.step.networkType": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Cellular Renewal Step"
+            "value": "Network Type"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "蜂窝续签步骤"
+            "value": "网络类型"
+          }
+        }
+      }
+    },
+    "intent.step.successCount": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Succeeded"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "成功数"
+          }
+        }
+      }
+    },
+    "intent.step.failureCount": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Failed"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "失败数"
+          }
+        }
+      }
+    },
+    "intent.step.errorMessage": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Error Message"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "错误信息"
+          }
+        }
+      }
+    },
+    "intent.step.networkType.wifi": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wi-Fi"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wi-Fi"
+          }
+        }
+      }
+    },
+    "intent.step.networkType.cellular": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cellular"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "蜂窝"
+          }
+        }
+      }
+    },
+    "intent.error.unknownNetwork": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn't determine the network (Wi-Fi or cellular), so renewal didn't run. Check the connection and try again."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法判断当前网络（Wi-Fi 还是蜂窝），本次续签未执行。请检查网络后重试。"
+          }
+        }
+      }
+    },
+    "settings.custom.shortcut.guide.title": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Shortcut Setup"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "快捷指令搭建"
+          }
+        }
+      }
+    },
+    "settings.custom.shortcut.guide": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "One shortcut covers both Wi-Fi and cellular: 1. Run Refresh All Apps and save the result to a variable named Step. 2. Repeat 20 times. 3. If Step's Finished is No: turn cellular data on or off as Step's Cellular Enabled says, run Continue Renewal with Step's Continuation, and save the result back to Step. 4. End Repeat. On Wi-Fi the first step already finishes, so the loop idles harmlessly. Afterwards, check Succeeded, Failed and Error Message for the result."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "一个快捷指令通吃 Wi-Fi 与蜂窝：1. 运行「续签全部应用」，结果存入变量「步骤」；2. 重复 20 次；3. 如果「步骤」的「已结束」是「否」：按「步骤」的「开启蜂窝」打开或关闭蜂窝数据，运行「继续续签」（接续标识取「步骤」的「接续标识」），结果存回「步骤」；4. 结束重复。Wi-Fi 时第一步即已结束，循环空转无害；结束后可用「成功数」「失败数」「错误信息」判断结果。"
+          }
+        }
+      }
+    },
+    "refresh.message.networkEnvironmentUnknown": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could not determine the current network (Wi-Fi/cellular); renewal was not run. Check the network and try again."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法确定当前网络环境（Wi-Fi/蜂窝），本次续签未执行，请确认网络后重试。"
+          }
+        }
+      }
+    },
+    "intent.step.entity": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Renewal Step"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "续签步骤"
           }
         }
       }
@@ -8749,22 +8893,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "任务标识"
-          }
-        }
-      }
-    },
-    "intent.wifiRenewal.title": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Begin Wi-Fi Renewal"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "开始Wi-Fi续签"
           }
         }
       }

@@ -1364,11 +1364,13 @@ if re.search(r"\btoggles\s*:\s*\[String\s*:\s*Bool\]", _detail):
 check("设置死端行清零（无 pending / 假开关，Wave 4a）",
       not _pending_bad, "; ".join(_pending_bad[:5]))
 
-# 快捷指令四项删除钉死（srv 2026-12-10）：选择应用（Widget 配置
+# 快捷指令删除钉死（srv 2026-12-10）：选择应用（Widget 配置
 # intent，只隐藏不删定义）/ 查看应用 ViewApp（legacy）/
-# Refresh All Apps（legacy，与续签全部应用重复）/ 刷新指定应用。
-# 删除项符号与文件不得回潮；保留项（四步蜂窝 + Step、开始
-# Wi-Fi 续签、安装 IPA、续签全部应用）必须仍在。
+# Refresh All Apps（legacy，与续签全部应用重复）/ 刷新指定应用 /
+# 开始Wi-Fi续签（12:46 统一续签动作自动分流取代）。
+# 删除项符号与文件不得回潮；保留项（统一续签全部应用、四步蜂窝
+# 开始/继续/结束 + Step、安装 IPA）必须仍在；开始蜂窝续签只隐藏
+# 兼容现有自动化，不删定义。
 _shortcut_bad = []
 for _rel in ("Automation/Intents.intentdefinition",
              "Automation/ViewApp.intentdefinition",
@@ -1381,7 +1383,8 @@ for _p in files:
     for _sym in ("RefreshAppIntent", "LegacyIntentHandlers",
                  "LegacyRefreshAllIntentHandler",
                  "LegacyViewAppIntentHandler", "ViewAppIntent",
-                 "intent.refreshApp."):
+                 "BeginWiFiRenewalIntent",
+                 "intent.refreshApp.", "intent.wifiRenewal."):
         if _sym in _text:
             _shortcut_bad.append(
                 f"{_p.relative_to(ROOT)} 含 {_sym}")
@@ -1396,7 +1399,7 @@ if "static var isDiscoverable: Bool = false" not in _select:
     _shortcut_bad.append("SelectAppIntent 未隐藏（isDiscoverable）")
 _refresh_intents = (ROOT / "Automation/RefreshIntents.swift").read_text(
     errors="ignore")
-for _sym in ("RefreshAllAppsIntent", "BeginWiFiRenewalIntent",
+for _sym in ("RefreshAllAppsIntent",
              "BeginCellularRenewalIntent",
              "ContinueCellularRenewalIntent",
              "FinishCellularRenewalIntent",
