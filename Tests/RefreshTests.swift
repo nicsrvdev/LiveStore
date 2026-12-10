@@ -12,6 +12,44 @@ import XCTest
 
 // MARK: - 替身
 
+/// 一次性闸门：wait 挂起直到 open（open 后直通），供
+/// 运行登记 / 排队取消定位测试控制批次时序。
+private final class TestGate: @unchecked Sendable {
+    private let lock = NSLock()
+    private var isOpen = false
+    private var waiters: [CheckedContinuation<Void, Never>] = []
+
+    func wait() async {
+        await withCheckedContinuation { continuation in
+            let shouldWait = lock.withLock { () -> Bool in
+                if isOpen { return false }
+                waiters.append(continuation)
+                return true
+            }
+            if !shouldWait { continuation.resume() }
+        }
+    }
+
+    func open() {
+        let pending = lock.withLock { () -> [CheckedContinuation<Void, Never>] in
+            isOpen = true
+            let value = waiters
+            waiters = []
+            return value
+        }
+        pending.forEach { $0.resume() }
+    }
+}
+
+/// 后台保活替身：计数 begin/end 配对。
+private final class FakeBackgroundTask: RefreshBackgroundTaskKeeping, @unchecked Sendable {
+    private let lock = NSLock()
+    private(set) var beginCount = 0
+    private(set) var endCount = 0
+    func begin() async { lock.withLock { beginCount += 1 } }
+    func end() async { lock.withLock { endCount += 1 } }
+}
+
 private final class FakeAdapter: SideSignServiceProvider, @unchecked Sendable {
     var profileError: Error?
     var expiration = Date().addingTimeInterval(7 * 24 * 3600)
@@ -22,6 +60,9 @@ private final class FakeAdapter: SideSignServiceProvider, @unchecked Sendable {
     /// （P8-020 同根因）时断言能抓住。
     private(set) var sideloadedSignedBundles: [URL] = []
     private(set) var guestSignedBundles: [URL] = []
+    /// 取描述文件 / 客人签名闸门（时序测试用，默认直通）。
+    var fetchGate: TestGate?
+    var guestSignGate: TestGate?
     private let lock = NSLock()
 
     func signAppBundle(appURL: URL, certificateIdentifier: String, entitlements: Data?) async throws {
@@ -31,6 +72,7 @@ private final class FakeAdapter: SideSignServiceProvider, @unchecked Sendable {
         }
     }
     func signGuestAppBundle(appURL: URL, certificateIdentifier: String) async throws {
+        if let guestSignGate { await guestSignGate.wait() }
         lock.withLock {
             signedBundles.append(appURL)
             guestSignedBundles.append(appURL)
@@ -54,6 +96,7 @@ private final class FakeAdapter: SideSignServiceProvider, @unchecked Sendable {
             fetchedIdentifiers.append(fetched)
             fetchedTargets.append(targets)
         }
+        if let fetchGate { await fetchGate.wait() }
         if let profileError { throw profileError }
         return fetched.map {
             FetchedProvisioningProfile(
@@ -91,6 +134,8 @@ private final class FakeLoopbackProvider: LoopbackProvider, @unchecked Sendable 
     var excludedPeerIPs: [String] = []
     var ready = true
     var injectError: Error?
+    /// 设备拒绝注入时回的原文（errorDescription）。
+    var injectFailureDetail: String?
     private(set) var injectedCommands: [String] = []
     private let lock = NSLock()
 
@@ -100,6 +145,9 @@ private final class FakeLoopbackProvider: LoopbackProvider, @unchecked Sendable 
     func execute(request: DeviceRequest) async throws -> DeviceResponse {
         lock.withLock { injectedCommands.append(request.command) }
         if let injectError { throw injectError }
+        if let injectFailureDetail {
+            return DeviceResponse(isSuccess: false, errorDescription: injectFailureDetail)
+        }
         return DeviceResponse(isSuccess: true)
     }
     func isLoopbackReady(timeout: TimeInterval) async -> Bool { ready }
@@ -108,6 +156,8 @@ private final class FakeLoopbackProvider: LoopbackProvider, @unchecked Sendable 
 
 private final class FakeToggler: CellularDataToggling, @unchecked Sendable {
     var env = RefreshEnvironment(isWiFiSatisfied: true)
+    /// 关数据结论覆盖（nil = 按模式默认：开关模式成功）。
+    var turnOffResult: Bool?
     private(set) var turnOffModes: [RefreshMode] = []
     private(set) var turnOnCount = 0
     private let lock = NSLock()
@@ -116,7 +166,7 @@ private final class FakeToggler: CellularDataToggling, @unchecked Sendable {
     func environment() async -> RefreshEnvironment { env }
     func turnOffDataIfNeeded(mode: RefreshMode) async -> Bool {
         lock.withLock { turnOffModes.append(mode) }
-        return mode.requiresDataToggle
+        return turnOffResult ?? mode.requiresDataToggle
     }
     func turnOnDataIfNeeded() async { lock.withLock { turnOnCount += 1 } }
     func restoreDataIfLeftOff() async {}
@@ -130,7 +180,8 @@ final class RefreshTests: XCTestCase {
         adapter: FakeAdapter = FakeAdapter(),
         provider: FakeLoopbackProvider = FakeLoopbackProvider(),
         toggler: FakeToggler = FakeToggler(),
-        guestRoots: [URL] = []
+        guestRoots: [URL] = [],
+        backgroundTask: FakeBackgroundTask = FakeBackgroundTask()
     ) throws -> (RefreshServiceImpl, DatabaseStack) {
         let database = try DatabaseStack(inMemory: true)
         let service = RefreshServiceImpl(
@@ -144,7 +195,8 @@ final class RefreshTests: XCTestCase {
             tweakRoots: [],
             // 宿主自条目单独测（HostSelfEntryTests）；此处关掉，
             // 批次计数只含种子应用。
-            hostDescriptorProvider: { nil }
+            hostDescriptorProvider: { nil },
+            backgroundTaskFactory: { backgroundTask }
         )
         return (service, database)
     }
@@ -188,11 +240,17 @@ final class RefreshTests: XCTestCase {
     }
 
     func testHistoryMethodRefinement() {
-        XCTAssertEqual(RefreshMode.shortcutJumps.historyMethod(callerMethod: .inAppManual), .intentCellular)
-        XCTAssertEqual(RefreshMode.workflowToggle.historyMethod(callerMethod: .inAppManual), .intentCellular)
+        // 应用内手动蜂窝转跳如实记应用内，不冒充快捷指令蜂窝；
+        // intentCellular 只属于四步工作流入口显式传入。
+        XCTAssertEqual(RefreshMode.shortcutJumps.historyMethod(callerMethod: .inAppManual), .inAppManual)
+        XCTAssertEqual(RefreshMode.workflowToggle.historyMethod(callerMethod: .inAppManual), .inAppManual)
         XCTAssertEqual(RefreshMode.directWiFi.historyMethod(callerMethod: .inAppManual), .inAppManual)
+        // 环境不可知被拦截时同样保留来源口径，不改写方式。
+        XCTAssertEqual(RefreshMode.unknownNetwork.historyMethod(callerMethod: .inAppManual), .inAppManual)
+        XCTAssertEqual(RefreshMode.unknownNetwork.historyMethod(callerMethod: .intentCellular), .intentCellular)
         // 调用方已标注来源时不改写。
         XCTAssertEqual(RefreshMode.shortcutJumps.historyMethod(callerMethod: .autoRefresh), .autoRefresh)
+        XCTAssertEqual(RefreshMode.workflowToggle.historyMethod(callerMethod: .intentCellular), .intentCellular)
         XCTAssertEqual(RefreshMode.directWiFi.historyMethod(callerMethod: .intentWiFi), .intentWiFi)
     }
 
@@ -260,8 +318,9 @@ final class RefreshTests: XCTestCase {
         XCTAssertTrue(provider.injectedCommands.isEmpty)
     }
 
-    func testCellularInAppRefreshJumpsAndStampsIntentMethod() async throws {
-        // srv 2026-12-08 决定：应用内蜂窝刷新走转跳，不直刷。
+    func testCellularInAppRefreshJumpsAndKeepsInAppMethod() async throws {
+        // srv 2026-12-08 决定：应用内蜂窝刷新走转跳，不直刷；
+        // 历史方式如实记应用内，不冒充快捷指令蜂窝。
         let toggler = FakeToggler()
         toggler.env = RefreshEnvironment()
         let (service, database) = try makeService(toggler: toggler)
@@ -269,8 +328,10 @@ final class RefreshTests: XCTestCase {
 
         let result = try await service.refresh(bundleID: "com.example.a")
         XCTAssertTrue(result.isSuccess)
-        XCTAssertEqual(result.method, .intentCellular)
+        XCTAssertEqual(result.method, .inAppManual)
         XCTAssertEqual(toggler.turnOffModes, [.shortcutJumps])
+        let history = try await database.refreshHistory()
+        XCTAssertEqual(history.first?.method, RefreshMethod.inAppManual.rawValue)
     }
 
     func testUnknownNetworkFailsBatchWithoutJumpOrDirect() async throws {
@@ -330,6 +391,177 @@ final class RefreshTests: XCTestCase {
         let summary = try await service.refreshAll()
         XCTAssertEqual(summary.results.count, 0)
         XCTAssertEqual(summary.failureCount, 0)
+    }
+
+    // MARK: 关数据失败 / 注入原文 / 保活 / 运行登记
+
+    /// 轮询等条件成立（上限约 5 秒），时序测试用。
+    private func waitUntil(
+        _ condition: @escaping () async -> Bool
+    ) async -> Bool {
+        for _ in 0..<100 {
+            if await condition() { return true }
+            try? await Task.sleep(nanoseconds: 50_000_000)
+        }
+        return await condition()
+    }
+
+    func testTurnOffFailureSkipsInjectionRecordsHistoryAndRestores() async throws {
+        // P8-038：开关模式关数据未确认（turnOff=false）整批
+        // 不注入，ready 应用逐个记失败历史（文案明示关数据
+        // 失败），仍尝试恢复数据。
+        let provider = FakeLoopbackProvider()
+        let toggler = FakeToggler()
+        toggler.env = RefreshEnvironment()
+        toggler.turnOffResult = false
+        let (service, database) = try makeService(provider: provider, toggler: toggler)
+        try await seedSideloaded(database, bundleID: "com.example.a", expiresInDays: 1)
+        try await seedSideloaded(database, bundleID: "com.example.b", expiresInDays: 2)
+
+        let summary = try await service.refreshAll()
+        XCTAssertEqual(summary.successCount, 0)
+        XCTAssertEqual(summary.failureCount, 2)
+        XCTAssertTrue(provider.injectedCommands.isEmpty, "关数据失败不得注入")
+        XCTAssertEqual(toggler.turnOffModes, [.shortcutJumps])
+        XCTAssertEqual(toggler.turnOnCount, 1, "关数据失败仍必须尝试恢复数据")
+        let expected = LocalizedText.string("refresh.message.dataTurnOffFailed")
+        XCTAssertTrue(summary.results.allSatisfy { $0.errorDescription == expected })
+        let history = try await database.refreshHistory()
+        XCTAssertEqual(history.count, 2)
+        XCTAssertTrue(history.allSatisfy { !$0.succeeded && $0.errorMessage == expected })
+    }
+
+    func testWorkflowTurnOffFailureAlsoSkipsInjection() async throws {
+        // 四步工作流关数据未确认（超时/取消/无会话/未验证
+        // 在开关层同归 false）同样整批不注入。
+        let provider = FakeLoopbackProvider()
+        let toggler = FakeToggler()
+        toggler.env = RefreshEnvironment(hasActiveWorkflowSession: true)
+        toggler.turnOffResult = false
+        let (service, database) = try makeService(provider: provider, toggler: toggler)
+        try await seedSideloaded(database, bundleID: "com.example.a", expiresInDays: 1)
+
+        let summary = try await service.refreshAll(method: .intentCellular)
+        XCTAssertEqual(summary.failureCount, 1)
+        XCTAssertTrue(provider.injectedCommands.isEmpty)
+        XCTAssertEqual(toggler.turnOnCount, 1)
+        XCTAssertEqual(summary.results.first?.method, .intentCellular)
+    }
+
+    func testDirectWiFiTurnOffFalseStillInjects() async throws {
+        // Wi-Fi 直刷不需要开关：turnOff=false 视为通过，
+        // 不得误拦注入。
+        let provider = FakeLoopbackProvider()
+        let toggler = FakeToggler()
+        toggler.env = RefreshEnvironment(isWiFiSatisfied: true)
+        toggler.turnOffResult = false
+        let (service, database) = try makeService(provider: provider, toggler: toggler)
+        try await seedSideloaded(database, bundleID: "com.example.a", expiresInDays: 1)
+
+        let summary = try await service.refreshAll()
+        XCTAssertEqual(summary.successCount, 1)
+        XCTAssertEqual(provider.injectedCommands, ["installProvisioningProfile"])
+    }
+
+    func testInjectFailureSurfacesDeviceErrorDetail() async throws {
+        // 设备拒绝注入的原文进失败文案与历史，不只给通用句。
+        let provider = FakeLoopbackProvider()
+        provider.injectFailureDetail = "device said no (42)"
+        let (service, database) = try makeService(provider: provider)
+        try await seedSideloaded(database, bundleID: "com.example.a", expiresInDays: 1)
+
+        let result = try await service.refresh(bundleID: "com.example.a")
+        XCTAssertFalse(result.isSuccess)
+        XCTAssertTrue(
+            result.errorDescription?.contains("device said no (42)") ?? false,
+            "失败文案应含设备原文，实际：\(result.errorDescription ?? "nil")"
+        )
+        let history = try await database.refreshHistory()
+        XCTAssertTrue(history.first?.errorMessage?.contains("device said no (42)") ?? false)
+    }
+
+    func testBackgroundTaskPairedForBatchAndGuest() async throws {
+        // 批次与客人刷新都 begin/end 配对保活。
+        let backgroundTask = FakeBackgroundTask()
+        let (service, database) = try makeService(backgroundTask: backgroundTask)
+        try await seedSideloaded(database, bundleID: "com.example.a", expiresInDays: 1)
+        _ = try await service.refreshAll()
+        XCTAssertEqual(backgroundTask.beginCount, 1)
+        XCTAssertEqual(backgroundTask.endCount, 1)
+        // 客人路径（未知应用也走客人管线）同样配对。
+        _ = try await service.refresh(bundleID: "com.example.missing")
+        XCTAssertEqual(backgroundTask.beginCount, 2)
+        XCTAssertEqual(backgroundTask.endCount, 2)
+    }
+
+    func testRunningRegistrationOnlyForExecutingBatch() async throws {
+        // 入队不登记：第二批排队时 refreshStatus 查不到它，
+        // cancelRefresh 打不到排队批、也不误杀运行批。
+        let adapter = FakeAdapter()
+        let gate = TestGate()
+        adapter.fetchGate = gate
+        let (service, database) = try makeService(adapter: adapter)
+        try await seedSideloaded(database, bundleID: "com.example.a", expiresInDays: 1)
+        try await seedSideloaded(database, bundleID: "com.example.b", expiresInDays: 2)
+
+        let first = Task { try await service.refresh(bundleID: "com.example.a") }
+        let firstRunning = await waitUntil { adapter.fetchedIdentifiers.count == 1 }
+        XCTAssertTrue(firstRunning)
+        let refreshingWhileRunning = await service.isRefreshing
+        XCTAssertTrue(refreshingWhileRunning)
+        let firstStatus = try await service.refreshStatus(bundleID: "com.example.a")
+        XCTAssertNotNil(firstStatus)
+
+        let second = Task { try await service.refresh(bundleID: "com.example.b") }
+        // 给第二批入队时间；它只能排队（tail 串行），不得登记。
+        try? await Task.sleep(nanoseconds: 300_000_000)
+        let queuedStatus = try await service.refreshStatus(bundleID: "com.example.b")
+        XCTAssertNil(queuedStatus, "排队批不得冒充运行中")
+        try await service.cancelRefresh(bundleID: "com.example.b")
+
+        gate.open()
+        let firstResult = try await first.value
+        let secondResult = try await second.value
+        XCTAssertTrue(firstResult.isSuccess, "取消排队批不得误杀运行批")
+        XCTAssertTrue(secondResult.isSuccess, "排队批未被取消，轮到它应正常执行")
+        let refreshingAfter = await service.isRefreshing
+        XCTAssertFalse(refreshingAfter, "批次结束登记必须清除")
+        let statusAfter = try await service.refreshStatus(bundleID: "com.example.a")
+        XCTAssertNil(statusAfter)
+    }
+
+    func testGuestRefreshRegistersRunningAndCancellable() async throws {
+        // 客人单刷同样登记：isRefreshing 可见、refreshStatus
+        // 可查、cancelRefresh 可定位（任务转 cancelled）。
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("refresh-tests-\(UUID().uuidString)", isDirectory: true)
+        let appURL = root.appendingPathComponent("Guest.app", isDirectory: true)
+        try FileManager.default.createDirectory(at: appURL, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let info: [String: Any] = ["CFBundleIdentifier": "com.example.guest"]
+        try (info as NSDictionary).write(to: appURL.appendingPathComponent("Info.plist"))
+
+        let adapter = FakeAdapter()
+        let gate = TestGate()
+        adapter.guestSignGate = gate
+        let (service, _) = try makeService(adapter: adapter, guestRoots: [root])
+
+        let refresh = Task { try await service.refresh(bundleID: "com.example.guest") }
+        let registered = await waitUntil {
+            ((try? await service.refreshStatus(bundleID: "com.example.guest")) ?? nil) != nil
+        }
+        XCTAssertTrue(registered, "客人单刷运行中应可查状态")
+        let refreshing = await service.isRefreshing
+        XCTAssertTrue(refreshing, "客人单刷运行中 isRefreshing 应可见")
+
+        try await service.cancelRefresh(bundleID: "com.example.guest")
+        let cancelledStatus = try await service.refreshStatus(bundleID: "com.example.guest")
+        XCTAssertEqual(cancelledStatus?.status, .cancelled)
+
+        gate.open()
+        _ = try await refresh.value
+        let refreshingAfter = await service.isRefreshing
+        XCTAssertFalse(refreshingAfter)
     }
 
     // MARK: 刷新记录删除（左划单条 / 清除全部）

@@ -14,6 +14,19 @@
 // - 持久化镜像 `cellularRefreshDataTurnedOff`：关数据时置位，恢复
 //   成功才清；失败/取消/进程被杀都有恢复路径（回前台重试 + 启动
 //   `restoreDataIfLeftOff`），绝不把蜂窝数据留在关闭状态。
+// - 开关成功不只看 URL 打开 / Continue 确认：关/开后轮询共享
+//   探测核实蜂窝接口消失 / 出现（有界超时）；探测拿不到快照
+//   （unknown）时关数据降级放行并记日志，开数据不误报已恢复
+//   （镜像保留 + 回前台重试）。关数据未确认（打开失败 / 超时 /
+//   取消 / 无会话 / 核实仍有蜂窝接口）一律返回 false，管线整批
+//   不注入；数据状态不明的失败（工作流超时 / 取消 / 无会话）
+//   同样置镜像，使随后恢复真的发出开数据请求，不因镜像为假
+//   直接返回。已关标记（内存 / 镜像）存在时先探测核实蜂窝
+//   接口真消失才跳过开关，蜂窝仍在即标记陈旧、清标记走正常
+//   关数据流程。
+// - 本轮转跳批次进行中（已开始关数据、批次恢复未完成）时
+//   回前台恢复不得抢先开数据：`restoreDataIfLeftOff` 延后到
+//   批次 `turnOnDataIfNeeded` 完成之后（in-flight 守卫）。
 //
 // cache-first peer selection 与 excluded-peer-IP 在 vendored
 // minimuxer fork 内部；本类不消费其同步 Wi-Fi 快照——环境结论
@@ -41,6 +54,10 @@ public final class CellularDataToggleManager: CellularDataToggling, @unchecked S
     private let lock = NSLock()
     /// 本轮是否已关数据（欠一次恢复）。
     private var didTurnOffData = false
+    /// 本轮转跳批次进行中：自关数据开始至批次恢复
+    /// （`turnOnDataIfNeeded`）完成。期间回前台恢复延后，
+    /// 不得在注入未完时抢先开数据。
+    private var batchToggleInFlight = false
     /// 回前台恢复重试是否已挂起。
     private var foregroundRestorePending = false
     private var didBecomeActiveObserver: NSObjectProtocol?
@@ -48,6 +65,10 @@ public final class CellularDataToggleManager: CellularDataToggling, @unchecked S
     /// 关/开数据后的基础等待（秒，与 base 一致）。
     private let turnOffBaseDelay: TimeInterval
     private let turnOnBaseDelay: TimeInterval
+    /// 开关后核实蜂窝接口消失 / 出现的有界轮询总时长（秒）。
+    private let toggleVerificationTimeout: TimeInterval
+    /// 核实轮询间隔（秒）。
+    private let toggleVerificationPollInterval: TimeInterval
 
     public init(
         configuration: Configuration,
@@ -57,6 +78,8 @@ public final class CellularDataToggleManager: CellularDataToggling, @unchecked S
         shortcutOpener: ShortcutOpener? = nil,
         turnOffBaseDelay: TimeInterval = 1.0,
         turnOnBaseDelay: TimeInterval = 1.0,
+        toggleVerificationTimeout: TimeInterval = 10.0,
+        toggleVerificationPollInterval: TimeInterval = 0.5,
         logger: UnifiedLogger = .shared
     ) {
         self.configuration = configuration
@@ -76,6 +99,8 @@ public final class CellularDataToggleManager: CellularDataToggling, @unchecked S
         }
         self.turnOffBaseDelay = turnOffBaseDelay
         self.turnOnBaseDelay = turnOnBaseDelay
+        self.toggleVerificationTimeout = toggleVerificationTimeout
+        self.toggleVerificationPollInterval = toggleVerificationPollInterval
         self.logger = logger
     }
 
@@ -103,10 +128,13 @@ public final class CellularDataToggleManager: CellularDataToggling, @unchecked S
 
     // MARK: - 关数据
 
+    /// 按模式关数据。返回 true = 数据确已关（核实蜂窝接口消失、
+    /// 已关标记核实属实、或探测不可知降级放行）且欠一次恢复；
+    /// false = 本模式不需要开关（Wi-Fi 直刷 / 环境不可知），或
+    /// 关数据未确认（打开失败 / 工作流超时 / 取消 / 无会话 /
+    /// 核实蜂窝接口仍在）。管线对开关模式收到 false 必须整批
+    /// 不注入、逐应用记失败，并仍调用 `turnOnDataIfNeeded` 恢复。
     public func turnOffDataIfNeeded(mode: RefreshMode) async -> Bool {
-        let alreadyOff = lock.withLock { didTurnOffData }
-        guard !alreadyOff else { return false }
-
         switch mode {
         case .directWiFi:
             logger.debug("Wi-Fi 直刷：跳过数据开关", category: .refresh)
@@ -117,49 +145,140 @@ public final class CellularDataToggleManager: CellularDataToggling, @unchecked S
             // 失败，本分支只作防御，不打开任何快捷指令。
             logger.warning("网络环境不可知：不转跳开关数据", category: .refresh)
             return false
+        case .workflowToggle, .shortcutJumps:
+            break
+        }
+
+        // 本轮转跳批次开始：回前台恢复在此期间延后（见
+        // restoreDataIfLeftOff 的 in-flight 守卫），批次恢复
+        // turnOnDataIfNeeded 完成才解除。
+        lock.withLock { batchToggleInFlight = true }
+
+        // 已关标记（内存 / 持久化镜像）存在：先探测核实蜂窝
+        // 接口是否真消失，不无日志短路。真消失才跳过开关；
+        // 蜂窝仍在说明标记陈旧（上一轮恢复其实成功 / 数据被
+        // 手动打开），清标记继续正常关数据；探测不可知则不
+        // 猜，同样走正常关数据（对已关数据再关一次无害）。
+        let alreadyOff = lock.withLock { didTurnOffData }
+            || configuration.cellularRefreshDataTurnedOff
+        if alreadyOff {
+            switch await probeCellularPresence() {
+            case .absent:
+                logger.info(
+                    "已关数据标记核实属实（蜂窝接口已消失），跳过重复关数据",
+                    category: .refresh
+                )
+                markDataTurnedOff()
+                return true
+            case .present:
+                logger.warning(
+                    "已关数据标记陈旧（蜂窝接口仍在），清标记后重新关数据",
+                    category: .refresh
+                )
+                markDataRestored()
+            case .unknown:
+                logger.warning(
+                    "已关数据标记无法核实（探测不可知），走正常关数据流程",
+                    category: .refresh
+                )
+            }
+        }
+
+        switch mode {
+        case .directWiFi, .unknownNetwork:
+            return false
         case .workflowToggle:
             let outcome = await coordinator.requestToggleAndWait(desired: false)
             switch outcome {
             case .confirmed:
                 markDataTurnedOff()
                 await sleep(turnOffBaseDelay)
+                // Continue 确认不等于数据真关：核实蜂窝接口
+                // 消失；仍在 = 关失败（镜像保留待恢复），
+                // 探测不可知降级放行（verify 内记日志）。
+                let verification = await verifyCellularPresence(
+                    desiredPresent: false, context: "workflow-off"
+                )
+                guard verification != .contradicted else {
+                    logger.warning(
+                        "工作流已确认关数据但蜂窝接口仍在，关数据未验证，整批不注入，镜像保留待恢复",
+                        category: .refresh
+                    )
+                    return false
+                }
                 _ = await provider.isLoopbackReady(timeout: 2.0)
                 return true
             case .cancelled:
-                logger.debug("工作流关数据等待被取消，不假装关成功", category: .refresh)
+                // 数据状态不明（快捷指令可能已关）：置镜像，
+                // 使随后恢复真的发出开数据请求，不因镜像为
+                // 假直接返回把数据留在关闭状态。
+                markDataTurnedOff()
+                logger.warning(
+                    "工作流关数据等待被取消，数据状态不明，置镜像待恢复，不假装关成功",
+                    category: .refresh
+                )
                 return false
             case .timedOut:
-                logger.warning("工作流关数据确认超时，不回退打开 Shortcuts", category: .refresh)
+                markDataTurnedOff()
+                logger.warning(
+                    "工作流关数据确认超时，数据状态不明，置镜像待恢复，不回退打开 Shortcuts",
+                    category: .refresh
+                )
                 return false
             case .noSession:
-                logger.warning("工作流会话已消失，关数据未执行", category: .refresh)
+                markDataTurnedOff()
+                logger.warning(
+                    "工作流会话已消失，关数据未确认，数据状态不明，置镜像待恢复",
+                    category: .refresh
+                )
                 return false
             }
         case .shortcutJumps:
             let success = await openShortcut(
                 name: configuration.turnOffDataShortcutName, fallback: "TurnOffData"
             )
-            if success {
-                markDataTurnedOff()
-                await sleep(turnOffBaseDelay)
-                _ = await provider.isLoopbackReady(timeout: 2.0)
-            } else {
-                // 转跳失败不静默吞：管线靠回环探针如实报错，
-                // 日志先标明失败点在打开 TurnOffData（快捷
-                // 指令缺失 / 名称不符 / 应用不在前台），与
-                // TurnOnData 失败的 warning 口径一致。
+            guard success else {
+                // 转跳失败不静默吞：日志标明失败点在打开
+                // TurnOffData（快捷指令缺失 / 名称不符 / 应用
+                // 不在前台），管线据 false 整批不注入。打开
+                // 失败说明数据未被关，不置镜像。
                 logger.warning(
                     "TurnOffData 打开失败，蜂窝数据未关闭（检查快捷指令是否存在及名称设置）",
                     category: .refresh
                 )
+                return false
             }
-            return success
+            markDataTurnedOff()
+            await sleep(turnOffBaseDelay)
+            // URL 打开成功不等于数据真关（快捷指令可能不存在
+            // 同名动作 / 被用户取消）：核实蜂窝接口消失；仍在
+            // = 关失败，镜像保留使恢复照常尝试。
+            let verification = await verifyCellularPresence(
+                desiredPresent: false, context: "shortcut-off"
+            )
+            guard verification != .contradicted else {
+                logger.warning(
+                    "TurnOffData 已打开但蜂窝接口仍在，关数据未验证，整批不注入，镜像保留待恢复",
+                    category: .refresh
+                )
+                return false
+            }
+            _ = await provider.isLoopbackReady(timeout: 2.0)
+            return true
         }
     }
 
     // MARK: - 开数据 / 恢复
 
+    /// 批次恢复执行方：恢复本轮关掉的数据，并解除 in-flight
+    /// 守卫（完成后回前台恢复路径才允许运行）。成功、失败、
+    /// 取消路径都必须调用；无欠恢复时无操作。
     public func turnOnDataIfNeeded() async {
+        defer { lock.withLock { batchToggleInFlight = false } }
+        await performTurnOn()
+    }
+
+    private func performTurnOn() async {
         let needsRestore = lock.withLock { didTurnOffData }
             || configuration.cellularRefreshDataTurnedOff
         guard needsRestore else { return }
@@ -170,8 +289,22 @@ public final class CellularDataToggleManager: CellularDataToggling, @unchecked S
             let outcome = await coordinator.requestToggleAndWait(desired: true)
             switch outcome {
             case .confirmed:
-                markDataRestored()
                 await sleep(turnOnBaseDelay)
+                // 确认后核实蜂窝接口出现；仍无蜂窝（或探测
+                // 不可知无法核实）不清镜像、挂回前台恢复，
+                // 不误报已恢复。
+                let verification = await verifyCellularPresence(
+                    desiredPresent: true, context: "workflow-on"
+                )
+                if verification == .verified {
+                    markDataRestored()
+                } else {
+                    logger.warning(
+                        "工作流已确认开数据但蜂窝接口未核实出现（\(verification.rawValue)），镜像保留，回前台重试恢复",
+                        category: .refresh
+                    )
+                    scheduleForegroundRestore()
+                }
                 return
             case .timedOut:
                 logger.warning("工作流开数据确认超时，不回退打开 Shortcuts；镜像保留待恢复", category: .refresh)
@@ -185,8 +318,23 @@ public final class CellularDataToggleManager: CellularDataToggling, @unchecked S
         let success = await openShortcut(
             name: configuration.turnOnDataShortcutName, fallback: "TurnOnData"
         )
+        await sleep(turnOnBaseDelay)
         if success {
-            markDataRestored()
+            // URL 打开成功不等于数据真开：核实蜂窝接口出现
+            // 才清镜像；未核实（仍无蜂窝 / 探测不可知）保留
+            // 镜像并挂回前台恢复。
+            let verification = await verifyCellularPresence(
+                desiredPresent: true, context: "shortcut-on"
+            )
+            if verification == .verified {
+                markDataRestored()
+            } else {
+                logger.warning(
+                    "TurnOnData 已打开但蜂窝接口未核实出现（\(verification.rawValue)），镜像保留，回前台重试恢复",
+                    category: .refresh
+                )
+                scheduleForegroundRestore()
+            }
         } else {
             // 打开失败多半是应用在后台（TurnOffData 后 Shortcuts 在
             // 前台）。不把数据留在关闭状态：回前台重试一次，镜像
@@ -194,13 +342,114 @@ public final class CellularDataToggleManager: CellularDataToggling, @unchecked S
             logger.warning("TurnOnData 打开失败，回前台重试恢复", category: .refresh)
             scheduleForegroundRestore()
         }
-        await sleep(turnOnBaseDelay)
     }
 
+    /// 崩溃 / 回前台恢复：上一轮留下数据关闭状态时恢复一次。
+    /// 本轮转跳批次进行中（已关数据、注入未完）不得抢先开
+    /// 数据：延后挂起，等批次恢复完成后的下一次回前台再试
+    /// （批次自身的 turnOnDataIfNeeded 本就会恢复）。
     public func restoreDataIfLeftOff() async {
-        guard configuration.cellularRefreshDataTurnedOff else { return }
+        let needsRestore = lock.withLock { didTurnOffData }
+            || configuration.cellularRefreshDataTurnedOff
+        guard needsRestore else { return }
+        // 原子认领：批次进行中延后；空闲则占位防并发恢复
+        // 重复转跳，turnOnDataIfNeeded 完成时解除。
+        let claimed = lock.withLock { () -> Bool in
+            if batchToggleInFlight { return false }
+            batchToggleInFlight = true
+            return true
+        }
+        guard claimed else {
+            logger.info(
+                "本轮转跳批次进行中，回前台恢复延后，避免注入未完抢先开数据",
+                category: .refresh
+            )
+            scheduleForegroundRestore()
+            return
+        }
         logger.info("上一轮留下蜂窝数据关闭状态，恢复一次", category: .refresh)
         await turnOnDataIfNeeded()
+    }
+
+    // MARK: - 蜂窝接口核实
+
+    /// 一次探测对蜂窝接口存在性的结论。只看可用接口集合里
+    /// 是否有 cellular：Wi-Fi + 蜂窝待命时 kind 为 wifi 但
+    /// cellular 接口仍在列，关数据后该接口消失；纯蜂窝关
+    /// 数据后 kind 为 unknown 但接口集合已无 cellular——
+    /// 两者都以接口集合为准。拿不到快照（探测超时）才是
+    /// unknown，不猜。
+    private enum CellularPresence: String {
+        case present
+        case absent
+        case unknown
+    }
+
+    /// 有界轮询核实的结果。
+    private enum ToggleVerification: String {
+        /// 核实到期望状态（关后消失 / 开后出现）。
+        case verified
+        /// 轮询到期最后已知状态仍与期望相反。
+        case contradicted
+        /// 全程拿不到探测快照，无法核实（降级，不误判失败）。
+        case unknown
+    }
+
+    private func classify(_ result: NetworkEnvironmentProbeResult) -> CellularPresence {
+        guard !result.timedOut, let interfaceKinds = result.interfaceKinds else {
+            return .unknown
+        }
+        return interfaceKinds.contains(.cellular) ? .present : .absent
+    }
+
+    private func probeCellularPresence() async -> CellularPresence {
+        classify(await networkProbe.probeNetworkEnvironment(timeout: 2.0))
+    }
+
+    /// 开关后有界轮询探测：核实到期望状态立即返回；到期仍
+    /// 与期望相反为 contradicted；全程探测不可知为 unknown
+    /// 并记日志降级（调用方决定放行还是保留镜像）。
+    private func verifyCellularPresence(
+        desiredPresent: Bool, context: String
+    ) async -> ToggleVerification {
+        let deadline = Date().addingTimeInterval(toggleVerificationTimeout)
+        var lastKnown: CellularPresence?
+        var attempts = 0
+        while true {
+            attempts += 1
+            let remaining = deadline.timeIntervalSinceNow
+            let result = await networkProbe.probeNetworkEnvironment(
+                timeout: max(0.1, min(2.0, remaining))
+            )
+            let presence = classify(result)
+            if presence != .unknown {
+                lastKnown = presence
+                if (presence == .present) == desiredPresent {
+                    logger.debug(
+                        "开关核实[\(context)]通过：蜂窝接口\(desiredPresent ? "已出现" : "已消失")（第 \(attempts) 次探测）",
+                        category: .refresh
+                    )
+                    return .verified
+                }
+            }
+            if Date() >= deadline || Task.isCancelled { break }
+            await sleep(min(
+                toggleVerificationPollInterval,
+                max(0, deadline.timeIntervalSinceNow)
+            ))
+        }
+        guard let lastKnown else {
+            logger.warning(
+                "开关核实[\(context)]降级：探测全程不可知（\(attempts) 次均无快照），不误判开关失败",
+                category: .refresh
+            )
+            return .unknown
+        }
+        logger.warning(
+            "开关核实[\(context)]未通过：蜂窝接口仍\(lastKnown == .present ? "在" : "未出现")（\(attempts) 次探测）",
+            category: .refresh
+        )
+        return .contradicted
     }
 
     // MARK: - 镜像与恢复挂起
@@ -234,7 +483,10 @@ public final class CellularDataToggleManager: CellularDataToggling, @unchecked S
                 return value
             }
             guard pending else { return }
-            Task { await self.turnOnDataIfNeeded() }
+            // 走恢复路径（带 in-flight 守卫）：批次进行中
+            // 延后，不抢先开数据；批次恢复执行方才是
+            // turnOnDataIfNeeded 本身，不经此入口自锁。
+            Task { await self.restoreDataIfLeftOff() }
         }
     }
 

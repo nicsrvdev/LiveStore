@@ -83,17 +83,15 @@ public enum RefreshMode: String, Sendable, Equatable, CaseIterable {
         self == .workflowToggle || self == .shortcutJumps
     }
 
-    /// 写入刷新历史的方法：调用方已明确标注来源（快捷指令/后台/自动）
-    /// 时不改写；应用内手动触发时按实际模式细化。
+    /// 写入刷新历史的方法：如实保留触发来源，不按网络模式
+    /// 改写。应用内手动蜂窝转跳仍是应用内（.inAppManual），
+    /// 不冒充快捷指令蜂窝（.intentCellular——该口径只属于
+    /// 快捷指令四步工作流入口，调用方显式传入）；环境不可知
+    /// 被整批拦截时同样保留来源口径，拦截原因由失败文案
+    /// 说明，不靠改写方式标签。通知方式行与历史共用
+    /// refresh.method.* 文案键，来源如实即标签如实。
     public func historyMethod(callerMethod: RefreshMethod) -> RefreshMethod {
-        guard callerMethod == .inAppManual else { return callerMethod }
-        switch self {
-        case .workflowToggle, .shortcutJumps:
-            return .intentCellular
-        case .directWiFi, .unknownNetwork:
-            // 不可知不冒充蜂窝写历史，保留应用内手动口径。
-            return .inAppManual
-        }
+        callerMethod
     }
 }
 
@@ -178,14 +176,22 @@ public protocol CellularDataToggling: AnyObject, Sendable {
 
     /// 按模式在注入前关数据。
     ///
-    /// - Returns: 数据确已被关（或工作流已确认关）且欠一次恢复时为
-    ///   true；Wi-Fi 直刷模式、或开关失败时为 false。开关失败不抛错——
-    ///   管线靠注入前回环探针快速失败并如实报错（base 行为）。
+    /// - Returns: 数据确已被关（核实蜂窝接口消失、已关标记
+    ///   核实属实、或探测不可知降级放行）且欠一次恢复时为
+    ///   true；Wi-Fi 直刷 / 环境不可知（不需要开关）、或关
+    ///   数据未确认（打开失败 / 超时 / 取消 / 无会话 / 核实
+    ///   蜂窝接口仍在）时为 false。开关模式收到 false 时
+    ///   管线必须整批不注入、逐应用记失败历史，并仍调用
+    ///   `turnOnDataIfNeeded` 尝试恢复——不得丢弃返回值
+    ///   无条件注入（P8-038）。
     func turnOffDataIfNeeded(mode: RefreshMode) async -> Bool
 
     /// 恢复本轮关掉的数据（成功、失败、取消路径都必须调用）。
+    /// 本方法是批次恢复执行方，完成后解除 in-flight 守卫，
+    /// 回前台恢复路径此后才允许运行。
     func turnOnDataIfNeeded() async
 
     /// 崩溃恢复：上一轮进程死在数据关闭状态时恢复一次（启动/回前台）。
+    /// 本轮转跳批次进行中时延后，不抢先开数据。
     func restoreDataIfLeftOff() async
 }
