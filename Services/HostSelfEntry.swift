@@ -37,8 +37,9 @@ public struct HostAppDescriptor: Sendable, Equatable {
     /// 有效期长度，用于识别误存的证书到期日（见
     /// `expirationToSync`）。
     public var profileCreationDate: Date?
-    /// 宿主扩展（PlugIns/*.appex）的 Bundle ID，刷新时逐个
-    /// 取描述文件注入，与普通侧载应用的扩展同口径。
+    /// 宿主扩展（PlugIns/*.appex）的 Bundle ID。扩展与主
+    /// App 共用主 profile，刷新不逐个取描述文件（见
+    /// `profileFetchIdentifiers`）；此字段只作记录完整性。
     public var extensionBundleIdentifiers: [String]
     /// 宿主图标数据（包内无可读图标文件时为 nil，列表占位）。
     public var iconData: Data?
@@ -200,6 +201,26 @@ public enum HostSelfEntry {
         }
         record.extensionBundleIdentifiers = descriptor.extensionBundleIdentifiers
         return record
+    }
+
+    /// 刷新时要取描述文件的 Bundle ID 列表（首项为主应用，
+    /// 其余为扩展，与 `fetchProvisioningProfiles` 入参约定一致）。
+    ///
+    /// 宿主自条目只取主应用：宿主以「Keep App Extensions
+    /// (Use Main Profile)」语义安装，扩展与主 App 共用主
+    /// profile，从未在门户单独注册 App ID；刷新时逐个扩展
+    /// 取描述文件会为每个扩展新建 App ID、烧免费团队
+    /// 7 天 10 个名额（原版 SideStore 的 useMainProfile
+    /// 刷新同样只取主 profile）。普通侧载应用的扩展在
+    /// 安装时已逐个注册，刷新照旧逐个取、复用已注册 ID。
+    public static func profileFetchIdentifiers(
+        record: InstalledAppRecord,
+        descriptor: HostAppDescriptor?
+    ) -> [String] {
+        if isHost(bundleID: record.bundleIdentifier, descriptor: descriptor) {
+            return [record.bundleIdentifier]
+        }
+        return [record.bundleIdentifier] + record.extensionBundleIdentifiers
     }
 
     /// 把宿主扩展 ID 叠加到批次记录上（全部刷新时宿主行

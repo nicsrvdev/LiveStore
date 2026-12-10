@@ -267,6 +267,10 @@ public actor RefreshServiceImpl: RefreshService {
         )
         await emitStage("fetchingProfiles")
         var ready: [(record: InstalledAppRecord, profiles: [FetchedProvisioningProfile])] = []
+        // 宿主自条目只取主 profile（扩展共用主 profile，
+        // 不单独注册扩展 App ID 占名额；见
+        // HostSelfEntry.profileFetchIdentifiers）。
+        let hostDescriptor = hostDescriptorProvider()
         for record in records {
             if Task.isCancelled {
                 let result = cancelledResult(bundleID: record.bundleIdentifier, method: historyMethod)
@@ -275,7 +279,9 @@ public actor RefreshServiceImpl: RefreshService {
                 continue
             }
             do {
-                let identifiers = [record.bundleIdentifier] + record.extensionBundleIdentifiers
+                let identifiers = HostSelfEntry.profileFetchIdentifiers(
+                    record: record, descriptor: hostDescriptor
+                )
                 let profiles = try await adapter.fetchProvisioningProfiles(
                     bundleIdentifiers: identifiers
                 )
