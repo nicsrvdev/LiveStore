@@ -89,21 +89,22 @@ final class RenewalNotificationTests: XCTestCase {
         let finished = Date(timeIntervalSince1970: 1_700_000_000)
         let expiry = finished.addingTimeInterval(
             TimeInterval(6 * 24 * 3600 + 23 * 3600 + 30 * 60))
-        let summary = RefreshAllResult(results: [
-            RefreshResult(
-                bundleIdentifier: "com.example.a", isSuccess: true,
-                method: .intentCellular, finishedAt: finished,
-                daysRemaining: 7, displayName: "LiveStore",
-                expirationDate: expiry),
-            RefreshResult(
-                bundleIdentifier: "com.example.b", isSuccess: true,
-                method: .intentCellular, finishedAt: finished,
-                daysRemaining: 5, displayName: "AppB"),
-            RefreshResult(
-                bundleIdentifier: "com.example.c", isSuccess: false,
-                method: .intentCellular, finishedAt: finished,
-                errorDescription: "签名失败", displayName: "AppC"),
-        ], finishedAt: finished)
+        let resultA = RefreshResult(
+            bundleIdentifier: "com.example.a", isSuccess: true,
+            method: .intentCellular, finishedAt: finished,
+            daysRemaining: 7, displayName: "LiveStore",
+            expirationDate: expiry)
+        let resultB = RefreshResult(
+            bundleIdentifier: "com.example.b", isSuccess: true,
+            method: .intentCellular, finishedAt: finished,
+            daysRemaining: 5, displayName: "AppB")
+        let resultC = RefreshResult(
+            bundleIdentifier: "com.example.c", isSuccess: false,
+            method: .intentCellular, finishedAt: finished,
+            errorDescription: "签名失败", displayName: "AppC")
+        let results: [RefreshResult] = [resultA, resultB, resultC]
+        let summary = RefreshAllResult(
+            results: results, finishedAt: finished)
         let content = RenewalNotificationService.completionContent(
             summary: summary, method: .intentCellular)
         XCTAssertTrue(content.body.contains("✓ LiveStore"))
