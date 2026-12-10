@@ -1151,9 +1151,10 @@ struct HomeView: View {
     /// 重排；「完成」退出。直接长按拖动（不经此模式）
     /// 同样可用，手势优先级见 appCard。
     @State private var isReordering = false
-    /// 正在拖动的客人 Bundle ID（拖动预览出现置位、
-    /// 消失复位）：原位半透明占位，拖动中全部关闭
-    /// 角标隐藏不响应，防第二指误触关闭。
+    /// 正在拖动的客人 Bundle ID（拖动预览出现置位；
+    /// 松手 / 取消 / 落点 / 卡消失 / 上下文重置多路
+    /// 清除，见 HomeDragDimState）：原位半透明占位，
+    /// 拖动中全部关闭角标隐藏不响应，防第二指误触。
     @State private var draggingID: String? = nil
     /// 自动续签蜂窝确认动作（srv 2026-12-10）：黄色药丸点按
     /// 弹确认后，「执行转跳续签」/「取消」回调到状态机；
@@ -1295,6 +1296,15 @@ struct HomeView: View {
         // P8-014：根页为主导航栈安装边缘右划返回判定
         //（主设置页除外，见 SettingsView）。
         .interactivePopGestureInstalled()
+        // 蒙版兜底清除：进 / 出重新排序模式、首页被
+        // 推走（进设置 / 启动客人）时无条件清，任何
+        // 残留灰蒙版不带到下一次呈现。
+        .onChange(of: isReordering) { _, _ in
+            applyDragDim(.contextReset, appID: nil)
+        }
+        .onDisappear {
+            applyDragDim(.contextReset, appID: nil)
+        }
         // P8-015：安装 sheet 关闭即重载（sheet 内装完的
         // 应用立即出现，不等重启）；与安装完成通知 /
         // 数据库保存触发互为冗余，ReloadGate 合并。
@@ -1897,11 +1907,22 @@ struct HomeView: View {
         }
     }
 
+    /// 蒙版状态迁移统一入口（口径见 HomeDragDimState）。
+    private func applyDragDim(
+        _ event: HomeDragDimState.Event,
+        appID: String?
+    ) {
+        draggingID = HomeDragDimState.next(
+            current: draggingID, event: event, appID: appID
+        )
+    }
+
     /// 可拖卡（普通模式与重新排序模式共用拖放接线）：
     /// 点按启动只在非重新排序模式生效；拖动预览出现
-    /// 置 draggingID（原位半透明、角标隐藏），消失
-    /// 复位。悬停目标卡即实时区内移动（moveApp 跨区
-    /// / 搜索拒绝），落点再确认一次（同区接受不回弹）。
+    /// 置 draggingID（原位半透明、角标隐藏），松手 /
+    /// 取消 / 落点多路复位。悬停目标卡即实时区内移动
+    /// （moveApp 跨区 / 搜索拒绝），落点再确认一次
+    /// （同区接受不回弹）。
     private func reorderableCard(
         _ app: InstalledAppListItem,
         layout: AppCard.Layout
@@ -1913,16 +1934,31 @@ struct HomeView: View {
             }
             .draggable(app.id) {
                 dragPreview(app, layout: layout)
-                    .onAppear { draggingID = app.id }
-                    .onDisappear {
-                        if draggingID == app.id { draggingID = nil }
+                    .onAppear {
+                        applyDragDim(.previewAppeared, appID: app.id)
                     }
+                    .onDisappear {
+                        applyDragDim(
+                            .previewDisappeared, appID: app.id
+                        )
+                    }
+            }
+            // 蒙版清除主路：松手 / 菜单呈现取消手势都清，
+            // 不等拖动预览 onDisappear（菜单胜出时可能
+            // 永不触发，蒙版会卡住，见 HomeDragDimState）。
+            .modifier(HomeCardPressEndTracker {
+                applyDragDim(.pressEndedOrCancelled, appID: app.id)
+            })
+            .onDisappear {
+                applyDragDim(.cardDisappeared, appID: app.id)
             }
             .dropDestination(for: String.self) { items, _ in
                 guard let draggedID = items.first else { return false }
-                return viewModel.moveApp(
+                let accepted = viewModel.moveApp(
                     draggedID: draggedID, toTargetID: app.id
                 )
+                applyDragDim(.dropCompleted, appID: draggedID)
+                return accepted
             } isTargeted: { targeted in
                 guard targeted, let draggingID, draggingID != app.id
                 else { return }
@@ -2012,12 +2048,12 @@ struct HomeView: View {
             iconData: app.iconData,
             layout: layout,
             iconSize: viewModel.iconSize,
-            // 运行中角标（srv 2026-12-10）：呼吸灯在图标
-            // 左边缘、关闭角标在图标右上角（AppCard 内
-            // 渲染，三布局 / 隐藏分区共用）；最小化后仍
-            // 可见，点按卡片恢复窗口，点角标只关闭。
-            // 拖动中 / 重新排序时不注入关闭动作，角标
-            // 不渲染、不响应（呼吸灯照常）。
+            // 运行中角标（srv 2026-12-10，2026-12-11 去
+            // 左侧呼吸灯）：仅关闭角标在图标右上角
+            // （AppCard 内渲染，三布局 / 隐藏分区共用）；
+            // 最小化后仍可见，点按卡片恢复窗口，点角标
+            // 只关闭。拖动中 / 重新排序时不注入关闭
+            // 动作，角标不渲染、不响应。
             isRunning: viewModel.isRunning(app),
             isClosingRunningApp: viewModel.closingGuestIDs
                 .contains(app.id),
@@ -2272,6 +2308,77 @@ struct HomeView: View {
         )
     }
 
+}
+
+/// 首页拖动蒙版状态（纯逻辑，单测钉死）：draggingID
+/// 决定原位半透明灰蒙版与角标隐藏。置位只有拖动预览
+/// 出现一处；清除必须多路冗余——长按同时挂 draggable
+/// 与 contextMenu 时系统可能让菜单胜出，拖动预览被
+/// 撤下却不触发 onDisappear（srv 2026-12-11：长按后
+/// 灰蒙版松手不消失，长按另一图标前一个才恢复），
+/// 只靠预览消失清除必然卡住。故按压结束 / 取消、落点
+/// 完成、卡消失、模式 / 页面上下文重置都清；带 appID
+/// 的清除只清自己，不误清后来长按的另一张卡。
+enum HomeDragDimState {
+    enum Event {
+        case previewAppeared
+        case previewDisappeared
+        /// 手指抬起，或手势被菜单呈现 / 滚动 / 系统取消
+        /// （GestureState 自动复位，两者同路到达）。
+        case pressEndedOrCancelled
+        case dropCompleted
+        case cardDisappeared
+        /// 重新排序模式切换 / 首页消失：无条件清。
+        case contextReset
+    }
+
+    static func next(
+        current: String?,
+        event: Event,
+        appID: String?
+    ) -> String? {
+        switch event {
+        case .previewAppeared:
+            return appID
+        case .previewDisappeared:
+            return current == appID ? nil : current
+        case .pressEndedOrCancelled:
+            return current == appID ? nil : current
+        case .dropCompleted:
+            return current == appID ? nil : current
+        case .cardDisappeared:
+            return current == appID ? nil : current
+        case .contextReset:
+            return nil
+        }
+    }
+}
+
+/// 按压结束 / 取消追踪：simultaneous DragGesture 只观察
+/// 不拦截（点按启动、长按菜单、拖动重排、页面滚动照
+/// 常），@GestureState 在手指抬起与手势被取消（菜单
+/// 呈现、滚动接管、系统打断）时都会自动复位——这是
+/// onEnded 拿不到的取消信号，也是蒙版清除的主路。
+/// 真拖动全程手指不离屏，状态保持，不会中途误清。
+private struct HomeCardPressEndTracker: ViewModifier {
+    let onPressEnd: () -> Void
+
+    @GestureState private var isPressing = false
+
+    func body(content: Content) -> some View {
+        content
+            .simultaneousGesture(
+                DragGesture(minimumDistance: 0)
+                    .updating($isPressing) { _, state, _ in
+                        state = true
+                    }
+            )
+            .onChange(of: isPressing) { _, pressing in
+                if !pressing {
+                    onPressEnd()
+                }
+            }
+    }
 }
 
 /// 重新排序模式的图标抖动（iOS 主屏幕同语义）：

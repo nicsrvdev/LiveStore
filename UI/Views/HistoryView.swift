@@ -19,6 +19,11 @@ import SwiftUI
 // 正是该行那一条，不会连带删掉同批其它应用的记录。
 // 无记录时真实空态，清除按钮随之隐藏。删除/清除失败如实
 // 弹窗并记日志，列表恢复真实状态（Store 乐观移除后回滚）。
+//
+// srv 2026-12-11：左边缘右划返回（与设置页同一边缘
+// 手势）。本页自挂 pop 探针出现时重申安装，且 pop 与
+// List 左划删单条的失败关系在 InteractivePopGesture
+// 显式区分（边缘向右返回 / 向左删单条，不冲突）。
 
 struct HistoryView: View {
     @EnvironmentObject private var viewModel: RefreshCenterViewModel
@@ -69,6 +74,10 @@ struct HistoryView: View {
         }
         .background(AppColors.pageBackground)
         .toolbar(.hidden, for: .navigationBar)
+        // 左边缘右划返回：本页出现时重申 pop 安装，
+        // 不只依赖首页探针（List 左划删除 pan 抢手势
+        // 的口径见 InteractivePopGesture 文件头）。
+        .interactivePopGestureInstalled()
         .task {
             await viewModel.reloadHistory()
         }

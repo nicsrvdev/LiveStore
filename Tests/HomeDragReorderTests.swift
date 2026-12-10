@@ -5,7 +5,9 @@
 // 排序模式三选与旧键推导、名称模式拖动自动切手动
 // 并以当前显示序为种子、升 / 降序不破坏手动序存储、
 // 搜索中拖动禁用、无障碍前移 / 后移、手动序持久化
-// 重启保留。
+// 重启保留；拖动灰蒙版多路清除（srv 2026-12-11 长按
+// 松手蒙版不消失）与边缘返回 pop 判定（刷新记录页
+// 左边缘右划返回不与左划删单条冲突）。
 
 import Foundation
 import XCTest
@@ -505,6 +507,111 @@ final class HomeDragReorderTests: XCTestCase {
         )
         XCTAssertEqual(
             configuration.homeManualOrder, viewModel.manualOrder
+        )
+    }
+
+    // MARK: - 拖动灰蒙版清除（HomeDragDimState）
+
+    func testDragDimSetOnlyByPreviewAppear() {
+        XCTAssertEqual(
+            HomeDragDimState.next(
+                current: nil, event: .previewAppeared, appID: "a"
+            ),
+            "a"
+        )
+        // 长按另一图标：蒙版转移，前一个恢复。
+        XCTAssertEqual(
+            HomeDragDimState.next(
+                current: "a", event: .previewAppeared, appID: "b"
+            ),
+            "b"
+        )
+    }
+
+    func testDragDimClearedOnEveryEndPath() {
+        // 松手 / 取消、预览消失、落点完成、卡消失：
+        // 任一到达都清（菜单胜出时预览消失可能不来，
+        // 按压结束是主路）。
+        for event: HomeDragDimState.Event in [
+            .pressEndedOrCancelled, .previewDisappeared,
+            .dropCompleted, .cardDisappeared,
+        ] {
+            XCTAssertNil(
+                HomeDragDimState.next(
+                    current: "a", event: event, appID: "a"
+                ),
+                "\(event) 应清除蒙版"
+            )
+        }
+        // 上下文重置无条件清。
+        XCTAssertNil(HomeDragDimState.next(
+            current: "a", event: .contextReset, appID: nil
+        ))
+    }
+
+    func testDragDimStaleClearDoesNotClearNewCard() {
+        // 前一张卡的迟到清除信号不误清新长按的卡。
+        for event: HomeDragDimState.Event in [
+            .pressEndedOrCancelled, .previewDisappeared,
+            .dropCompleted, .cardDisappeared,
+        ] {
+            XCTAssertEqual(
+                HomeDragDimState.next(
+                    current: "b", event: event, appID: "a"
+                ),
+                "b",
+                "\(event) 不应误清其它卡"
+            )
+        }
+        // 无蒙版时清除保持无蒙版。
+        XCTAssertNil(HomeDragDimState.next(
+            current: nil, event: .pressEndedOrCancelled,
+            appID: "a"
+        ))
+    }
+
+    // MARK: - 边缘返回 pop 判定（InteractivePopDecision）
+
+    func testInteractivePopShouldBegin() {
+        XCTAssertTrue(InteractivePopDecision.shouldBegin(
+            isPopRecognizer: true, stackDepth: 2,
+            isTransitioning: false
+        ))
+        // 首页（栈深 1）无处可退。
+        XCTAssertFalse(InteractivePopDecision.shouldBegin(
+            isPopRecognizer: true, stackDepth: 1,
+            isTransitioning: false
+        ))
+        // 转场中不重复触发；非 pop 识别器不放行。
+        XCTAssertFalse(InteractivePopDecision.shouldBegin(
+            isPopRecognizer: true, stackDepth: 3,
+            isTransitioning: true
+        ))
+        XCTAssertFalse(InteractivePopDecision.shouldBegin(
+            isPopRecognizer: false, stackDepth: 3,
+            isTransitioning: false
+        ))
+    }
+
+    func testInteractivePopFailureRelationship() {
+        // List 左划删除 / 滚动等非边缘 pan 等 pop 失败：
+        // 左划删单条时 pop 立即失败、删除照常，左边缘
+        // 右划时 pop 胜出。
+        XCTAssertTrue(
+            InteractivePopDecision.shouldBeRequiredToFailBy(
+                otherIsPan: true, otherIsEdgePan: false
+            )
+        )
+        // 边缘 pan 不自等；非 pan 手势不受影响。
+        XCTAssertFalse(
+            InteractivePopDecision.shouldBeRequiredToFailBy(
+                otherIsPan: true, otherIsEdgePan: true
+            )
+        )
+        XCTAssertFalse(
+            InteractivePopDecision.shouldBeRequiredToFailBy(
+                otherIsPan: false, otherIsEdgePan: false
+            )
         )
     }
 }

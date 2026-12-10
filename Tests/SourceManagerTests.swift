@@ -801,15 +801,11 @@ final class SourceManagerTests: XCTestCase {
     }
 
     func testUpdateBadgeLayoutAnchorAndVisibility() {
-        // 图标下方中间，与呼吸灯（左边缘）/ 关闭角标
-        // （右上角）锚点互不冲突。
+        // 图标下方中间，与关闭角标（右上角）锚点
+        // 互不冲突（左侧呼吸灯已去除）。
         XCTAssertEqual(
             AppCard.RunningBadgeLayout.updateBadgeAnchor,
             CGPoint(x: 0.5, y: 1)
-        )
-        XCTAssertNotEqual(
-            AppCard.RunningBadgeLayout.updateBadgeAnchor,
-            AppCard.RunningBadgeLayout.runningDotAnchor
         )
         XCTAssertNotEqual(
             AppCard.RunningBadgeLayout.updateBadgeAnchor,
