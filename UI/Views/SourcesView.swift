@@ -41,11 +41,7 @@ struct SourcesView: View {
                 }
                 .padding(.top, 12)
                 if !viewModel.updates.isEmpty {
-                    AppFootnote(String(
-                        format: LS("sources.updates.count"),
-                        viewModel.updates.count
-                    ))
-                    .padding(.top, 12)
+                    updatesSection
                 }
             }
             .padding(.init(top: 4, leading: 16, bottom: 28, trailing: 16))
@@ -56,14 +52,8 @@ struct SourcesView: View {
         .sheet(isPresented: $showingAddSource) {
             addSourceSheet
         }
-        .sheet(item: pendingChoiceBinding) { pending in
-            InstallTargetChoiceView(
-                sourceDescription: "\(pending.appName) \(pending.version)",
-                onChoose: { viewModel.resolveInstallChoice(target: $0) },
-                onCancel: { viewModel.cancelInstallChoice() }
-            )
-            .presentationDetents([.medium])
-        }
+        // 安装目标选择 sheet 由根视图单点呈现（首页 /
+        // 源页 / MyApps 共用同一共享状态）。
         .alert(
             LS("sources.remove.confirm.title"),
             isPresented: removalBinding,
@@ -88,6 +78,52 @@ struct SourcesView: View {
             }
         } message: {
             Text(viewModel.errorMessage ?? "")
+        }
+    }
+
+    /// 可用更新列表（srv 2026-12-10：底部不再只报个数，
+    /// 列具体可更新应用，名称 + 当前→新版本，点按走
+    /// 现有安装/更新管线；与首页客人箭头读同一共享
+    /// `updates`。更新进行中的行显示「更新中…」，
+    /// 重复点按由 ViewModel 安装守卫拦下。
+    private var updatesSection: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            AppSectionTitle(LS("sources.updates.title"))
+            AppGroupCard {
+                ForEach(
+                    Array(viewModel.updates.enumerated()),
+                    id: \.element.id
+                ) { index, update in
+                    AppListRow(
+                        title: update.appName,
+                        subtitle: String(
+                            format: LS("sources.detail.version.update"),
+                            update.installedVersion,
+                            update.latestVersion
+                        ),
+                        trailing: .value(
+                            viewModel.isInstalling(
+                                bundleIdentifier: update.bundleIdentifier
+                            )
+                                ? LS("sources.updates.updating")
+                                : LS("sources.detail.update.action")
+                        ),
+                        isBusy: viewModel.isInstalling(
+                            bundleIdentifier: update.bundleIdentifier
+                        ),
+                        showsDivider: index < viewModel.updates.count - 1
+                    )
+                    .contentShape(Rectangle())
+                    .onTapGesture {
+                        viewModel.installUpdate(update)
+                    }
+                    .accessibilityLabel(String(
+                        format: LS("home.update.accessibility"),
+                        update.appName,
+                        update.latestVersion
+                    ))
+                }
+            }
         }
     }
 
@@ -245,13 +281,6 @@ struct SourcesView: View {
         .padding(.init(top: 20, leading: 16, bottom: 16, trailing: 16))
         .background(AppColors.pageBackground)
         .presentationDetents([.medium])
-    }
-
-    private var pendingChoiceBinding: Binding<PendingSourceInstall?> {
-        Binding(
-            get: { viewModel.pendingInstallChoice },
-            set: { if $0 == nil { viewModel.cancelInstallChoice() } }
-        )
     }
 
     private var removalBinding: Binding<Bool> {

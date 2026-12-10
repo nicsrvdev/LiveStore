@@ -381,15 +381,8 @@ struct MyAppsView: View {
         RefreshHistoryText.header(entry: refreshCenter.historyHeader)
     }
 
-    /// 源内安装 D-11 待选择（My Apps 发起更新且需选择时呈现）。
-    private var sourcePendingChoiceBinding: Binding<PendingSourceInstall?> {
-        Binding(
-            get: { sourceManager.pendingInstallChoice },
-            set: { if $0 == nil { sourceManager.cancelInstallChoice() } }
-        )
-    }
-
     /// 更新分区（Wave 4b）：真更新行 + 一键更新；无更新空态。
+    /// 安装目标选择 sheet 由根视图单点呈现。
     @ViewBuilder
     private var updatesSection: some View {
         if sourceManager.updates.isEmpty {
@@ -484,14 +477,6 @@ struct MyAppsView: View {
                     }
                 }
             }
-        }
-        .sheet(item: sourcePendingChoiceBinding) { pending in
-            InstallTargetChoiceView(
-                sourceDescription: "\(pending.appName) \(pending.version)",
-                onChoose: { sourceManager.resolveInstallChoice(target: $0) },
-                onCancel: { sourceManager.cancelInstallChoice() }
-            )
-            .presentationDetents([.medium])
         }
         // 健康状态半屏：底部 sheet 半屏（与首页 ＋ 安装 sheet
         // 同形态）；不设 interactiveDismissDisabled，下拉

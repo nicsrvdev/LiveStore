@@ -310,6 +310,10 @@ public final class SourceManagerStoreImpl: SourceManagerStore {
     }
 
     public func refreshSources() async throws {
+        // 刷新全部源即一次更新检查尝试（自动检查与手动
+        // 刷新全部同口径）：尝试开始即持久化检查时间，
+        // 成败都算，回前台 12 小时节流据此判定。
+        configuration.sourceUpdateLastCheckAt = Date()
         var failures: [String] = []
         for record in records {
             do {
@@ -332,7 +336,15 @@ public final class SourceManagerStoreImpl: SourceManagerStore {
     // MARK: - 更新检测
 
     public func checkForUpdates() async throws {
-        try await refreshSources()
+        do {
+            try await refreshSources()
+        } catch {
+            // 全部源刷新失败（如官方源 404 且无其他源）：
+            // 旧源缓存仍在，先按缓存重算更新列表再抛错，
+            // 已知更新不因一次检查失败消失。
+            await recomputeUpdates()
+            throw error
+        }
         await recomputeUpdates()
     }
 
@@ -361,9 +373,19 @@ public final class SourceManagerStoreImpl: SourceManagerStore {
         }
     }
 
-    /// 某源内应用的更新徽章数据（无更新为 nil）。
+    /// 某应用的更新徽章数据（无更新为 nil）：源内原始 ID
+    /// 与已装记录 ID（重签 ID）任一命中即返回，源详情与
+    /// 首页客人卡共用同一匹配口径。
     public func update(forBundleIdentifier bundleIdentifier: String) -> SourceAppUpdate? {
-        updates.first { $0.bundleIdentifier == bundleIdentifier }
+        updates.first {
+            $0.bundleIdentifier == bundleIdentifier
+                || $0.installedBundleIdentifier == bundleIdentifier
+        }
+    }
+
+    /// 持久化的上次更新检查尝试时间（回前台节流判定读）。
+    public var lastUpdateCheckAt: Date? {
+        configuration.sourceUpdateLastCheckAt
     }
 
     private static func installedVersions(
