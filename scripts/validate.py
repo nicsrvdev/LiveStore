@@ -2252,17 +2252,29 @@ check("快捷指令续签改版（Wi-Fi 点火轮询 + 蜂窝三段 + Finish 只
       and "testWorkflowToggleModeNeverJumpsOrFakesDataOff"
           in (ROOT / "Tests/CellularWorkflowTests.swift").read_text(encoding="utf-8"))
 
-# 设置去重防回潮（srv 2026-12-10）：签名大类不再单列
-# 「回环连接」，只保留高级 · 连接配置一个入口；两处原为同一
-# LoopbackConfigView，功能与高级页不得误删，孤儿文案键不得残留。
+# 设置两大类重组（srv 2026-12-11）：容器 7 + 侧载 6 子分类，
+# 「用户自定义 / 技术 / 高级」杂物筐与旧「签名设置」不得回潮；
+# 回环连接配置只保留连接 · 配对内一个入口（LoopbackConfigView
+# 全仓设置页只出现一次），证书/JIT/续签通知各只在一处。
 _cat = (ROOT / "UI/Views/CategoryDetailView.swift").read_text(encoding="utf-8")
 _strings = (ROOT / "UI/Strings/Localizable.xcstrings").read_text(encoding="utf-8")
-check("回环连接入口只保留高级连接配置（2026-12-10）",
-      "case connection" not in _cat
-      and "connectionContent" not in _cat
-      and '"cat.connection.title"' not in _cat
-      and '"cat.connection.title"' not in _strings
+check("设置两大类重组防回潮（2026-12-11）",
+      "case connection" in _cat
+      and "case keepalive" in _cat
+      and "case cache" in _cat
+      and "case advanced" not in _cat
+      and "case tech" not in _cat
+      and "case autorefresh" not in _cat
+      and "UserCustomizationsView" not in _cat
+      and '"cat.advanced.title"' not in _strings
+      and '"cat.tech.title"' not in _strings
+      and '"cat.autorefresh.title"' not in _strings
+      and '"settings.category.signing"' not in _strings
+      and '"settings.category.sideload"' in _strings
       and _cat.count("LoopbackConfigView()") == 1
+      and _cat.count('LS("cat.renew.notification.enabled")') == 1
+      and _cat.count('LS("cat.dev.export.cert")') == 1
+      and _cat.count('LS("cat.dev.ignore.jit")') == 1
       and 'LS("cat.advanced.connection")' in _cat
       and '"cat.advanced.connection"' in _strings)
 

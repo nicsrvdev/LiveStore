@@ -1,59 +1,89 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
-// MARK: - CategoryDetailView（设置详情，动态单屏，14 分类）
+// MARK: - CategoryDetailView（设置详情，两大类 13 子分类 + 隐藏诊断）
 //
-// 原型：SCREEN_INVENTORY Screen 4（cat-detail）。单屏动态渲染，
-// 14 分类的内容边界以 SCREEN_INVENTORY §4 为准。
-// Phase 7 Wave 4a：全部开关 / 步进 / 滑杆 / 分段 / JIT 选择
-// 直绑 Configuration 对应键（改了即持久化，消费点见
-// Configuration 各访问器注释）；死端行逐行接真页
-// （SettingsSubpages），无服务支撑的行去 chevron 如实标注
-//（Siri 行、FLEX 行、后台模式行在子页内），pending 清零。
+// 两大类重组（srv 2026-12-11 定版映射表）：容器设置 7 子分类
+// （多任务 / JIT / 静默切换 / 外观 / 后台保活 / 存储 · 数据 /
+// 开发者），侧载设置 6 子分类（账户 / 证书 / 续签 · 刷新 /
+// 连接 · 配对 / 缓存 · 备份 / 更新）。原「签名设置」改名侧载
+// 设置；「用户自定义 / 技术 / 高级」杂物筐拆入各子分类；证书
+// 全在侧载 › 证书，JIT 全在容器 › JIT，续签通知只留一份
+// （侧载 › 续签 · 刷新）。只重组导航与分组：功能逻辑、
+// UserDefaults key、默认值一律不动。
+// 诊断分类默认隐藏（三指上滑三次解锁），不计入 13 子分类，
+// 解锁后出现在侧载设置末尾，避免开发者选项 / 实验性功能丢失。
+// 全部开关 / 步进 / 滑杆 / 分段 / JIT 选择直绑 Configuration
+// 对应键（改了即持久化）；死端行逐行接真页（SettingsSubpages）。
 
 enum CategoryDetailKind: String, CaseIterable {
-    case cert
-    case renew
+    // 容器设置（运行行为）
     case multi
     case jit
-    case appearance
     case silent
+    case appearance
+    case keepalive
     case storage
     case dev
+    // 侧载设置（管理类）
     case account
-    case autorefresh
-    case tech
+    case cert
+    case renew
+    case connection
+    case cache
     case beta
-    case advanced
+    // 隐藏诊断（解锁后显示，不计入 13 子分类）
     case diag
 
     static let containerKinds: [CategoryDetailKind] = [
-        .cert, .renew, .multi, .jit, .appearance, .silent, .storage, .dev,
+        .multi, .jit, .silent, .appearance, .keepalive, .storage, .dev,
     ]
-    static let signingKinds: [CategoryDetailKind] = [
-        .account, .autorefresh, .tech, .beta, .advanced, .diag,
+    static let sideloadKinds: [CategoryDetailKind] = [
+        .account, .cert, .renew, .connection, .cache, .beta, .diag,
     ]
 
-    /// 详情页设置行数（Wave 4a 更新；不含脚注 / 分区标题 / 空态，
-    /// 动态内容取最少行数）：证书 ≥5、续签 5、多任务 19、JIT 8、
-    /// 外观 3、静默 2、存储 3、开发者 12、账户 ≥7、自动刷新 4、
-    /// 技术 4、Beta 3、高级 10、诊断 3。
-    /// 当前无单行子分类；行数变化时同步更新本表。
+    /// 旧分类 rawValue 路由兼容（自动化 / 深链）：自动刷新并入
+    /// 续签 · 刷新，技术 / 高级拆分后落连接 · 配对。
+    init?(routeID: String) {
+        switch routeID {
+        case "autorefresh": self = .renew
+        case "tech", "advanced": self = .connection
+        default:
+            guard let kind = CategoryDetailKind(rawValue: routeID) else {
+                return nil
+            }
+            self = kind
+        }
+    }
+
+    /// 所属大类标题键（搜索结果路径用）。
+    var groupTitleKey: String {
+        Self.containerKinds.contains(self)
+            ? "settings.category.container"
+            : "settings.category.sideload"
+    }
+
+    /// 详情页设置行数（不含脚注 / 分区标题 / 空态，动态内容取
+    /// 最少行数）：多任务 15、JIT 5（工具行 + SideJITServer +
+    /// 忽略 JIT + 免 JIT 诊断 + 服务器区）、静默 2、外观 3、
+    /// 后台保活 6、存储 3、开发者 10、账户 ≥7、证书 ≥10、
+    /// 续签 · 刷新 13、连接 · 配对 9、缓存 · 备份 3、更新 3、
+    /// 诊断 3。当前无单行子分类；行数变化时同步更新本表。
     var settingRowCount: Int {
         switch self {
-        case .cert: return 5
-        case .renew: return 5
-        case .multi: return 19
-        case .jit: return 8
-        case .appearance: return 3
+        case .multi: return 15
+        case .jit: return 5
         case .silent: return 2
+        case .appearance: return 3
+        case .keepalive: return 6
         case .storage: return 3
-        case .dev: return 12
+        case .dev: return 10
         case .account: return 7
-        case .autorefresh: return 4
-        case .tech: return 4
+        case .cert: return 10
+        case .renew: return 13
+        case .connection: return 9
+        case .cache: return 3
         case .beta: return 3
-        case .advanced: return 10
         case .diag: return 3
         }
     }
@@ -61,57 +91,82 @@ enum CategoryDetailKind: String, CaseIterable {
     /// 单行子分类在设置总览直接内联渲染，不进详情页。
     var isSingleRowInline: Bool { settingRowCount == 1 }
 
-    var title: String {
+    var titleKey: String {
         switch self {
-        case .cert: return LS("cat.cert.title")
-        case .renew: return LS("cat.renew.title")
-        case .multi: return LS("cat.multi.title")
-        case .jit: return LS("cat.jit.title")
-        case .appearance: return LS("cat.appearance.title")
-        case .silent: return LS("cat.silent.title")
-        case .storage: return LS("cat.storage.title")
-        case .dev: return LS("cat.dev.title")
-        case .account: return LS("cat.account.title")
-        case .autorefresh: return LS("cat.autorefresh.title")
-        case .tech: return LS("cat.tech.title")
-        case .beta: return LS("cat.beta.title")
-        case .advanced: return LS("cat.advanced.title")
-        case .diag: return LS("cat.diag.title")
+        case .multi: return "cat.multi.title"
+        case .jit: return "cat.jit.title"
+        case .silent: return "cat.silent.title"
+        case .appearance: return "cat.appearance.title"
+        case .keepalive: return "cat.keepalive.title"
+        case .storage: return "cat.storage.title"
+        case .dev: return "cat.dev.title"
+        case .account: return "cat.account.title"
+        case .cert: return "cat.cert.title"
+        case .renew: return "cat.renew.title"
+        case .connection: return "cat.connection.title"
+        case .cache: return "cat.cache.title"
+        case .beta: return "cat.beta.title"
+        case .diag: return "cat.diag.title"
+        }
+    }
+
+    var title: String { LS(titleKey) }
+
+    /// 子分类行副标题（设置首页行型：图标 + 名 + 副标题 + ›）。
+    var subtitle: String {
+        switch self {
+        case .multi: return LS("cat.multi.subtitle")
+        case .jit: return LS("cat.jit.subtitle")
+        case .silent: return LS("cat.silent.subtitle")
+        case .appearance: return LS("cat.appearance.subtitle")
+        case .keepalive: return LS("cat.keepalive.subtitle")
+        case .storage: return LS("cat.storage.subtitle")
+        case .dev: return LS("cat.dev.subtitle")
+        case .account: return LS("cat.account.subtitle")
+        case .cert: return LS("cat.cert.subtitle")
+        case .renew: return LS("cat.renew.subtitle")
+        case .connection: return LS("cat.connection.subtitle")
+        case .cache: return LS("cat.cache.subtitle")
+        case .beta: return LS("cat.beta.subtitle")
+        case .diag: return LS("cat.diag.subtitle")
         }
     }
 
     var systemImage: String {
         switch self {
-        case .cert: return "doc.badge.gearshape"
-        case .renew: return "bell.fill"
         case .multi: return "square.stack.3d.up.fill"
         case .jit: return "bolt.fill"
-        case .appearance: return "paintpalette.fill"
         case .silent: return "arrow.left.arrow.right"
+        case .appearance: return "paintpalette.fill"
+        case .keepalive: return "moon.zzz.fill"
         case .storage: return "internaldrive.fill"
         case .dev: return "hammer.fill"
         case .account: return "person.crop.circle.fill"
-        case .autorefresh: return "arrow.clockwise.circle.fill"
-        case .tech: return "wrench.fill"
-        case .beta: return "flask.fill"
-        case .advanced: return "gearshape.2.fill"
+        case .cert: return "doc.badge.gearshape"
+        case .renew: return "arrow.clockwise.circle.fill"
+        case .connection: return "antenna.radiowaves.left.and.right"
+        case .cache: return "archivebox.fill"
+        case .beta: return "arrow.down.circle.fill"
         case .diag: return "stethoscope"
         }
     }
 
-    /// 子分类图标底色（UI_SPECIFICATION §3.5）。
+    /// 子分类图标底色。
     var iconColor: Color {
         switch self {
-        case .cert, .jit, .storage, .dev: return Color(.systemGray)
-        case .renew: return AppColors.danger
         case .multi: return AppColors.success
-        case .appearance: return Color(red: 0.686, green: 0.322, blue: 0.871)
+        case .jit: return Color(.systemGray)
         case .silent: return AppColors.warning
+        case .appearance: return Color(red: 0.686, green: 0.322, blue: 0.871)
+        case .keepalive: return Color(red: 0.369, green: 0.361, blue: 0.902)
+        case .storage: return Color(.systemGray)
+        case .dev: return Color(.systemGray)
         case .account: return Color(red: 0.039, green: 0.518, blue: 1.0)
-        case .autorefresh: return AppColors.success
-        case .tech: return Color(.systemGray)
-        case .beta: return AppColors.warning
-        case .advanced: return Color(red: 0.369, green: 0.361, blue: 0.902)
+        case .cert: return Color(.systemGray)
+        case .renew: return AppColors.success
+        case .connection: return Color(red: 0.039, green: 0.518, blue: 1.0)
+        case .cache: return AppColors.warning
+        case .beta: return AppColors.accent
         case .diag: return AppColors.danger
         }
     }
@@ -172,6 +227,56 @@ final class CategoryDetailViewModel: ObservableObject {
             get: { self.configuration[keyPath: keyPath] },
             set: {
                 self.configuration[keyPath: keyPath] = $0
+                self.revision += 1
+            }
+        )
+    }
+
+    func stringBinding(
+        _ keyPath: ReferenceWritableKeyPath<Configuration, String>
+    ) -> Binding<String> {
+        Binding(
+            get: { self.configuration[keyPath: keyPath] },
+            set: { self.configuration[keyPath: keyPath] = $0 }
+        )
+    }
+
+    /// 配对协议分段（0 自动 / 1 rppairing / 2 lockdown，
+    /// 原用户自定义页同口径，key 不变）。
+    var pairingProtocolBinding: Binding<Int> {
+        Binding(
+            get: {
+                switch self.configuration.preferredPairingProtocol {
+                case "rppairing": return 1
+                case "lockdown": return 2
+                default: return 0
+                }
+            },
+            set: {
+                switch $0 {
+                case 1:
+                    self.configuration.preferredPairingProtocol = "rppairing"
+                case 2:
+                    self.configuration.preferredPairingProtocol = "lockdown"
+                default:
+                    self.configuration.preferredPairingProtocol = nil
+                }
+                self.revision += 1
+            }
+        )
+    }
+
+    /// 设备网关后端分段（0 idevice / 1 libimobiledevice，
+    /// 原用户自定义页同口径，key 不变）。
+    var gatewayBackendBinding: Binding<Int> {
+        Binding(
+            get: {
+                self.configuration.minimuxerGatewayBackend
+                    == "libimobiledevice" ? 1 : 0
+            },
+            set: {
+                self.configuration.minimuxerGatewayBackend =
+                    $0 == 1 ? "libimobiledevice" : "idevice"
                 self.revision += 1
             }
         )
@@ -468,19 +573,19 @@ struct CategoryDetailContentView: View {
     @ViewBuilder
     private var content: some View {
         switch kind {
-        case .cert: certContent
-        case .renew: renewContent
         case .multi: multiContent
         case .jit: jitContent
-        case .appearance: appearanceContent
         case .silent: silentContent
+        case .appearance: appearanceContent
+        case .keepalive: keepaliveContent
         case .storage: storageContent
         case .dev: devContent
         case .account: accountContent
-        case .autorefresh: autorefreshContent
-        case .tech: techContent
+        case .cert: certContent
+        case .renew: renewContent
+        case .connection: connectionContent
+        case .cache: cacheContent
         case .beta: betaContent
-        case .advanced: advancedContent
         case .diag: diagContent
         }
     }
@@ -497,7 +602,7 @@ struct CategoryDetailContentView: View {
         .buttonStyle(.plain)
     }
 
-    // MARK: 4.1 证书
+    // MARK: 侧载 › 证书（证书相关三处合并至此，容器侧无证书入口）
 
     private var certContent: some View {
         Group {
@@ -510,23 +615,92 @@ struct CategoryDetailContentView: View {
                 AppFootnote(LS("cat.cert.gate.note"))
             }
             AppGroupCard {
-                navRow(LS("cat.cert.jitless.diagnose")) {
-                    JITLessDiagnoseView(
-                        certificateService: certificateService,
-                        configuration: configuration
-                    )
+                if let accountViewModel {
+                    AppListRow(
+                        title: SignInFieldLogic.localizedOrFallback(
+                            key: "cat.account.certificates.reload",
+                            localized: LS("cat.account.certificates.reload"),
+                            fallback: "Reload Certificate"
+                        ),
+                        style: .link,
+                        trailing: .none,
+                        isDisabled: accountViewModel.isSyncingCertificate,
+                        isBusy: accountViewModel.isSyncingCertificate,
+                        showsDivider: true
+                    ) {
+                        Task { await accountViewModel.reloadCertificate() }
+                    }
                 }
                 AppListRow(
+                    title: LS("cat.dev.export.cert"),
+                    style: .link,
+                    trailing: .none,
+                    isDisabled: viewModel.isExportingCertificate,
+                    isBusy: viewModel.isExportingCertificate,
+                    showsDivider: true
+                ) {
+                    Task {
+                        await viewModel.exportActiveCertificate(
+                            certificateService: certificateService
+                        )
+                    }
+                }
+                navRow(LS("cat.advanced.profiles")) {
+                    ProfilesManagementView(viewModel: settingsViewModel)
+                }
+                navRow(LS("cat.advanced.devportal"), showsDivider: false) {
+                    DeveloperPortalView(
+                        viewModel: settingsViewModel,
+                        accountViewModel: accountViewModel
+                    )
+                }
+            }
+            .padding(.top, 12)
+            if let message = accountViewModel?.certificateStatusMessage {
+                AppFootnote(message)
+            }
+            if let shareURL = viewModel.devShareURL {
+                AppGroupCard {
+                    ShareLink(item: shareURL) {
+                        AppListRow(
+                            title: LS("settings.common.share"),
+                            style: .link,
+                            trailing: .none
+                        )
+                    }
+                    .buttonStyle(.plain)
+                }
+                .padding(.top, 12)
+            }
+            if let devMessage = viewModel.devMessage {
+                AppFootnote(devMessage)
+            }
+            AppGroupCard {
+                AppListRow(
                     title: LS("cat.cert.no.sign.new"),
-                    trailing: .toggle(viewModel.boolBinding(\.lcDontSignApp))
+                    trailing: .toggle(viewModel.boolBinding(\.lcDontSignApp)),
+                    showsDivider: true
+                )
+                AppListRow(
+                    title: LS("cat.account.prompt.install.target"),
+                    trailing: .toggle(viewModel.boolBinding(\.promptInstallTarget)),
+                    showsDivider: true
+                )
+                AppListRow(
+                    title: LS("cat.account.cert.banner"),
+                    trailing: .toggle(
+                        viewModel.boolBinding(\.showCertificateExpiryBanner)
+                    )
                 )
             }
             .padding(.top, 12)
             AppFootnote(LS("cat.cert.footnote"))
+            AppFootnote(LS("cat.account.prompt.install.target.footnote"))
+            AppFootnote(LS("cat.account.cert.banner.footnote"))
         }
     }
 
-    // MARK: 4.2 续签通知
+    // MARK: 侧载 › 续签 · 刷新（续签通知 + 自动刷新合并，通知只留一份）
 
     private var renewContent: some View {
         Group {
@@ -536,11 +710,8 @@ struct CategoryDetailContentView: View {
                     trailing: .toggle(viewModel.boolBinding(\.lcAutoRefreshEnabled)),
                     showsDivider: true
                 )
-                // 剩余天数阈值（唯一触发条件，srv 2026-12-10
-                // 简化，已删续签间隔行）：打开 App 时任一应用
-                // 剩余严格小于本值才续签。行标题文案键
-                // cat.renew.remaining.threshold 待字符串批次
-                // 改为「应用剩余小于」。
+                // 剩余天数阈值（唯一触发条件）：打开 App 时任一
+                // 应用剩余严格小于本值才续签。
                 AppListRow(
                     title: LS("cat.renew.remaining.threshold"),
                     trailing: .stepper(
@@ -552,6 +723,53 @@ struct CategoryDetailContentView: View {
                     ),
                     showsDivider: true
                 )
+                AppListRow(
+                    title: LS("cat.autorefresh.background"),
+                    trailing: .toggle(
+                        viewModel.boolBinding(\.isBackgroundRefreshEnabled)
+                    ),
+                    showsDivider: true
+                )
+                AppListRow(
+                    title: LS("cat.autorefresh.disable.idle"),
+                    trailing: .toggle(
+                        viewModel.boolBinding(\.disableIdleTimeoutDuringRefresh)
+                    ),
+                    showsDivider: true
+                )
+                AppListRow(
+                    title: LS("cat.autorefresh.cellular.jump"),
+                    trailing: .toggle(
+                        viewModel.boolBinding(\.isCellularRefreshEnabled)
+                    ),
+                    showsDivider: true
+                )
+                AppListRow(
+                    title: LS("cat.autorefresh.siri"),
+                    style: .textOnly,
+                    trailing: .none
+                )
+            }
+            AppGroupCard {
+                SettingsFieldRow(
+                    label: LS("settings.custom.turnoff.name"),
+                    text: viewModel.stringBinding(\.turnOffDataShortcutName)
+                )
+                Divider().padding(.leading, 14)
+                SettingsFieldRow(
+                    label: LS("settings.custom.turnon.name"),
+                    text: viewModel.stringBinding(\.turnOnDataShortcutName)
+                )
+            }
+            .padding(.top, 12)
+            // 统一续签快捷指令搭建说明（原用户自定义页同文案）。
+            AppSectionTitle(
+                LS("settings.custom.shortcut.guide.title"),
+                centered: true
+            )
+            AppFootnote(LS("settings.custom.shortcut.guide"))
+            AppFootnote(LS("settings.custom.autosaved"))
+            AppGroupCard {
                 AppListRow(
                     title: LS("cat.renew.notification.enabled"),
                     trailing: .toggle(viewModel.notificationEnabledBinding),
@@ -579,15 +797,27 @@ struct CategoryDetailContentView: View {
                     Task { await settingsViewModel.clearAllNotifications() }
                 }
             }
+            .padding(.top, 12)
             SettingsFeedbackRow(
                 viewModel: settingsViewModel, actions: [.clearNotifications]
             )
+            AppGroupCard {
+                AppListRow(
+                    title: LS("cat.advanced.history"),
+                    trailing: .chevron
+                ) {
+                    viewModel.showHistory = true
+                }
+            }
+            .padding(.top, 12)
+            AppFootnote(LS("cat.autorefresh.cellular.jump.footnote"))
+            AppFootnote(LS("cat.autorefresh.siri.detail"))
             AppFootnote(LS("cat.renew.gate.note"))
             AppFootnote(LS("cat.renew.footnote"))
         }
     }
 
-    // MARK: 4.3 多任务
+    // MARK: 容器 › 多任务
 
     private var multiContent: some View {
         Group {
@@ -680,42 +910,11 @@ struct CategoryDetailContentView: View {
                     MultitaskTutorialView()
                 }
             }
-            AppSectionTitle(LS("cat.multi.keepalive"), centered: true)
-            AppGroupCard {
-                AppListRow(
-                    title: LS("cat.multi.keepalive.enabled"),
-                    trailing: .toggle(viewModel.boolBinding(\.lcKeepAliveEnabled)),
-                    showsDivider: true
-                )
-                AppListRow(
-                    title: LS("cat.multi.keepalive.limit"),
-                    trailing: .stepper(
-                        viewModel.intBinding(\.lcKeepAliveLimitMinutes),
-                        0 ... 240,
-                        LS("common.unit.minute")
-                    ),
-                    showsDivider: true
-                )
-                AppListRow(
-                    title: LS("cat.multi.keepalive.watchdog"),
-                    trailing: .toggle(
-                        viewModel.boolBinding(\.lcKeepAliveWatchdogEnabled)
-                    ),
-                    showsDivider: true
-                )
-                AppListRow(
-                    title: LS("cat.multi.keepalive.log"),
-                    trailing: .toggle(viewModel.boolBinding(\.lcKeepAliveLogEnabled))
-                )
-            }
-            if configuration.lcKeepAliveLimitMinutes == 0 {
-                AppFootnote(LS("common.unlimited"))
-            }
             AppFootnote(LS("cat.multi.footnote"))
         }
     }
 
-    // MARK: 4.4 JIT
+    // MARK: 容器 › JIT（工具 + SideJITServer + 忽略 JIT + 免 JIT 诊断四处合并）
 
     private var jitContent: some View {
         Group {
@@ -758,6 +957,23 @@ struct CategoryDetailContentView: View {
                     }
                 }
             }
+            AppGroupCard {
+                navRow(LS("cat.advanced.sidejitserver")) {
+                    SideJITServerView(configuration: configuration)
+                }
+                AppListRow(
+                    title: LS("cat.dev.ignore.jit"),
+                    trailing: .toggle(viewModel.boolBinding(\.lcIgnoreJITOnLaunch)),
+                    showsDivider: true
+                )
+                navRow(LS("cat.cert.jitless.diagnose"), showsDivider: false) {
+                    JITLessDiagnoseView(
+                        certificateService: certificateService,
+                        configuration: configuration
+                    )
+                }
+            }
+            .padding(.top, 12)
         }
     }
 
@@ -774,7 +990,7 @@ struct CategoryDetailContentView: View {
         ]
     }
 
-    // MARK: 4.5 外观
+    // MARK: 容器 › 外观
 
     private var appearanceContent: some View {
         Group {
@@ -798,7 +1014,7 @@ struct CategoryDetailContentView: View {
         }
     }
 
-    // MARK: 4.6 静默切换
+    // MARK: 容器 › 静默切换
 
     private var silentContent: some View {
         Group {
@@ -821,7 +1037,60 @@ struct CategoryDetailContentView: View {
         }
     }
 
-    // MARK: 4.7 存储与数据
+    // MARK: 容器 › 后台保活（原多任务小节 + 原用户自定义两行合并）
+
+    private var keepaliveContent: some View {
+        Group {
+            AppGroupCard {
+                AppListRow(
+                    title: LS("cat.multi.keepalive.enabled"),
+                    trailing: .toggle(viewModel.boolBinding(\.lcKeepAliveEnabled)),
+                    showsDivider: true
+                )
+                AppListRow(
+                    title: LS("cat.multi.keepalive.limit"),
+                    trailing: .stepper(
+                        viewModel.intBinding(\.lcKeepAliveLimitMinutes),
+                        0 ... 240,
+                        LS("common.unit.minute")
+                    ),
+                    showsDivider: true
+                )
+                AppListRow(
+                    title: LS("cat.multi.keepalive.watchdog"),
+                    trailing: .toggle(
+                        viewModel.boolBinding(\.lcKeepAliveWatchdogEnabled)
+                    ),
+                    showsDivider: true
+                )
+                AppListRow(
+                    title: LS("cat.multi.keepalive.log"),
+                    trailing: .toggle(viewModel.boolBinding(\.lcKeepAliveLogEnabled))
+                )
+            }
+            if configuration.lcKeepAliveLimitMinutes == 0 {
+                AppFootnote(LS("common.unlimited"))
+            }
+            AppGroupCard {
+                AppListRow(
+                    title: LS("settings.custom.background.service"),
+                    trailing: .toggle(
+                        viewModel.boolBinding(\.isBackgroundServiceEnabled)
+                    ),
+                    showsDivider: true
+                )
+                AppListRow(
+                    title: LS("settings.custom.background.mode"),
+                    style: .keyValue,
+                    trailing: .value(LS("settings.custom.background.mode.audio"))
+                )
+            }
+            .padding(.top, 12)
+            AppFootnote(LS("settings.custom.background.footnote"))
+        }
+    }
+
+    // MARK: 容器 › 存储 · 数据
 
     private var storageContent: some View {
         Group {
@@ -850,7 +1119,7 @@ struct CategoryDetailContentView: View {
         }
     }
 
-    // MARK: 4.8 开发者
+    // MARK: 容器 › 开发者（导出证书移至侧载 › 证书）
 
     private var devContent: some View {
         Group {
@@ -866,11 +1135,6 @@ struct CategoryDetailContentView: View {
                 AppListRow(
                     title: LS("cat.dev.load.tweaks.self"),
                     trailing: .toggle(viewModel.boolBinding(\.lcLoadTweaksToSelf)),
-                    showsDivider: true
-                )
-                AppListRow(
-                    title: LS("cat.dev.ignore.jit"),
-                    trailing: .toggle(viewModel.boolBinding(\.lcIgnoreJITOnLaunch)),
                     showsDivider: true
                 )
                 AppListRow(
@@ -897,20 +1161,6 @@ struct CategoryDetailContentView: View {
                     trailing: .toggle(viewModel.boolBinding(\.bkNoWatchdogs)),
                     showsDivider: true
                 )
-                AppListRow(
-                    title: LS("cat.dev.export.cert"),
-                    style: .link,
-                    trailing: .none,
-                    isDisabled: viewModel.isExportingCertificate,
-                    isBusy: viewModel.isExportingCertificate,
-                    showsDivider: true
-                ) {
-                    Task {
-                        await viewModel.exportActiveCertificate(
-                            certificateService: certificateService
-                        )
-                    }
-                }
                 AppListRow(
                     title: LS("cat.dev.export.dyld"),
                     style: .link,
@@ -980,7 +1230,8 @@ struct CategoryDetailContentView: View {
         }
     }
 
-    // MARK: 4.9 账户
+    // MARK: 侧载 › 账户（+ 登出保留 Anisette 两行，原用户自定义；
+    // 安装询问 / 证书横幅移至侧载 › 证书，已导入证书计数重复项删除）
 
     private var accountContent: some View {
         Group {
@@ -995,30 +1246,13 @@ struct CategoryDetailContentView: View {
                         }
                     }
                 )
-            } else if let certCount = viewModel.accountCertCount {
+            } else if let teamID = viewModel.accountTeamID {
                 AppGroupCard {
                     AppListRow(
                         title: LS("cat.account.team"),
                         style: .keyValue,
-                        trailing: .value(viewModel.accountTeamID ?? "—"),
-                        showsDivider: true
+                        trailing: .value(teamID)
                     )
-                    AppListRow(
-                        title: LS("cat.account.certificates"),
-                        style: .keyValue,
-                        trailing: .value(
-                            LS("cert.list.count").replacingOccurrences(
-                                of: "%lld", with: "\(certCount)"
-                            )
-                        )
-                    )
-                }
-                if certCount == 0 {
-                    AppFootnote(SignInFieldLogic.localizedOrFallback(
-                        key: "cat.account.certificates.none",
-                        localized: LS("cat.account.certificates.none"),
-                        fallback: "No certificate on this device. Portal certificates cannot be loaded directly because their private keys are not here; after signing in, Reload Certificate requests a new one for the current team and makes it active."
-                    ))
                 }
                 AppFootnote(LS("cat.account.gate.note"))
             } else {
@@ -1029,65 +1263,70 @@ struct CategoryDetailContentView: View {
             }
             AppGroupCard {
                 AppListRow(
-                    title: LS("cat.account.prompt.install.target"),
-                    trailing: .toggle(viewModel.boolBinding(\.promptInstallTarget)),
+                    title: LS("settings.custom.keep.anisette.data"),
+                    trailing: .toggle(
+                        viewModel.boolBinding(\.keepAnisetteDataAfterLogout)
+                    ),
                     showsDivider: true
                 )
                 AppListRow(
-                    title: LS("cat.account.cert.banner"),
+                    title: LS("settings.custom.keep.anisette.headers"),
                     trailing: .toggle(
-                        viewModel.boolBinding(\.showCertificateExpiryBanner)
+                        viewModel.boolBinding(\.keepAnisetteHeadersAfterLogout)
                     )
                 )
             }
             .padding(.top, 12)
-            AppFootnote(LS("cat.account.prompt.install.target.footnote"))
-            AppFootnote(LS("cat.account.cert.banner.footnote"))
         }
     }
 
-    // MARK: 4.10 自动刷新
+    // MARK: 侧载 › 连接 · 配对（原高级连接项 + 原用户自定义连接项
+    // + 原技术健康检查 / 错误日志）
 
-    private var autorefreshContent: some View {
+    private var connectionContent: some View {
         Group {
             AppGroupCard {
+                navRow(LS("cat.advanced.connection")) {
+                    SettingsSubpageScaffold(title: LS("cat.advanced.connection")) {
+                        LoopbackConfigView()
+                    }
+                }
+                navRow(LS("cat.advanced.mdns")) {
+                    MDNSDiscoveryView(viewModel: settingsViewModel)
+                }
+                navRow(LS("cat.advanced.pairing")) {
+                    PairingFileManagementView(viewModel: settingsViewModel)
+                }
+                navRow(LS("cat.advanced.anisette"), showsDivider: false) {
+                    AnisetteServerView(
+                        viewModel: settingsViewModel,
+                        configuration: configuration
+                    )
+                }
+            }
+            AppGroupCard {
                 AppListRow(
-                    title: LS("cat.autorefresh.background"),
-                    trailing: .toggle(
-                        viewModel.boolBinding(\.isBackgroundRefreshEnabled)
+                    title: LS("settings.custom.local.vpn"),
+                    trailing: .toggle(viewModel.boolBinding(\.useLocalVPN)),
+                    showsDivider: true
+                )
+                AppListRow(
+                    title: LS("settings.custom.pairing.protocol"),
+                    trailing: .segmented(
+                        [LS("settings.custom.pairing.auto"), "rppairing", "lockdown"],
+                        viewModel.pairingProtocolBinding
                     ),
                     showsDivider: true
                 )
                 AppListRow(
-                    title: LS("cat.autorefresh.disable.idle"),
-                    trailing: .toggle(
-                        viewModel.boolBinding(\.disableIdleTimeoutDuringRefresh)
-                    ),
-                    showsDivider: true
-                )
-                AppListRow(
-                    title: LS("cat.autorefresh.cellular.jump"),
-                    trailing: .toggle(
-                        viewModel.boolBinding(\.isCellularRefreshEnabled)
-                    ),
-                    showsDivider: true
-                )
-                AppListRow(
-                    title: LS("cat.autorefresh.siri"),
-                    style: .textOnly,
-                    trailing: .none
+                    title: LS("settings.custom.backend"),
+                    trailing: .segmented(
+                        ["idevice", "libimobiledevice"],
+                        viewModel.gatewayBackendBinding
+                    )
                 )
             }
-            AppFootnote(LS("cat.autorefresh.cellular.jump.footnote"))
-            AppFootnote(LS("cat.autorefresh.siri.detail"))
-            AppFootnote(LS("cat.autorefresh.footnote"))
-        }
-    }
-
-    // MARK: 4.11 技术
-
-    private var techContent: some View {
-        Group {
+            .padding(.top, 12)
             AppGroupCard {
                 AppListRow(
                     title: LS("cat.tech.health"),
@@ -1096,9 +1335,19 @@ struct CategoryDetailContentView: View {
                 ) {
                     viewModel.showHealth = true
                 }
-                navRow(LS("cat.tech.error.log")) {
+                navRow(LS("cat.tech.error.log"), showsDivider: false) {
                     ErrorLogView(viewModel: settingsViewModel)
                 }
+            }
+            .padding(.top, 12)
+        }
+    }
+
+    // MARK: 侧载 › 缓存 · 备份（原技术存储浏览器 / 清除缓存 + 原高级备份）
+
+    private var cacheContent: some View {
+        Group {
+            AppGroupCard {
                 navRow(LS("cat.tech.storage.browser")) {
                     StorageBrowserView(root: settingsViewModel.storageBrowserRoot)
                 }
@@ -1107,7 +1356,8 @@ struct CategoryDetailContentView: View {
                     style: .link,
                     trailing: .none,
                     isDisabled: settingsViewModel.isBusy,
-                    isBusy: settingsViewModel.busyActionID == .clearCache
+                    isBusy: settingsViewModel.busyActionID == .clearCache,
+                    showsDivider: true
                 ) {
                     Task {
                         let freed = await settingsViewModel.clearCache()
@@ -1117,6 +1367,9 @@ struct CategoryDetailContentView: View {
                             )
                     }
                 }
+                navRow(LS("cat.advanced.backup"), showsDivider: false) {
+                    BackupRestoreView(viewModel: settingsViewModel)
+                }
             }
             if let devMessage = viewModel.devMessage {
                 AppFootnote(devMessage)
@@ -1125,7 +1378,7 @@ struct CategoryDetailContentView: View {
         }
     }
 
-    // MARK: 4.12 Beta 测试
+    // MARK: 侧载 › 更新
 
     private var betaContent: some View {
         Group {
@@ -1159,59 +1412,8 @@ struct CategoryDetailContentView: View {
         }
     }
 
-    // MARK: 4.13 高级
 
-    private var advancedContent: some View {
-        Group {
-            AppGroupCard {
-                AppListRow(
-                    title: LS("cat.advanced.history"),
-                    trailing: .chevron,
-                    showsDivider: true
-                ) {
-                    viewModel.showHistory = true
-                }
-                navRow(LS("cat.advanced.sidejitserver")) {
-                    SideJITServerView(configuration: configuration)
-                }
-                navRow(LS("cat.advanced.pairing")) {
-                    PairingFileManagementView(viewModel: settingsViewModel)
-                }
-                navRow(LS("cat.advanced.anisette")) {
-                    AnisetteServerView(
-                        viewModel: settingsViewModel,
-                        configuration: configuration
-                    )
-                }
-                navRow(LS("cat.advanced.connection")) {
-                    SettingsSubpageScaffold(title: LS("cat.advanced.connection")) {
-                        LoopbackConfigView()
-                    }
-                }
-                navRow(LS("cat.advanced.mdns")) {
-                    MDNSDiscoveryView(viewModel: settingsViewModel)
-                }
-                navRow(LS("cat.advanced.devportal")) {
-                    DeveloperPortalView(
-                        viewModel: settingsViewModel,
-                        accountViewModel: accountViewModel
-                    )
-                }
-                navRow(LS("cat.advanced.profiles")) {
-                    ProfilesManagementView(viewModel: settingsViewModel)
-                }
-                navRow(LS("cat.advanced.backup")) {
-                    BackupRestoreView(viewModel: settingsViewModel)
-                }
-                navRow(LS("cat.advanced.custom"), showsDivider: false) {
-                    UserCustomizationsView(configuration: configuration)
-                }
-            }
-            AppFootnote(LS("cat.advanced.footnote"))
-        }
-    }
-
-    // MARK: 4.14 诊断
+    // MARK: 诊断（隐藏，解锁后显示）
 
     private var diagContent: some View {
         Group {
@@ -1475,6 +1677,11 @@ struct CertManagementSection: View {
                     title: LS("cert.empty.title"),
                     detail: LS("cert.empty.detail")
                 )
+                AppFootnote(SignInFieldLogic.localizedOrFallback(
+                    key: "cat.account.certificates.none",
+                    localized: LS("cat.account.certificates.none"),
+                    fallback: "No certificate on this device. Portal certificates cannot be loaded directly because their private keys are not here; after signing in, Reload Certificate requests a new one for the current team and makes it active."
+                ))
             } else {
                 AppGroupCard {
                     ForEach(Array(viewModel.certificates.enumerated()), id: \.element.id) { index, cert in
@@ -1546,6 +1753,14 @@ struct CertManagementSection: View {
                 }
             }
             .padding(.top, 12)
+            if !viewModel.certificates.isEmpty,
+               viewModel.activeCertificate == nil {
+                AppFootnote(SignInFieldLogic.localizedOrFallback(
+                    key: "cat.account.certificates.noActive",
+                    localized: LS("cat.account.certificates.noActive"),
+                    fallback: "Certificates exist on this device but none is active. Reload Certificate activates a usable one or requests a new one."
+                ))
+            }
             SettingsActionStatusRow(message: viewModel.statusMessage)
             AppFootnote(
                 LS("cert.list.count").replacingOccurrences(of: "%lld", with: "\(viewModel.certificates.count)")

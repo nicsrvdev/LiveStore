@@ -392,20 +392,34 @@ final class Phase7Wave2Tests: XCTestCase {
     // MARK: 单行内联判定（两大类不支持折叠，始终展开）
 
     func testSingleRowInlineJudgement() {
-        // 14 分类行数表完整；当前无单行子分类（核实结果）。
-        // 签名大类不再单列回环连接（与高级 · 连接配置同页去重）。
+        // 两大类重组（2026-12-11）：容器 7 + 侧载 6 子分类，
+        // 另有隐藏诊断（解锁后显示）；当前无单行子分类。
         XCTAssertEqual(CategoryDetailKind.allCases.count, 14)
-        XCTAssertEqual(CategoryDetailKind.signingKinds.count, 6)
-        XCTAssertFalse(
-            CategoryDetailKind.allCases.contains { $0.rawValue == "connection" }
+        XCTAssertEqual(
+            CategoryDetailKind.containerKinds,
+            [.multi, .jit, .silent, .appearance, .keepalive, .storage, .dev]
         )
-        XCTAssertTrue(CategoryDetailKind.signingKinds.contains(.advanced))
+        XCTAssertEqual(
+            CategoryDetailKind.sideloadKinds,
+            [.account, .cert, .renew, .connection, .cache, .beta, .diag]
+        )
+        // 旧杂物筐分类不再存在；旧路由 rawValue 兼容映射。
+        for legacy in ["advanced", "tech", "autorefresh"] {
+            XCTAssertFalse(
+                CategoryDetailKind.allCases.contains { $0.rawValue == legacy }
+            )
+        }
+        XCTAssertEqual(CategoryDetailKind(routeID: "autorefresh"), .renew)
+        XCTAssertEqual(CategoryDetailKind(routeID: "tech"), .connection)
+        XCTAssertEqual(CategoryDetailKind(routeID: "advanced"), .connection)
+        XCTAssertEqual(CategoryDetailKind(routeID: "cert"), .cert)
+        XCTAssertNil(CategoryDetailKind(routeID: "nope"))
         for kind in CategoryDetailKind.allCases {
             XCTAssertGreaterThan(kind.settingRowCount, 1, "\(kind) 行数应 > 1")
             XCTAssertFalse(kind.isSingleRowInline, "\(kind) 当前不应内联")
         }
         XCTAssertEqual(CategoryDetailKind.silent.settingRowCount, 2)
-        XCTAssertEqual(CategoryDetailKind.multi.settingRowCount, 19)
+        XCTAssertEqual(CategoryDetailKind.multi.settingRowCount, 15)
     }
 
     // MARK: 版本派生 / 证书横幅

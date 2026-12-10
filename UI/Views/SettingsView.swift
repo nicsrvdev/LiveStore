@@ -4,9 +4,10 @@ import UIKit
 // MARK: - SettingsView（设置）
 //
 // 原型：SCREEN_INVENTORY Screen 3（settings）。
-// 结构：文字返回「‹ 首页」+ 大标题「设置」；
-// 大类头「容器设置」（LC 图标，8 行）+ 大类头「签名设置」
-//（SS 图标，6 行）；「关于 LiveStore」行 + 版本行。
+// 结构：文字返回「‹ 首页」+ 大标题「设置」+ 搜索栏；
+// 大类头「容器设置」（LC 图标，7 子分类）+ 大类头「侧载设置」
+//（SS 图标，6 子分类，诊断解锁时多一行）；「权限」区；
+//「关于 LiveStore」行 + 版本行。
 // 导航（NAVIGATION_MAP #9–#24）：文字返回 → 首页（真实导航栈回退）；
 // 子分类行 → 设置详情（CategoryDetailView，动态单屏）；
 // 「关于 LiveStore」行 → 关于。
@@ -18,7 +19,7 @@ import UIKit
 // 禁用决定）；
 // 单行子分类（详情只有一个设置项）在总览直接内联渲染
 //（与详情共用 CategoryDetailContentView，不进详情页）——
-// 当前 14 分类经核实均非单行（见 settingRowCount），
+// 当前 13 子分类 + 诊断经核实均非单行（见 settingRowCount），
 // 判定机制就绪，行数变化时自动生效。
 // Phase 7 Wave 4a：诊断分类默认隐藏，设置页三指上滑三次
 // 切换显示（解锁态持久化 Configuration.diagnosticsUnlocked）；
@@ -35,8 +36,7 @@ struct SettingsView: View {
 
     /// 创建设置视图。证书服务为可选注入，供设置详情的证书/账户页
     /// 使用；未注入时相关页显示真实空态。账户 ViewModel 透传给
-    /// 账户页登录接线（Wave 1b）；`configuration` 供签名设置
-    /// D-11 开关真绑定（Wave 3，其余开关 Wave 4）。
+    /// 账户页登录接线；`configuration` 供各开关真绑定。
     init(
         certificateService: (any CertificateService)? = nil,
         accountViewModel: AccountViewModel? = nil,
@@ -69,10 +69,10 @@ struct SettingsView: View {
                 )
                 categoryGroup(kinds: CategoryDetailKind.containerKinds)
                 AppCategoryHeader(
-                    title: LS("settings.category.signing"),
+                    title: LS("settings.category.sideload"),
                     imageName: "SSAppIcon"
                 )
-                categoryGroup(kinds: visibleSigningKinds)
+                categoryGroup(kinds: visibleSideloadKinds)
                 // 「权限」检测区（srv 2026-12-10）：宿主三项
                 // 真实权限状态 + 点按授权 / 去系统设置，回前台
                 // 刷新（PermissionViews）。
@@ -112,9 +112,9 @@ struct SettingsView: View {
         }
     }
 
-    /// 签名大类可见子分类：诊断未解锁时隐藏（Wave 4a）。
-    private var visibleSigningKinds: [CategoryDetailKind] {
-        CategoryDetailKind.signingKinds.filter {
+    /// 侧载大类可见子分类：诊断未解锁时隐藏。
+    private var visibleSideloadKinds: [CategoryDetailKind] {
+        CategoryDetailKind.sideloadKinds.filter {
             $0 != .diag || diagnosticsUnlocked
         }
     }
@@ -173,9 +173,14 @@ struct SettingsView: View {
                     .frame(width: 29, height: 29)
                     .background(kind.iconColor)
                     .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
-                Text(kind.title)
-                    .font(AppFont.body())
-                    .foregroundStyle(AppColors.label)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(kind.title)
+                        .font(AppFont.body())
+                        .foregroundStyle(AppColors.label)
+                    Text(kind.subtitle)
+                        .font(AppFont.small())
+                        .foregroundStyle(AppColors.secondaryLabel)
+                }
                 Spacer()
                 if showsChevron {
                     Image(systemName: "chevron.right")

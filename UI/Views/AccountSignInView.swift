@@ -669,7 +669,8 @@ private struct PlainField: UIViewRepresentable {
 // MARK: - AccountSectionView（账户页主体，Wave 1b）
 //
 // AccountViewModel 快照驱动：未登录显示登录行（会话过期先提示需
-// 重新登录）；已登录显示名称 + 邮箱 + 团队名 / ID + 证书数，
+// 重新登录）；已登录显示名称 + 邮箱 + 团队名 / ID（证书相关
+// 全在侧载 › 证书），
 // 多团队可切换，退出登录走确认框。错误以 alert 明确呈现。
 
 struct AccountSectionView: View {
@@ -747,46 +748,8 @@ struct AccountSectionView: View {
                 AppListRow(
                     title: LS("cat.account.team"),
                     style: .keyValue,
-                    trailing: .value(snapshot.teamIdentifier ?? "—"),
-                    showsDivider: true
+                    trailing: .value(snapshot.teamIdentifier ?? "—")
                 )
-                AppListRow(
-                    title: LS("cat.account.certificates"),
-                    style: .keyValue,
-                    trailing: .value(
-                        viewModel.certificateCount.map {
-                            LS("cert.list.count").replacingOccurrences(
-                                of: "%lld", with: "\($0)"
-                            )
-                        } ?? "—"
-                    )
-                )
-            }
-            // 0 张 / 无活动证书不静默：明确状态 + 一键重新
-            // 加载（与登录自动同步、证书页获取行共用后端）。
-            if viewModel.certificateCount == 0
-                || viewModel.hasActiveCertificate == false
-            {
-                AppFootnote(certificateStateText)
-            }
-            AppGroupCard {
-                AppListRow(
-                    title: SignInFieldLogic.localizedOrFallback(
-                        key: "cat.account.certificates.reload",
-                        localized: LS("cat.account.certificates.reload"),
-                        fallback: "Reload Certificate"
-                    ),
-                    style: .link,
-                    trailing: .none,
-                    isDisabled: viewModel.isSyncingCertificate,
-                    isBusy: viewModel.isSyncingCertificate
-                ) {
-                    Task { await viewModel.reloadCertificate() }
-                }
-            }
-            .padding(.top, 12)
-            if let message = viewModel.certificateStatusMessage {
-                AppFootnote(message)
             }
             if snapshot.teams.count > 1 {
                 AppSectionTitle(LS("cat.account.switch.team"))
@@ -837,37 +800,7 @@ struct AccountSectionView: View {
                 }
             }
             .padding(.top, snapshot.needsVerification ? 12 : 0)
-            if let certCount = viewModel.certificateCount {
-                AppGroupCard {
-                    AppListRow(
-                        title: LS("cat.account.certificates"),
-                        style: .keyValue,
-                        trailing: .value(LS("cert.list.count").replacingOccurrences(of: "%lld", with: "\(certCount)"))
-                    )
-                }
-                .padding(.top, 12)
-                if certCount == 0 || viewModel.hasActiveCertificate == false {
-                    AppFootnote(certificateStateText)
-                }
-            }
         }
     }
 
-    /// 无可用 / 无活动证书时的明确状态文案（不静默 0 张）：
-    /// 说明门户已有证书的私钥不在本机、无法直接加载，
-    /// 已登录时点重新加载申请新证，未登录时先登录。
-    private var certificateStateText: String {
-        if viewModel.certificateCount == 0 {
-            return SignInFieldLogic.localizedOrFallback(
-                key: "cat.account.certificates.none",
-                localized: LS("cat.account.certificates.none"),
-                fallback: "No certificate on this device. Portal certificates cannot be loaded directly because their private keys are not here; after signing in, Reload Certificate requests a new one for the current team and makes it active."
-            )
-        }
-        return SignInFieldLogic.localizedOrFallback(
-            key: "cat.account.certificates.noActive",
-            localized: LS("cat.account.certificates.noActive"),
-            fallback: "Certificates exist on this device but none is active. Reload Certificate activates a usable one or requests a new one."
-        )
-    }
 }

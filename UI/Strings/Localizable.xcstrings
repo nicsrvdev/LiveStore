@@ -1665,22 +1665,6 @@
         }
       }
     },
-    "cat.account.certificates": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Imported certificates"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "已导入证书"
-          }
-        }
-      }
-    },
     "cat.account.email": {
       "localizations": {
         "en": {
@@ -2033,22 +2017,6 @@
         }
       }
     },
-    "cat.advanced.custom": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "User Customizations"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "用户自定义"
-          }
-        }
-      }
-    },
     "cat.advanced.devportal": {
       "localizations": {
         "en": {
@@ -2061,22 +2029,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "开发者门户服务"
-          }
-        }
-      }
-    },
-    "cat.advanced.footnote": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Connection, pairing, Anisette and profile entries are live pages."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "连接、配对、Anisette 与描述文件均为真实页面。"
           }
         }
       }
@@ -2157,22 +2109,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "SideJITServer"
-          }
-        }
-      }
-    },
-    "cat.advanced.title": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Advanced"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "高级"
           }
         }
       }
@@ -2321,22 +2257,6 @@
         }
       }
     },
-    "cat.autorefresh.footnote": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Background refresh runs on a system schedule; cellular jump refresh uses the TurnOffData / TurnOnData shortcuts."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "后台刷新由系统调度；蜂窝转跳刷新经 TurnOffData / TurnOnData 快捷指令开关数据。"
-          }
-        }
-      }
-    },
     "cat.autorefresh.siri": {
       "localizations": {
         "en": {
@@ -2365,22 +2285,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "刷新动作已在快捷指令中提供，可在快捷指令 App 中添加。"
-          }
-        }
-      }
-    },
-    "cat.autorefresh.title": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Auto Refresh"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "自动刷新"
           }
         }
       }
@@ -2470,13 +2374,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Beta Testing"
+            "value": "Updates"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "Beta 测试"
+            "value": "更新"
           }
         }
       }
@@ -2918,13 +2822,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Set the SideJITServer address in Advanced, or pick an on-device tool above."
+            "value": "Set the SideJITServer address below, or pick an on-device tool above."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "在「高级」中配置 SideJITServer 地址，或在上方选择本机工具。"
+            "value": "在下方配置 SideJITServer 地址，或在上方选择本机工具。"
           }
         }
       }
@@ -3085,22 +2989,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "隐藏窗口栏"
-          }
-        }
-      }
-    },
-    "cat.multi.keepalive": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Background Keep-Alive"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "后台保活"
           }
         }
       }
@@ -3510,13 +3398,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Renewal Notifications"
+            "value": "Renewal · Refresh"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "续签通知"
+            "value": "续签 · 刷新"
           }
         }
       }
@@ -3654,13 +3542,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Storage & Data"
+            "value": "Storage · Data"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "存储与数据"
+            "value": "存储 · 数据"
           }
         }
       }
@@ -3741,22 +3629,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "存储浏览器"
-          }
-        }
-      }
-    },
-    "cat.tech.title": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Technical"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "技术"
           }
         }
       }
@@ -4486,13 +4358,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Not signed in with an Apple ID, so no certificate can be fetched automatically. Sign in under Signing Settings first."
+            "value": "Not signed in with an Apple ID, so no certificate can be fetched automatically. Sign in under Sideload Settings first."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "未登录 Apple ID，无法自动获取证书。请先在签名设置中登录。"
+            "value": "未登录 Apple ID，无法自动获取证书。请先在侧载设置中登录。"
           }
         }
       }
@@ -4502,13 +4374,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "The saved Apple ID session has expired, so no certificate can be fetched automatically. Sign in again under Signing Settings."
+            "value": "The saved Apple ID session has expired, so no certificate can be fetched automatically. Sign in again under Sideload Settings."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "已保存的 Apple ID 会话已过期，无法自动获取证书。请在签名设置中重新登录。"
+            "value": "已保存的 Apple ID 会话已过期，无法自动获取证书。请在侧载设置中重新登录。"
           }
         }
       }
@@ -7782,13 +7654,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "No usable certificate: Sideload installation requires an active certificate. Sign in under Signing Settings and fetch or import a certificate first."
+            "value": "No usable certificate: Sideload installation requires an active certificate. Sign in under Sideload Settings and fetch or import a certificate first."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "没有可用证书：侧载安装需要一张活动证书。请先在签名设置中登录并获取或导入证书。"
+            "value": "没有可用证书：侧载安装需要一张活动证书。请先在侧载设置中登录并获取或导入证书。"
           }
         }
       }
@@ -7814,13 +7686,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "No active certificate: Sideload installation requires an active certificate. Choose a certificate and make it active in Signing settings first."
+            "value": "No active certificate: Sideload installation requires an active certificate. Choose a certificate and make it active in Sideload settings first."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "没有活动证书：侧载安装需要一张活动证书，请先在签名设置中选择一张证书设为活动证书。"
+            "value": "没有活动证书：侧载安装需要一张活动证书，请先在侧载设置中选择一张证书设为活动证书。"
           }
         }
       }
@@ -7846,13 +7718,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Not signed in with an Apple ID: Sideload installation requires signing in first (no portal session). Sign in and import a certificate in Signing settings first."
+            "value": "Not signed in with an Apple ID: Sideload installation requires signing in first (no portal session). Sign in and import a certificate in Sideload settings first."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "未登录 Apple ID：侧载安装需要先登录账号（无门户会话），请先在签名设置中登录并导入证书。"
+            "value": "未登录 Apple ID：侧载安装需要先登录账号（无门户会话），请先在侧载设置中登录并导入证书。"
           }
         }
       }
@@ -8294,13 +8166,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Sign in with your Apple ID to sideload. It counts toward the 3-app limit for sideloaded installs; see the signed-in account under Settings → Signing Settings → Account."
+            "value": "Sign in with your Apple ID to sideload. It counts toward the 3-app limit for sideloaded installs; see the signed-in account under Settings → Sideload Settings → Account."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "使用 Apple ID 登录后侧载安装，计入「侧载安装」的 3 个应用上限；已登录账户见「设置 → 签名设置 → 账户」。"
+            "value": "使用 Apple ID 登录后侧载安装，计入「侧载安装」的 3 个应用上限；已登录账户见「设置 → 侧载设置 → 账户」。"
           }
         }
       }
@@ -12433,22 +12305,6 @@
         }
       }
     },
-    "settings.category.signing": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Signing Settings"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "签名设置"
-          }
-        }
-      }
-    },
     "settings.common.configured": {
       "localizations": {
         "en": {
@@ -12701,22 +12557,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "后台服务"
-          }
-        }
-      }
-    },
-    "settings.custom.footnote": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Background mode is audio keep-alive in this build. Shortcut names must match the shortcuts on this device."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "当前构建后台模式为音频保活。快捷指令名须与本机快捷指令一致。"
           }
         }
       }
@@ -14934,13 +14774,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "You are not signed in to an Apple Developer account, so a new provisioning profile cannot be obtained. Sign in under Signing Settings first."
+            "value": "You are not signed in to an Apple Developer account, so a new provisioning profile cannot be obtained. Sign in under Sideload Settings first."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "未登录 Apple 开发者账号，无法获取新的描述文件。请先在签名设置中登录。"
+            "value": "未登录 Apple 开发者账号，无法获取新的描述文件。请先在侧载设置中登录。"
           }
         }
       }
@@ -18726,13 +18566,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Automatic certificate sync failed recently and will retry after %1$@. Use Reload Certificate on the account page to try now."
+            "value": "Automatic certificate sync failed recently and will retry after %1$@. Use Reload Certificate on the Certificates page to try now."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "自动获取证书刚失败，将在 %1$@ 后重试；也可在账户页点「重新加载证书」立即重试。"
+            "value": "自动获取证书刚失败，将在 %1$@ 后重试；也可在证书页点「重新加载证书」立即重试。"
           }
         }
       }
@@ -18758,13 +18598,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Signed in, but certificate sync failed: %1$@ You can tap Reload Certificate on the account page to try again."
+            "value": "Signed in, but certificate sync failed: %1$@ You can tap Reload Certificate on the Certificates page to try again."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "登录成功，但证书同步失败：%1$@ 可在账户页点「重新加载证书」重试。"
+            "value": "登录成功，但证书同步失败：%1$@ 可在证书页点「重新加载证书」重试。"
           }
         }
       }
@@ -23341,6 +23181,310 @@
           "stringUnit": {
             "state": "translated",
             "value": "在 Wi-Fi 下后台续签全部侧载应用并立即返回步骤纸条；带接续标识重复调用轮询终局。先在快捷指令里判断网络。"
+          }
+        }
+      }
+    },
+    "settings.category.sideload": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sideload Settings"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "侧载设置"
+          }
+        }
+      }
+    },
+    "cat.keepalive.title": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Background Keep-Alive"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "后台保活"
+          }
+        }
+      }
+    },
+    "cat.connection.title": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connection · Pairing"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "连接 · 配对"
+          }
+        }
+      }
+    },
+    "cat.cache.title": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cache · Backup"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "缓存 · 备份"
+          }
+        }
+      }
+    },
+    "cat.multi.subtitle": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Windows, stage and Dock"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "窗口、舞台与 Dock"
+          }
+        }
+      }
+    },
+    "cat.jit.subtitle": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "JIT enabler tools and servers"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "JIT 启用工具与服务器"
+          }
+        }
+      }
+    },
+    "cat.silent.subtitle": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Switch apps and open links silently"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "静默切换 App 与打开链接"
+          }
+        }
+      }
+    },
+    "cat.appearance.subtitle": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Icons and app list colors"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "图标与 App 列表颜色"
+          }
+        }
+      }
+    },
+    "cat.keepalive.subtitle": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keep apps alive in the background"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "后台保活与后台服务"
+          }
+        }
+      }
+    },
+    "cat.storage.subtitle": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Storage, data and emulator"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "存储、数据与模拟器"
+          }
+        }
+      }
+    },
+    "cat.dev.subtitle": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Modules, tweaks and exports"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "模块、插件与导出"
+          }
+        }
+      }
+    },
+    "cat.account.subtitle": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apple ID, team and sign-out"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apple ID、团队与退出登录"
+          }
+        }
+      }
+    },
+    "cat.cert.subtitle": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Certificates, profiles and portal"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "证书、描述文件与门户"
+          }
+        }
+      }
+    },
+    "cat.renew.subtitle": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Auto-renew, refresh and notifications"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自动续签、刷新与通知"
+          }
+        }
+      }
+    },
+    "cat.connection.subtitle": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Loopback, pairing and Anisette"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "回环、配对与 Anisette"
+          }
+        }
+      }
+    },
+    "cat.cache.subtitle": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Storage browser, cache and backup"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "存储浏览器、缓存与备份"
+          }
+        }
+      }
+    },
+    "cat.beta.subtitle": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Beta updates and channel"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Beta 更新与通道"
+          }
+        }
+      }
+    },
+    "cat.diag.subtitle": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Developer options and experiments"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "开发者选项与实验性功能"
+          }
+        }
+      }
+    },
+    "settings.custom.background.footnote": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Background mode is audio keep-alive in this build."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "当前构建后台模式为音频保活。"
           }
         }
       }
