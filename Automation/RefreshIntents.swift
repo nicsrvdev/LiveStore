@@ -253,8 +253,10 @@ public struct RefreshAllAppsIntent: AppIntent {
                 // 等首个 path 更新 + 接口判定）：冷启动后台
                 // 进程不再同步读 currentPath 快照误判蜂窝。
                 // toggler 未接线时按不可知诚实结束，不猜。
-                await AutomationIntentServices.toggler?.environment()
-                    ?.networkKind ?? .unknown
+                guard let toggler = AutomationIntentServices.toggler else {
+                    return .unknown
+                }
+                return await toggler.environment().networkKind
             },
             refreshAllOnWiFi: {
                 let service = try AutomationIntentServices

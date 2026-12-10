@@ -452,6 +452,16 @@ for p in files:
 check("addAppID name 均经清洗", not bad_appid_name,
       "; ".join(bad_appid_name[:5]))
 
+# 行首 ?. 可选链会被 Swift 解析成三元表达式（CI 48475039375 回归：
+# await x?.y()\n?.z 编译失败 expected ':' after '? ...'）。
+bad_optional_chain = []
+for p in files:
+    for ln, line in enumerate(p.read_text().splitlines(), 1):
+        if re.match(r"\s*\?\.", line):
+            bad_optional_chain.append(f"{p.relative_to(ROOT)}:{ln}")
+check("无行首 ?. 可选链", not bad_optional_chain,
+      "; ".join(bad_optional_chain[:5]))
+
 # fatalError 只允许带 Phase 标注的占位
 bad_fatal = []
 for p in files:
