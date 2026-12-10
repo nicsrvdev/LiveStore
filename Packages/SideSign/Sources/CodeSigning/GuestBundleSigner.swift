@@ -315,44 +315,10 @@ public struct GuestBundleSigner: Sendable {
             )
         }
 
-        // The CodeDirectory team is the certificate's OU; library
-        // validation compares it with the host process's team,
-        // which is the host profile's team. A mismatch can never
-        // load, so report it as itself instead of signing anyway
-        // and surfacing a generic validation failure at launch.
-        // OU/CN are read from the certificate DER with tag-aware
-        // string decoding first: the model parser decodes the raw
-        // value bytes as UTF-8 regardless of the ASN.1 string tag,
-        // so a BMPString/T61String subject (possible on a newly
-        // issued certificate) would garble the CN written into
-        // the designated requirement and AMFI would reject the
-        // signature at F_ADDFILESIGS_RETURN even though the
-        // certificate itself is fine.
-        let certificateDER = keyStore.certificate.rawDER
-        guard let certificateTeam = GuestSignatureInspector
-                .subjectOrganizationalUnit(certificateDER: certificateDER)
-                ?? keyStore.certificate.organizationalUnit,
-              !certificateTeam.isEmpty
-        else {
-            throw GuestSigningError.certificateTeamMissing
-        }
-        guard certificateTeam == hostProfile.teamIdentifier else {
-            throw GuestSigningError.teamMismatch(
-                certificateTeam: certificateTeam,
-                profileTeam: hostProfile.teamIdentifier
-            )
-        }
-
-        // The designated requirement names the leaf certificate
-        // the way ZSign's does (subject CN); a CN-less subject
-        // falls back to the team form. See GuestSignatureBlobs.
-        let subjectCommonName = (
-            GuestSignatureInspector.subjectCommonName(
-                certificateDER: certificateDER
-            ) ?? keyStore.certificate.commonName
-        ).flatMap { $0.isEmpty ? nil : $0 }
-
-        let cmsSigner = CMSSigner(p12Data: try keyStore.exportP12(), password: "")
+        let context = try signingContext(hostProfile: hostProfile)
+        let certificateTeam = context.certificateTeam
+        let subjectCommonName = context.subjectCommonName
+        let cmsSigner = context.cmsSigner
 
         let root = appBundle.fileURL.resolvingSymlinksInPath()
         let nestedItems = try collectNestedItems(in: root)
@@ -384,6 +350,108 @@ public struct GuestBundleSigner: Sendable {
             cmsSigner: cmsSigner
         )
         progress?.completedUnitCount += 1
+    }
+
+    /// Sign loose Mach-O files (tweak `.dylib` / `.framework`
+    /// executables) with the same bare shape as a guest: host
+    /// bundle identifier as the CodeDirectory identifier, no
+    /// entitlements, certificate team gated against the host
+    /// profile team. These files load into the host/guest process
+    /// under library validation, so the entitled CodeSignKit shape
+    /// (whose requirements compiler stores the designated
+    /// requirement under the host-requirement entry type, see
+    /// `GuestSignatureBlobs`) is rejected by AMFI even though
+    /// signing itself reports success — the file then checks as
+    /// unsigned forever. Directory items sign their executable.
+    public func signLooseFiles(
+        at fileURLs: [URL],
+        hostBundleIdentifier: String,
+        hostProfile: ProvisioningProfile,
+        progress: Progress? = nil
+    ) throws {
+        guard !hostBundleIdentifier.isEmpty else {
+            throw GuestSigningError.hostBundleIdentifierMissing
+        }
+        let context = try signingContext(hostProfile: hostProfile)
+        for fileURL in fileURLs {
+            // Never report success for an item nothing was signed
+            // in: a non-Mach-O file (or a bundle with no Mach-O
+            // executable) fails here with its name instead of
+            // silently passing through `signItem`.
+            let isDirectory = (try? fileURL.resourceValues(
+                forKeys: [.isDirectoryKey]
+            ))?.isDirectory == true
+            let signableURL = isDirectory
+                ? MachOParser.findExecutable(at: fileURL)
+                : fileURL
+            guard let signableURL,
+                  MachOParser.isMachOBinary(at: signableURL)
+            else {
+                throw GuestSigningError.invalidGuestBundle(
+                    cause: "\(fileURL.lastPathComponent) is not a Mach-O file"
+                )
+            }
+            try signItem(
+                at: fileURL,
+                isMainBundle: false,
+                hostBundleIdentifier: hostBundleIdentifier,
+                certificateTeam: context.certificateTeam,
+                subjectCommonName: context.subjectCommonName,
+                cmsSigner: context.cmsSigner
+            )
+            progress?.completedUnitCount += 1
+        }
+    }
+
+    /// Certificate team / subject CN / CMS signer for bare
+    /// signing, with the team gated against the host profile.
+    ///
+    /// The CodeDirectory team is the certificate's OU; library
+    /// validation compares it with the host process's team, which
+    /// is the host profile's team. A mismatch can never load, so
+    /// report it as itself instead of signing anyway and
+    /// surfacing a generic validation failure at launch. OU/CN
+    /// are read from the certificate DER with tag-aware string
+    /// decoding first: the model parser decodes the raw value
+    /// bytes as UTF-8 regardless of the ASN.1 string tag, so a
+    /// BMPString/T61String subject (possible on a newly issued
+    /// certificate) would garble the CN written into the
+    /// designated requirement and AMFI would reject the signature
+    /// at F_ADDFILESIGS_RETURN even though the certificate itself
+    /// is fine.
+    private func signingContext(
+        hostProfile: ProvisioningProfile
+    ) throws -> (
+        certificateTeam: String,
+        subjectCommonName: String?,
+        cmsSigner: CMSSigner
+    ) {
+        let certificateDER = keyStore.certificate.rawDER
+        guard let certificateTeam = GuestSignatureInspector
+                .subjectOrganizationalUnit(certificateDER: certificateDER)
+                ?? keyStore.certificate.organizationalUnit,
+              !certificateTeam.isEmpty
+        else {
+            throw GuestSigningError.certificateTeamMissing
+        }
+        guard certificateTeam == hostProfile.teamIdentifier else {
+            throw GuestSigningError.teamMismatch(
+                certificateTeam: certificateTeam,
+                profileTeam: hostProfile.teamIdentifier
+            )
+        }
+        // The designated requirement names the leaf certificate
+        // the way ZSign's does (subject CN); a CN-less subject
+        // falls back to the team form. See GuestSignatureBlobs.
+        let subjectCommonName = (
+            GuestSignatureInspector.subjectCommonName(
+                certificateDER: certificateDER
+            ) ?? keyStore.certificate.commonName
+        ).flatMap { $0.isEmpty ? nil : $0 }
+        let cmsSigner = CMSSigner(
+            p12Data: try keyStore.exportP12(), password: ""
+        )
+        return (certificateTeam, subjectCommonName, cmsSigner)
     }
 
     /// Remove a stale `embedded.mobileprovision` and

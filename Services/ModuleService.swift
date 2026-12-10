@@ -17,7 +17,11 @@
 // CZFHostKeepAlive 部署 / 回收，用户删除只会下次启动重现）。
 // 已签名判定用与 TweakSigner 决定是否重签同一函数
 // `checkCodeSignature`（真实 Mach-O 签名有效性），不做
-// 存在性假标记。
+// 存在性假标记。模块页签名逐个模块签 + 签后复查（见
+// signModules）：此前整目录批量签走 CodeSignKit entitled
+// 形态，签名不报错但 AMFI/library validation 拒绝，复查
+// 永远未签名且 UI 报「签名完成 0/1」；底层文件签名已改
+// 与客人同一裸签形态（SideSignAdapterImpl.signFiles）。
 
 import Foundation
 
@@ -38,12 +42,15 @@ public struct ModuleEntry: Identifiable, Equatable, Sendable {
     public let isShared: Bool
     /// 是否为 .disabled 禁用变体（不加载）。
     public let isDisabled: Bool
+    /// 实际签名的 Mach-O（.dylib 本身 / .framework 可执行文件）。
+    public let signableURL: URL
 }
 
 /// 模块服务错误（文案为英文键，待补 xcstrings）。
 public enum ModuleServiceError: LocalizedError, Sendable {
     case unsupportedFile(String)
     case signingBridgeNotWired
+    case signingFailed
 
     public var errorDescription: String? {
         switch self {
@@ -54,6 +61,8 @@ public enum ModuleServiceError: LocalizedError, Sendable {
             )
         case .signingBridgeNotWired:
             return String(localized: "The signing service is not ready yet. Try again after restarting LiveStore.")
+        case .signingFailed:
+            return String(localized: "Signing failed.")
         }
     }
 }
@@ -146,7 +155,8 @@ public enum ModuleService {
                 (signableURL.path as NSString).utf8String
             ),
             isShared: isShared,
-            isDisabled: isDisabled
+            isDisabled: isDisabled,
+            signableURL: signableURL
         )
     }
 
@@ -205,75 +215,147 @@ public enum ModuleService {
         try FileManager.default.removeItem(at: entry.url)
     }
 
-    /// 签名结果汇总（两个根目录合并）。
-    public struct SignOutcome: Equatable, Sendable {
-        /// 实际签名的文件数（TweakSigner 计数，含内部模块）。
-        public let signedCount: Int
-        /// 是否因无证书被跳过（TweakSigner 证书门）。
-        public let skippedNoCertificate: Bool
-        /// 两个根目录均无可签文件。
-        public let noFiles: Bool
+    /// 单个模块签名失败（名称 + 真实原因原文）。
+    public struct SignFailure: Equatable, Sendable {
+        public let name: String
+        public let reason: String
+        public init(name: String, reason: String) {
+            self.name = name
+            self.reason = reason
+        }
     }
 
-    /// 签名全部全局模块：对两个根目录各跑一次既有
-    /// TweakSigner.signTweaks（force 重签，确保换证书后
-    /// 旧签名也被当前证书覆盖；客人 tweak 子文件夹不在
-    /// 顶层扫描内，不受影响）。文件签名经
-    /// GuestSigningBridge，与客人启动签名同路径。
+    /// 签名结果汇总（两个根目录合并，逐模块如实计数）。
+    public struct SignOutcome: Equatable, Sendable {
+        /// 签后复查判定已签名的模块数。
+        public let signedCount: Int
+        /// 本次尝试签名的模块总数。
+        public let totalCount: Int
+        /// 逐个失败原因（签名抛错原文，或签后复查仍未签名的
+        /// checkCodeSignatureDetailed 原因）。
+        public let failures: [SignFailure]
+        /// 是否因无证书被跳过（证书门）。
+        public let skippedNoCertificate: Bool
+        /// 无可签模块。
+        public let noFiles: Bool
+
+        public init(
+            signedCount: Int,
+            totalCount: Int,
+            failures: [SignFailure],
+            skippedNoCertificate: Bool,
+            noFiles: Bool
+        ) {
+            self.signedCount = signedCount
+            self.totalCount = totalCount
+            self.failures = failures
+            self.skippedNoCertificate = skippedNoCertificate
+            self.noFiles = noFiles
+        }
+
+        /// 全部模块签后复查均已签名才算成功；0 成功或部分
+        /// 成功都不是「签名完成」。
+        public var isFullSuccess: Bool {
+            !noFiles && !skippedNoCertificate
+                && failures.isEmpty && signedCount == totalCount
+                && totalCount > 0
+        }
+    }
+
+    /// 文件签名闭包（生产走 GuestSigningBridge；测试注入）。
+    public typealias FileSigner = @Sendable ([URL]) async throws -> Void
+    /// 签名复查：nil 表示签名有效，否则为失败原因原文。
+    public typealias SignatureChecker = @Sendable (URL) -> String?
+
+    /// 默认复查：与列表已签名判定同一真实检查，带原因。
+    public static func signatureFailureReason(for url: URL) -> String? {
+        var valid = false
+        let reason = checkCodeSignatureDetailed(
+            (url.path as NSString).utf8String, &valid
+        )
+        return valid ? nil : (reason as String?)
+            ?? "signature check failed"
+    }
+
+    /// 签名全部全局模块：逐个模块签名（force 重签，确保换
+    /// 证书后旧签名也被当前证书覆盖），每个签完立即复查
+    /// 真实签名状态。单个失败不中断其余模块，失败原因原文
+    /// 逐个汇总——签名器不抛错但复查仍未签名（如签名形态被
+    /// AMFI 拒绝）同样记为失败，绝不报「签名完成」掩盖
+    /// 0 成功。内部保活模块不在此列（客人启动时随全局根
+    /// 目录一并签，见 RuntimeServiceImpl.signGuest）。
     public static func signModules(
-        paths: RuntimePaths = .standard
-    ) async throws -> SignOutcome {
-        let fm = FileManager.default
+        paths: RuntimePaths = .standard,
+        hasCertificate: @escaping @Sendable () -> Bool = {
+            LCSharedUtils.certificatePassword() != nil
+        },
+        fileSigner: @escaping FileSigner = ModuleService.bridgeFileSigner,
+        signatureChecker: @escaping SignatureChecker = {
+            ModuleService.signatureFailureReason(for: $0)
+        }
+    ) async -> SignOutcome {
+        let entries = listModules(paths: paths)
+        guard !entries.isEmpty else {
+            return SignOutcome(
+                signedCount: 0, totalCount: 0, failures: [],
+                skippedNoCertificate: false, noFiles: true
+            )
+        }
+        guard hasCertificate() else {
+            return SignOutcome(
+                signedCount: 0, totalCount: entries.count,
+                failures: [], skippedNoCertificate: true,
+                noFiles: false
+            )
+        }
         var signedCount = 0
-        var skippedNoCertificate = false
-        var sawFiles = false
-        for root in roots(paths: paths) {
-            // signTweaks 对不存在的目录抛错（base 行为）；
-            // 全局根目录首次使用可能未建，先建好再签，
-            // 空目录返回 .noFiles 如实反馈。
-            try fm.createDirectory(
-                at: root.url, withIntermediateDirectories: true
-            )
-            let outcome = try await TweakSigner.signTweaks(
-                tweakFolderURL: root.url,
-                force: true,
-                fileSigner: bridgeFileSigner
-            )
-            switch outcome {
-            case .signed(let count):
-                signedCount += count
-                sawFiles = true
-            case .alreadySigned:
-                sawFiles = true
-            case .noFiles, .skippedFolderMissing:
-                break
-            case .skippedNoCertificate:
-                skippedNoCertificate = true
+        var failures: [SignFailure] = []
+        for entry in entries {
+            do {
+                // 与 TweakSigner 同前置处理：arm64e slice fixup。
+                LCPatchAppBundleFixupARM64eSlice(entry.signableURL)
+                try await fileSigner([entry.signableURL])
+                if let reason = signatureChecker(entry.signableURL) {
+                    failures.append(SignFailure(
+                        name: entry.name, reason: reason
+                    ))
+                } else {
+                    signedCount += 1
+                }
+            } catch {
+                failures.append(SignFailure(
+                    name: entry.name,
+                    reason: error.localizedDescription
+                ))
             }
         }
         return SignOutcome(
             signedCount: signedCount,
-            skippedNoCertificate: skippedNoCertificate,
-            noFiles: !sawFiles && !skippedNoCertificate
+            totalCount: entries.count,
+            failures: failures,
+            skippedNoCertificate: false,
+            noFiles: false
         )
     }
 
-    /// TweakSigner 文件签名闭包（GuestSigningBridge，
-    /// 与 RuntimeServiceImpl.bridgeFileSigner 同实现；
-    /// 桥未接线时如实抛错，不假装已签名）。
-    private static func bridgeFileSigner(fileURLs: [URL]) async throws {
+    /// 文件签名闭包（GuestSigningBridge，与客人启动签名
+    /// 同路径；桥未接线时如实抛错，不假装已签名）。
+    static func bridgeFileSigner(fileURLs: [URL]) async throws {
         guard let bridge = GuestSigningBridge.shared else {
             throw ModuleServiceError.signingBridgeNotWired
         }
         try await withCheckedThrowingContinuation {
             (continuation: CheckedContinuation<Void, Error>) in
             bridge.signFiles(at: fileURLs) { success, error in
-                if success || error == nil {
+                // success=false 即失败，哪怕 error 为 nil——
+                // 此前 `success || error == nil` 把无错误对象的
+                // 失败当成功吞掉。
+                if success {
                     continuation.resume()
                 } else {
                     continuation.resume(
                         throwing: error
-                            ?? ModuleServiceError.signingBridgeNotWired
+                            ?? ModuleServiceError.signingFailed
                     )
                 }
             }

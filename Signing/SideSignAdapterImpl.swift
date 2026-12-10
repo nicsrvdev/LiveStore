@@ -1788,9 +1788,14 @@ public final class SideSignAdapterImpl: SideSignServiceProvider, Sendable {
 
     /// 对单个 Mach-O 文件签名（tweak `.dylib` / `.framework` 可执行文件）。
     ///
-    /// 与 `signAppBundle` 共用同一份 Keychain 证书密钥；不需要描述文件，
-    /// 团队只用于携带身份（底层签名器实际取自描述文件的团队标识，
-    /// 此处无描述文件，故按 `resolveTeam` 的兜底顺序取）。
+    /// 与客人签名同一裸签形态（宿主 bundle ID 为 identifier、无
+    /// entitlements、证书团队先与宿主描述文件团队核对）：模块
+    /// 加载进宿主 / 客人进程受 library validation 约束。此前走
+    /// CodeSignKit 的 entitled 形态签单个文件，签名不报错，但
+    /// AMFI 在 F_ADDFILESIGS_RETURN / F_CHECK_LV 拒绝该形态，
+    /// 文件永远判定未签名（模块页「签名完成 0/1」现场）。
+    /// 不下载描述文件、不要求登录；宿主描述文件缺失 / 过期、
+    /// 团队不一致各报各的真实原因，不静默假装已签。
     public func signFiles(fileURLs: [URL], certificateIdentifier: String) async throws {
         let keyStore = try await loadKeyStore(identifier: certificateIdentifier)
 
@@ -1798,13 +1803,27 @@ public final class SideSignAdapterImpl: SideSignServiceProvider, Sendable {
             throw AppError.signing(reason: LocalizedText.string("signing.error.certificateExpired", certificateIdentifier))
         }
 
-        // 文件签名门户可选：瞬时失败忽略，团队走兜底顺序。
-        let portalSession = await portalSessionOutcome().session
-        let team = resolveTeam(profiles: [], portalSession: portalSession)
-
+        let hostProfile = try resolveHostProvisioningProfile()
+        guard let hostBundleIdentifier = hostBundleIdentifierProvider(),
+              !hostBundleIdentifier.isEmpty
+        else {
+            throw AppError.signing(reason: LocalizedText.string("signing.error.hostBundleIdentifierMissing"))
+        }
+        let team = SideSign.Team(
+            identifier: hostProfile.teamIdentifier,
+            name: hostProfile.teamName,
+            type: .unknown
+        )
         let signer = AppBundleSigner(team: team, keyStore: keyStore)
         do {
-            try signer.signFiles(at: fileURLs)
+            try signer.signFiles(
+                at: fileURLs,
+                hostBundleIdentifier: hostBundleIdentifier,
+                hostProfile: hostProfile
+            )
+        } catch let error as GuestSigningError {
+            logger.error(error, context: "文件签名失败", category: .signing)
+            throw mapGuestSigningError(error)
         } catch {
             logger.error(error, context: "文件签名失败", category: .signing)
             throw mapError(error)

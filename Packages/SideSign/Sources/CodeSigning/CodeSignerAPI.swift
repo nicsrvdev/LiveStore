@@ -20,25 +20,6 @@ public extension CodeSignerAPI {
     func signApp(at appURL: URL, provisioningProfiles profiles: [ProvisioningProfile]) async throws {
         try await signApp(at: appURL, provisioningProfiles: profiles, progress: nil)
     }
-
-    /// Sign individual Mach-O files (tweak `.dylib` / `.framework`
-    /// executables). `CodeSigner.sign` resolves a lone Mach-O path to
-    /// the file itself, so no bundle or provisioning profile is needed;
-    /// entitlements are empty for these files (base `LCUtils`
-    /// `signFilesWithURLs:` behaviour, Phase 3 Wave L block (b)).
-    func signFiles(at fileURLs: [URL], progress: Progress? = nil) throws {
-        let keyData = try keyStore.exportP12()
-        for fileURL in fileURLs {
-            try CodeSigner.sign(
-                appPath: fileURL.path,
-                keyData: keyData,
-                entitlementProvider: { _ in "" },
-                progress: {
-                    progress?.completedUnitCount += 1
-                }
-            )
-        }
-    }
 }
 
 public struct AppBundleSigner: CodeSignerAPI, Sendable {
@@ -95,6 +76,30 @@ public struct AppBundleSigner: CodeSignerAPI, Sendable {
         try GuestBundleSigner(team: team, keyStore: keyStore)
             .signGuestApp(
                 at: appURL,
+                hostBundleIdentifier: hostBundleIdentifier,
+                hostProfile: hostProfile,
+                progress: progress
+            )
+    }
+
+    /// Sign individual Mach-O files (tweak `.dylib` / `.framework`
+    /// executables) bare, under the host identity — the same shape
+    /// as a guest, because these files load into the host/guest
+    /// process under library validation. The previous route ran
+    /// CodeSignKit's entitled `CodeSigner.sign` on the lone file:
+    /// it reported success, but AMFI rejects that signature shape
+    /// at `F_ADDFILESIGS_RETURN` / `F_CHECK_LV` (see
+    /// `GuestSignatureBlobs`), so the module checked as unsigned
+    /// forever and re-signing never changed anything.
+    public func signFiles(
+        at fileURLs: [URL],
+        hostBundleIdentifier: String,
+        hostProfile: ProvisioningProfile,
+        progress: Progress? = nil
+    ) throws {
+        try GuestBundleSigner(team: team, keyStore: keyStore)
+            .signLooseFiles(
+                at: fileURLs,
                 hostBundleIdentifier: hostBundleIdentifier,
                 hostProfile: hostProfile,
                 progress: progress
