@@ -130,6 +130,14 @@ final class GuestUninstallTests: XCTestCase {
         defer { MultitaskManager.resetForTests() }
         MultitaskManager.registerMultitaskContainer(container: "RUN-1")
         MultitaskManager.registerMultitaskContainer(container: "RUN-2")
+
+        // 模拟宿主真关：退出清理注销容器。
+        MultitaskManager.virtualWindowCloserOverride = { container in
+            MultitaskManager.unregisterMultitaskContainer(
+                container: container
+            )
+            return true
+        }
         let stopped = await MultitaskManager.terminateApps(
             containers: ["RUN-1", "IDLE-1"]
         )
@@ -177,6 +185,14 @@ final class GuestUninstallTests: XCTestCase {
         MultitaskManager.registerMultitaskContainer(
             container: "RUN-UNINSTALL"
         )
+
+        // 模拟宿主真关：退出清理注销容器。
+        MultitaskManager.virtualWindowCloserOverride = { container in
+            MultitaskManager.unregisterMultitaskContainer(
+                container: container
+            )
+            return true
+        }
         let runtime = FakeUninstallRuntimeService()
         let published = LockedCounter()
         await viewModel.deleteGuest(

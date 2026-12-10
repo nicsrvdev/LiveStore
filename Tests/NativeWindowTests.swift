@@ -212,6 +212,31 @@ final class NativeWindowTests: XCTestCase {
     func testCloseAppOnStagePostsCloseRequestAndUnregisters() async throws {
         try makeGuest()
         MultitaskManager.registerMultitaskContainer(container: containerID)
+        // Native window registered for the container, and a
+        // listener standing in for it: on the close request the
+        // real window terminates the guest, whose exit cleanup
+        // unregisters and drops the window entry.
+        MultitaskWindowManager.openAppWindow(
+            displayName: "Guest", dataUUID: containerID,
+            bundleId: "com.example.guest", pidCallback: nil
+        )
+        let listener = NotificationCenter.default.addObserver(
+            forName: NSNotification.MultitaskCloseWindowRequested,
+            object: nil, queue: nil
+        ) { [containerID] notification in
+            guard notification.userInfo?["dataUUID"] as? String
+                == containerID else { return }
+            MultitaskWindowManager.removeAppWindow(
+                dataUUID: containerID
+            )
+            MultitaskManager.unregisterMultitaskContainer(
+                container: containerID
+            )
+        }
+        defer { NotificationCenter.default.removeObserver(listener) }
+        // No virtual host in this test; keep the lookup off the
+        // real dock manager.
+        MultitaskManager.virtualWindowCloserOverride = { _ in false }
         let recorder = StageLaunchRecorder()
         let service = makeService(mode: 1, recorder: recorder)
 
@@ -225,6 +250,11 @@ final class NativeWindowTests: XCTestCase {
         await fulfillment(of: [posted], timeout: 2.0)
         XCTAssertFalse(MultitaskManager.isUsing(container: containerID))
         XCTAssertFalse(MultitaskManager.isMultitasking())
+        // The window entry is gone too: a later close cannot
+        // post to a dead window and report a fake success.
+        XCTAssertNil(
+            MultitaskWindowManager.appInfo(dataUUID: containerID)
+        )
 
         // Closing again still throws (not on stage anymore).
         do {

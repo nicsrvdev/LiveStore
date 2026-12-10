@@ -1113,8 +1113,11 @@ class AppInfoProvider {
     }
     
     @objc public func removeRunningApp(_ appUUID: String) {
-        guard isDockEnabled() else { return }
-        
+        // No isDockEnabled gate here: removal is cleanup, and
+        // gating it on the current mode left the icon (and the
+        // fan stop) behind when the mode was switched while a
+        // virtual guest was still running.
+
         Task { @MainActor in
             self.apps.removeAll { $0.appUUID == appUUID }
 
@@ -2279,16 +2282,21 @@ struct AppIconView: View {
             loadAppIcon()
         }
         // Long-press closes the app, through the very same path as the
-        // red X (terminateApp closes the window without the exit
-        // animation), with a medium haptic when it fires. Simultaneous,
-        // so it only observes alongside the press tracking above.
+        // red X (terminateApp really closes the window — kill the
+        // guest, exit cleanup removes this icon and the fan stop).
+        // The haptic fires only when the close was actually
+        // dispatched; a failed dispatch leaves the icon in place
+        // with no buzz, instead of buzzing over a fake close.
+        // Simultaneous, so it only observes alongside the press
+        // tracking above.
         .simultaneousGesture(
             LongPressGesture(minimumDuration: 0.5)
                 .onEnded { _ in
                     closeTriggered = true
-                    let impactFeedback = UIImpactFeedbackGenerator(style: .medium)
-                    impactFeedback.impactOccurred()
-                    _ = MultitaskManager.terminateApp(container: app.appUUID)
+                    if MultitaskManager.terminateApp(container: app.appUUID) {
+                        let impactFeedback = UIImpactFeedbackGenerator(style: .medium)
+                        impactFeedback.impactOccurred()
+                    }
                 }
         )
         .contentShape(Rectangle())

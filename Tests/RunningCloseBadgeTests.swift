@@ -117,18 +117,34 @@ final class RunningCloseBadgeTests: XCTestCase {
     }
 
     func testCloseSuccessDecision() {
-        // 舞台停了或运行时清了，任一成立即成功。
+        // 注册容器全部真停才成功；运行时状态清不清不
+        // 影响舞台口径（舞台客人本就可能不在运行时表）。
         XCTAssertTrue(HomeViewModel.closeSucceeded(
+            registeredContainers: ["c1"],
             stoppedContainers: ["c1"], runtimeTerminated: false
         ))
         XCTAssertTrue(HomeViewModel.closeSucceeded(
+            registeredContainers: ["c1", "c2"],
+            stoppedContainers: ["c2", "c1"], runtimeTerminated: true
+        ))
+        // 假关闭防线：注册了但没真停，只清运行时状态
+        // 不算成功，角标必须保留。
+        XCTAssertFalse(HomeViewModel.closeSucceeded(
+            registeredContainers: ["c1"],
             stoppedContainers: [], runtimeTerminated: true
         ))
-        XCTAssertTrue(HomeViewModel.closeSucceeded(
+        XCTAssertFalse(HomeViewModel.closeSucceeded(
+            registeredContainers: ["c1", "c2"],
             stoppedContainers: ["c1"], runtimeTerminated: true
         ))
-        // 两者都没发生：失败，如实反馈。
+        // 无注册容器（角标过期 / 经典模式）：运行时
+        // 状态清了才算成功。
+        XCTAssertTrue(HomeViewModel.closeSucceeded(
+            registeredContainers: [],
+            stoppedContainers: [], runtimeTerminated: true
+        ))
         XCTAssertFalse(HomeViewModel.closeSucceeded(
+            registeredContainers: [],
             stoppedContainers: [], runtimeTerminated: false
         ))
     }
@@ -180,6 +196,14 @@ final class RunningCloseBadgeTests: XCTestCase {
         MultitaskManager.registerMultitaskContainer(
             container: "RUN-CLOSE"
         )
+        // 模拟虚拟宿主真关：closeWindow 杀进程后退出
+        // 清理注销容器（terminateApps 只认注销为真停）。
+        MultitaskManager.virtualWindowCloserOverride = { container in
+            MultitaskManager.unregisterMultitaskContainer(
+                container: container
+            )
+            return true
+        }
         viewModel.refreshRunningContainers()
         XCTAssertTrue(viewModel.isRunning(app))
 
@@ -231,6 +255,46 @@ final class RunningCloseBadgeTests: XCTestCase {
         XCTAssertTrue(
             viewModel.actionError?.contains("Guest") ?? false
         )
+        XCTAssertTrue(viewModel.closingGuestIDs.isEmpty)
+    }
+
+    @MainActor
+    func testCloseWithNoHostWindowKeepsBadgeAndReportsError() async {
+        MultitaskManager.resetForTests()
+        defer { MultitaskManager.resetForTests() }
+        let (viewModel, cleanup) = makeViewModel()
+        defer { cleanup() }
+        let app = makeApp()
+        viewModel.guestMenuInfo[app.id] = GuestAppMenuInfo(
+            bundlePath: URL(fileURLWithPath: "/tmp/Guest.app"),
+            isShared: false,
+            containers: [
+                GuestMenuContainer(
+                    id: "ORPHAN-CLOSE", name: "Main", isShared: false
+                ),
+            ]
+        )
+        MultitaskManager.registerMultitaskContainer(
+            container: "ORPHAN-CLOSE"
+        )
+        // 注册了但虚拟 / 原生宿主都不存在：关不掉就如实
+        // 失败——不注销、不清运行时状态、角标保留。
+        MultitaskManager.virtualWindowCloserOverride = { _ in false }
+        MultitaskManager.nativeWindowCloserOverride = { _ in false }
+        viewModel.refreshRunningContainers()
+        XCTAssertTrue(viewModel.isRunning(app))
+
+        let runtime = FakeCloseRuntimeService()
+        await viewModel.closeRunningGuest(
+            app, runtimeService: runtime
+        )
+
+        XCTAssertTrue(
+            MultitaskManager.isUsing(container: "ORPHAN-CLOSE")
+        )
+        XCTAssertTrue(viewModel.isRunning(app))
+        XCTAssertTrue(runtime.terminatedBundleIDs.isEmpty)
+        XCTAssertNotNil(viewModel.actionError)
         XCTAssertTrue(viewModel.closingGuestIDs.isEmpty)
     }
 }

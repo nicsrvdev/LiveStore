@@ -13,16 +13,26 @@
 //   see `scripts/validate.py`).
 // - Registry access is lock-protected; the base's static array was a data
 //   race under concurrent register/unregister.
-// - `terminateApp(container:)` unregisters the container and returns true.
-//   Actually closing the window needs the Wave L dock/window hosting
-//   (`MultitaskDockManager` / `MultitaskWindowManager`), so in Track A the
-//   registry is the source of truth for `isMultitasking()`.
+// - `terminateApp(container:)` really closes the guest, exactly as
+//   base: virtual mode finds the dock window and calls
+//   `DecoratedAppSceneViewController.closeWindow()` (SIGTERM, then
+//   SIGKILL after 3 s in `AppSceneViewController.terminate`); native
+//   mode posts `MultitaskCloseWindowRequested` to the hosting SwiftUI
+//   window. It does NOT unregister by itself — the guest's exit
+//   cleanup (`appTerminationCleanUp`) unregisters, and the dock /
+//   fan / home badge all follow from that. The interim Track A
+//   version only unregistered, which made every close a fake close:
+//   the badge vanished while the guest kept running in the dock and
+//   fan (device report 2026-12-11). A registered container with no
+//   host window anywhere returns false and stays registered, so
+//   callers report the failure instead of hiding the badge.
 // - `postRunningAppsChangedNotification` does NOT call
 //   `CZFHostKeepAlive.shared.refresh()` yet — the keeper lands in Wave 6,
 //   which restores that line.
 // - Notification names come from base `Shared.swift:315-316`.
 
 import Foundation
+import UIKit
 
 public extension NSNotification {
     /// Posted when the set of multitask containers changes.
@@ -33,9 +43,11 @@ public extension NSNotification {
 
 /// Registry of containers currently running in a multitask stage.
 ///
-/// The registry is the source of truth for `isMultitasking()` until Wave L
-/// wires the real dock/window hosting; `registerMultitaskContainer` is
-/// called by the stage launch path (Wave L), not by the UI.
+/// The registry is the source of truth for `isMultitasking()` and
+/// for the home running badge; `registerMultitaskContainer` is
+/// called by the stage launch path (`AppSceneViewController` once
+/// the LiveProcess request starts), not by the UI, and the guest's
+/// exit cleanup unregisters.
 @objc public final class MultitaskManager: NSObject {
 
     private static let lock = NSLock()
@@ -65,38 +77,85 @@ public extension NSNotification {
         }
     }
 
-    /// Terminate the multitask session using the given container.
-    /// Returns false when the container is not running in this instance.
-    /// In Track A this unregisters the container; closing the window
-    /// itself is Wave L (dock/window hosting).
+    /// Test hooks: when set, replace the real host lookup + close
+    /// dispatch for that mode (return true when a host was found
+    /// and the close dispatched; a test simulating the guest's
+    /// exit cleanup also unregisters). Production never sets them.
+    static var virtualWindowCloserOverride: ((String) -> Bool)?
+    static var nativeWindowCloserOverride: ((String) -> Bool)?
+
+    /// Terminate the multitask session using the given container:
+    /// really close its window (base `terminateApp`). Virtual
+    /// mode calls `closeWindow()` on the dock window, which kills
+    /// the guest process; native mode posts the close request the
+    /// hosting window listens for. The registry entry is removed
+    /// by the guest's exit cleanup, not here, so the dock, fan
+    /// and home badge clear only once the guest is actually gone.
+    /// Returns false when the container is not running, or is
+    /// registered with no host window to close (stale registry —
+    /// the entry stays, so the failure stays visible and
+    /// retryable instead of becoming a fake close).
+    /// Must be called on the main thread (it touches UIKit);
+    /// async callers go through `terminateApps`.
     @objc public class func terminateApp(container: String) -> Bool {
         guard isUsing(container: container) else {
             return false
         }
-        unregisterMultitaskContainer(container: container)
-        return true
+        if let virtualWindowCloserOverride {
+            if virtualWindowCloserOverride(container) {
+                return true
+            }
+        } else if let app = MultitaskDockManager.shared.apps
+            .first(where: { $0.appUUID == container }),
+            let decoratedVC = app.view?._viewDelegate()
+                as? DecoratedAppSceneViewController {
+            decoratedVC.closeWindow()
+            return true
+        }
+        if let nativeWindowCloserOverride {
+            return nativeWindowCloserOverride(container)
+        }
+        if MultitaskWindowManager.appInfo(dataUUID: container) != nil {
+            NotificationCenter.default.post(
+                name: NSNotification.MultitaskCloseWindowRequested,
+                object: nil,
+                userInfo: ["dataUUID": container]
+            )
+            return true
+        }
+        return false
     }
 
     /// Stop every listed container that is running on stage
-    /// (guest uninstall: stop first, then delete the bundle /
-    /// data). Native windows get the close request so the
-    /// guest scene really terminates (base red-X path, same
-    /// as `MultitaskServiceImpl.closeAppOnStage`); the
-    /// virtual host's close signal is the unregister itself.
-    /// Returns the containers that were actually running.
+    /// (home close badge, guest uninstall: stop first, then
+    /// delete). Dispatches the real close per container, then
+    /// waits — bounded — for the guests' exit cleanup to
+    /// unregister them (`AppSceneViewController.terminate`
+    /// SIGKILLs after 3 s, so 5 s covers a guest that ignores
+    /// SIGTERM). Returns only the containers that actually
+    /// stopped: a container with no host window, or one still
+    /// registered after the bound, is not reported stopped, so
+    /// callers keep its badge and report the failure.
     public class func terminateApps(
-        containers: [String]
+        containers: [String],
+        timeoutSeconds: Double = 5
     ) async -> [String] {
-        var stopped: [String] = []
+        var dispatched: [String] = []
         for container in containers where isUsing(container: container) {
-            await MultitaskWindowManager.requestClose(
-                dataUUID: container
-            )
-            if terminateApp(container: container) {
-                stopped.append(container)
+            let sent = await MainActor.run {
+                terminateApp(container: container)
+            }
+            if sent {
+                dispatched.append(container)
             }
         }
-        return stopped
+        guard !dispatched.isEmpty else { return [] }
+        let deadline = Date().addingTimeInterval(timeoutSeconds)
+        while dispatched.contains(where: { isUsing(container: $0) }),
+              Date() < deadline {
+            try? await Task.sleep(nanoseconds: 50_000_000)
+        }
+        return dispatched.filter { !isUsing(container: $0) }
     }
 
     @objc public class func isUsing(container: String) -> Bool {
@@ -118,10 +177,12 @@ public extension NSNotification {
         return usingMultitaskContainers
     }
 
-    /// Test/support hook: clear the registry.
+    /// Test/support hook: clear the registry and closer overrides.
     public class func resetForTests() {
         lock.lock()
         defer { lock.unlock() }
         usingMultitaskContainers.removeAll()
+        virtualWindowCloserOverride = nil
+        nativeWindowCloserOverride = nil
     }
 }

@@ -13,9 +13,13 @@
 // `App/main.swift` before SwiftUI starts). The multitask path still
 // throws until L2 (LiveProcess appex).
 //
-// In-memory state only: without a process registry to query,
-// `guestState` returns `.notRunning` for anything this service did not
-// just start, and `terminateGuest` fails for guests it cannot see.
+// `guestState` is in-memory only (`.notRunning` for anything this
+// service did not just start), but `terminateGuest` really closes
+// a guest running on the multitask stage through
+// `MultitaskManager.terminateApps`, whether or not this service
+// launched it; only a guest with no stage window falls back to
+// clearing the in-memory state (classic mode runs in this
+// process, so there is nothing separate to kill).
 // `isSigned` in `listGuests` reports the presence of a `_CodeSignature`
 // folder — a proxy until Wave L can check validity (`LCMachOUtils`).
 
@@ -408,14 +412,37 @@ public final class RuntimeServiceImpl: RuntimeService, @unchecked Sendable {
 
     public func terminateGuest(bundleID: String) async throws {
         try BundleIDValidator.validate(bundleID)
+        // On stage: really close the window(s) and wait for the
+        // exit cleanup to unregister. This also covers guests
+        // this service did not launch (stage / JIT tool guests),
+        // whose in-memory state here is `.notRunning`. If a
+        // registered container cannot be closed (no host window,
+        // or still alive after the bound), throw and keep the
+        // state — never report a fake termination.
+        let registered = GuestAppRecord.scanAll(paths: paths)
+            .filter { $0.id == bundleID }
+            .flatMap { $0.containers.map(\.folderName) }
+            .filter { MultitaskManager.isUsing(container: $0) }
+        if !registered.isEmpty {
+            let stopped = await MultitaskManager.terminateApps(
+                containers: registered
+            )
+            guard stopped.count == registered.count else {
+                throw AppError.runtime(reason: LocalizedText.string("common.error.operationFailed"))
+            }
+            setState(.terminated, for: bundleID)
+            logger.info("客人已关闭（\(bundleID)）", category: .runtime)
+            return
+        }
         lock.lock()
         let current = states[bundleID] ?? .notRunning
         lock.unlock()
         guard current == .launching || current == .running || current == .suspended else {
             throw AppError.runtime(reason: LocalizedText.string("runtime.error.appNotRunning", bundleID))
         }
-        // Interim: forget the in-memory state. Killing the guest process
-        // needs the Wave L core (process registry).
+        // No stage window: classic mode runs the guest in this
+        // process (relaunched), so clearing the state is all
+        // there is to do from here.
         setState(.terminated, for: bundleID)
     }
 
