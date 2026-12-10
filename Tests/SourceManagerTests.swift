@@ -540,6 +540,102 @@ final class SourceManagerTests: XCTestCase {
         XCTAssertEqual(installer.requests.count, 2)
     }
 
+    func testGuestScopedUpdateLookupIgnoresSideloadedOnlyUpdate() async throws {
+        // 首页客人卡按 .guest 查：客人已最新、只有侧载版
+        // 有更新时客人卡无箭头（不串侧载条目、不回退
+        // D-11 弹窗）；不带目标查（源详情）仍命中侧载。
+        let url = URL(string: "https://example.com/apps.json")!
+        let store = makeStore(
+            fetcher: StubFetcher(responses: [
+                url.absoluteString: sourceJSON(apps: exampleAppJSON)
+            ]),
+            installed: [
+                InstalledAppVersion(
+                    bundleIdentifier: "com.example.app",
+                    target: .guest,
+                    version: "2.0"
+                ),
+                InstalledAppVersion(
+                    bundleIdentifier: "com.example.app.ABCDE12345",
+                    target: .sideloaded,
+                    version: "1.0"
+                ),
+            ]
+        )
+        try await store.addSource(url: url)
+        XCTAssertNil(store.update(
+            forBundleIdentifier: "com.example.app", target: .guest
+        ))
+        XCTAssertEqual(
+            store.update(
+                forBundleIdentifier: "com.example.app",
+                target: .sideloaded
+            )?.installedVersion,
+            "1.0"
+        )
+        XCTAssertNotNil(store.update(
+            forBundleIdentifier: "com.example.app"
+        ))
+    }
+
+    func testInstallUpdateDirectToInstalledTargetWithoutChoice() async throws {
+        // 更新入口（首页箭头 / 更新区 / 源详情共用
+        // installUpdate）：选择提示开着也不弹选择，
+        // 客人直达容器、侧载原地覆盖；pending 选择
+        // 始终为空。首次安装 D-11 由
+        // testInstallNeedsChoiceWhenPromptEnabled 钉死。
+        let configuration = makeConfiguration()
+        configuration.promptInstallTarget = true
+        let installer = StubInstallationService()
+        let url = URL(string: "https://example.com/apps.json")!
+        let store = makeStore(
+            fetcher: StubFetcher(responses: [
+                url.absoluteString: sourceJSON(apps: exampleAppJSON)
+            ]),
+            configuration: configuration,
+            installationService: installer,
+            installed: [
+                InstalledAppVersion(
+                    bundleIdentifier: "com.example.app",
+                    target: .guest,
+                    version: "1.0"
+                ),
+                InstalledAppVersion(
+                    bundleIdentifier: "com.example.app.ABCDE12345",
+                    target: .sideloaded,
+                    version: "1.5"
+                ),
+            ]
+        )
+        try await store.addSource(url: url)
+        let viewModel = SourceManagerViewModel(store: store)
+        let guestUpdate = try XCTUnwrap(viewModel.update(
+            forBundleIdentifier: "com.example.app", target: .guest
+        ))
+        viewModel.installUpdate(guestUpdate)
+        for _ in 0..<100 where installer.requests.isEmpty {
+            try await Task.sleep(nanoseconds: 5_000_000)
+        }
+        XCTAssertEqual(installer.requests.last?.target, .guest)
+        XCTAssertNil(viewModel.pendingInstallChoice)
+
+        for _ in 0..<100 where viewModel.isInstalling(
+            bundleIdentifier: "com.example.app"
+        ) {
+            try await Task.sleep(nanoseconds: 5_000_000)
+        }
+        let sideloadedUpdate = try XCTUnwrap(
+            viewModel.sideloadedUpdates.first
+        )
+        viewModel.installUpdate(sideloadedUpdate)
+        for _ in 0..<100 where installer.requests.count < 2 {
+            try await Task.sleep(nanoseconds: 5_000_000)
+        }
+        XCTAssertEqual(installer.requests.count, 2)
+        XCTAssertEqual(installer.requests.last?.target, .sideloaded)
+        XCTAssertNil(viewModel.pendingInstallChoice)
+    }
+
     func testInstallWithoutServiceThrowsHonestly() async {
         let configuration = makeConfiguration()
         configuration.promptInstallTarget = false
@@ -1105,6 +1201,50 @@ final class SourceManagerTests: XCTestCase {
         XCTAssertEqual(
             viewModel.sideloadedUpdates.map(\.installedVersion),
             ["1.5"]
+        )
+    }
+
+    func testUpdateSectionDataExcludesGuestIncludesResignedSideloaded() async throws {
+        // 更新区（MyApps / 源页底部）共用 ViewModel 的
+        // sideloadedUpdates：容器应用（如 INSAV 1.3.1→
+        // 1.3.2）不进更新区；侧载记录 ID 带团队后缀、
+        // 与源内原始 ID 不一致时剥后缀匹配后进更新区。
+        let apps = """
+        [{"name": "INSAV", "bundleIdentifier": "com.example.insav",
+          "versions": [{"version": "1.3.2",
+            "downloadURL": "https://example.com/insav.ipa"}]},
+         {"name": "Side", "bundleIdentifier": "com.example.side",
+          "versions": [{"version": "2.0",
+            "downloadURL": "https://example.com/side.ipa"}]}]
+        """
+        let url = URL(string: "https://example.com/apps.json")!
+        let store = makeStore(
+            fetcher: StubFetcher(responses: [
+                url.absoluteString: sourceJSON(apps: apps)
+            ]),
+            installed: [
+                InstalledAppVersion(
+                    bundleIdentifier: "com.example.insav",
+                    target: .guest,
+                    version: "1.3.1"
+                ),
+                InstalledAppVersion(
+                    bundleIdentifier: "com.example.side.ABCDE12345",
+                    target: .sideloaded,
+                    version: "1.0"
+                ),
+            ]
+        )
+        try await store.addSource(url: url)
+        let viewModel = SourceManagerViewModel(store: store)
+        XCTAssertEqual(viewModel.updates.count, 2)
+        XCTAssertEqual(
+            viewModel.sideloadedUpdates.map(\.appName), ["Side"]
+        )
+        XCTAssertEqual(
+            viewModel.sideloadedUpdates.first?
+                .installedBundleIdentifier,
+            "com.example.side.ABCDE12345"
         )
     }
 

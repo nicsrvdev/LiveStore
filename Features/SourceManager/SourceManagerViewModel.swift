@@ -6,6 +6,8 @@
 // 分区读 `sideloadedUpdates`（仅侧载条目）+
 // `installUpdate(_:)`，源页 / 首页客人箭头读全量 `updates`。
 //
+// 更新区（MyApps / 源页底部）只读 `sideloadedUpdates`，
+// 客人更新只经首页箭头 / 源详情徽章呈现。
 // 选择需求暴露：源内安装判定为 needsChoice 时
 // `pendingInstallChoice` 非空，UI 呈现 InstallTargetChoiceView，
 // 选定调 `resolveInstallChoice(target:)`、取消调
@@ -49,11 +51,11 @@ public final class SourceManagerViewModel: ObservableObject {
 
     public var sources: [SourceRow] { store.snapshot.sources }
     public var records: [SourceRecord] { store.records }
-    /// 全部可用更新（客人 + 侧载；源页列表与首页客人
-    /// 箭头数据）。
+    /// 全部可用更新（客人 + 侧载；首页客人箭头与源
+    /// 详情徽章数据，更新区不直接读全量）。
     public var updates: [SourceAppUpdate] { store.updates }
-    /// 侧载页「更新」分区数据：仅侧载安装的应用更新，
-    /// 客人应用更新不进侧载页。
+    /// 更新区数据（MyApps / 源页底部共用）：仅侧载
+    /// 安装的应用更新，客人应用更新不进更新区。
     public var sideloadedUpdates: [SourceAppUpdate] {
         SourceUpdateDetector.sideloadedUpdates(from: store.updates)
     }
@@ -76,8 +78,13 @@ public final class SourceManagerViewModel: ObservableObject {
         installingBundleIdentifiers.contains(bundleIdentifier)
     }
 
-    public func update(forBundleIdentifier bundleIdentifier: String) -> SourceAppUpdate? {
-        store.update(forBundleIdentifier: bundleIdentifier)
+    /// 更新查询透传：首页客人卡传 `target: .guest` 只认
+    /// 容器内更新；源详情不传，按源 ID 查任一目标。
+    public func update(
+        forBundleIdentifier bundleIdentifier: String,
+        target: InstallationTarget? = nil
+    ) -> SourceAppUpdate? {
+        store.update(forBundleIdentifier: bundleIdentifier, target: target)
     }
 
     // MARK: - 动作

@@ -374,17 +374,27 @@ public final class SourceManagerStoreImpl: SourceManagerStore {
     }
 
     /// 某应用的更新徽章数据（无更新为 nil）：已装记录 ID
-    /// 精确命中优先（首页客人卡按客人记录 ID 查，客人 /
-    /// 侧载双条目时不串到侧载条目），其次源内原始 ID
-    /// 命中（源详情按源 ID 查）；均大小写不敏感。
-    public func update(forBundleIdentifier bundleIdentifier: String) -> SourceAppUpdate? {
+    /// 精确命中优先（客人 / 侧载双条目时不串条目），其次
+    /// 源内原始 ID 命中（源详情按源 ID 查）；均大小写
+    /// 不敏感。`target` 非 nil 时只认该安装目标的条目：
+    /// 首页客人卡传 `.guest`，箭头只代表容器内更新——
+    /// 客人已最新而侧载版有更新（或目标未知条目）时不
+    /// 在客人卡上显箭头，更不会点按后回退 D-11 弹选择
+    /// 安装位置或装到侧载目标。
+    public func update(
+        forBundleIdentifier bundleIdentifier: String,
+        target: InstallationTarget? = nil
+    ) -> SourceAppUpdate? {
+        let candidates = updates.filter {
+            target == nil || $0.installedTarget == target
+        }
         let query = bundleIdentifier.lowercased()
-        if let exact = updates.first(where: {
+        if let exact = candidates.first(where: {
             $0.installedBundleIdentifier?.lowercased() == query
         }) {
             return exact
         }
-        return updates.first {
+        return candidates.first {
             $0.bundleIdentifier.lowercased() == query
         }
     }

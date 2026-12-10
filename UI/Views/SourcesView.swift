@@ -40,7 +40,7 @@ struct SourcesView: View {
                     showingAddSource = true
                 }
                 .padding(.top, 12)
-                if !viewModel.updates.isEmpty {
+                if !viewModel.sideloadedUpdates.isEmpty {
                     updatesSection
                 }
             }
@@ -83,15 +83,19 @@ struct SourcesView: View {
 
     /// 可用更新列表（srv 2026-12-10：底部不再只报个数，
     /// 列具体可更新应用，名称 + 当前→新版本，点按走
-    /// 现有安装/更新管线；与首页客人箭头读同一共享
-    /// `updates`。更新进行中的行显示「更新中…」，
-    /// 重复点按由 ViewModel 安装守卫拦下。
+    /// 现有安装/更新管线；srv 2026-12-11：更新区只列
+    /// 侧载安装应用的更新，容器应用更新只在首页图标
+    /// 箭头 / 源详情显示，不进更新区。侧载记录 ID 带
+    /// 团队后缀与源内原始 ID 的匹配在检测器内处理
+    /// （`SourceBundleIDMatcher` 剥后缀）。更新进行中
+    /// 的行显示「更新中…」，重复点按由 ViewModel
+    /// 安装守卫拦下。
     private var updatesSection: some View {
         VStack(alignment: .leading, spacing: 0) {
             AppSectionTitle(LS("sources.updates.title"))
             AppGroupCard {
                 ForEach(
-                    Array(viewModel.updates.enumerated()),
+                    Array(viewModel.sideloadedUpdates.enumerated()),
                     id: \.element.id
                 ) { index, update in
                     AppListRow(
@@ -111,7 +115,7 @@ struct SourcesView: View {
                         isBusy: viewModel.isInstalling(
                             bundleIdentifier: update.bundleIdentifier
                         ),
-                        showsDivider: index < viewModel.updates.count - 1
+                        showsDivider: index < viewModel.sideloadedUpdates.count - 1
                     )
                     .contentShape(Rectangle())
                     .onTapGesture {

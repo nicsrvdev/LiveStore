@@ -2052,13 +2052,17 @@ struct HomeView: View {
             }
         } : nil
         // 可更新客人（与源页同一共享 updates，按客人
-        // Bundle ID / 重签记录 ID 匹配）：图标下方中间
-        // 更新箭头，点按走现有源更新管线；更新中同
-        // 位置进度条（真实下载进度口径见
-        // SourceUpdateBadge）。拖动 / 重新排序时与关闭
-        // 角标同口径不传状态，箭头不渲染不误触。
+        // Bundle ID 匹配且只认客人目标条目）：图标下方
+        // 中间更新箭头，点按直达容器内覆盖更新，不弹
+        // 选择安装位置（更新例外，D-11 首次安装二选一
+        // 不变）；侧载版 / 目标未知的更新不在客人卡显
+        // 箭头。更新中同位置进度条（真实下载进度口径
+        // 见 SourceUpdateBadge）。拖动 / 重新排序时与
+        // 关闭角标同口径不传状态，箭头不渲染不误触。
         let update = badgeActive
-            ? sourceManager.update(forBundleIdentifier: app.id)
+            ? sourceManager.update(
+                forBundleIdentifier: app.id, target: .guest
+            )
             : nil
         let updateState: SourceUpdateBadgeState? = update.map {
             SourceUpdateBadge.state(
