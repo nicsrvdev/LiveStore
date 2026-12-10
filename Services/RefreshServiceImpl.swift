@@ -326,8 +326,15 @@ public actor RefreshServiceImpl: RefreshService {
                 )
                 ready.append((record, profiles))
             } catch {
+                // 阶段判别日志：阶段 / 网络 / 模式 / 耗时 /
+                // 底层原文齐全。侧载刷新不本地重签（无
+                // CMS / 时间戳 / OCSP 网络依赖），失败若
+                // 发生在此阶段即门户取 profile 阶段——数据
+                // 尚未关闭（整批先取、后关数据注入），与
+                // 关数据后的回环注入无关；原文区分 Apple
+                // 拒绝 / 网络错误 / profile 解析失败。
                 logger.warning(
-                    "取描述文件失败：\(record.bundleIdentifier)，耗时 \(String(format: "%.2fs", Date().timeIntervalSince(fetchStarted)))",
+                    "取描述文件失败：\(record.bundleIdentifier)，阶段 fetchingProfiles，网络 \(environment.networkKind.rawValue)，模式 \(mode.rawValue)，耗时 \(String(format: "%.2fs", Date().timeIntervalSince(fetchStarted)))，原文 \(SigningErrorMapping.underlyingDetail(error))",
                     category: .refresh
                 )
                 let result = failureResult(
@@ -347,7 +354,12 @@ public actor RefreshServiceImpl: RefreshService {
                 id: task.id, progress: 0.4, stage: TaskStage(rawValue: "togglingDataOff")
             )
             await emitStage("togglingDataOff")
+            let toggleOffStarted = Date()
             _ = await toggler.turnOffDataIfNeeded(mode: mode)
+            logger.info(
+                "关数据阶段完成：模式 \(mode.rawValue)，耗时 \(String(format: "%.2fs", Date().timeIntervalSince(toggleOffStarted)))（取描述文件已在此前完成，注入只走回环、无外网依赖）",
+                category: .refresh
+            )
             do {
                 await taskManager.setProgress(
                     id: task.id, progress: 0.5, stage: TaskStage(rawValue: "injectingProfiles")
@@ -370,6 +382,7 @@ public actor RefreshServiceImpl: RefreshService {
                         await recordHistory(result, expirationDate: nil)
                         continue
                     }
+                    let injectStarted = Date()
                     do {
                         for profile in profiles {
                             let response = try await loopbackProvider.execute(
@@ -394,7 +407,15 @@ public actor RefreshServiceImpl: RefreshService {
                         )
                         resultsByBundleID[record.bundleIdentifier] = result
                         await recordHistory(result, expirationDate: expiration)
+                        logger.info(
+                            "注入描述文件完成：\(record.bundleIdentifier)，阶段 injectingProfiles，耗时 \(String(format: "%.2fs", Date().timeIntervalSince(injectStarted)))",
+                            category: .refresh
+                        )
                     } catch {
+                        logger.warning(
+                            "注入描述文件失败：\(record.bundleIdentifier)，阶段 injectingProfiles，网络 \(environment.networkKind.rawValue)，模式 \(mode.rawValue)，耗时 \(String(format: "%.2fs", Date().timeIntervalSince(injectStarted)))，原文 \(SigningErrorMapping.underlyingDetail(error))",
+                            category: .refresh
+                        )
                         let result = failureResult(
                             bundleID: record.bundleIdentifier,
                             method: historyMethod,
@@ -407,6 +428,10 @@ public actor RefreshServiceImpl: RefreshService {
                 }
             } catch {
                 // 探针失败等整批错误：尚未出结果的应用全部记失败。
+                logger.warning(
+                    "注入前整批失败：阶段 injectingProfiles（connect/回环探针），网络 \(environment.networkKind.rawValue)，模式 \(mode.rawValue)，原文 \(SigningErrorMapping.underlyingDetail(error))",
+                    category: .refresh
+                )
                 for (record, _) in ready where resultsByBundleID[record.bundleIdentifier] == nil {
                     let result = failureResult(
                         bundleID: record.bundleIdentifier,
