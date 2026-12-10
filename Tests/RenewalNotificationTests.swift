@@ -87,8 +87,11 @@ final class RenewalNotificationTests: XCTestCase {
     /// 到期时刻；只有剩余天数时退化报天数。
     func testCompletionContentDisplayNameAndRemaining() {
         let finished = Date(timeIntervalSince1970: 1_700_000_000)
+        let sixDays: TimeInterval = 518_400
+        let twentyThreeHours: TimeInterval = 82_800
+        let thirtyMinutes: TimeInterval = 1_800
         let expiry = finished.addingTimeInterval(
-            TimeInterval(6 * 24 * 3600 + 23 * 3600 + 30 * 60))
+            sixDays + twentyThreeHours + thirtyMinutes)
         let resultA = RefreshResult(
             bundleIdentifier: "com.example.a", isSuccess: true,
             method: .intentCellular, finishedAt: finished,

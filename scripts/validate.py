@@ -1964,6 +1964,13 @@ check("整份日志导出（2026-12-10）",
           "settings.tech.log.export.header.title",
           "settings.tech.log.export.header.window")))
 
+# TimeInterval(整数算术) 会让类型检查超时（2026-12-10
+# CI 两轮同行失败），测试里用显式 TimeInterval 常量相加。
+_notif_tests = (ROOT / "Tests/RenewalNotificationTests.swift").read_text(
+    encoding="utf-8")
+check("通知单测无 TimeInterval 算术字面量",
+      "TimeInterval(6 *" not in _notif_tests)
+
 # ---------------------------------------------------------------- 总结
 print(f"\n{len(PASS)} 通过，{len(FAIL)} 失败"
       + (f"，{len(SKIP)} 跳过" if SKIP else ""))
