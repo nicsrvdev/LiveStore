@@ -579,6 +579,10 @@ public final class CellularWorkflowCoordinator: @unchecked Sendable {
                     current.updatedAt = Date()
                     session = current
                     persistLocked()
+                    logger.info(
+                        "继续蜂窝续签：首投宣布开数据纸条 \(continuation.prefix(8))…（阶段 \(current.stage)，dataOnPaperReturned=\(current.dataOnPaperReturned)），下一次 Continue 才确认恢复终局",
+                        category: .automation
+                    )
                     return (makeStep(from: current), nil, nil)
                 case "dataOnRequested":
                     // 工头已按纸条恢复数据：终局。历史 /
@@ -597,7 +601,7 @@ public final class CellularWorkflowCoordinator: @unchecked Sendable {
                     session = current
                     persistLocked()
                     logger.info(
-                        "继续蜂窝续签：Continue 确认数据已恢复，终局 \(current.stage)（成功 \(current.successCount)，失败 \(current.failureCount)），历史与通知待 Finish",
+                        "继续蜂窝续签：Continue 确认数据已恢复，终局纸条 \(continuation.prefix(8))…（阶段 \(current.stage)，dataOnPaperReturned=\(current.dataOnPaperReturned)，成功 \(current.successCount)，失败 \(current.failureCount)），历史与通知待 Finish",
                         category: .automation
                     )
                     return (makeStep(from: current), nil, nil)
@@ -805,11 +809,24 @@ public final class CellularWorkflowCoordinator: @unchecked Sendable {
                 if current.stage == "dataOnRequested",
                    !current.dataOnPaperReturned {
                     lock.withLock {
+                        // 快照与二次加锁之间会话可能已被并发
+                        // Continue 终局化：记账只落未结束的
+                        // 蜂窝会话，不给终局 / 非蜂窝会话补记
+                        // 首投宣布。
                         guard var state = snapshotLocked(),
-                              state.continuation == continuation else { return }
+                              state.continuation == continuation,
+                              !state.finished,
+                              state.purpose == "cellular" else { return }
+                        let firstDelivery = !state.dataOnPaperReturned
                         state.dataOnPaperReturned = true
                         session = state
                         persistLocked()
+                        if firstDelivery {
+                            logger.info(
+                                "继续蜂窝续签：首投宣布开数据纸条 \(continuation.prefix(8))…（阶段 \(state.stage)，dataOnPaperReturned=\(state.dataOnPaperReturned)），下一次 Continue 才确认恢复终局",
+                                category: .automation
+                            )
+                        }
                     }
                 }
                 return makeStep(from: current)
