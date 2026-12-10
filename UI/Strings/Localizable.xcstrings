@@ -22448,6 +22448,758 @@
           }
         }
       }
+    },
+    "New Folder": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "New Folder"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "新建文件夹"
+          }
+        }
+      }
+    },
+    "Create Private Folder": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Create Private Folder"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "创建私有文件夹"
+          }
+        }
+      }
+    },
+    "Create Shared Folder": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Create Shared Folder"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "创建共享文件夹"
+          }
+        }
+      }
+    },
+    "Modules in a folder only load into the apps you assign it to. Private folders are for private apps, shared folders for shared apps.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Modules in a folder only load into the apps you assign it to. Private folders are for private apps, shared folders for shared apps."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "文件夹内的模块只会加载到你指定给它的应用。私有文件夹供私有应用，共享文件夹供共享应用。"
+          }
+        }
+      }
+    },
+    "Rename Folder": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rename Folder"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重命名文件夹"
+          }
+        }
+      }
+    },
+    "Rename": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rename"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重命名"
+          }
+        }
+      }
+    },
+    "Delete Folder?": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Delete Folder?"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "删除文件夹？"
+          }
+        }
+      }
+    },
+    "Move Modules to Global Folder": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Move Modules to Global Folder"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "把模块移到全局文件夹"
+          }
+        }
+      }
+    },
+    "Delete Folder and Modules": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Delete Folder and Modules"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "删除文件夹及其中模块"
+          }
+        }
+      }
+    },
+    "Delete folder “%@”? Apps assigned to it will no longer load its modules. Moving modules to the global folder makes them load into all apps in the same location.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Delete folder “%@”? Apps assigned to it will no longer load its modules. Moving modules to the global folder makes them load into all apps in the same location."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "删除文件夹“%@”？已指定给它的应用将不再加载其中模块。把模块移到全局文件夹会让它们加载到同一位置的全部应用。"
+          }
+        }
+      }
+    },
+    "Group modules for specific apps": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Group modules for specific apps"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "为指定应用分组模块"
+          }
+        }
+      }
+    },
+    "Module Folders": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Module Folders"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "模块文件夹"
+          }
+        }
+      }
+    },
+    "Global Modules": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Global Modules"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "全局模块"
+          }
+        }
+      }
+    },
+    "Global modules load into all guest apps in the same location. Modules in a folder only load into apps assigned to that folder. Sign modules after importing or changing certificates.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Global modules load into all guest apps in the same location. Modules in a folder only load into apps assigned to that folder. Sign modules after importing or changing certificates."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "全局模块会加载到同一位置的全部客人应用。文件夹内的模块只会加载到指定了该文件夹的应用。导入模块或更换证书后请签名模块。"
+          }
+        }
+      }
+    },
+    "%lld modules": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld modules"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld 个模块"
+          }
+        }
+      }
+    },
+    "Assigned to %lld apps": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Assigned to %lld apps"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已指定给 %lld 个应用"
+          }
+        }
+      }
+    },
+    "Not assigned": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not assigned"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未指定"
+          }
+        }
+      }
+    },
+    "Assign to Apps": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Assign to Apps"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "指定到应用"
+          }
+        }
+      }
+    },
+    "Delete Folder": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Delete Folder"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "删除文件夹"
+          }
+        }
+      }
+    },
+    "Modules in Folder": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Modules in Folder"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "文件夹内模块"
+          }
+        }
+      }
+    },
+    "Import a .dylib module, or move one here from the global folder.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Import a .dylib module, or move one here from the global folder."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "导入 .dylib 模块，或从全局文件夹移一个过来。"
+          }
+        }
+      }
+    },
+    "This folder is disabled, so its modules do not load even into assigned apps.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This folder is disabled, so its modules do not load even into assigned apps."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此文件夹已禁用，其中的模块即使在已指定的应用中也不会加载。"
+          }
+        }
+      }
+    },
+    "These modules only load into apps assigned to this folder, in addition to global modules.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "These modules only load into apps assigned to this folder, in addition to global modules."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这些模块只会加载到指定了此文件夹的应用，并与全局模块同时加载。"
+          }
+        }
+      }
+    },
+    "No apps assigned": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No apps assigned"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未指定应用"
+          }
+        }
+      }
+    },
+    "Assign “%@”": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Assign “%@”"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "指定“%@”"
+          }
+        }
+      }
+    },
+    "Select the apps this folder loads into. Each app can have one module folder; selecting an app switches it from its current folder. This is the same setting as Tweak Folder in an app's long-press settings.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Select the apps this folder loads into. Each app can have one module folder; selecting an app switches it from its current folder. This is the same setting as Tweak Folder in an app's long-press settings."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "选择此文件夹要加载到的应用。每个应用只能有一个模块文件夹；选中应用会把它从当前文件夹切换过来。这与应用长按设置里的“模块文件夹”是同一设置。"
+          }
+        }
+      }
+    },
+    "No Apps": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No Apps"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "暂无应用"
+          }
+        }
+      }
+    },
+    "Install a guest app first, then assign this folder to it.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Install a guest app first, then assign this folder to it."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "先安装一个客人应用，再把此文件夹指定给它。"
+          }
+        }
+      }
+    },
+    "Private Apps": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Private Apps"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "私有应用"
+          }
+        }
+      }
+    },
+    "Shared Apps": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Shared Apps"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "共享应用"
+          }
+        }
+      }
+    },
+    "This is a shared folder, so it can only be assigned to shared apps. Create a private folder for private apps.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This is a shared folder, so it can only be assigned to shared apps. Create a private folder for private apps."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这是共享文件夹，只能指定给共享应用。私有应用请新建私有文件夹。"
+          }
+        }
+      }
+    },
+    "This is a private folder, so it can only be assigned to private apps. Create a shared folder for shared apps.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This is a private folder, so it can only be assigned to private apps. Create a shared folder for shared apps."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这是私有文件夹，只能指定给私有应用。共享应用请新建共享文件夹。"
+          }
+        }
+      }
+    },
+    "%@ · Current folder: %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ · Current folder: %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ · 当前文件夹：%@"
+          }
+        }
+      }
+    },
+    "Move to Global Folder": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Move to Global Folder"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "移到全局文件夹"
+          }
+        }
+      }
+    },
+    "Move to “%@”": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Move to “%@”"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "移到“%@”"
+          }
+        }
+      }
+    },
+    "Move %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Move %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "移动 %@"
+          }
+        }
+      }
+    },
+    "Created folder “%@”.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Created folder “%@”."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已创建文件夹“%@”。"
+          }
+        }
+      }
+    },
+    "Renamed folder to “%@”.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Renamed folder to “%@”."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "文件夹已重命名为“%@”。"
+          }
+        }
+      }
+    },
+    "Deleted folder “%@”.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deleted folder “%@”."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已删除文件夹“%@”。"
+          }
+        }
+      }
+    },
+    "Moved %@ to “%@”.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Moved %@ to “%@”."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已把 %@ 移到“%@”。"
+          }
+        }
+      }
+    },
+    "Moved %@ to the global folder.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Moved %@ to the global folder."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已把 %@ 移到全局文件夹。"
+          }
+        }
+      }
+    },
+    "“%@” will now load into %@.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“%@” will now load into %@."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“%@”现在会加载到 %@。"
+          }
+        }
+      }
+    },
+    "“%@” will no longer load into %@.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“%@” will no longer load into %@."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“%@”不再加载到 %@。"
+          }
+        }
+      }
+    },
+    "Enter a folder name without “/” that does not start with “.” or end with “.disabled”, “.dylib”, or “.framework”.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enter a folder name without “/” that does not start with “.” or end with “.disabled”, “.dylib”, or “.framework”."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请输入不含“/”、不以“.”开头、且不以“.disabled”、“.dylib”或“.framework”结尾的文件夹名称。"
+          }
+        }
+      }
+    },
+    "A folder named “%@” already exists.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A folder named “%@” already exists."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "名为“%@”的文件夹已存在。"
+          }
+        }
+      }
+    },
+    "“%@” already exists at the destination. Nothing was moved.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“%@” already exists at the destination. Nothing was moved."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "目的地已存在“%@”，未移动任何内容。"
+          }
+        }
+      }
+    },
+    "Modules can only move between the global folder and folders in the same location (private or shared).": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Modules can only move between the global folder and folders in the same location (private or shared)."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "模块只能在全局文件夹与同一位置（私有或共享）的文件夹之间移动。"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

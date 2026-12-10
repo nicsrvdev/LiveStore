@@ -250,19 +250,19 @@ final class GuestAppSettingsViewModel: ObservableObject {
         ) as? [String: Any] ?? [:]
     }
 
+    /// 与模块页同一数据源（ModuleService.listFolders）：
+    /// 只列与客人同根的文件夹（异根指定不会被加载），
+    /// .framework 模块目录不算文件夹，.disabled 变体剥
+    /// 后缀显示（原版 tweakFolderNames 口径）。选择写入
+    /// `LCTweakFolder`，与模块页指定状态天然一致。
     private func scanTweakFolderNames() -> [String] {
-        let root = app.isShared ? paths.lcGroupTweakPath : paths.tweakPath
-        let entries = (try? FileManager.default.contentsOfDirectory(
-            at: root, includingPropertiesForKeys: [.isDirectoryKey],
-            options: [.skipsHiddenFiles]
-        )) ?? []
-        return entries
-            .filter {
-                (try? $0.resourceValues(forKeys: [.isDirectoryKey]))?
-                    .isDirectory == true
-            }
-            .map(\.lastPathComponent)
-            .sorted()
+        // 同名启用 / 禁用变体并存时只列一次（选择器以
+        // 名称为标识，指定值本就只有名称）。
+        var seen: Set<String> = []
+        return ModuleService.listFolders(paths: paths)
+            .filter { $0.isShared == app.isShared }
+            .map(\.name)
+            .filter { seen.insert($0).inserted }
     }
 
     private func scanEmulatorCandidates() -> [GuestEmulatorCandidate] {
