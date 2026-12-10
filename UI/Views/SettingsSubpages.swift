@@ -84,10 +84,20 @@ struct SettingsFeedbackRow: View {
 /// 可编辑字段行（标签 + 右对齐输入框）。
 struct SettingsFieldRow: View {
     let label: String
+    /// 设置搜索定位锚点（通常即标签文案键）。
+    var anchorKey: String? = nil
     @Binding var text: String
     var keyboard: UIKeyboardType = .default
 
     var body: some View {
+        if let anchorKey {
+            fieldBody.settingsSearchAnchor(anchorKey)
+        } else {
+            fieldBody
+        }
+    }
+
+    private var fieldBody: some View {
         HStack(spacing: 10) {
             Text(label)
                 .font(AppFont.body())

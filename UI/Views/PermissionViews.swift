@@ -34,6 +34,10 @@ struct PermissionRowView: View {
     private var isWorking: Bool { center.working.contains(permission) }
 
     var body: some View {
+        rowBody.settingsSearchAnchor(permission.titleKey)
+    }
+
+    private var rowBody: some View {
         VStack(alignment: .leading, spacing: 0) {
             Button {
                 handleTap()
@@ -231,13 +235,15 @@ struct PermissionOnboardingView: View {
 // MARK: - 展示映射
 
 private extension AppPermission {
-    var title: String {
+    var titleKey: String {
         switch self {
-        case .notifications: return LS("permission.notifications.title")
-        case .faceID: return LS("permission.faceID.title")
-        case .localNetwork: return LS("permission.localNetwork.title")
+        case .notifications: return "permission.notifications.title"
+        case .faceID: return "permission.faceID.title"
+        case .localNetwork: return "permission.localNetwork.title"
         }
     }
+
+    var title: String { LS(titleKey) }
 
     var purpose: String {
         switch self {

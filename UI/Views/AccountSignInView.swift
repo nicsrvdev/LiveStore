@@ -201,6 +201,7 @@ struct AccountSignInSheet: View {
                 AppGroupCard {
                     AppListRow(
                         title: LS("account.2fa.trusted"),
+                        anchorKey: "account.2fa.trusted",
                         trailing: .check(preferredMode == .trustedDevice),
                         showsDivider: !phoneNumbers.isEmpty
                     ) {
@@ -729,24 +730,28 @@ struct AccountSectionView: View {
             AppGroupCard {
                 AppListRow(
                     title: LS("cat.account.name"),
+                    anchorKey: "cat.account.name",
                     style: .keyValue,
                     trailing: .value(snapshot.accountName ?? "—"),
                     showsDivider: true
                 )
                 AppListRow(
                     title: LS("cat.account.email"),
+                    anchorKey: "cat.account.email",
                     style: .keyValue,
                     trailing: .value(snapshot.accountEmail ?? "—"),
                     showsDivider: true
                 )
                 AppListRow(
                     title: LS("cat.account.team.name"),
+                    anchorKey: "cat.account.team.name",
                     style: .keyValue,
                     trailing: .value(snapshot.teamName ?? "—"),
                     showsDivider: true
                 )
                 AppListRow(
                     title: LS("cat.account.team"),
+                    anchorKey: "cat.account.team",
                     style: .keyValue,
                     trailing: .value(snapshot.teamIdentifier ?? "—")
                 )
@@ -777,6 +782,7 @@ struct AccountSectionView: View {
             AppGroupCard {
                 AppListRow(
                     title: LS("cat.account.signout"),
+                    anchorKey: "cat.account.signout",
                     style: .danger,
                     trailing: .none,
                     isDisabled: busyAction != nil,
@@ -795,7 +801,7 @@ struct AccountSectionView: View {
                 AppFootnote(LS("cat.account.expired.detail"))
             }
             AppGroupCard {
-                AppListRow(title: LS("cat.account.signin"), style: .link, trailing: .chevron) {
+                AppListRow(title: LS("cat.account.signin"), anchorKey: "cat.account.signin", style: .link, trailing: .chevron) {
                     showSignIn = true
                 }
             }

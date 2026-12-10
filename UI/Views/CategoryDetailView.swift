@@ -461,6 +461,8 @@ final class CategoryDetailViewModel: ObservableObject {
 struct CategoryDetailView: View {
     let kind: CategoryDetailKind
     @Environment(\.dismiss) private var dismiss
+    /// 设置搜索跳入时要滚动定位并高亮的条目锚点；数秒后清除。
+    @State private var highlightedAnchor: String?
 
     private let certificateService: (any CertificateService)?
     private let accountViewModel: AccountViewModel?
@@ -472,13 +474,15 @@ struct CategoryDetailView: View {
         certificateService: (any CertificateService)? = nil,
         accountViewModel: AccountViewModel? = nil,
         configuration: Configuration = Configuration(),
-        settingsViewModel: SettingsDetailViewModel? = nil
+        settingsViewModel: SettingsDetailViewModel? = nil,
+        highlightAnchor: String? = nil
     ) {
         self.kind = kind
         self.certificateService = certificateService
         self.accountViewModel = accountViewModel
         self.configuration = configuration
         self.settingsViewModel = settingsViewModel
+        _highlightedAnchor = State(initialValue: highlightAnchor)
     }
 
     var body: some View {
@@ -492,17 +496,40 @@ struct CategoryDetailView: View {
                     dismiss()
                 }
             }
-            ScrollView {
-            VStack(alignment: .leading, spacing: 0) {
-                CategoryDetailContentView(
-                    kind: kind,
-                    certificateService: certificateService,
-                    accountViewModel: accountViewModel,
-                    configuration: configuration,
-                    settingsViewModel: settingsViewModel
-                )
-            }
-            .padding(.init(top: 4, leading: 16, bottom: 28, trailing: 16))
+            ScrollViewReader { proxy in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 0) {
+                        CategoryDetailContentView(
+                            kind: kind,
+                            certificateService: certificateService,
+                            accountViewModel: accountViewModel,
+                            configuration: configuration,
+                            settingsViewModel: settingsViewModel
+                        )
+                    }
+                    .padding(
+                        .init(top: 4, leading: 16, bottom: 28, trailing: 16)
+                    )
+                }
+                .settingsHighlightAnchor(highlightedAnchor)
+                .onAppear {
+                    // 搜索跳入：等转场与首帧布局后滚动到条目并
+                    // 高亮，数秒后淡出（锚点不存在时 scrollTo
+                    // 无操作，不假装定位成功）。
+                    guard let anchor = highlightedAnchor else { return }
+                    Task { @MainActor in
+                        try? await Task.sleep(
+                            nanoseconds: 350_000_000
+                        )
+                        withAnimation(.easeInOut(duration: 0.3)) {
+                            proxy.scrollTo(anchor, anchor: .center)
+                        }
+                        try? await Task.sleep(
+                            nanoseconds: 3_000_000_000
+                        )
+                        highlightedAnchor = nil
+                    }
+                }
             }
         }
         .background(AppColors.pageBackground)
@@ -593,11 +620,15 @@ struct CategoryDetailContentView: View {
     /// 导航行（chevron + 真页）。
     private func navRow<Destination: View>(
         _ title: String,
+        anchorKey: String? = nil,
         showsDivider: Bool = true,
         @ViewBuilder destination: () -> Destination
     ) -> some View {
         NavigationLink(destination: destination()) {
-            AppListRow(title: title, showsDivider: showsDivider)
+            AppListRow(
+                title: title, anchorKey: anchorKey,
+                showsDivider: showsDivider
+            )
         }
         .buttonStyle(.plain)
     }
@@ -611,6 +642,7 @@ struct CategoryDetailContentView: View {
                     certificateService: certificateService,
                     accountViewModel: accountViewModel
                 )
+                .settingsSearchAnchor("cat.cert.list")
             } else {
                 AppFootnote(LS("cat.cert.gate.note"))
             }
@@ -622,6 +654,7 @@ struct CategoryDetailContentView: View {
                             localized: LS("cat.account.certificates.reload"),
                             fallback: "Reload Certificate"
                         ),
+                        anchorKey: "cat.account.certificates.reload",
                         style: .link,
                         trailing: .none,
                         isDisabled: accountViewModel.isSyncingCertificate,
@@ -633,6 +666,7 @@ struct CategoryDetailContentView: View {
                 }
                 AppListRow(
                     title: LS("cat.dev.export.cert"),
+                    anchorKey: "cat.dev.export.cert",
                     style: .link,
                     trailing: .none,
                     isDisabled: viewModel.isExportingCertificate,
@@ -645,10 +679,10 @@ struct CategoryDetailContentView: View {
                         )
                     }
                 }
-                navRow(LS("cat.advanced.profiles")) {
+                navRow(LS("cat.advanced.profiles"), anchorKey: "cat.advanced.profiles") {
                     ProfilesManagementView(viewModel: settingsViewModel)
                 }
-                navRow(LS("cat.advanced.devportal"), showsDivider: false) {
+                navRow(LS("cat.advanced.devportal"), anchorKey: "cat.advanced.devportal", showsDivider: false) {
                     DeveloperPortalView(
                         viewModel: settingsViewModel,
                         accountViewModel: accountViewModel
@@ -664,6 +698,7 @@ struct CategoryDetailContentView: View {
                     ShareLink(item: shareURL) {
                         AppListRow(
                             title: LS("settings.common.share"),
+                            anchorKey: "settings.common.share",
                             style: .link,
                             trailing: .none
                         )
@@ -678,16 +713,19 @@ struct CategoryDetailContentView: View {
             AppGroupCard {
                 AppListRow(
                     title: LS("cat.cert.no.sign.new"),
+                    anchorKey: "cat.cert.no.sign.new",
                     trailing: .toggle(viewModel.boolBinding(\.lcDontSignApp)),
                     showsDivider: true
                 )
                 AppListRow(
                     title: LS("cat.account.prompt.install.target"),
+                    anchorKey: "cat.account.prompt.install.target",
                     trailing: .toggle(viewModel.boolBinding(\.promptInstallTarget)),
                     showsDivider: true
                 )
                 AppListRow(
                     title: LS("cat.account.cert.banner"),
+                    anchorKey: "cat.account.cert.banner",
                     trailing: .toggle(
                         viewModel.boolBinding(\.showCertificateExpiryBanner)
                     )
@@ -707,6 +745,7 @@ struct CategoryDetailContentView: View {
             AppGroupCard {
                 AppListRow(
                     title: LS("cat.renew.auto"),
+                    anchorKey: "cat.renew.auto",
                     trailing: .toggle(viewModel.boolBinding(\.lcAutoRefreshEnabled)),
                     showsDivider: true
                 )
@@ -714,6 +753,7 @@ struct CategoryDetailContentView: View {
                 // 应用剩余严格小于本值才续签。
                 AppListRow(
                     title: LS("cat.renew.remaining.threshold"),
+                    anchorKey: "cat.renew.remaining.threshold",
                     trailing: .stepper(
                         viewModel.intBinding(
                             \.lcAutoRefreshRemainingThresholdDays
@@ -725,6 +765,7 @@ struct CategoryDetailContentView: View {
                 )
                 AppListRow(
                     title: LS("cat.autorefresh.background"),
+                    anchorKey: "cat.autorefresh.background",
                     trailing: .toggle(
                         viewModel.boolBinding(\.isBackgroundRefreshEnabled)
                     ),
@@ -732,6 +773,7 @@ struct CategoryDetailContentView: View {
                 )
                 AppListRow(
                     title: LS("cat.autorefresh.disable.idle"),
+                    anchorKey: "cat.autorefresh.disable.idle",
                     trailing: .toggle(
                         viewModel.boolBinding(\.disableIdleTimeoutDuringRefresh)
                     ),
@@ -739,6 +781,7 @@ struct CategoryDetailContentView: View {
                 )
                 AppListRow(
                     title: LS("cat.autorefresh.cellular.jump"),
+                    anchorKey: "cat.autorefresh.cellular.jump",
                     trailing: .toggle(
                         viewModel.boolBinding(\.isCellularRefreshEnabled)
                     ),
@@ -746,6 +789,7 @@ struct CategoryDetailContentView: View {
                 )
                 AppListRow(
                     title: LS("cat.autorefresh.siri"),
+                    anchorKey: "cat.autorefresh.siri",
                     style: .textOnly,
                     trailing: .none
                 )
@@ -753,11 +797,13 @@ struct CategoryDetailContentView: View {
             AppGroupCard {
                 SettingsFieldRow(
                     label: LS("settings.custom.turnoff.name"),
+                    anchorKey: "settings.custom.turnoff.name",
                     text: viewModel.stringBinding(\.turnOffDataShortcutName)
                 )
                 Divider().padding(.leading, 14)
                 SettingsFieldRow(
                     label: LS("settings.custom.turnon.name"),
+                    anchorKey: "settings.custom.turnon.name",
                     text: viewModel.stringBinding(\.turnOnDataShortcutName)
                 )
             }
@@ -767,16 +813,19 @@ struct CategoryDetailContentView: View {
                 LS("settings.custom.shortcut.guide.title"),
                 centered: true
             )
+            .settingsSearchAnchor("settings.custom.shortcut.guide.title")
             AppFootnote(LS("settings.custom.shortcut.guide"))
             AppFootnote(LS("settings.custom.autosaved"))
             AppGroupCard {
                 AppListRow(
                     title: LS("cat.renew.notification.enabled"),
+                    anchorKey: "cat.renew.notification.enabled",
                     trailing: .toggle(viewModel.notificationEnabledBinding),
                     showsDivider: true
                 )
                 AppListRow(
                     title: LS("cat.renew.notification.mode"),
+                    anchorKey: "cat.renew.notification.mode",
                     trailing: .segmented(
                         [
                             LS("cat.renew.notification.mode.all"),
@@ -788,6 +837,7 @@ struct CategoryDetailContentView: View {
                 )
                 AppListRow(
                     title: LS("cat.renew.clear.notifications"),
+                    anchorKey: "cat.renew.clear.notifications",
                     style: .link,
                     trailing: .none,
                     isDisabled: settingsViewModel.isBusy,
@@ -804,6 +854,7 @@ struct CategoryDetailContentView: View {
             AppGroupCard {
                 AppListRow(
                     title: LS("cat.advanced.history"),
+                    anchorKey: "cat.advanced.history",
                     trailing: .chevron
                 ) {
                     viewModel.showHistory = true
@@ -822,11 +873,12 @@ struct CategoryDetailContentView: View {
     private var multiContent: some View {
         Group {
             AppGroupCard {
-                navRow(LS("cat.multi.multiple")) {
+                navRow(LS("cat.multi.multiple"), anchorKey: "cat.multi.multiple") {
                     MultipleInstancesView(configuration: configuration)
                 }
                 AppListRow(
                     title: LS("cat.multi.mode"),
+                    anchorKey: "cat.multi.mode",
                     trailing: .segmented(
                         [
                             LS("cat.multi.mode.virtual"),
@@ -838,6 +890,7 @@ struct CategoryDetailContentView: View {
                 )
                 AppListRow(
                     title: LS("cat.multi.launch.multitask"),
+                    anchorKey: "cat.multi.launch.multitask",
                     trailing: .toggle(
                         viewModel.boolBinding(\.lcLaunchInMultitaskMode)
                     ),
@@ -845,6 +898,7 @@ struct CategoryDetailContentView: View {
                 )
                 AppListRow(
                     title: LS("cat.multi.launch.maximized"),
+                    anchorKey: "cat.multi.launch.maximized",
                     trailing: .toggle(
                         viewModel.boolBinding(\.lcLaunchMultitaskMaximized)
                     ),
@@ -852,21 +906,25 @@ struct CategoryDetailContentView: View {
                 )
                 AppListRow(
                     title: LS("cat.multi.single.app.stage"),
+                    anchorKey: "cat.multi.single.app.stage",
                     trailing: .toggle(viewModel.boolBinding(\.lcMaxOneAppOnStage)),
                     showsDivider: true
                 )
                 AppListRow(
                     title: LS("cat.multi.hide.window.bar"),
+                    anchorKey: "cat.multi.hide.window.bar",
                     trailing: .toggle(viewModel.boolBinding(\.lcHideWindowBar)),
                     showsDivider: true
                 )
                 AppListRow(
                     title: LS("cat.multi.auto.end.pip"),
+                    anchorKey: "cat.multi.auto.end.pip",
                     trailing: .toggle(viewModel.boolBinding(\.lcAutoEndPiP)),
                     showsDivider: true
                 )
                 AppListRow(
                     title: LS("cat.multi.skip.terminated"),
+                    anchorKey: "cat.multi.skip.terminated",
                     trailing: .toggle(
                         viewModel.boolBinding(\.lcSkipTerminatedScreen)
                     ),
@@ -874,6 +932,7 @@ struct CategoryDetailContentView: View {
                 )
                 AppListRow(
                     title: LS("cat.multi.restart.terminated"),
+                    anchorKey: "cat.multi.restart.terminated",
                     trailing: .toggle(
                         viewModel.boolBinding(\.lcRestartTerminatedApp)
                     ),
@@ -881,6 +940,7 @@ struct CategoryDetailContentView: View {
                 )
                 AppListRow(
                     title: LS("cat.multi.bottom.window.bar"),
+                    anchorKey: "cat.multi.bottom.window.bar",
                     trailing: .toggle(
                         viewModel.boolBinding(\.lcMultitaskBottomWindowBar)
                     ),
@@ -888,11 +948,13 @@ struct CategoryDetailContentView: View {
                 )
                 AppListRow(
                     title: LS("cat.multi.redirect.url"),
+                    anchorKey: "cat.multi.redirect.url",
                     trailing: .toggle(viewModel.boolBinding(\.lcRedirectURLToHost)),
                     showsDivider: true
                 )
                 AppListRow(
                     title: LS("cat.multi.dock.width"),
+                    anchorKey: "cat.multi.dock.width",
                     trailing: .slider(
                         viewModel.doubleBinding(\.lcDockWidth),
                         40 ... 160,
@@ -900,13 +962,13 @@ struct CategoryDetailContentView: View {
                     ),
                     showsDivider: true
                 )
-                navRow(LS("cat.multi.breathing.color")) {
+                navRow(LS("cat.multi.breathing.color"), anchorKey: "cat.multi.breathing.color") {
                     BreathingLightColorView(configuration: configuration)
                 }
-                navRow(LS("cat.multi.tutorial")) {
+                navRow(LS("cat.multi.tutorial"), anchorKey: "cat.multi.tutorial") {
                     MultitaskTutorialView()
                 }
-                navRow(LS("cat.multi.gesture.tutorial"), showsDivider: false) {
+                navRow(LS("cat.multi.gesture.tutorial"), anchorKey: "cat.multi.gesture.tutorial", showsDivider: false) {
                     MultitaskTutorialView()
                 }
             }
@@ -921,6 +983,7 @@ struct CategoryDetailContentView: View {
             AppGroupCard {
                 AppListRow(
                     title: LS("cat.jit.tool"),
+                    anchorKey: "cat.jit.tool",
                     trailing: .value(
                         jitToolNames[
                             min(
@@ -933,6 +996,7 @@ struct CategoryDetailContentView: View {
             }
             AppFootnote(LS("cat.jit.footnote"))
             AppSectionTitle(LS("cat.jit.available.tools"), centered: true)
+                .settingsSearchAnchor("cat.jit.available.tools")
             AppGroupCard {
                 ForEach(Array(jitToolNames.enumerated()), id: \.offset) { index, name in
                     AppListRow(
@@ -945,6 +1009,7 @@ struct CategoryDetailContentView: View {
                 }
             }
             AppSectionTitle(LS("cat.jit.servers"), centered: true)
+                .settingsSearchAnchor("cat.jit.servers")
             if configuration.lcSideJITServerAddress.isEmpty {
                 AppEmptyState(
                     title: LS("cat.jit.servers.empty.title"),
@@ -958,15 +1023,16 @@ struct CategoryDetailContentView: View {
                 }
             }
             AppGroupCard {
-                navRow(LS("cat.advanced.sidejitserver")) {
+                navRow(LS("cat.advanced.sidejitserver"), anchorKey: "cat.advanced.sidejitserver") {
                     SideJITServerView(configuration: configuration)
                 }
                 AppListRow(
                     title: LS("cat.dev.ignore.jit"),
+                    anchorKey: "cat.dev.ignore.jit",
                     trailing: .toggle(viewModel.boolBinding(\.lcIgnoreJITOnLaunch)),
                     showsDivider: true
                 )
-                navRow(LS("cat.cert.jitless.diagnose"), showsDivider: false) {
+                navRow(LS("cat.cert.jitless.diagnose"), anchorKey: "cat.cert.jitless.diagnose", showsDivider: false) {
                     JITLessDiagnoseView(
                         certificateService: certificateService,
                         configuration: configuration
@@ -997,16 +1063,19 @@ struct CategoryDetailContentView: View {
             AppGroupCard {
                 AppListRow(
                     title: LS("cat.appearance.dynamic.colors"),
+                    anchorKey: "cat.appearance.dynamic.colors",
                     trailing: .toggle(viewModel.boolBinding(\.dynamicColors)),
                     showsDivider: true
                 )
                 AppListRow(
                     title: LS("cat.appearance.dark.mode.icon"),
+                    anchorKey: "cat.appearance.dark.mode.icon",
                     trailing: .toggle(viewModel.boolBinding(\.darkModeIcon)),
                     showsDivider: true
                 )
                 AppListRow(
                     title: LS("cat.appearance.icon.border"),
+                    anchorKey: "cat.appearance.icon.border",
                     trailing: .toggle(viewModel.boolBinding(\.lcFrameShortcutIcons))
                 )
             }
@@ -1021,6 +1090,7 @@ struct CategoryDetailContentView: View {
             AppGroupCard {
                 AppListRow(
                     title: LS("cat.silent.switch.app"),
+                    anchorKey: "cat.silent.switch.app",
                     trailing: .toggle(
                         viewModel.boolBinding(\.lcSwitchAppWithoutAsking)
                     ),
@@ -1028,6 +1098,7 @@ struct CategoryDetailContentView: View {
                 )
                 AppListRow(
                     title: LS("cat.silent.open.links"),
+                    anchorKey: "cat.silent.open.links",
                     trailing: .toggle(
                         viewModel.boolBinding(\.lcOpenWebPageWithoutAsking)
                     )
@@ -1044,11 +1115,13 @@ struct CategoryDetailContentView: View {
             AppGroupCard {
                 AppListRow(
                     title: LS("cat.multi.keepalive.enabled"),
+                    anchorKey: "cat.multi.keepalive.enabled",
                     trailing: .toggle(viewModel.boolBinding(\.lcKeepAliveEnabled)),
                     showsDivider: true
                 )
                 AppListRow(
                     title: LS("cat.multi.keepalive.limit"),
+                    anchorKey: "cat.multi.keepalive.limit",
                     trailing: .stepper(
                         viewModel.intBinding(\.lcKeepAliveLimitMinutes),
                         0 ... 240,
@@ -1058,6 +1131,7 @@ struct CategoryDetailContentView: View {
                 )
                 AppListRow(
                     title: LS("cat.multi.keepalive.watchdog"),
+                    anchorKey: "cat.multi.keepalive.watchdog",
                     trailing: .toggle(
                         viewModel.boolBinding(\.lcKeepAliveWatchdogEnabled)
                     ),
@@ -1065,6 +1139,7 @@ struct CategoryDetailContentView: View {
                 )
                 AppListRow(
                     title: LS("cat.multi.keepalive.log"),
+                    anchorKey: "cat.multi.keepalive.log",
                     trailing: .toggle(viewModel.boolBinding(\.lcKeepAliveLogEnabled))
                 )
             }
@@ -1074,6 +1149,7 @@ struct CategoryDetailContentView: View {
             AppGroupCard {
                 AppListRow(
                     title: LS("settings.custom.background.service"),
+                    anchorKey: "settings.custom.background.service",
                     trailing: .toggle(
                         viewModel.boolBinding(\.isBackgroundServiceEnabled)
                     ),
@@ -1081,6 +1157,7 @@ struct CategoryDetailContentView: View {
                 )
                 AppListRow(
                     title: LS("settings.custom.background.mode"),
+                    anchorKey: "settings.custom.background.mode",
                     style: .keyValue,
                     trailing: .value(LS("settings.custom.background.mode.audio"))
                 )
@@ -1095,10 +1172,10 @@ struct CategoryDetailContentView: View {
     private var storageContent: some View {
         Group {
             AppGroupCard {
-                navRow(LS("cat.storage.manage")) {
+                navRow(LS("cat.storage.manage"), anchorKey: "cat.storage.manage") {
                     StorageManagementView(viewModel: settingsViewModel)
                 }
-                navRow(LS("cat.storage.data.manage")) {
+                navRow(LS("cat.storage.data.manage"), anchorKey: "cat.storage.data.manage") {
                     DataManagementView(viewModel: settingsViewModel)
                 }
                 NavigationLink(
@@ -1106,6 +1183,7 @@ struct CategoryDetailContentView: View {
                 ) {
                     AppListRow(
                         title: LS("cat.storage.emulator"),
+                        anchorKey: "cat.storage.emulator",
                         trailing: .valuePicker(
                             configuration.lcSelected32BitEmulator.isEmpty
                                 ? LS("common.automatic")
@@ -1126,6 +1204,7 @@ struct CategoryDetailContentView: View {
             AppGroupCard {
                 AppListRow(
                     title: LS("cat.dev.load.module"),
+                    anchorKey: "cat.dev.load.module",
                     style: .link,
                     trailing: .none,
                     showsDivider: true
@@ -1134,11 +1213,13 @@ struct CategoryDetailContentView: View {
                 }
                 AppListRow(
                     title: LS("cat.dev.load.tweaks.self"),
+                    anchorKey: "cat.dev.load.tweaks.self",
                     trailing: .toggle(viewModel.boolBinding(\.lcLoadTweaksToSelf)),
                     showsDivider: true
                 )
                 AppListRow(
                     title: LS("cat.dev.keep.selected"),
+                    anchorKey: "cat.dev.keep.selected",
                     trailing: .toggle(
                         viewModel.boolBinding(\.lcKeepSelectedWhenQuit)
                     ),
@@ -1146,11 +1227,13 @@ struct CategoryDetailContentView: View {
                 )
                 AppListRow(
                     title: LS("cat.dev.wait.debugger"),
+                    anchorKey: "cat.dev.wait.debugger",
                     trailing: .toggle(viewModel.boolBinding(\.lcWaitForDebugger)),
                     showsDivider: true
                 )
                 AppListRow(
                     title: LS("cat.dev.share.private"),
+                    anchorKey: "cat.dev.share.private",
                     trailing: .toggle(
                         viewModel.boolBinding(\.lcSharePrivateDataWithLiveProcess)
                     ),
@@ -1158,11 +1241,13 @@ struct CategoryDetailContentView: View {
                 )
                 AppListRow(
                     title: LS("cat.dev.disable.watchdog"),
+                    anchorKey: "cat.dev.disable.watchdog",
                     trailing: .toggle(viewModel.boolBinding(\.bkNoWatchdogs)),
                     showsDivider: true
                 )
                 AppListRow(
                     title: LS("cat.dev.export.dyld"),
+                    anchorKey: "cat.dev.export.dyld",
                     style: .link,
                     trailing: .none,
                     showsDivider: true
@@ -1171,6 +1256,7 @@ struct CategoryDetailContentView: View {
                 }
                 AppListRow(
                     title: LS("cat.dev.export.bundle"),
+                    anchorKey: "cat.dev.export.bundle",
                     style: .link,
                     trailing: .none,
                     showsDivider: true
@@ -1179,6 +1265,7 @@ struct CategoryDetailContentView: View {
                 }
                 AppListRow(
                     title: LS("cat.dev.reset.symbols"),
+                    anchorKey: "cat.dev.reset.symbols",
                     style: .link,
                     trailing: .none,
                     showsDivider: true
@@ -1187,6 +1274,7 @@ struct CategoryDetailContentView: View {
                 }
                 AppListRow(
                     title: LS("cat.dev.show.flex"),
+                    anchorKey: "cat.dev.show.flex",
                     style: .link,
                     trailing: .none,
                     isDisabled: !viewModel.isFLEXAvailable
@@ -1199,6 +1287,7 @@ struct CategoryDetailContentView: View {
                     ShareLink(item: shareURL) {
                         AppListRow(
                             title: LS("settings.common.share"),
+                            anchorKey: "settings.common.share",
                             style: .link,
                             trailing: .none
                         )
@@ -1250,6 +1339,7 @@ struct CategoryDetailContentView: View {
                 AppGroupCard {
                     AppListRow(
                         title: LS("cat.account.team"),
+                        anchorKey: "cat.account.team",
                         style: .keyValue,
                         trailing: .value(teamID)
                     )
@@ -1264,6 +1354,7 @@ struct CategoryDetailContentView: View {
             AppGroupCard {
                 AppListRow(
                     title: LS("settings.custom.keep.anisette.data"),
+                    anchorKey: "settings.custom.keep.anisette.data",
                     trailing: .toggle(
                         viewModel.boolBinding(\.keepAnisetteDataAfterLogout)
                     ),
@@ -1271,6 +1362,7 @@ struct CategoryDetailContentView: View {
                 )
                 AppListRow(
                     title: LS("settings.custom.keep.anisette.headers"),
+                    anchorKey: "settings.custom.keep.anisette.headers",
                     trailing: .toggle(
                         viewModel.boolBinding(\.keepAnisetteHeadersAfterLogout)
                     )
@@ -1286,18 +1378,18 @@ struct CategoryDetailContentView: View {
     private var connectionContent: some View {
         Group {
             AppGroupCard {
-                navRow(LS("cat.advanced.connection")) {
+                navRow(LS("cat.advanced.connection"), anchorKey: "cat.advanced.connection") {
                     SettingsSubpageScaffold(title: LS("cat.advanced.connection")) {
                         LoopbackConfigView()
                     }
                 }
-                navRow(LS("cat.advanced.mdns")) {
+                navRow(LS("cat.advanced.mdns"), anchorKey: "cat.advanced.mdns") {
                     MDNSDiscoveryView(viewModel: settingsViewModel)
                 }
-                navRow(LS("cat.advanced.pairing")) {
+                navRow(LS("cat.advanced.pairing"), anchorKey: "cat.advanced.pairing") {
                     PairingFileManagementView(viewModel: settingsViewModel)
                 }
-                navRow(LS("cat.advanced.anisette"), showsDivider: false) {
+                navRow(LS("cat.advanced.anisette"), anchorKey: "cat.advanced.anisette", showsDivider: false) {
                     AnisetteServerView(
                         viewModel: settingsViewModel,
                         configuration: configuration
@@ -1307,11 +1399,13 @@ struct CategoryDetailContentView: View {
             AppGroupCard {
                 AppListRow(
                     title: LS("settings.custom.local.vpn"),
+                    anchorKey: "settings.custom.local.vpn",
                     trailing: .toggle(viewModel.boolBinding(\.useLocalVPN)),
                     showsDivider: true
                 )
                 AppListRow(
                     title: LS("settings.custom.pairing.protocol"),
+                    anchorKey: "settings.custom.pairing.protocol",
                     trailing: .segmented(
                         [LS("settings.custom.pairing.auto"), "rppairing", "lockdown"],
                         viewModel.pairingProtocolBinding
@@ -1320,6 +1414,7 @@ struct CategoryDetailContentView: View {
                 )
                 AppListRow(
                     title: LS("settings.custom.backend"),
+                    anchorKey: "settings.custom.backend",
                     trailing: .segmented(
                         ["idevice", "libimobiledevice"],
                         viewModel.gatewayBackendBinding
@@ -1330,12 +1425,13 @@ struct CategoryDetailContentView: View {
             AppGroupCard {
                 AppListRow(
                     title: LS("cat.tech.health"),
+                    anchorKey: "cat.tech.health",
                     trailing: .chevron,
                     showsDivider: true
                 ) {
                     viewModel.showHealth = true
                 }
-                navRow(LS("cat.tech.error.log"), showsDivider: false) {
+                navRow(LS("cat.tech.error.log"), anchorKey: "cat.tech.error.log", showsDivider: false) {
                     ErrorLogView(viewModel: settingsViewModel)
                 }
             }
@@ -1348,11 +1444,12 @@ struct CategoryDetailContentView: View {
     private var cacheContent: some View {
         Group {
             AppGroupCard {
-                navRow(LS("cat.tech.storage.browser")) {
+                navRow(LS("cat.tech.storage.browser"), anchorKey: "cat.tech.storage.browser") {
                     StorageBrowserView(root: settingsViewModel.storageBrowserRoot)
                 }
                 AppListRow(
                     title: LS("cat.tech.clear.cache"),
+                    anchorKey: "cat.tech.clear.cache",
                     style: .link,
                     trailing: .none,
                     isDisabled: settingsViewModel.isBusy,
@@ -1367,7 +1464,7 @@ struct CategoryDetailContentView: View {
                             )
                     }
                 }
-                navRow(LS("cat.advanced.backup"), showsDivider: false) {
+                navRow(LS("cat.advanced.backup"), anchorKey: "cat.advanced.backup", showsDivider: false) {
                     BackupRestoreView(viewModel: settingsViewModel)
                 }
             }
@@ -1385,6 +1482,7 @@ struct CategoryDetailContentView: View {
             AppGroupCard {
                 AppListRow(
                     title: LS("cat.beta.enabled"),
+                    anchorKey: "cat.beta.enabled",
                     trailing: .toggle(
                         viewModel.boolBinding(\.isBetaUpdatesEnabled)
                     ),
@@ -1392,6 +1490,7 @@ struct CategoryDetailContentView: View {
                 )
                 AppListRow(
                     title: LS("cat.beta.channel.nightly"),
+                    anchorKey: "cat.beta.channel.nightly",
                     trailing: .check(
                         configuration.betaUdpatesTrack == "nightly"
                     ),
@@ -1401,6 +1500,7 @@ struct CategoryDetailContentView: View {
                 }
                 AppListRow(
                     title: LS("cat.beta.channel.stable"),
+                    anchorKey: "cat.beta.channel.stable",
                     trailing: .check(
                         configuration.betaUdpatesTrack == "stable"
                     )
@@ -1418,17 +1518,18 @@ struct CategoryDetailContentView: View {
     private var diagContent: some View {
         Group {
             AppGroupCard {
-                navRow(LS("cat.diag.dev.options")) {
+                navRow(LS("cat.diag.dev.options"), anchorKey: "cat.diag.dev.options") {
                     DeveloperOptionsView(
                         viewModel: settingsViewModel,
                         configuration: configuration
                     )
                 }
-                navRow(LS("cat.diag.experimental")) {
+                navRow(LS("cat.diag.experimental"), anchorKey: "cat.diag.experimental") {
                     ExperimentalFeaturesView(viewModel: settingsViewModel)
                 }
                 AppListRow(
                     title: LS("settings.diag.hide"),
+                    anchorKey: "settings.diag.hide",
                     style: .link,
                     trailing: .none,
                     isDisabled: diagnosticsHidden
@@ -1707,6 +1808,7 @@ struct CertManagementSection: View {
             AppGroupCard {
                 AppListRow(
                     title: LS("cert.generate.title"),
+                    anchorKey: "cert.generate.title",
                     style: .link,
                     trailing: .none,
                     isDisabled: viewModel.isLoading,
@@ -1721,6 +1823,7 @@ struct CertManagementSection: View {
                 }
                 AppListRow(
                     title: LS("cert.import.title"),
+                    anchorKey: "cert.import.title",
                     style: .link,
                     trailing: .none,
                     isDisabled: viewModel.isLoading,
@@ -1731,6 +1834,7 @@ struct CertManagementSection: View {
                 }
                 AppListRow(
                     title: LS("cert.list.refresh"),
+                    anchorKey: "cert.list.refresh",
                     style: .link,
                     trailing: .none,
                     isDisabled: viewModel.isLoading,
@@ -1743,6 +1847,7 @@ struct CertManagementSection: View {
                 }
                 AppListRow(
                     title: LS("cat.cert.delete"),
+                    anchorKey: "cat.cert.delete",
                     style: .danger,
                     trailing: .none,
                     isDisabled: viewModel.activeCertificate == nil

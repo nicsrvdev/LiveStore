@@ -576,4 +576,79 @@ final class Phase7Wave2Tests: XCTestCase {
              "injectingProfiles", "togglingDataOn", "finishing"]
         )
     }
+
+    // MARK: 设置搜索目录（两大类重组，2026-12-11）
+
+    func testSettingsSearchCatalogCoversTaxonomy() {
+        let entries = SettingsSearchCatalog.entries
+        // 13 子分类 + 诊断各有子分类条目（anchor 为 nil）。
+        for kind in CategoryDetailKind.allCases {
+            XCTAssertTrue(
+                entries.contains {
+                    $0.destination == .category(kind) && $0.anchor == nil
+                },
+                "\(kind) 缺子分类搜索条目"
+            )
+        }
+        // 条目 id 唯一（同页锚点不重复）。
+        XCTAssertEqual(Set(entries.map(\.id)).count, entries.count)
+        // 证书条目全在侧载 › 证书，JIT 条目全在容器 › JIT。
+        for key in ["cert.generate.title", "cert.import.title",
+                    "cat.account.certificates.reload",
+                    "cat.dev.export.cert", "cat.advanced.profiles"] {
+            XCTAssertEqual(
+                entries.first { $0.titleKey == key }?.destination,
+                .category(.cert), key
+            )
+        }
+        for key in ["cat.jit.tool", "cat.advanced.sidejitserver",
+                    "cat.dev.ignore.jit", "cat.cert.jitless.diagnose"] {
+            XCTAssertEqual(
+                entries.first { $0.titleKey == key }?.destination,
+                .category(.jit), key
+            )
+        }
+        // 续签通知只出现一次（原用户自定义重复项已删）。
+        XCTAssertEqual(
+            entries.filter {
+                $0.titleKey == "cat.renew.notification.enabled"
+            }.count, 1
+        )
+        // 权限三项 + 关于。
+        XCTAssertEqual(
+            entries.filter { $0.destination == .permission }.count, 3
+        )
+        XCTAssertTrue(entries.contains { $0.destination == .about })
+    }
+
+    func testSettingsSearchMatching() {
+        // 纯匹配：忽略大小写/空格/间隔号，中英均可。
+        XCTAssertTrue(SettingsSearchCatalog.matches(
+            query: "续签刷新", candidates: ["续签 · 刷新"]
+        ))
+        XCTAssertTrue(SettingsSearchCatalog.matches(
+            query: "sidejit", candidates: ["SideJITServer"]
+        ))
+        XCTAssertTrue(SettingsSearchCatalog.matches(
+            query: "证书", candidates: ["Certificates", "证书"]
+        ))
+        XCTAssertFalse(SettingsSearchCatalog.matches(
+            query: "不存在的词", candidates: ["证书", "Certificates"]
+        ))
+        XCTAssertFalse(SettingsSearchCatalog.matches(
+            query: "  ", candidates: ["证书"]
+        ))
+        // 过滤：空查询无结果；诊断未解锁不出现诊断条目。
+        XCTAssertTrue(SettingsSearchCatalog.filter(
+            query: "", diagnosticsUnlocked: true
+        ).isEmpty)
+        let locked = SettingsSearchCatalog.filter(
+            query: "诊断", diagnosticsUnlocked: false
+        )
+        XCTAssertFalse(locked.contains { $0.requiresDiagnostics })
+        let unlocked = SettingsSearchCatalog.filter(
+            query: "诊断", diagnosticsUnlocked: true
+        )
+        XCTAssertTrue(unlocked.contains { $0.destination == .category(.diag) })
+    }
 }

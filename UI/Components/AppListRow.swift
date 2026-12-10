@@ -32,6 +32,47 @@ import SwiftUI
 //（开关行、步进器行等）直接渲染内容，否则 Button 的 disabled 环境
 // 会连带禁用行内的 Toggle / Stepper 等交互控件。
 
+/// 设置搜索高亮锚点环境：详情页注入当前高亮条目的 anchorKey，
+/// 行据此定位（ScrollViewReader id）并高亮，数秒后由详情页清除。
+private struct SettingsHighlightAnchorKey: EnvironmentKey {
+    static let defaultValue: String? = nil
+}
+
+extension EnvironmentValues {
+    var settingsHighlightAnchor: String? {
+        get { self[SettingsHighlightAnchorKey.self] }
+        set { self[SettingsHighlightAnchorKey.self] = newValue }
+    }
+}
+
+extension View {
+    /// 注入当前搜索高亮锚点（设置详情页 / 设置首页权限区）。
+    func settingsHighlightAnchor(_ anchor: String?) -> some View {
+        environment(\.settingsHighlightAnchor, anchor)
+    }
+
+    /// 把本视图登记为搜索定位锚点：id 供滚动定位，命中当前
+    /// 高亮锚点时背景高亮。
+    func settingsSearchAnchor(_ anchor: String) -> some View {
+        modifier(SettingsSearchAnchorModifier(anchor: anchor))
+    }
+}
+
+private struct SettingsSearchAnchorModifier: ViewModifier {
+    let anchor: String
+    @Environment(\.settingsHighlightAnchor) private var highlighted
+
+    func body(content: Content) -> some View {
+        content
+            .id(anchor)
+            .background(
+                highlighted == anchor
+                    ? AppColors.accent.opacity(0.18) : Color.clear
+            )
+            .animation(.easeInOut(duration: 0.3), value: highlighted)
+    }
+}
+
 struct AppListRow: View {
     enum Style {
         case plain
@@ -55,6 +96,8 @@ struct AppListRow: View {
     }
 
     let title: String
+    /// 设置搜索定位锚点（通常即标题文案键）；nil 不参与定位。
+    let anchorKey: String?
     let subtitle: String?
     let style: Style
     let trailing: Trailing
@@ -71,6 +114,7 @@ struct AppListRow: View {
 
     init(
         title: String,
+        anchorKey: String? = nil,
         subtitle: String? = nil,
         style: Style = .plain,
         trailing: Trailing = .chevron,
@@ -82,6 +126,7 @@ struct AppListRow: View {
         action: (() -> Void)? = nil
     ) {
         self.title = title
+        self.anchorKey = anchorKey
         self.subtitle = subtitle
         self.style = style
         self.trailing = trailing
@@ -102,6 +147,14 @@ struct AppListRow: View {
     }
 
     var body: some View {
+        if let anchorKey {
+            rowBody.settingsSearchAnchor(anchorKey)
+        } else {
+            rowBody
+        }
+    }
+
+    private var rowBody: some View {
         VStack(spacing: 0) {
             if let action {
                 Button(action: action) {
