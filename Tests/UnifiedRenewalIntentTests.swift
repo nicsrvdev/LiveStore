@@ -35,14 +35,16 @@ final class UnifiedRenewalIntentTests: XCTestCase {
 
     func testWiFiReturnsUnfinishedSegmentedStepImmediately() async {
         // 整批耗时远超 intent 时限时首张纸条仍须立即返回：
-        // 管线 handler 挂起 3 s，runner 必须远早于它返回
+        // 管线 handler 挂起 10 s，runner 必须远早于它返回
+        // （阈值 5 s：CI 模拟器负载下纯内存路径曾测出
+        // 3.2 s，1.5 s 阈值假失败；5 s 仍能区分等整批）
         // 未结束纸条，且 cellularEnabled=true——srv 现有循环
         // 内层「开启蜂窝是是→打开，否则→关闭」只打开数据，
         // 绝不误关。
         let coordinator = CellularWorkflowCoordinator(
             sessionFileURL: temporarySessionURL(),
             toggleConfirmationTimeout: 10,
-            continuePollTimeout: 5
+            continuePollTimeout: 15
         )
         var cellularBegan = false
         let runner = UnifiedRenewalRunner(
@@ -53,7 +55,7 @@ final class UnifiedRenewalIntentTests: XCTestCase {
             },
             beginSegmentedWorkflow: { kind in
                 coordinator.beginSegmented(networkKind: kind) {
-                    try await Task.sleep(nanoseconds: 3_000_000_000)
+                    try await Task.sleep(nanoseconds: 10_000_000_000)
                     return RefreshAllResult(results: [
                         self.result("com.example.a", success: true),
                         self.result("com.example.b", success: true),
@@ -64,7 +66,7 @@ final class UnifiedRenewalIntentTests: XCTestCase {
         let started = Date()
         let step = await runner.run()
         let elapsed = Date().timeIntervalSince(started)
-        XCTAssertLessThan(elapsed, 1.5, "Wi-Fi 首张纸条必须在 intent 时限内返回，不等整批")
+        XCTAssertLessThan(elapsed, 5, "Wi-Fi 首张纸条必须在 intent 时限内返回，不等整批")
         XCTAssertFalse(step.finished, "分段首张纸条未结束，循环 Continue 轮询")
         XCTAssertTrue(step.cellularEnabled,
                       "开启蜂窝=是：现有循环只打开数据，绝不误关")
@@ -218,7 +220,7 @@ final class UnifiedRenewalIntentTests: XCTestCase {
         let coordinator = CellularWorkflowCoordinator(
             sessionFileURL: temporarySessionURL(),
             toggleConfirmationTimeout: 10,
-            continuePollTimeout: 5
+            continuePollTimeout: 15
         )
         var cellularBegan = false
         var segmentedKind: NetworkEnvironmentKind?
