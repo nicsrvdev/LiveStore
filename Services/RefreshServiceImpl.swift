@@ -223,11 +223,35 @@ public actor RefreshServiceImpl: RefreshService {
         let environment = await toggler.environment()
         let mode = RefreshModeDecision.decide(environment)
         let historyMethod = mode.historyMethod(callerMethod: method)
-        // 蜂窝转跳刷新总开关（Wave 4a 定语义）：关时应用内蜂窝
-        // 刷新明确失败，不执行 TurnOffData / TurnOnData 转跳，
-        // 更不恢复直刷。Wi-Fi 直刷与四步工作流不受影响。
-        if mode == .shortcutJumps, !configuration.isCellularRefreshEnabled {
-            let message = LocalizedText.string("refresh.message.cellularJumpDisabled")
+        // 整批拦截（不取描述文件、不开关数据、逐应用记失败历史）：
+        // - 网络环境不可知（探测超时 / 无可识别接口）：不猜蜂窝
+        //   转跳（后台 intent 里乱转跳 TurnOffData 大概率失败），
+        //   也不猜 Wi-Fi 直刷（可能真是蜂窝，与 srv 决定冲突），
+        //   诚实失败等下次触发重新探测。文案暂借既有
+        //   networkNotConnected 键（状态 unknown）；专属键
+        //   refresh.message.networkEnvironmentUnknown 待补
+        //   Localizable.xcstrings（共享文件，见汇报清单）。
+        // - 蜂窝转跳刷新总开关关（Wave 4a 定语义）：应用内蜂窝
+        //   刷新明确失败，不执行 TurnOffData / TurnOnData 转跳，
+        //   更不恢复直刷。Wi-Fi 直刷与四步工作流不受影响。
+        let blockedMessage: String?
+        if mode == .unknownNetwork {
+            blockedMessage = LocalizedText.string(
+                "automation.error.networkNotConnected", "unknown"
+            )
+            logger.warning(
+                "网络环境不可知，整批不执行（不转跳、不直刷）",
+                category: .refresh
+            )
+        } else if mode == .shortcutJumps,
+                  !configuration.isCellularRefreshEnabled {
+            blockedMessage = LocalizedText.string(
+                "refresh.message.cellularJumpDisabled"
+            )
+        } else {
+            blockedMessage = nil
+        }
+        if let message = blockedMessage {
             var blocked: [RefreshResult] = []
             for record in records {
                 let result = failureResult(

@@ -38,6 +38,9 @@ public final class MinimuxerHealthCheckService: HealthCheckService, @unchecked S
     private let configuration: Configuration
     /// ping 三态探针接缝（测试注入 refused 等脚本结果，不真联网）。
     private let probe: @Sendable (LoopbackEndpoint) async -> LoopbackProbeResult
+    /// 网络环境探测接缝（与刷新模式判定共用同一共享探测，
+    /// 不再同步读 vendored minimuxer 的 currentPath 快照）。
+    private let networkProbe: any NetworkEnvironmentProbing
     private let logger = UnifiedLogger.shared
 
     /// UDID 握手 / DDI 查询的单次上限：设备不可达时不让健康检查久等。
@@ -53,10 +56,12 @@ public final class MinimuxerHealthCheckService: HealthCheckService, @unchecked S
     public init(
         provider: MinimuxerLoopbackProvider,
         configuration: Configuration,
-        probe: (@Sendable (LoopbackEndpoint) async -> LoopbackProbeResult)? = nil
+        probe: (@Sendable (LoopbackEndpoint) async -> LoopbackProbeResult)? = nil,
+        networkProbe: any NetworkEnvironmentProbing = NWPathNetworkEnvironmentProbe()
     ) {
         self.provider = provider
         self.configuration = configuration
+        self.networkProbe = networkProbe
         self.probe = probe ?? { _ in
             await provider.probeLoopback(timeout: 1.0)
         }
@@ -111,12 +116,12 @@ public final class MinimuxerHealthCheckService: HealthCheckService, @unchecked S
 
     // MARK: - 单项检查
 
-    /// net：Wi-Fi 或蜂窝可用，或 ping 探针通。
+    /// net：Wi-Fi 或蜂窝可用，或 ping 探针通。环境结论走共享
+    /// 异步探测（等首个 path 更新 + 接口判定）；不可知时只靠
+    /// ping 探针定结论，不冒充有网 / 无网。
     private func checkNet(ping: HealthCheckItemResult) async -> HealthCheckItemResult {
-        let network = Minimuxer.shared.network
-        let wifi = network.isWifiSatisfied
-        let cellular = network.activeInterfaces.contains { $0.type == .cellular }
-        let passing = wifi || cellular || ping.isPassing
+        let environment = await networkProbe.probeNetworkEnvironment()
+        let passing = environment.kind != .unknown || ping.isPassing
         return HealthCheckItemResult(
             item: .net,
             isPassing: passing,

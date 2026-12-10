@@ -12,9 +12,18 @@
 // 1. Wi-Fi 可用 → 直刷，不开关数据（4 步）。
 // 2. 四步工作流会话进行中 → 快捷指令负责开关数据，管线在开关点
 //    挂起等 Continue 确认（锁屏续签靠它；srv 未说动，保留原样）。
-// 3. 其余（蜂窝应用内）→ TurnOffData / TurnOnData 快捷指令跳转
+// 3. 蜂窝（应用内）→ TurnOffData / TurnOnData 快捷指令跳转
 //    开关数据（6 步）。不再有「直接尝试」回退：非 Wi-Fi 直连尝试
 //    即蜂窝直刷，与上述决定冲突。
+// 4. 网络环境不可知（探测超时 / 无可识别接口）→ 不转跳、不直刷，
+//    管线诚实失败。旧同步快照在冷启动后台 / VPN 下会把 Wi-Fi
+//    误判蜂窝并在后台 intent 里乱转跳；不可知时宁可明确失败、
+//    等下次触发重探，也不猜。工作流会话优先于不可知：四步关
+//    数据期间本就可能无任何接口，不能因此误杀锁屏续签。
+//
+// 环境结论来自共享异步探测 `NetworkEnvironmentProbing`
+// （等首个 path 更新 + availableInterfaces 接口判定），不再读
+// vendored minimuxer 的同步 `currentPath` 快照。
 //
 // override 对端 IP 配置本身保留——它仍是回环端点配置（连接配置），
 // 只是刷新模式不再据其可达性直刷。cache-first peer selection 与
@@ -23,19 +32,35 @@
 
 import Foundation
 
-/// 模式判定输入快照（判定时刻的实时状态）。
+/// 模式判定输入快照（判定时刻的探测结论）。
 public struct RefreshEnvironment: Sendable, Equatable {
-    /// Wi-Fi 路径可用。
-    public var isWiFiSatisfied: Bool
+    /// 网络环境种类（共享探测结论，含不可知降级）。
+    public var networkKind: NetworkEnvironmentKind
     /// 四步蜂窝工作流会话进行中。
     public var hasActiveWorkflowSession: Bool
 
+    /// 底层有 Wi-Fi 接口。
+    public var isWiFiSatisfied: Bool { networkKind == .wifi }
+
     public init(
-        isWiFiSatisfied: Bool = false,
+        networkKind: NetworkEnvironmentKind = .cellular,
         hasActiveWorkflowSession: Bool = false
     ) {
-        self.isWiFiSatisfied = isWiFiSatisfied
+        self.networkKind = networkKind
         self.hasActiveWorkflowSession = hasActiveWorkflowSession
+    }
+
+    /// 旧布尔口径的兼容入口（测试替身等）：true = Wi-Fi，
+    /// false = 蜂窝。生产路径一律用探测结论构造，
+    /// 不可知必须显式传 `.unknown`，不经此入口猜测。
+    public init(
+        isWiFiSatisfied: Bool,
+        hasActiveWorkflowSession: Bool = false
+    ) {
+        self.init(
+            networkKind: isWiFiSatisfied ? .wifi : .cellular,
+            hasActiveWorkflowSession: hasActiveWorkflowSession
+        )
     }
 }
 
@@ -47,6 +72,10 @@ public enum RefreshMode: String, Sendable, Equatable, CaseIterable {
     case workflowToggle
     /// TurnOffData / TurnOnData 快捷指令跳转开关数据。
     case shortcutJumps
+    /// 网络环境不可知：不转跳（后台 intent 里乱转跳 TurnOffData
+    /// 大概率失败）、不直刷（可能是蜂窝，与 srv 决定冲突），
+    /// 管线整批诚实失败并写历史，等下次触发重新探测。
+    case unknownNetwork
 
     /// 本模式是否真的会开关蜂窝数据（决定进度卡是否显示开关步，
     /// 以及 auto-renew 是否整轮跳过）。
@@ -61,7 +90,8 @@ public enum RefreshMode: String, Sendable, Equatable, CaseIterable {
         switch self {
         case .workflowToggle, .shortcutJumps:
             return .intentCellular
-        case .directWiFi:
+        case .directWiFi, .unknownNetwork:
+            // 不可知不冒充蜂窝写历史，保留应用内手动口径。
             return .inAppManual
         }
     }
@@ -69,15 +99,21 @@ public enum RefreshMode: String, Sendable, Equatable, CaseIterable {
 
 /// 模式判定（纯函数）。
 public enum RefreshModeDecision {
-    /// Wi-Fi 直刷 > 工作流会话 > 转跳。见文件头注释与 srv 决定。
+    /// Wi-Fi 直刷 > 工作流会话 > 蜂窝转跳 > 不可知诚实失败。
+    /// 工作流优先于不可知：四步关数据期间可能无任何接口，
+    /// 探测为 unknown 是预期状态，不能误杀锁屏续签。
+    /// 见文件头注释与 srv 决定。
     public static func decide(_ environment: RefreshEnvironment) -> RefreshMode {
-        if environment.isWiFiSatisfied {
+        if environment.networkKind == .wifi {
             return .directWiFi
         }
         if environment.hasActiveWorkflowSession {
             return .workflowToggle
         }
-        return .shortcutJumps
+        if environment.networkKind == .cellular {
+            return .shortcutJumps
+        }
+        return .unknownNetwork
     }
 }
 
@@ -88,7 +124,7 @@ public protocol CellularDataToggling: AnyObject, Sendable {
     /// 是否有进行中的四步工作流会话。
     var hasActiveWorkflowSession: Bool { get }
 
-    /// 判定时刻的环境快照（Wi-Fi / 工作流会话）。
+    /// 判定时刻的环境结论（共享异步探测 + 工作流会话）。
     func environment() async -> RefreshEnvironment
 
     /// 按模式在注入前关数据。

@@ -23,7 +23,9 @@ public enum StepProgressKind: String, Sendable, Equatable, CaseIterable {
     /// 由刷新模式推导步序（与模式判定同源）。
     public init(mode: RefreshMode) {
         switch mode {
-        case .directWiFi:
+        case .directWiFi, .unknownNetwork:
+            // 不可知时管线不开关数据、整批诚实失败，步序不
+            // 显示开关步（与实际执行一致）。
             self = .refreshWiFi
         case .workflowToggle, .shortcutJumps:
             self = .refreshJumps

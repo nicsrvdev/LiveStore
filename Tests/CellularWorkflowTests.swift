@@ -11,12 +11,11 @@ import XCTest
 
 @testable import LiveStore
 
-private final class FakeLoopbackProvider2: LoopbackProvider, LoopbackEnvironmentReporting, @unchecked Sendable {
+private final class FakeLoopbackProvider2: LoopbackProvider, @unchecked Sendable {
     let identifier = "fake"
     var loopbackEndpoint = LoopbackEndpoint.default
     var overridePeerIP: String?
     var excludedPeerIPs: [String] = []
-    var isWiFiSatisfied = false
     func connect() async throws {}
     func disconnect() async throws {}
     func healthCheck() async -> NetworkStatus { .connected }
@@ -25,6 +24,18 @@ private final class FakeLoopbackProvider2: LoopbackProvider, LoopbackEnvironment
     }
     func isLoopbackReady(timeout: TimeInterval) async -> Bool { true }
     func updateEndpoint(_ endpoint: LoopbackEndpoint) async throws { loopbackEndpoint = endpoint }
+}
+
+/// 固定蜂窝结论的探测替身：管理器环境判定不再读同步快照，
+/// 测试显式注入蜂窝，避免真机 / 模拟器网络环境污染断言。
+private struct FakeCellularProbe: NetworkEnvironmentProbing {
+    func probeNetworkEnvironment(
+        timeout: TimeInterval
+    ) async -> NetworkEnvironmentProbeResult {
+        NetworkEnvironmentProbeResult(
+            kind: .cellular, interfaceKinds: [.cellular]
+        )
+    }
 }
 
 final class CellularWorkflowTests: XCTestCase {
@@ -155,6 +166,7 @@ final class CellularWorkflowTests: XCTestCase {
             configuration: configuration,
             provider: FakeLoopbackProvider2(),
             coordinator: coordinator,
+            networkProbe: FakeCellularProbe(),
             shortcutOpener: { url in
                 lock.withLock { opened.append(url.absoluteString) }
                 return true
@@ -190,6 +202,7 @@ final class CellularWorkflowTests: XCTestCase {
             configuration: configuration,
             provider: FakeLoopbackProvider2(),
             coordinator: coordinator,
+            networkProbe: FakeCellularProbe(),
             shortcutOpener: { url in
                 lock.withLock { opened.append(url.absoluteString) }
                 return true
@@ -220,6 +233,7 @@ final class CellularWorkflowTests: XCTestCase {
             configuration: configuration,
             provider: FakeLoopbackProvider2(),
             coordinator: coordinator,
+            networkProbe: FakeCellularProbe(),
             shortcutOpener: { url in
                 lock.withLock { opened.append(url.absoluteString) }
                 return true

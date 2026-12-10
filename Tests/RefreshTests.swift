@@ -273,6 +273,25 @@ final class RefreshTests: XCTestCase {
         XCTAssertEqual(toggler.turnOffModes, [.shortcutJumps])
     }
 
+    func testUnknownNetworkFailsBatchWithoutJumpOrDirect() async throws {
+        // 环境不可知：不转跳 TurnOffData、不直刷，整批诚实
+        // 失败写历史，数据开关一次都不碰。
+        let toggler = FakeToggler()
+        toggler.env = RefreshEnvironment(networkKind: .unknown)
+        let (service, database) = try makeService(toggler: toggler)
+        try await seedSideloaded(database, bundleID: "com.example.a", expiresInDays: 1)
+        try await seedSideloaded(database, bundleID: "com.example.b", expiresInDays: 2)
+
+        let summary = try await service.refreshAll()
+        XCTAssertEqual(summary.failureCount, 2)
+        XCTAssertEqual(summary.successCount, 0)
+        XCTAssertTrue(toggler.turnOffModes.isEmpty, "不可知时不应开关数据 / 转跳")
+        XCTAssertEqual(toggler.turnOnCount, 0)
+        let history = try await database.refreshHistory()
+        XCTAssertEqual(history.count, 2)
+        XCTAssertTrue(history.allSatisfy { !$0.succeeded })
+    }
+
     // MARK: 客人 / 未知
 
     func testGuestRefreshResignsBundle() async throws {

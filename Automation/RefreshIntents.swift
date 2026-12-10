@@ -123,9 +123,22 @@ public struct RefreshAllAppsIntent: AppIntent {
 
     public func perform() async throws -> some IntentResult & ReturnsValue<Int> {
         let service = try AutomationIntentServices.requireRefreshService()
+        // 环境结论走共享异步探测（toggler.environment 等首个
+        // path 更新 + 接口判定）：冷启动后台进程不再同步读
+        // currentPath 快照误判蜂窝。不可知时方法记中性的
+        // background（不冒充 Wi-Fi / 蜂窝），管线按
+        // unknownNetwork 整批诚实失败、不在后台乱转跳。
+        // 模式判定以管线内再次探测为准，本处只定历史方法标签。
         let environment = await AutomationIntentServices.toggler?.environment()
-        let method: RefreshMethod = (environment?.isWiFiSatisfied ?? false)
-            ? .intentWiFi : .intentCellular
+        let method: RefreshMethod
+        switch environment?.networkKind {
+        case .wifi:
+            method = .intentWiFi
+        case .cellular:
+            method = .intentCellular
+        case .unknown, nil:
+            method = .background
+        }
         let summary = try await service.refreshAll(method: method)
         if summary.failureCount > 0 {
             let reason = summary.results.first(where: { !$0.isSuccess })?.errorDescription
@@ -138,7 +151,9 @@ public struct RefreshAllAppsIntent: AppIntent {
     }
 }
 
-/// 开始Wi-Fi续签（工作流同款通道的 refresh-all）。
+/// 开始Wi-Fi续签（工作流同款通道的 refresh-all）。保留不删：
+/// 环境判定与续签全部共用管线内的共享异步探测——真在蜂窝时
+/// 管线走转跳、不可知时整批诚实失败，本 intent 不另读快照。
 public struct BeginWiFiRenewalIntent: AppIntent {
     public static var title: LocalizedStringResource = "intent.wifiRenewal.title"
     public static var openAppWhenRun = false

@@ -346,6 +346,25 @@ final class AutoRenewTests: XCTestCase {
         XCTAssertEqual(service.currentReminderState, .none)
     }
 
+    func testUnknownNetworkSkipsWithoutReminderOrAttempt() async {
+        // 环境不可知：不执行、不置蜂窝黄色提醒、不记尝试退避，
+        // 下次复查重新探测。
+        let (configuration, suiteName) = makeConfiguration()
+        defer { cleanup(suiteName) }
+        configuration.lcAutoRefreshEnabled = true
+        let refresh = FakeRefreshService()
+        let toggler = FakeToggler2()
+        toggler.env = RefreshEnvironment(networkKind: .unknown)
+        let service = makeService(
+            configuration: configuration, refresh: refresh, toggler: toggler
+        )
+        let outcome = await service.checkAndRunIfDue()
+        XCTAssertEqual(outcome, .skippedNetworkUnknown)
+        XCTAssertTrue(refresh.refreshAllMethods.isEmpty)
+        XCTAssertEqual(service.currentReminderState, .none)
+        XCTAssertNil(configuration.lcAutoRefreshLastAttempt)
+    }
+
     // 阈值夹取（1–6，0 按默认 3）；无间隔设定。
     func testThresholdClamping() {
         let (configuration, suiteName) = makeConfiguration()

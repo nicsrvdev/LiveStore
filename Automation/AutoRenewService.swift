@@ -44,6 +44,9 @@ public enum AutoRenewOutcome: Sendable, Equatable {
     case cellularReminderPending(promptDismissed: Bool)
     /// 四步工作流会话进行中，不介入。
     case skippedWorkflowActive
+    /// 网络环境不可知（探测超时 / 无可识别接口）：不执行、
+    /// 不置蜂窝提醒（不冒充蜂窝），下次复查重新探测。
+    case skippedNetworkUnknown
     /// 确认转跳时已无待确认提醒（状态已变，不执行）。
     case notPending
     /// 续签成功。
@@ -199,6 +202,16 @@ public final class AutoRenewService: @unchecked Sendable {
             setReminderState(.none)
             logger.info("自动续签：四步工作流进行中，不介入", category: .automation)
             return .skippedWorkflowActive
+        case .unknownNetwork:
+            // 环境不可知：不自动执行（可能真是蜂窝）、不置蜂窝
+            // 黄色提醒（不冒充蜂窝）、不记尝试/退避——下次打开 /
+            // 网络变化复查时重新探测再判。
+            setReminderState(.none)
+            logger.warning(
+                "自动续签：网络环境不可知，本轮不执行，下次复查再判",
+                category: .automation
+            )
+            return .skippedNetworkUnknown
         }
     }
 
