@@ -105,6 +105,11 @@ final class ShortcutRenewalIntentTests: XCTestCase {
         XCTAssertFalse(coordinator.hasActiveWorkflowSession,
                        "Wi-Fi 会话不算蜂窝会话")
 
+        // 等后台整批真正点火（Task 调度竞态）再验不重复。
+        for _ in 0..<100 where runs.count == 0 {
+            try? await Task.sleep(nanoseconds: 50_000_000)
+        }
+        XCTAssertEqual(runs.count, 1, "后台整批应已点火")
         // 不带标识重调：返回现有会话不重复点火。
         let repeated = await coordinator.beginWiFi {
             runs.increment()
