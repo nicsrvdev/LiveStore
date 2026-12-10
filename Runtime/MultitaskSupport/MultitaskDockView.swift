@@ -2292,8 +2292,13 @@ struct AppIconView: View {
         .simultaneousGesture(
             LongPressGesture(minimumDuration: 0.5)
                 .onEnded { _ in
-                    closeTriggered = true
+                    // Only a dispatched close swallows the
+                    // release; a failed dispatch must leave
+                    // the icon fully usable (tap to front /
+                    // retry) instead of eating the touch-up
+                    // over a guest that never closed.
                     if MultitaskManager.terminateApp(container: app.appUUID) {
+                        closeTriggered = true
                         let impactFeedback = UIImpactFeedbackGenerator(style: .medium)
                         impactFeedback.impactOccurred()
                     }
