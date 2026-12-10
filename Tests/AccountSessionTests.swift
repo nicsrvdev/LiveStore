@@ -494,6 +494,44 @@ final class AccountSessionTests: XCTestCase {
         ))
     }
 
+    /// 判别日志纯函数：头指纹同头相同、异头不同且不含
+    /// 原值；clientTime 年龄可解析；模式描述只记 host
+    /// 不记自定义地址路径（可能带令牌）。
+    func testPortalRequestDiagnostics() {
+        let first = PortalRequestDiagnostics.otpFingerprint("otp-a")
+        XCTAssertEqual(first, PortalRequestDiagnostics.otpFingerprint("otp-a"))
+        XCTAssertNotEqual(first, PortalRequestDiagnostics.otpFingerprint("otp-b"))
+        XCTAssertFalse(first.contains("otp"))
+
+        let now = Date(timeIntervalSince1970: 1_700_000_100)
+        let age = PortalRequestDiagnostics.clientTimeAge(
+            clientTime: "2023-11-14T22:15:00Z", now: now
+        )
+        XCTAssertNotNil(age)
+        XCTAssertEqual(age ?? -1, 100, accuracy: 1)
+        XCTAssertNil(PortalRequestDiagnostics.clientTimeAge(
+            clientTime: "not-a-time", now: now
+        ))
+
+        configuration.customAnisetteURL =
+            "https://ani.example.com/secret-path-token"
+        let mode = PortalRequestDiagnostics.anisetteModeDescription(
+            configuration: configuration
+        )
+        XCTAssertTrue(mode.contains("ani.example.com"), "实际：\(mode)")
+        XCTAssertFalse(mode.contains("secret-path-token"), "实际：\(mode)")
+        configuration.customAnisetteURL = nil
+
+        let detail = PortalRequestDiagnostics.portalErrorDetail(
+            sessionExpiredError()
+        )
+        XCTAssertTrue(detail.contains("code=-1"), "实际：\(detail)")
+        XCTAssertTrue(
+            detail.contains("Your session has expired"),
+            "实际：\(detail)"
+        )
+    }
+
     @MainActor
     func testSignInRegistersDeviceWhenUDIDPresent() async throws {
         portal.teams = [SideSign.Team(identifier: "FREE1", name: "Free", type: .free)]

@@ -1896,6 +1896,21 @@ _pc = (ROOT / "Automation/PermissionCenter.swift").read_text(
 check("PermissionCenter.status nonisolated",
       "nonisolated static func status(" in _pc)
 
+# 远程 Anisette 头缓存不得回潮（2026-12-10 蜂窝 session
+# expired：30 s 缓存使现拉重试回放同一份 one-time
+# password，跨应用/跨网络同理）；门户判别日志须在。
+_adm = (ROOT / "Packages/SideSign/Sources/Anisette"
+        / "AnisetteDataManager.swift").read_text(
+    encoding="utf-8", errors="ignore")
+_adapter = (ROOT / "Signing/SideSignAdapterImpl.swift").read_text(
+    encoding="utf-8", errors="ignore")
+check("远程 Anisette 头无缓存回放",
+      "remoteCache" not in _adm
+      and "Reusing cached" not in _adm
+      and "PortalRequestDiagnostics" in _adapter
+      and "otpFingerprint" in _adapter
+      and "clearCache()" in _adapter)
+
 # ---------------------------------------------------------------- 总结
 print(f"\n{len(PASS)} 通过，{len(FAIL)} 失败"
       + (f"，{len(SKIP)} 跳过" if SKIP else ""))

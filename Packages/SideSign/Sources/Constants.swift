@@ -156,7 +156,6 @@ public enum Constants {
         public static let remoteLibsSubdirectory                = "remote-libs"
         public static let provisioningSubdirectory              = "provisioning"
         public static let cachingPollingDelayNanoseconds: UInt64 = 200_000_000
-        public static let remoteCacheDuration: TimeInterval     = 30.0
         public static let serverValidationTimeout: TimeInterval = 3.0
         public static let remoteRequestTimeout: TimeInterval    = 15.0
     }

@@ -144,6 +144,17 @@ public enum DeveloperPortalErrorMapping {
 /// 头（此时数据状态已稳定、进程正被 Continue 唤醒）整批重试
 /// 一次；重试仍 session expired 才按真过期文案报错。非
 /// session expired 错误不重试，原样映射，避免掩盖真失败。
+///
+/// 2026-12-10 13:39 真机复现（统一续签蜂窝，两应用同秒
+/// 失败，取 profile 约 23 s、重试到失败约 1 s）后深查：
+/// 远程 Anisette 模式下 `AnisetteDataManager` 有 30 s 头
+/// 缓存，`currentPortalSession()` 的「现拉」在缓存窗口内
+/// 返回同一份 one-time password——重试并未换新头，第二个
+/// 应用、甚至 Wi-Fi 成功后 30 s 内的蜂窝首试也回放同一
+/// 份头。缓存已移除（见 AnisetteDataManager.clearCache
+/// 注释）；此处每次尝试都记录模式 / 现拉耗时 / 头指纹 /
+/// clientTime 年龄，每次门户请求一条日志，下次真机可直接
+/// 判别头是否真换新、年龄是否超窗、Apple 秒拒还是慢拒。
 public enum PortalSessionExpiredRetry {
 
     /// 执行 `attempt`；仅当其以 session expired 失败时执行
@@ -166,6 +177,81 @@ public enum PortalSessionExpiredRetry {
         } catch {
             throw mapError(error, true)
         }
+    }
+}
+
+/// 门户请求判别日志的纯函数（不含敏感值：one-time
+/// password 只记不可逆短指纹，自定义服务器只记 host，
+/// 路径可能带令牌绝不入日志）。
+public enum PortalRequestDiagnostics {
+
+    /// one-time password 的短指纹（FNV-1a 32 位十六进制）：
+    /// 只用于判别两次现拉是否同一份头，不可逆推原值。
+    public static func otpFingerprint(_ oneTimePassword: String) -> String {
+        var hash: UInt32 = 0x811c_9dc5
+        for byte in oneTimePassword.utf8 {
+            hash ^= UInt32(byte)
+            hash = hash &* 0x0100_0193
+        }
+        return String(format: "%08x", hash)
+    }
+
+    /// Anisette clientTime 相对设备当前时间的年龄（秒）；
+    /// 格式不可解析时 nil（日志记原文判别）。
+    public static func clientTimeAge(
+        clientTime: String, now: Date = Date()
+    ) -> TimeInterval? {
+        let trimmed = clientTime.trimmingCharacters(
+            in: .whitespacesAndNewlines
+        )
+        let iso = ISO8601DateFormatter()
+        iso.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        if let date = iso.date(from: trimmed) {
+            return now.timeIntervalSince(date)
+        }
+        iso.formatOptions = [.withInternetDateTime]
+        if let date = iso.date(from: trimmed) {
+            return now.timeIntervalSince(date)
+        }
+        return nil
+    }
+
+    /// 当前配置的 Anisette 模式描述（与账号层模式选择同
+    /// 顺序：离线本机 > 自定义远程 > 本机生成 > 默认远程）。
+    public static func anisetteModeDescription(
+        configuration: Configuration
+    ) -> String {
+        if configuration.isAnisetteOfflineMode {
+            return "localODA(offline)"
+        }
+        if let custom = configuration.customAnisetteURL?
+            .trimmingCharacters(in: .whitespacesAndNewlines),
+            !custom.isEmpty
+        {
+            let host = URL(string: custom)?.host ?? "invalid"
+            return "remote(custom host=\(host))"
+        }
+        if configuration.useOnDeviceAnisette {
+            return "remoteODA(on-device)"
+        }
+        return "remote(default)"
+    }
+
+    /// 门户错误的响应码 + Apple 原文（判别日志用）。
+    public static func portalErrorDetail(_ error: Error) -> String {
+        if let serverError = error as? ServerError {
+            switch serverError {
+            case .underlyingError(let code, let message):
+                return "code=\(code) message=\(message)"
+            case .badServerResponse(let reason, _):
+                return "badServerResponse reason=\(reason)"
+            case .invalidResponseFormat(let payload):
+                return "invalidResponseFormat payloadBytes=\(payload.utf8.count)"
+            case .missingKey(let key, _):
+                return "missingKey key=\(key)"
+            }
+        }
+        return error.localizedDescription
     }
 }
 
@@ -1119,10 +1205,23 @@ public final class SideSignAdapterImpl: SideSignServiceProvider, Sendable {
     public func fetchProvisioningProfiles(
         targets: [ProvisioningProfileFetchTarget]
     ) async throws -> [FetchedProvisioningProfile] {
-        let portalSession = try await requirePortalSession()
+        // 首次会话也在 attempt 内现拉：现拉耗时 / 头指纹 /
+        // clientTime 年龄与重试同口径记录，判别「重试是否
+        // 真换新头」不再靠猜（13:39 重试约 1 s 即失败，
+        // 旧日志无现拉记录无法判别）。
+        let firstFingerprint = FingerprintBox()
         return try await PortalSessionExpiredRetry.run(
             attempt: {
-                try await self.fetchProvisioningProfilesOnce(
+                let portalSession = try await self.requirePortalSessionLogged(
+                    attemptLabel: "first",
+                    targets: targets
+                )
+                firstFingerprint.set(
+                    PortalRequestDiagnostics.otpFingerprint(
+                        portalSession.session.anisetteData.oneTimePassword
+                    )
+                )
+                return try await self.fetchProvisioningProfilesOnce(
                     targets: targets,
                     portalSession: portalSession
                 )
@@ -1132,7 +1231,24 @@ public final class SideSignAdapterImpl: SideSignServiceProvider, Sendable {
                     "门户报 session expired，现拉 Anisette 头自动重试一次取描述文件",
                     category: .signing
                 )
-                let freshSession = try await self.requirePortalSession()
+                // 防御：远程头缓存已移除，clearCache 现为
+                // 无操作；保留调用防缓存回潮时重试又回放
+                // 同一份已被拒绝的头。
+                AnisetteDataManager.shared.clearCache()
+                let freshSession = try await self.requirePortalSessionLogged(
+                    attemptLabel: "retry",
+                    targets: targets
+                )
+                let freshFingerprint = PortalRequestDiagnostics
+                    .otpFingerprint(
+                        freshSession.session.anisetteData.oneTimePassword
+                    )
+                if let first = firstFingerprint.get() {
+                    self.logger.info(
+                        "门户重试头指纹：首次 \(first)，重试 \(freshFingerprint)，\(first == freshFingerprint ? "同一份头（现拉未换新！）" : "已换新头")",
+                        category: .signing
+                    )
+                }
                 return try await self.fetchProvisioningProfilesOnce(
                     targets: targets,
                     portalSession: freshSession
@@ -1142,6 +1258,83 @@ public final class SideSignAdapterImpl: SideSignServiceProvider, Sendable {
                 self.mapError(error, afterFreshRetry: afterFreshRetry)
             }
         )
+    }
+
+    /// 跨 attempt/retry 闭包传递头指纹的小盒子。
+    private final class FingerprintBox: @unchecked Sendable {
+        private let lock = NSLock()
+        private var value: String?
+        func set(_ newValue: String) { lock.withLock { value = newValue } }
+        func get() -> String? { lock.withLock { value } }
+    }
+
+    /// 现拉门户会话并记判别日志：模式 / 服务器 host /
+    /// 现拉耗时成败 / 头指纹 / clientTime 与年龄。现拉
+    /// 失败原样抛出（不回退旧头），日志记失败原因。
+    private func requirePortalSessionLogged(
+        attemptLabel: String,
+        targets: [ProvisioningProfileFetchTarget]
+    ) async throws -> PortalSession {
+        let mode = PortalRequestDiagnostics.anisetteModeDescription(
+            configuration: configuration
+        )
+        let targetIDs = targets.map(\.bundleIdentifier).joined(separator: ",")
+        let started = Date()
+        do {
+            let portalSession = try await requirePortalSession()
+            let elapsed = Date().timeIntervalSince(started)
+            let anisette = portalSession.session.anisetteData
+            let age = PortalRequestDiagnostics.clientTimeAge(
+                clientTime: anisette.clientTime
+            )
+            let ageText = age.map { String(format: "%.1fs", $0) }
+                ?? "unparseable"
+            logger.info(
+                "门户取描述文件[\(attemptLabel)] 现拉 Anisette 成功：模式 \(mode)，耗时 \(String(format: "%.2fs", elapsed))，头指纹 \(PortalRequestDiagnostics.otpFingerprint(anisette.oneTimePassword))，clientTime \(anisette.clientTime)（年龄 \(ageText)），目标 \(targetIDs)",
+                category: .signing
+            )
+            return portalSession
+        } catch {
+            let elapsed = Date().timeIntervalSince(started)
+            logger.warning(
+                "门户取描述文件[\(attemptLabel)] 现拉 Anisette 失败：模式 \(mode)，耗时 \(String(format: "%.2fs", elapsed))，目标 \(targetIDs)，错误 \(PortalRequestDiagnostics.portalErrorDetail(error))",
+                category: .signing
+            )
+            throw error
+        }
+    }
+
+    /// 单次门户请求判别日志：请求名 / 头指纹 / 发出时
+    /// clientTime 年龄 / 耗时 / 成败与 Apple 响应码原文，
+    /// 每次请求一条。原始错误不映射直接抛出（重试判定用）。
+    private func portalRequestLogged<T>(
+        _ name: String,
+        portalSession: PortalSession,
+        operation: () async throws -> T
+    ) async throws -> T {
+        let anisette = portalSession.session.anisetteData
+        let fingerprint = PortalRequestDiagnostics.otpFingerprint(
+            anisette.oneTimePassword
+        )
+        let age = PortalRequestDiagnostics.clientTimeAge(
+            clientTime: anisette.clientTime
+        )
+        let ageText = age.map { String(format: "%.1fs", $0) } ?? "unparseable"
+        let started = Date()
+        do {
+            let result = try await operation()
+            logger.info(
+                "门户请求 \(name) 成功：头指纹 \(fingerprint)，发出时 clientTime 年龄 \(ageText)，耗时 \(String(format: "%.2fs", Date().timeIntervalSince(started)))",
+                category: .signing
+            )
+            return result
+        } catch {
+            logger.warning(
+                "门户请求 \(name) 失败：头指纹 \(fingerprint)，发出时 clientTime 年龄 \(ageText)，耗时 \(String(format: "%.2fs", Date().timeIntervalSince(started)))，Apple 响应 \(PortalRequestDiagnostics.portalErrorDetail(error))",
+                category: .signing
+            )
+            throw error
+        }
     }
 
     /// 取门户会话：瞬时失败（现拉 Anisette 头失败等）原样抛出
@@ -1178,9 +1371,14 @@ public final class SideSignAdapterImpl: SideSignServiceProvider, Sendable {
         // （P8-026）。返回的 bundleIdentifier 是实际 App
         // ID 的 ID——注入侧只用描述文件字节，该字段仅作
         // 错误文案与标识，改实值不破注入匹配。
-        var registered = try await portal.fetchAppIDs(
-            for: portalSession.team, session: portalSession.session
-        )
+        var registered = try await portalRequestLogged(
+            "fetchAppIDs",
+            portalSession: portalSession
+        ) {
+            try await self.portal.fetchAppIDs(
+                for: portalSession.team, session: portalSession.session
+            )
+        }
         var fetched: [FetchedProvisioningProfile] = []
         for (index, target) in targets.enumerated() {
             let action = ProfileFetchPlanner.action(
@@ -1223,22 +1421,22 @@ public final class SideSignAdapterImpl: SideSignServiceProvider, Sendable {
                 )
                 continue
             }
-            do {
-                let profile = try await portal.downloadProvisioningProfile(
+            let profile = try await portalRequestLogged(
+                "downloadProvisioningProfile(\(target.bundleIdentifier))",
+                portalSession: portalSession
+            ) {
+                try await self.portal.downloadProvisioningProfile(
                     for: appID,
                     isTeamProfile: true,
                     team: portalSession.team,
                     session: portalSession.session
                 )
-                fetched.append(FetchedProvisioningProfile(
-                    bundleIdentifier: appID.bundleIdentifier,
-                    data: profile.data,
-                    expirationDate: profile.expirationDate
-                ))
-            } catch {
-                logger.debug("下载描述文件失败（\(target.bundleIdentifier)）：\(error.localizedDescription)", category: .signing)
-                throw error
             }
+            fetched.append(FetchedProvisioningProfile(
+                bundleIdentifier: appID.bundleIdentifier,
+                data: profile.data,
+                expirationDate: profile.expirationDate
+            ))
         }
         return fetched
     }

@@ -244,18 +244,14 @@ public final class AnisetteDataManager: @unchecked Sendable {
     private var localProvider: AnisetteClient?
     private var isCaching: Bool = false
 
-    private struct RemoteAnisetteCacheEntry {
-        let serverURL: URL
-        let identifier: UUID
-        let data: AnisetteData
-        let newAdiBlob: Data?
-        let timestamp: Date
-    }
-    private var remoteCache: RemoteAnisetteCacheEntry?
-    
-    public func clearCache() {
-        remoteCache = nil
-    }
+    /// 远程 Anisette 头不再缓存：one-time password 与
+    /// clientTime 都是时效性的，缓存回放会让「现拉头重试」
+    /// 拿到同一份已被 Apple 拒绝（或已在上一批 / 上一网络
+    /// 消费）的头，重试必然再失败；跨应用、跨批次、跨网络
+    /// （Wi-Fi 成功后切蜂窝）回放同理。每次
+    /// `fetchAnisetteData` 都真现拉。`clearCache()` 保留为
+    /// 无操作，仅兼容既有调用方。
+    public func clearCache() {}
 
     public static var defaultBaseDirectory: URL {
         #if os(tvOS)
@@ -422,17 +418,6 @@ public final class AnisetteDataManager: @unchecked Sendable {
             throw AnisetteError.modeNotConfigured
         }
 
-        if case .remote(let serverURL) = resolvedMode {
-            if let cache = remoteCache,
-               cache.serverURL == serverURL,
-               cache.identifier == identifier,
-               Date().timeIntervalSince(cache.timestamp) < Constants.Anisette.remoteCacheDuration 
-            {
-                debugLog("[AnisetteDataManager] Reusing cached remote Anisette data for \(serverURL.absoluteString) (age: \(String(format: "%.1fs", Date().timeIntervalSince(cache.timestamp))))")
-                return (cache.data, cache.newAdiBlob)
-            }
-        }
-
         let clientInfo = headers?.clientInfo ?? Constants.Anisette.defaultClientInfo
         let client = try await getClient(for: resolvedMode, clientInfo: clientInfo)
 
@@ -445,21 +430,8 @@ public final class AnisetteDataManager: @unchecked Sendable {
 
             let anisetteData = try Self.validateAndCreateAnisetteData(from: rawHeaders)
 
-            if case .remote(let serverURL) = resolvedMode {
-                remoteCache = RemoteAnisetteCacheEntry(
-                    serverURL: serverURL,
-                    identifier: identifier,
-                    data: anisetteData,
-                    newAdiBlob: newBlob,
-                    timestamp: Date()
-                )
-            }
-
             return (anisetteData, newBlob)
         } catch {
-            if case .remote(let serverURL) = resolvedMode, remoteCache?.serverURL == serverURL {
-                remoteCache = nil
-            }
             if let errorHandler = onError {
                 let shouldContinue = try await errorHandler(error)
                 guard shouldContinue else {
