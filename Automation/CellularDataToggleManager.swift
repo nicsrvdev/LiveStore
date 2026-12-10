@@ -3,8 +3,9 @@
 // 蜂窝数据开关执行方（`CellularDataToggling` 实现）。模式判定在
 // `RefreshModeDecision`（纯函数）；本类只执行判定结果：
 // - Wi-Fi 直刷：不开数据开关。
-// - 四步工作流：向协调员登记期望并挂起等 Continue 确认；超时/取消
-//   不回退打开 Shortcuts（锁屏打不开，只会藏起真原因）。
+// - 快捷指令蜂窝会话（Begin/Continue/Finish）：开关数据由
+//   快捷指令原生动作负责，本类不参与；会话进行中应用内
+//   批次在管线模式判定处整批拦截（workflowToggle）。
 // - 快捷指令跳转：打开 TurnOffData / TurnOnData（名称从
 //   Configuration 读并清洗）；内置 Cellular Refresh 经
 //   shortcuts://run-shortcut 前台跳转，不能静默、不能锁屏可靠运行。
@@ -14,7 +15,7 @@
 // - 持久化镜像 `cellularRefreshDataTurnedOff`：关数据时置位，恢复
 //   成功才清；失败/取消/进程被杀都有恢复路径（回前台重试 + 启动
 //   `restoreDataIfLeftOff`），绝不把蜂窝数据留在关闭状态。
-// - 关数据确认以 Continue 调用 / TurnOffData 打开成功为准
+// - 关数据确认以 TurnOffData 打开成功为准（应用内转跳）
 //   （对齐一体版 LC 已真机验证的机制，srv 2026-12-10 21:12
 //   两应用「未能确认蜂窝数据已关，未注入」后对齐）：确认后
 //   只做一次接口探针记日志，探针不匹配只告警、管线继续，
@@ -23,9 +24,8 @@
 //   关数据未确认（打开失败 / 超时 / 取消 / 无会话）一律
 //   返回 false，管线整批不注入。开数据仍轮询核实接口出现
 //   才清镜像（恢复记账，不阻断注入；P8-039 前台重试保留）。
-//   数据状态不明的失败（工作流超时 / 取消 / 无会话）
-//   同样置镜像，使随后恢复真的发出开数据请求，不因镜像为假
-//   直接返回。已关标记（内存 / 镜像）存在时先探测核实蜂窝
+//   数据状态不明的失败同样置镜像，使随后恢复真的发出
+//   开数据请求，不因镜像为假直接返回。已关标记（内存 / 镜像）存在时先探测核实蜂窝
 //   接口真消失才跳过开关，蜂窝仍在即标记陈旧、清标记走正常
 //   关数据流程。
 // - 本轮转跳批次进行中（已开始关数据、批次恢复未完成）时
@@ -129,9 +129,10 @@ public final class CellularDataToggleManager: CellularDataToggling, @unchecked S
     }
 
     public var hasActiveWorkflowSession: Bool {
-        // 只认四步工作流会话：Wi-Fi / unknown 分段会话
-        // （intent 超时分段）不算，否则分段管线模式会被
-        // 误判 workflowToggle 去请求开关数据。
+        // 只认蜂窝 Begin/Continue/Finish 会话：Wi-Fi 会话
+        // 不算（其整批在管线单飞队列自然串行）。蜂窝会话
+        // 进行中时应用内批次被管线诚实拦截、自动续签
+        // 让路，不再有管线挂起等 Continue 确认的通道。
         coordinator.hasActiveWorkflowSession
     }
 
@@ -235,45 +236,15 @@ public final class CellularDataToggleManager: CellularDataToggling, @unchecked S
         case .directWiFi, .unknownNetwork:
             return false
         case .workflowToggle:
-            let outcome = await coordinator.requestToggleAndWait(desired: false)
-            switch outcome {
-            case .confirmed:
-                markDataTurnedOff()
-                await sleep(turnOffBaseDelay)
-                // Continue 调用本身即确认（快捷指令已按纸条
-                // 原生关数据后才 Continue）：探针不匹配只
-                // 告警，管线继续注入，回环探活 / 注入真
-                // 失败才如实失败（对齐一体版 LC）。
-                await logToggleProbeMismatch(
-                    desiredPresent: false, context: "workflow-off"
-                )
-                _ = await provider.isLoopbackReady(timeout: 2.0)
-                return true
-            case .cancelled:
-                // 数据状态不明（快捷指令可能已关）：置镜像，
-                // 使随后恢复真的发出开数据请求，不因镜像为
-                // 假直接返回把数据留在关闭状态。
-                markDataTurnedOff()
-                logger.warning(
-                    "工作流关数据等待被取消，数据状态不明，置镜像待恢复，不假装关成功",
-                    category: .refresh
-                )
-                return false
-            case .timedOut:
-                markDataTurnedOff()
-                logger.warning(
-                    "工作流关数据确认超时，数据状态不明，置镜像待恢复，不回退打开 Shortcuts",
-                    category: .refresh
-                )
-                return false
-            case .noSession:
-                markDataTurnedOff()
-                logger.warning(
-                    "工作流会话已消失，关数据未确认，数据状态不明，置镜像待恢复",
-                    category: .refresh
-                )
-                return false
-            }
+            // 快捷指令蜂窝会话进行中：开关数据由快捷指令
+            // 原生动作负责，应用内批次已在管线模式判定处
+            // 整批拦截，不应走到此处；防御性返回未确认，
+            // 管线整批不注入，不冒充关数据成功。
+            logger.warning(
+                "蜂窝续签会话进行中，应用内关数据不执行（开关由快捷指令负责）",
+                category: .refresh
+            )
+            return false
         case .shortcutJumps:
             lock.withLock { batchUsedShortcutJump = true }
             let success = await openShortcut(
@@ -341,37 +312,9 @@ public final class CellularDataToggleManager: CellularDataToggling, @unchecked S
             || configuration.cellularRefreshDataTurnedOff
         guard needsRestore else { return }
 
-        // 工作流模式：登记期望（开）并挂起等确认。正在取消收尾时不
-        // 挂起——直接走打开链接的老办法，尽快恢复数据，兜底优先。
-        if coordinator.hasActiveSession, !Task.isCancelled {
-            let outcome = await coordinator.requestToggleAndWait(desired: true)
-            switch outcome {
-            case .confirmed:
-                await sleep(turnOnBaseDelay)
-                // 确认后核实蜂窝接口出现；仍无蜂窝（或探测
-                // 不可知无法核实）不清镜像、挂回前台恢复，
-                // 不误报已恢复。
-                let verification = await verifyCellularPresence(
-                    desiredPresent: true, context: "workflow-on"
-                )
-                if verification == .verified {
-                    markDataRestored()
-                } else {
-                    logger.warning(
-                        "工作流已确认开数据但蜂窝接口未核实出现（\(verification.rawValue)），镜像保留，回前台重试恢复",
-                        category: .refresh
-                    )
-                    scheduleForegroundRestore()
-                }
-                return
-            case .timedOut:
-                logger.warning("工作流开数据确认超时，不回退打开 Shortcuts；镜像保留待恢复", category: .refresh)
-                scheduleForegroundRestore()
-                return
-            case .cancelled, .noSession:
-                break
-            }
-        }
+        // 快捷指令蜂窝会话的恢复由工头原生开数据 +
+        // Continue / Finish 确认，不经本管理器；本恢复
+        // 只处理应用内转跳批次欠下的镜像（下方判别）。
 
         // 打开 App / intent 批次不自动补转跳（srv
         // 2026-12-10）：只有本轮已转跳关数据的应用内确认

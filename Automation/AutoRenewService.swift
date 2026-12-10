@@ -15,7 +15,7 @@
 //   弹窗（取消标记按本轮最早到期日持久化），药丸保留黄色，
 //   网络切回 Wi-Fi 复查时自动执行（或剩余已 ≥ 设定则恢复
 //   正常）。
-// - 四步工作流会话进行中：快捷指令正在开关数据，自动续签
+// - 蜂窝续签会话进行中：快捷指令正在开关数据，自动续签
 //   不介入、不提醒（skippedWorkflowActive），下次复查再判。
 // - 防重复（非间隔条件）：一轮以触发应用的最早到期日为标识；
 //   成功后同一到期日仍 < 设定不再重复执行，到期日变化
@@ -55,7 +55,7 @@ public enum AutoRenewOutcome: Sendable, Equatable {
     /// 有应用剩余 < 设定且蜂窝：已置黄色提醒，等点按确认。
     /// `promptDismissed` 为本轮已取消过确认（不再弹窗）。
     case cellularReminderPending(promptDismissed: Bool)
-    /// 四步工作流会话进行中，不介入。
+    /// 蜂窝续签会话进行中，不介入。
     case skippedWorkflowActive
     /// 网络环境不可知（探测超时 / 无可识别接口）：不执行、
     /// 不置蜂窝提醒（不冒充蜂窝），下次复查重新探测。
@@ -237,9 +237,9 @@ public final class AutoRenewService: @unchecked Sendable {
             )
             return .cellularReminderPending(promptDismissed: dismissed)
         case .workflowToggle:
-            // 四步工作流进行中：快捷指令负责开关数据，不介入。
+            // 蜂窝续签会话进行中：快捷指令负责开关数据，不介入。
             setReminderState(.none)
-            logger.info("自动续签：四步工作流进行中，不介入", category: .automation)
+            logger.info("自动续签：蜂窝续签会话进行中，不介入", category: .automation)
             return .skippedWorkflowActive
         case .unknownNetwork:
             // 环境不可知：不自动执行（可能真是蜂窝）、不置蜂窝

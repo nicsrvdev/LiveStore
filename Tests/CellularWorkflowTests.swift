@@ -1,7 +1,6 @@
 // CellularWorkflowTests.swift — LiveStore Phase 5 Wave 2 测试
 //
-// 覆盖：四步工作流 Step 序列（关数据宣布→确认→开数据宣布→确认→
-// 结束）、陈旧纸条拒绝、孤儿会话收尾、数据开关管理器（跳转打开
+// 覆盖：数据开关管理器（跳转打开
 // TurnOffData/TurnOnData、持久化镜像、蜂窝必转跳（旧 Silent 键
 // 残留 / override 已设也不直刷）、工作流超时
 // 不回退打开 Shortcuts）。
@@ -118,344 +117,20 @@ final class CellularWorkflowTests: XCTestCase {
         return (Configuration(standard: suite, appGroup: suite), suiteName)
     }
 
-    // MARK: 四步 Step 序列
+    // MARK: 会话存档
 
-    func testWorkflowStepSequenceTogglesDataOffThenOn() async throws {
-        let coordinator = CellularWorkflowCoordinator(
-            sessionFileURL: temporarySessionURL(),
-            toggleConfirmationTimeout: 10,
-            continuePollTimeout: 5
-        )
-        // 模拟管线：关数据挂起 → 注入 → 开数据挂起 → 完成。
-        coordinator.setRefreshHandler { [weak coordinator] in
-            guard let coordinator else { throw AppError.runtime(reason: "gone") }
-            let off = await coordinator.requestToggleAndWait(desired: false)
-            XCTAssertEqual(off, .confirmed)
-            let on = await coordinator.requestToggleAndWait(desired: true)
-            XCTAssertEqual(on, .confirmed)
-            return RefreshAllResult(results: [
-                RefreshResult(bundleIdentifier: "com.example.a", isSuccess: true,
-                              method: .intentCellular, finishedAt: Date())
-            ], finishedAt: Date())
-        }
 
-        let begin = coordinator.begin()
-        XCTAssertFalse(begin.finished)
-        XCTAssertTrue(begin.cellularEnabled)
 
-        // 第一次 Continue：宣布关数据请求。
-        let step1 = await coordinator.continueSession(continuation: begin.continuation)
-        XCTAssertFalse(step1.finished)
-        XCTAssertFalse(step1.cellularEnabled, "纸条应要求关蜂窝数据")
-        XCTAssertEqual(step1.state, "dataOffRequested")
 
-        // 第二次 Continue：确认关数据，宣布开数据请求。
-        let step2 = await coordinator.continueSession(continuation: begin.continuation)
-        XCTAssertFalse(step2.finished)
-        XCTAssertTrue(step2.cellularEnabled, "纸条应要求开蜂窝数据")
-        XCTAssertEqual(step2.state, "dataOnRequested")
 
-        // 第三次 Continue：确认开数据，管线结束。
-        let step3 = await coordinator.continueSession(continuation: begin.continuation)
-        XCTAssertTrue(step3.finished)
-        XCTAssertTrue(step3.cellularEnabled)
-        XCTAssertEqual(step3.state, "succeeded")
 
-        XCTAssertTrue(coordinator.finishSession(continuation: begin.continuation))
-        XCTAssertFalse(coordinator.hasActiveSession)
-    }
 
-    func testStaleContinuationReturnsFinishedStep() async {
-        let coordinator = CellularWorkflowCoordinator(
-            sessionFileURL: temporarySessionURL(),
-            toggleConfirmationTimeout: 1,
-            continuePollTimeout: 0.2
-        )
-        let step = await coordinator.continueSession(continuation: "unknown")
-        XCTAssertTrue(step.finished)
-        XCTAssertTrue(step.cellularEnabled, "陈旧纸条必须要求开数据兜底")
-        XCTAssertEqual(step.state, "interrupted")
-        // Finish 容错（2026-12-10）：无会话/传错参容错清理返回 true，幂等不吞通知。
-        XCTAssertTrue(coordinator.finishSession(continuation: "unknown"))
-    }
 
-    func testOrphanSessionClosedAsInterrupted() async throws {
-        let url = temporarySessionURL()
-        // 先落盘一个未结束会话（模拟进程被杀前状态）。
-        let first = CellularWorkflowCoordinator(
-            sessionFileURL: url, toggleConfirmationTimeout: 1, continuePollTimeout: 0.2
-        )
-        first.setRefreshHandler {
-            try await Task.sleep(nanoseconds: 60_000_000_000)
-            return RefreshAllResult(results: [], finishedAt: Date())
-        }
-        let begin = first.begin()
-        XCTAssertTrue(first.hasActiveSession)
 
-        // 新进程的协调员读回存档：本进程无管线 → 孤儿收尾。
-        let second = CellularWorkflowCoordinator(
-            sessionFileURL: url, toggleConfirmationTimeout: 1, continuePollTimeout: 0.2
-        )
-        let step = await second.continueSession(continuation: begin.continuation)
-        XCTAssertTrue(step.finished)
-        XCTAssertEqual(step.state, "interrupted")
-        XCTAssertTrue(step.cellularEnabled)
-    }
 
-    func testToggleTimeoutWithdrawsRequest() async {
-        let coordinator = CellularWorkflowCoordinator(
-            sessionFileURL: temporarySessionURL(),
-            toggleConfirmationTimeout: 0.3,
-            continuePollTimeout: 0.2
-        )
-        coordinator.setRefreshHandler { [weak coordinator] in
-            guard let coordinator else { throw AppError.runtime(reason: "gone") }
-            let outcome = await coordinator.requestToggleAndWait(desired: false)
-            XCTAssertEqual(outcome, .timedOut)
-            return RefreshAllResult(results: [], finishedAt: Date())
-        }
-        let begin = coordinator.begin()
-        // 不调 Continue：按协议，Continue 会确认已宣布的开关请求，
-        // 反复调用就不是超时场景了。等管线自己超时收尾后再看状态。
-        // 模拟器高负载下管线收尾可能远超固定等待；不调
-        // Continue（会确认请求破坏超时场景），轮询会话
-        // 活动状态等管线自己超时收尾（上限 30 秒）。
-        for _ in 0..<60 where coordinator.hasActiveSession {
-            try? await Task.sleep(nanoseconds: 500_000_000)
-        }
-        let step = await coordinator.continueSession(
-            continuation: begin.continuation)
-        XCTAssertTrue(step.finished)
-    }
 
-    // MARK: 终局保留 / 恢复轮 / Finish 取消（D-3/D-5/D-6/D-7/D-8）
 
-    private func writeSessionArchive(
-        to url: URL, continuation: String,
-        desired: Bool, announcedDesired: Bool,
-        requestSequence: Int, announcedSequence: Int,
-        confirmedSequence: Int
-    ) throws {
-        let archive: [String: Any] = [
-            "continuation": continuation,
-            "taskId": "t",
-            "stage": "running",
-            "desiredCellularEnabled": desired,
-            "awaitingConfirmation": true,
-            "requestSequence": requestSequence,
-            "confirmedSequence": confirmedSequence,
-            "announcedSequence": announcedSequence,
-            "finished": false,
-            "successCount": 0,
-            "failureCount": 0,
-            "errorMessage": "",
-            "announcedDesiredCellularEnabled": announcedDesired,
-            "restoreRoundDelivered": false,
-            "finishRequested": false,
-            "createdAt": "2026-12-10T00:00:00Z",
-            "updatedAt": "2026-12-10T00:00:00Z",
-        ]
-        try JSONSerialization.data(withJSONObject: archive).write(to: url)
-    }
 
-    func testRepeatContinueAfterFinishReturnsRealOutcome() async {
-        // D-5：已结束重复 Continue 返回原计数，不报陈旧。
-        let coordinator = CellularWorkflowCoordinator(
-            sessionFileURL: temporarySessionURL(),
-            toggleConfirmationTimeout: 5, continuePollTimeout: 2)
-        coordinator.setRefreshHandler {
-            RefreshAllResult(results: [
-                RefreshResult(
-                    bundleIdentifier: "com.example.a", isSuccess: true,
-                    method: .intentCellular, finishedAt: Date()),
-                RefreshResult(
-                    bundleIdentifier: "com.example.b", isSuccess: true,
-                    method: .intentCellular, finishedAt: Date()),
-            ], finishedAt: Date())
-        }
-        let begin = coordinator.begin()
-        let terminal = await coordinator.continueSession(
-            continuation: begin.continuation)
-        XCTAssertTrue(terminal.finished)
-        XCTAssertEqual(terminal.successCount, 2)
-        let repeated = await coordinator.continueSession(
-            continuation: begin.continuation)
-        XCTAssertTrue(repeated.finished)
-        XCTAssertTrue(repeated.cellularEnabled)
-        XCTAssertEqual(repeated.successCount, 2, "重复 Continue 不得覆盖成功计数")
-        XCTAssertEqual(repeated.failureCount, 0)
-        XCTAssertEqual(repeated.state, "succeeded")
-        // 陈旧 continuation 仍拒绝且不触碰当前会话。
-        let stale = await coordinator.continueSession(
-            continuation: "stale-token")
-        XCTAssertEqual(stale.state, "interrupted")
-        let stillReal = await coordinator.continueSession(
-            continuation: begin.continuation)
-        XCTAssertEqual(stillReal.successCount, 2)
-        XCTAssertTrue(coordinator.finishSession(
-            continuation: begin.continuation))
-    }
-
-    func testOrphanAnnouncedDataOffGetsRestoreRoundBeforeTerminal() async throws {
-        // D-3：已宣布关数据未确认、进程被杀（新协调员无
-        // 管线）→ 先一轮未结束 + 开数据，下一轮才终局，
-        // 且恢复轮不重复。
-        let url = temporarySessionURL()
-        try writeSessionArchive(
-            to: url, continuation: "orphan-off", desired: false,
-            announcedDesired: false, requestSequence: 1,
-            announcedSequence: 1, confirmedSequence: 0)
-        let coordinator = CellularWorkflowCoordinator(
-            sessionFileURL: url, toggleConfirmationTimeout: 1,
-            continuePollTimeout: 0.2)
-        let restore = await coordinator.continueSession(
-            continuation: "orphan-off")
-        XCTAssertFalse(restore.finished, "先给恢复轮让循环开数据")
-        XCTAssertTrue(restore.cellularEnabled)
-        let terminal = await coordinator.continueSession(
-            continuation: "orphan-off")
-        XCTAssertTrue(terminal.finished)
-        XCTAssertTrue(terminal.cellularEnabled)
-        XCTAssertEqual(terminal.state, "interrupted")
-        XCTAssertEqual(terminal.failureCount, 1)
-        let repeated = await coordinator.continueSession(
-            continuation: "orphan-off")
-        XCTAssertTrue(repeated.finished, "恢复轮落盘防重复")
-        XCTAssertTrue(coordinator.finishSession(
-            continuation: "orphan-off"))
-    }
-
-    func testOrphanUnannouncedDataOnRequestGetsRestoreRound() async throws {
-        // D-3 同理：desired=true 但开数据请求未宣布，上一
-        // 张纸条仍是关数据 → 同样先恢复轮。
-        let url = temporarySessionURL()
-        try writeSessionArchive(
-            to: url, continuation: "orphan-on", desired: true,
-            announcedDesired: false, requestSequence: 2,
-            announcedSequence: 1, confirmedSequence: 1)
-        let coordinator = CellularWorkflowCoordinator(
-            sessionFileURL: url, toggleConfirmationTimeout: 1,
-            continuePollTimeout: 0.2)
-        let restore = await coordinator.continueSession(
-            continuation: "orphan-on")
-        XCTAssertFalse(restore.finished)
-        XCTAssertTrue(restore.cellularEnabled)
-        let terminal = await coordinator.continueSession(
-            continuation: "orphan-on")
-        XCTAssertTrue(terminal.finished)
-        XCTAssertEqual(terminal.state, "interrupted")
-    }
-
-    func testOrphanUnannouncedDataOffRequestEndsDirectly() async throws {
-        // 关数据请求未宣布：纸条未交付、数据没关过，
-        // 直接终局不加恢复轮。
-        let url = temporarySessionURL()
-        try writeSessionArchive(
-            to: url, continuation: "orphan-unannounced", desired: false,
-            announcedDesired: true, requestSequence: 1,
-            announcedSequence: 0, confirmedSequence: 0)
-        let coordinator = CellularWorkflowCoordinator(
-            sessionFileURL: url, toggleConfirmationTimeout: 1,
-            continuePollTimeout: 0.2)
-        let terminal = await coordinator.continueSession(
-            continuation: "orphan-unannounced")
-        XCTAssertTrue(terminal.finished)
-        XCTAssertTrue(terminal.cellularEnabled)
-        XCTAssertEqual(terminal.state, "interrupted")
-    }
-
-    func testBeginThenImmediateContinueIsNotOrphan() async {
-        // D-6：begin 锁内原子置位管线标志，紧接着的
-        // Continue 不误判孤儿。
-        let coordinator = CellularWorkflowCoordinator(
-            sessionFileURL: temporarySessionURL(),
-            toggleConfirmationTimeout: 5, continuePollTimeout: 0.2)
-        coordinator.setRefreshHandler { [weak coordinator] in
-            guard let coordinator else {
-                throw AppError.runtime(reason: "gone")
-            }
-            _ = await coordinator.requestToggleAndWait(desired: false)
-            return RefreshAllResult(results: [], finishedAt: Date())
-        }
-        let begin = coordinator.begin()
-        let step = await coordinator.continueSession(
-            continuation: begin.continuation)
-        XCTAssertFalse(step.finished, "不得误判孤儿收尾")
-        XCTAssertNotEqual(step.state, "interrupted")
-        _ = coordinator.finishSession(continuation: begin.continuation)
-    }
-
-    func testFinishRunningWithDataOffCancelsAndRestoresViaContinue() async {
-        // D-8：运行中 Finish 取消管线；数据已宣布关闭时
-        // 返回 false 保留会话，Continue 恢复轮后终局，
-        // 再 Finish 清理。
-        let coordinator = CellularWorkflowCoordinator(
-            sessionFileURL: temporarySessionURL(),
-            toggleConfirmationTimeout: 30, continuePollTimeout: 2)
-        coordinator.setRefreshHandler { [weak coordinator] in
-            guard let coordinator else {
-                throw AppError.runtime(reason: "gone")
-            }
-            _ = await coordinator.requestToggleAndWait(desired: false)
-            return RefreshAllResult(results: [], finishedAt: Date())
-        }
-        let begin = coordinator.begin()
-        let announced = await coordinator.continueSession(
-            continuation: begin.continuation)
-        XCTAssertFalse(announced.cellularEnabled)
-        XCTAssertFalse(
-            coordinator.finishSession(continuation: begin.continuation),
-            "数据关着时 Finish 不得直接清理悬置")
-        let restore = await coordinator.continueSession(
-            continuation: begin.continuation)
-        XCTAssertFalse(restore.finished)
-        XCTAssertTrue(restore.cellularEnabled)
-        let terminal = await coordinator.continueSession(
-            continuation: begin.continuation)
-        XCTAssertTrue(terminal.finished)
-        XCTAssertEqual(terminal.state, "interrupted")
-        XCTAssertEqual(terminal.failureCount, 1)
-        XCTAssertTrue(coordinator.finishSession(
-            continuation: begin.continuation))
-    }
-
-    func testLatePipelineFinishDoesNotClearNewSessionFlag() async {
-        // D-6/D-8：Finish 取消 A（数据开着，直接清理）后
-        // begin B；A 管线迟到收尾不得清 B 的管线标志，
-        // B 的 Continue 不得误判孤儿。
-        let coordinator = CellularWorkflowCoordinator(
-            sessionFileURL: temporarySessionURL(),
-            toggleConfirmationTimeout: 5, continuePollTimeout: 0.2)
-        let lock = NSLock()
-        var callCount = 0
-        coordinator.setRefreshHandler { [weak coordinator] in
-            let call = lock.withLock { () -> Int in
-                callCount += 1
-                return callCount
-            }
-            if call == 1 {
-                // 忽略取消，迟到返回成功。
-                try? await Task.sleep(nanoseconds: 300_000_000)
-                return RefreshAllResult(results: [], finishedAt: Date())
-            }
-            guard let coordinator else {
-                throw AppError.runtime(reason: "gone")
-            }
-            _ = await coordinator.requestToggleAndWait(desired: false)
-            return RefreshAllResult(results: [], finishedAt: Date())
-        }
-        let first = coordinator.begin()
-        XCTAssertTrue(
-            coordinator.finishSession(continuation: first.continuation),
-            "数据开着时 Finish 取消并清理返回 true")
-        let second = coordinator.begin()
-        XCTAssertNotEqual(first.continuation, second.continuation)
-        try? await Task.sleep(nanoseconds: 600_000_000)
-        let step = await coordinator.continueSession(
-            continuation: second.continuation)
-        XCTAssertFalse(step.finished, "迟到收尾不得让新会话误判孤儿")
-        _ = coordinator.finishSession(continuation: second.continuation)
-    }
 
     func testCorruptArchiveAndPersistFailureLogErrors() async throws {
         // D-7：解码失败 / 落盘失败记 error，不静默。
@@ -474,9 +149,9 @@ final class CellularWorkflowTests: XCTestCase {
         let corruptURL = temporarySessionURL()
         try Data("{not-json".utf8).write(to: corruptURL)
         let corrupt = CellularWorkflowCoordinator(
-            sessionFileURL: corruptURL, toggleConfirmationTimeout: 1,
+            sessionFileURL: corruptURL,
             continuePollTimeout: 0.2, logger: logger)
-        _ = await corrupt.continueSession(continuation: "whatever")
+        _ = corrupt.step(forContinuation: "whatever")
         XCTAssertTrue(
             recorder.messages.contains { $0.contains("存档读回失败") },
             "解码失败必须记 error 日志")
@@ -485,9 +160,11 @@ final class CellularWorkflowTests: XCTestCase {
             .appendingPathComponent("no-such-dir-\(UUID().uuidString)")
             .appendingPathComponent("session.json")
         let failing = CellularWorkflowCoordinator(
-            sessionFileURL: unwritable, toggleConfirmationTimeout: 1,
+            sessionFileURL: unwritable,
             continuePollTimeout: 0.2, logger: logger)
-        _ = failing.begin()
+        _ = failing.beginCellular {
+            PreparedRefreshBatch(apps: [])
+        }
         XCTAssertTrue(
             recorder.messages.contains { $0.contains("会话落盘失败") },
             "落盘失败必须记 error 日志")
@@ -749,10 +426,15 @@ final class CellularWorkflowTests: XCTestCase {
         XCTAssertEqual(probe.probeCount, 1, "确认后只单次探针记日志，不轮询否决")
     }
 
-    func testWorkflowNoSessionSetsMirrorAndTurnOnReallyOpens() async {
-        // 工作流无会话关数据未确认：置镜像；恢复不转跳
-        // TurnOnData（快捷指令入口永不转跳，srv
-        // 2026-12-10），探针蜂窝在列清镜像。
+
+
+
+
+    func testWorkflowToggleModeNeverJumpsOrFakesDataOff() async {
+        // 快捷指令蜂窝会话进行中（workflowToggle）：开关
+        // 由工头原生动作负责，应用内关数据防御性返回未
+        // 确认——不转跳 TurnOffData、不置镜像冒充已关，
+        // 管线据此整批不注入（模式判定处已先拦截）。
         let (configuration, suiteName) = makeConfiguration()
         defer { UserDefaults(suiteName: suiteName)?.removePersistentDomain(forName: suiteName) }
         let probe = FakeToggleProbe()
@@ -762,111 +444,9 @@ final class CellularWorkflowTests: XCTestCase {
         )
         let turnedOff = await manager.turnOffDataIfNeeded(mode: .workflowToggle)
         XCTAssertFalse(turnedOff)
-        XCTAssertTrue(configuration.cellularRefreshDataTurnedOff, "无会话也须置镜像待恢复")
-        await manager.turnOnDataIfNeeded()
-        XCTAssertTrue(opened.urls.isEmpty, "工作流路径恢复不得转跳 TurnOnData")
+        XCTAssertTrue(opened.urls.isEmpty, "蜂窝会话路径不得转跳 TurnOffData")
         XCTAssertFalse(configuration.cellularRefreshDataTurnedOff,
-                       "探针蜂窝在列清镜像")
-    }
-
-    func testWorkflowTurnOffTimeoutSetsMirror() async {
-        // 工作流关数据确认超时：返回 false 且置镜像（数据
-        // 可能已关），恢复路径不脱钩。
-        let (configuration, suiteName) = makeConfiguration()
-        defer { UserDefaults(suiteName: suiteName)?.removePersistentDomain(forName: suiteName) }
-        let coordinator = CellularWorkflowCoordinator(
-            sessionFileURL: temporarySessionURL(),
-            toggleConfirmationTimeout: 0.3,
-            continuePollTimeout: 0.2
-        )
-        coordinator.setRefreshHandler {
-            try await Task.sleep(nanoseconds: 2_000_000_000)
-            return RefreshAllResult(results: [], finishedAt: Date())
-        }
-        _ = coordinator.begin()
-        let probe = FakeToggleProbe()
-        let opened = OpenedBox()
-        let manager = makeToggleManager(
-            configuration: configuration, coordinator: coordinator,
-            probe: probe, opened: opened
-        )
-        let turnedOff = await manager.turnOffDataIfNeeded(mode: .workflowToggle)
-        XCTAssertFalse(turnedOff)
-        XCTAssertTrue(configuration.cellularRefreshDataTurnedOff, "确认超时必须置镜像")
-        XCTAssertTrue(opened.urls.isEmpty, "工作流超时不回退打开 Shortcuts")
-    }
-
-    func testWorkflowConfirmedButCellularStillPresentProceeds() async {
-        // Continue 已确认关数据但探针蜂窝接口仍在（srv
-        // 2026-12-10 21:12 真机形态）：确认以 Continue
-        // 为准返回 true，探针不匹配只告警，镜像保留待
-        // 恢复；真失败由回环探活 / 注入如实报出。
-        let (configuration, suiteName) = makeConfiguration()
-        defer { UserDefaults(suiteName: suiteName)?.removePersistentDomain(forName: suiteName) }
-        let coordinator = CellularWorkflowCoordinator(
-            sessionFileURL: temporarySessionURL(),
-            toggleConfirmationTimeout: 10,
-            continuePollTimeout: 0.5
-        )
-        let probe = FakeToggleProbe()
-        let opened = OpenedBox()
-        let manager = makeToggleManager(
-            configuration: configuration, coordinator: coordinator,
-            probe: probe, opened: opened
-        )
-        let resultBox = ToggleResultBox()
-        coordinator.setRefreshHandler {
-            resultBox.value = await manager.turnOffDataIfNeeded(mode: .workflowToggle)
-            return RefreshAllResult(results: [], finishedAt: Date())
-        }
-        let begin = coordinator.begin()
-        _ = await coordinator.continueSession(continuation: begin.continuation)
-        _ = await coordinator.continueSession(continuation: begin.continuation)
-        for _ in 0..<100 where resultBox.value == nil {
-            try? await Task.sleep(nanoseconds: 50_000_000)
-        }
-        XCTAssertEqual(resultBox.value, true, "Continue 确认即通过，探针不匹配不整批放弃")
-        XCTAssertTrue(configuration.cellularRefreshDataTurnedOff, "镜像必须保留待恢复")
-        XCTAssertTrue(opened.urls.isEmpty)
-    }
-
-    func testWorkflowTurnOnConfirmedButCellularAbsentKeepsMirror() async {
-        // Continue 已确认开数据但蜂窝接口仍未出现：不清
-        // 镜像，挂回前台恢复。
-        let (configuration, suiteName) = makeConfiguration()
-        defer { UserDefaults(suiteName: suiteName)?.removePersistentDomain(forName: suiteName) }
-        let coordinator = CellularWorkflowCoordinator(
-            sessionFileURL: temporarySessionURL(),
-            toggleConfirmationTimeout: 10,
-            continuePollTimeout: 1
-        )
-        let probe = FakeToggleProbe()
-        probe.presence = .absent
-        let opened = OpenedBox()
-        let manager = makeToggleManager(
-            configuration: configuration, coordinator: coordinator,
-            probe: probe, opened: opened
-        )
-        let doneBox = ToggleResultBox()
-        coordinator.setRefreshHandler {
-            _ = await manager.turnOffDataIfNeeded(mode: .workflowToggle)
-            await manager.turnOnDataIfNeeded()
-            doneBox.value = true
-            return RefreshAllResult(results: [], finishedAt: Date())
-        }
-        let begin = coordinator.begin()
-        _ = await coordinator.continueSession(continuation: begin.continuation)
-        _ = await coordinator.continueSession(continuation: begin.continuation)
-        _ = await coordinator.continueSession(continuation: begin.continuation)
-        for _ in 0..<100 where doneBox.value == nil {
-            try? await Task.sleep(nanoseconds: 50_000_000)
-        }
-        XCTAssertEqual(doneBox.value, true)
-        XCTAssertTrue(
-            configuration.cellularRefreshDataTurnedOff,
-            "工作流开数据未核实出现不得清镜像"
-        )
-        XCTAssertTrue(opened.urls.isEmpty, "工作流路径不转跳 Shortcuts")
+                       "未真关数据不得置镜像")
     }
 
     func testRestoreDeferredDuringBatchToggle() async {
@@ -992,186 +572,24 @@ final class CellularWorkflowTests: XCTestCase {
                        "授权一次性，第二次消费失败")
     }
 
-    func testUnknownSegmentedDedupesWithinWindow() async {
-        // 18:14 双轮 unknown 历史：10 秒内重复 unknown 触发
-        // 返回上一轮终局，不起新批次（不重复写历史）；窗口
-        // 外手动复测如实新起（旧 60 秒窗整轮静默吞轮）。
-        let coordinator = CellularWorkflowCoordinator(
-            sessionFileURL: temporarySessionURL(),
-            toggleConfirmationTimeout: 10,
-            continuePollTimeout: 5
-        )
-        var pipelineRuns = 0
-        let handler: @Sendable () async throws -> RefreshAllResult = {
-            pipelineRuns += 1
-            return RefreshAllResult(results: [
-                RefreshResult(
-                    bundleIdentifier: "com.example.a", isSuccess: false,
-                    method: .intentWiFi, finishedAt: Date(),
-                    errorDescription: "network unknown"),
-            ], finishedAt: Date())
-        }
-        let first = coordinator.beginSegmented(
-            networkKind: .unknown, handler: handler)
-        let terminal = await coordinator.continueSession(
-            continuation: first.continuation)
-        XCTAssertTrue(terminal.finished)
-        XCTAssertEqual(pipelineRuns, 1)
-        let second = coordinator.beginSegmented(
-            networkKind: .unknown, handler: handler)
-        XCTAssertTrue(second.finished, "去重返回上一轮终局纸条")
-        XCTAssertEqual(second.continuation, first.continuation)
-        XCTAssertEqual(second.failureCount, 1)
-        XCTAssertEqual(pipelineRuns, 1, "不得重复起批次写第二轮历史")
-        // 网络恢复 Wi-Fi 后照常新起。
-        let wifi = coordinator.beginSegmented(
-            networkKind: .wifi, handler: handler)
-        XCTAssertFalse(wifi.finished)
-        XCTAssertNotEqual(wifi.continuation, first.continuation)
-        _ = await coordinator.continueSession(
-            continuation: wifi.continuation)
-        XCTAssertEqual(pipelineRuns, 2)
-    }
 
     func testStepForContinuationReadsLiveSessionOnly() async {
         // App Intents 实体查询活查（fork 同款）：匹配标识
         // 读回活会话纸条，不匹配返回 nil 不冒充。
         let coordinator = CellularWorkflowCoordinator(
             sessionFileURL: temporarySessionURL(),
-            toggleConfirmationTimeout: 10,
             continuePollTimeout: 5
         )
-        coordinator.setRefreshHandler {
-            RefreshAllResult(results: [], finishedAt: Date())
+        let first = coordinator.beginCellular {
+            PreparedRefreshBatch(apps: [])
         }
-        let first = coordinator.begin()
         let lookedUp = coordinator.step(
             forContinuation: first.continuation)
         XCTAssertEqual(lookedUp?.continuation, first.continuation)
         XCTAssertNil(coordinator.step(forContinuation: "stale-id"))
-        _ = await coordinator.continueSession(
-            continuation: first.continuation)
     }
 
-    // MARK: 会话总时限看门狗（srv 2026-12-10 19:23/19:24 蜂窝空转）
 
-    func testHungPipelineExpiresToTerminalStepWithinContinue() async {
-        // 管线在首个开关请求前挂住（取描述文件无界等待）：
-        // Continue 不得每轮返回同一张 running 纸条耗尽
-        // 快捷指令 20 轮；总时限到即取消管线、终局
-        // interrupted 带失败数，循环正常退出。
-        let coordinator = CellularWorkflowCoordinator(
-            sessionFileURL: temporarySessionURL(),
-            toggleConfirmationTimeout: 10,
-            continuePollTimeout: 10,
-            sessionTimeout: 3
-        )
-        let cancelled = ToggleResultBox()
-        coordinator.setRefreshHandler {
-            try await withTaskCancellationHandler {
-                try await Task.sleep(nanoseconds: 60_000_000_000)
-            } onCancel: {
-                cancelled.value = true
-            }
-            return RefreshAllResult(results: [], finishedAt: Date())
-        }
-        let begin = coordinator.begin()
-        XCTAssertFalse(begin.finished)
-        let started = Date()
-        let terminal = await coordinator.continueSession(
-            continuation: begin.continuation)
-        XCTAssertLessThan(
-            Date().timeIntervalSince(started), 9,
-            "超时终局必须在本轮 Continue 内交付，不等 20 轮耗尽")
-        XCTAssertTrue(terminal.finished)
-        XCTAssertTrue(terminal.cellularEnabled, "终局期望开数据")
-        XCTAssertEqual(terminal.state, "interrupted")
-        XCTAssertEqual(terminal.successCount, 0)
-        XCTAssertEqual(terminal.failureCount, 1)
-        XCTAssertFalse(terminal.errorMessage.isEmpty)
-        // 管线任务被取消（不继续占单飞队列毒化下一批）。
-        for _ in 0..<40 where cancelled.value != true {
-            try? await Task.sleep(nanoseconds: 50_000_000)
-        }
-        XCTAssertEqual(cancelled.value, true, "超时必须取消挂住的管线")
-        XCTAssertTrue(
-            coordinator.finishSession(continuation: begin.continuation))
-        XCTAssertFalse(coordinator.hasActiveSession)
-    }
 
-    func testExpiredSessionDoesNotPoisonNextBegin() async throws {
-        // 空转后尾部 Finish 传错参未清理的超时会话：下一轮
-        // begin 必须终局取消旧管线并重新点火新会话，而不是
-        // 返回同一张 running 纸条让新一轮继续空转。
-        let coordinator = CellularWorkflowCoordinator(
-            sessionFileURL: temporarySessionURL(),
-            toggleConfirmationTimeout: 10,
-            continuePollTimeout: 10,
-            sessionTimeout: 3
-        )
-        let runs = IntBox()
-        coordinator.setRefreshHandler {
-            if runs.increment() == 1 {
-                try await Task.sleep(nanoseconds: 60_000_000_000)
-            }
-            return RefreshAllResult(results: [
-                RefreshResult(
-                    bundleIdentifier: "com.example.a", isSuccess: true,
-                    method: .intentCellular, finishedAt: Date())
-            ], finishedAt: Date())
-        }
-        let first = coordinator.begin()
-        XCTAssertFalse(first.finished)
-        try await Task.sleep(nanoseconds: 3_500_000_000)
-        let second = coordinator.begin()
-        XCTAssertNotEqual(
-            second.continuation, first.continuation,
-            "超时毒化会话不得被下一轮 begin 原样返回")
-        XCTAssertFalse(second.finished)
-        XCTAssertTrue(second.cellularEnabled)
-        let terminal = await coordinator.continueSession(
-            continuation: second.continuation)
-        XCTAssertTrue(terminal.finished)
-        XCTAssertEqual(terminal.successCount, 1)
-        XCTAssertEqual(terminal.failureCount, 0)
-        XCTAssertEqual(runs.value, 2, "新会话必须真点火新管线")
-    }
 
-    func testExpiryAfterDataOffAnnouncedGetsRestoreRoundFirst() async {
-        // 已宣布关数据后管线挂住超时：终局交付前先给一轮
-        // 开数据恢复纸条（D-3），下一轮才给真实终局，
-        // 不让循环带着关着的数据退出。
-        let coordinator = CellularWorkflowCoordinator(
-            sessionFileURL: temporarySessionURL(),
-            toggleConfirmationTimeout: 10,
-            continuePollTimeout: 12,
-            sessionTimeout: 6
-        )
-        coordinator.setRefreshHandler { [weak coordinator] in
-            guard let coordinator else {
-                throw AppError.runtime(reason: "gone")
-            }
-            _ = await coordinator.requestToggleAndWait(desired: false)
-            try await Task.sleep(nanoseconds: 60_000_000_000)
-            return RefreshAllResult(results: [], finishedAt: Date())
-        }
-        let begin = coordinator.begin()
-        let offStep = await coordinator.continueSession(
-            continuation: begin.continuation)
-        XCTAssertFalse(offStep.finished)
-        XCTAssertFalse(offStep.cellularEnabled, "先宣布关数据")
-        // 确认关数据后管线挂住：本轮 Continue 轮询中跨过
-        // 总时限，返回开数据恢复轮而非直接终局。
-        let restore = await coordinator.continueSession(
-            continuation: begin.continuation)
-        XCTAssertFalse(restore.finished, "恢复轮未结束，循环先开数据")
-        XCTAssertTrue(restore.cellularEnabled, "恢复轮要求打开蜂窝数据")
-        XCTAssertEqual(restore.state, "dataOnRequested")
-        let terminal = await coordinator.continueSession(
-            continuation: begin.continuation)
-        XCTAssertTrue(terminal.finished)
-        XCTAssertTrue(terminal.cellularEnabled)
-        XCTAssertEqual(terminal.state, "interrupted")
-        XCTAssertEqual(terminal.failureCount, 1)
-    }
 }

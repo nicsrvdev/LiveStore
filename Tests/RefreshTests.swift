@@ -216,13 +216,13 @@ final class RefreshTests: XCTestCase {
     // MARK: 模式判定
 
     func testModeDecisionMatrix() {
-        // srv 2026-12-08 决定：蜂窝不做直刷。Wi-Fi 直刷压过工作流。
+        // 蜂窝会话优先于 Wi-Fi 直刷：三步进行中应用内
+        // 批次拦截、自动续签让路，不与会话重复刷。
         XCTAssertEqual(
             RefreshModeDecision.decide(RefreshEnvironment(
                 isWiFiSatisfied: true, hasActiveWorkflowSession: true)),
-            .directWiFi
+            .workflowToggle
         )
-        // 工作流会话次之（快捷指令负责开关，锁屏续签）。
         XCTAssertEqual(
             RefreshModeDecision.decide(RefreshEnvironment(
                 hasActiveWorkflowSession: true)),
@@ -431,27 +431,30 @@ final class RefreshTests: XCTestCase {
         XCTAssertTrue(history.allSatisfy { !$0.succeeded && $0.errorMessage == expected })
     }
 
-    func testWorkflowTurnOffFailureAlsoSkipsInjection() async throws {
-        // 四步工作流关数据未确认（超时/取消/无会话在开关
-        // 层同归 false；确认后探针不匹配不再归 false）
-        // 同样整批不注入。
+    func testActiveCellularSessionBlocksInAppBatch() async throws {
+        // 快捷指令蜂窝会话进行中：应用内批次整批拦截
+        // （不取文件、不注入、不开关数据），历史如实记
+        // 失败，文案明示会话进行中不误导查 TurnOffData。
+        let adapter = FakeAdapter()
         let provider = FakeLoopbackProvider()
         let toggler = FakeToggler()
         toggler.env = RefreshEnvironment(hasActiveWorkflowSession: true)
-        toggler.turnOffResult = false
-        let (service, database) = try makeService(provider: provider, toggler: toggler)
+        let (service, database) = try makeService(
+            adapter: adapter, provider: provider, toggler: toggler)
         try await seedSideloaded(database, bundleID: "com.example.a", expiresInDays: 1)
 
-        let summary = try await service.refreshAll(method: .intentCellular)
+        let summary = try await service.refreshAll()
         XCTAssertEqual(summary.failureCount, 1)
+        XCTAssertTrue(adapter.fetchedIdentifiers.isEmpty, "拦截不得取文件")
         XCTAssertTrue(provider.injectedCommands.isEmpty)
-        XCTAssertEqual(toggler.turnOnCount, 1)
-        XCTAssertEqual(summary.results.first?.method, .intentCellular)
-        // 快捷指令入口文案不得提 TurnOffData（19:24 误导）。
+        XCTAssertTrue(toggler.turnOffModes.isEmpty, "拦截不得开关数据")
+        XCTAssertEqual(toggler.turnOnCount, 0)
         let expected = LocalizedText.string(
-            "refresh.message.dataTurnOffFailedIntent")
+            "refresh.message.cellularWorkflowActive")
         XCTAssertEqual(summary.results.first?.errorDescription, expected)
-        XCTAssertFalse(expected.contains("TurnOffData"))
+        let history = try await database.refreshHistory()
+        XCTAssertEqual(history.count, 1)
+        XCTAssertEqual(history.first?.succeeded, false)
     }
 
     func testDirectWiFiTurnOffFalseStillInjects() async throws {
@@ -661,6 +664,90 @@ private final class RestoreOpenedBox: @unchecked Sendable {
     private var _urls: [String] = []
     var urls: [String] { lock.withLock { _urls } }
     func append(_ url: String) { lock.withLock { _urls.append(url) } }
+
+    // MARK: 快捷指令分段管线（srv 2026-12-11 改版）
+
+    func testShortcutWiFiForcesDirectRefreshWithoutProbing() async throws {
+        // 快捷指令已判 Wi-Fi：管线不探测（toggler 环境为
+        // 蜂窝也不分流 / 转跳），强制直刷、历史记 intentWiFi。
+        let toggler = FakeToggler()
+        toggler.env = RefreshEnvironment(isWiFiSatisfied: false)
+        let (service, database) = try makeService(toggler: toggler)
+        try await seedSideloaded(database, bundleID: "com.example.a", expiresInDays: 1)
+        let summary = try await service.refreshAllForShortcutWiFi()
+        XCTAssertEqual(summary.successCount, 1)
+        XCTAssertEqual(toggler.turnOffModes, [.directWiFi],
+                       "强制直刷模式，不按探测结论转跳")
+        let history = try await database.refreshHistory()
+        XCTAssertEqual(history.first?.method, RefreshMethod.intentWiFi.rawValue)
+    }
+
+    func testCellularPhasesDeferHistoryAndNotificationToFinalize() async throws {
+        // Begin 取文件 / Continue 注入都不写历史不发通知；
+        // Finish finalize 才落盘 + 完成回调一次。
+        let adapter = FakeAdapter()
+        let provider = FakeLoopbackProvider()
+        let toggler = FakeToggler()
+        toggler.env = RefreshEnvironment(isWiFiSatisfied: false)
+        let (service, database) = try makeService(
+            adapter: adapter, provider: provider, toggler: toggler)
+        try await seedSideloaded(database, bundleID: "com.example.a", expiresInDays: 1)
+        final class CompletionBox: @unchecked Sendable {
+            private let lock = NSLock()
+            private(set) var methods: [RefreshMethod] = []
+            func record(_ method: RefreshMethod) {
+                lock.withLock { methods.append(method) }
+            }
+        }
+        let completions = CompletionBox()
+        await service.setCompletionHandler { _, method in
+            completions.record(method)
+        }
+
+        let batch = try await service.prepareCellularRefreshAll()
+        XCTAssertTrue(batch.hasReadyApps)
+        XCTAssertEqual(batch.apps.count, 1)
+        XCTAssertTrue(provider.injectedCommands.isEmpty,
+                      "取文件段不得注入")
+        var history = try await database.refreshHistory()
+        XCTAssertTrue(history.isEmpty, "取文件段不得写历史")
+        XCTAssertTrue(completions.methods.isEmpty, "取文件段不得发通知")
+        XCTAssertTrue(toggler.turnOffModes.isEmpty, "分段管线不开关数据")
+
+        let snapshots = await service.injectPreparedCellularRefresh(batch)
+        XCTAssertEqual(snapshots.count, 1)
+        XCTAssertTrue(snapshots[0].isSuccess)
+        XCTAssertEqual(provider.injectedCommands, ["installProvisioningProfile"])
+        history = try await database.refreshHistory()
+        XCTAssertTrue(history.isEmpty, "注入段不得写历史")
+        XCTAssertTrue(completions.methods.isEmpty, "注入段不得发通知")
+
+        let summary = await service.finalizeCellularRefresh(results: snapshots)
+        XCTAssertEqual(summary.successCount, 1)
+        history = try await database.refreshHistory()
+        XCTAssertEqual(history.count, 1, "结束步必落盘")
+        XCTAssertEqual(history.first?.method, RefreshMethod.intentCellular.rawValue)
+        XCTAssertEqual(completions.methods, [.intentCellular],
+                       "结束步完成回调只发一次")
+    }
+
+    func testCellularPrepareFetchFailureCarriedToFinalize() async throws {
+        let adapter = FakeAdapter()
+        adapter.profileError = AppError.signing(reason: "portal down")
+        let (service, database) = try makeService(adapter: adapter)
+        try await seedSideloaded(database, bundleID: "com.example.a", expiresInDays: 1)
+        let batch = try await service.prepareCellularRefreshAll()
+        XCTAssertFalse(batch.hasReadyApps, "取文件失败不要求关数据")
+        let snapshots = await service.injectPreparedCellularRefresh(batch)
+        XCTAssertEqual(snapshots.count, 1)
+        XCTAssertFalse(snapshots[0].isSuccess)
+        XCTAssertTrue(snapshots[0].errorMessage?.contains("portal down") ?? false)
+        _ = await service.finalizeCellularRefresh(results: snapshots)
+        let history = try await database.refreshHistory()
+        XCTAssertEqual(history.count, 1)
+        XCTAssertEqual(history.first?.succeeded, false)
+    }
+
 }
 
 final class InAppCellularRestoreTests: XCTestCase {

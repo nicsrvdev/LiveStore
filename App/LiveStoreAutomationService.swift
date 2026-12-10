@@ -1,6 +1,6 @@
 // LiveStoreAutomationService.swift — LiveStore Phase 2 Wave 6
 //
-// 自动化服务的真实实现：深链分发 + 快捷指令动作分发 + 四步蜂窝续签工作流。
+// 自动化服务的真实实现：深链分发 + 快捷指令动作分发 + 蜂窝续签 Begin/Continue/Finish。
 // 替代 Phase 1 的 `NoopAutomationService`；DI 替换点在 Wave 7
 //（`DependencyContainer.makeDefault()`）。
 //
@@ -48,11 +48,10 @@
 //   - getCertificateStatus → CertificateService（活动证书状态）；
 //   - cancelTask → RefreshService.cancelRefresh。
 //
-// 四步蜂窝续签工作流（Begin / Continue / Finish + Step）：Phase 5
-// 起由 `CellularWorkflowCoordinator` 承载真语义——会话落盘、管线在
-// 数据开关点挂起、Step 的 `cellularEnabled` 真实表达关/开数据期望、
-// Continue 确认后管线才继续（锁屏续签靠它）。本服务只做委托。
-// AppIntents 实体调用本服务的三个公开方法。
+// 蜂窝续签（Begin / Continue / Finish + Step，97 版形态）：
+// 由 `CellularWorkflowCoordinator` 承载——Begin 取齐描述文件
+// 落盘会话、Continue 确认关数据后只注入、宣布开数据后终局、
+// Finish 写历史发通知。本服务只做委托。
 
 import Foundation
 
@@ -101,7 +100,7 @@ public final class LiveStoreAutomationService: AutomationService, @unchecked Sen
     private var schemeHandlers: [any URLSchemeHandler] = []
     /// 导航回调（Wave 7 接线；为 nil 时导航类深链返回 false）。
     private var navigator: (@Sendable (AutomationDestination) -> Void)?
-    /// 四步蜂窝工作流协调员（Phase 5）；为 nil 时工作流动作抛未接线。
+    /// 蜂窝续签协调员；为 nil 时蜂窝动作抛未接线。
     private let workflowCoordinator: CellularWorkflowCoordinator?
     /// `livestore-launch` 深链的客人启动钩子（默认转调
     /// `LCSharedUtils.launchToGuestAppWithURL:`，会写 defaults 并可能
@@ -238,37 +237,46 @@ public final class LiveStoreAutomationService: AutomationService, @unchecked Sen
         }
     }
 
-    // MARK: - 四步蜂窝续签工作流（Begin / Continue / Finish + Step）
+    // MARK: - 蜂窝续签 Begin / Continue / Finish
 
-    /// 开始一次蜂窝续签：协调员建会话并点火真刷新管线，立即返回首张纸条。
-    ///
-    /// 已有未结束会话时返回现有纸条，不重复点火。协调员未接线时抛错。
+    /// 开始蜂窝续签：协调员建会话并点火取文件段，立即
+    /// 返回首张纸条。协调员 / 刷新服务未接线时抛错。
     public func beginCellularRenewal() async throws -> CellularRenewalStep {
-        guard let workflowCoordinator else {
+        guard let workflowCoordinator, let refreshService else {
             throw AppError.runtime(reason: LocalizedText.string("automation.error.cellularWorkflowNotWired"))
         }
         await setRefreshState(.running)
-        return workflowCoordinator.begin()
+        return workflowCoordinator.beginCellular {
+            try await refreshService.prepareCellularRefreshAll()
+        }
     }
 
-    /// 继续一次蜂窝续签：确认上一张纸条的开关期望，短轮询等下一个
-    /// 开关点或管线结束，返回新纸条。未知会话返回 finished 拒绝纸条。
+    /// 继续蜂窝续签：调用即确认已按上一张纸条设定完
+    /// 蜂窝数据，返回下一张纸条；终局时同步刷新状态。
     public func continueCellularRenewal(continuation: String) async throws -> CellularRenewalStep {
-        guard let workflowCoordinator else {
+        guard let workflowCoordinator, let refreshService else {
             throw AppError.runtime(reason: LocalizedText.string("automation.error.cellularWorkflowNotWired"))
         }
-        let step = await workflowCoordinator.continueSession(continuation: continuation)
+        let step = await workflowCoordinator.continueCellular(
+            continuation: continuation
+        ) { batch in
+            await refreshService.injectPreparedCellularRefresh(batch)
+        }
         if step.finished {
             await setRefreshState(step.state == "succeeded" ? .completed : .failed)
         }
         return step
     }
 
-    /// 结束一次蜂窝续签：管线已结束时清理会话并返回 true；还在跑时
-    /// 返回 false 并保留会话（不强杀管线）。未知会话返回 false。
+    /// 结束蜂窝续签：写历史 + 发一次通知并清理会话，
+    /// 返回是否已收尾；会话进行中返回 false 保留会话。
     public func finishCellularRenewal(continuation: String) async -> Bool {
-        guard let workflowCoordinator else { return false }
-        return workflowCoordinator.finishSession(continuation: continuation)
+        guard let workflowCoordinator, let refreshService else { return false }
+        return await workflowCoordinator.finishCellular(
+            continuation: continuation
+        ) { snapshots in
+            await refreshService.finalizeCellularRefresh(results: snapshots)
+        }
     }
 
     // MARK: - 深链内置路由

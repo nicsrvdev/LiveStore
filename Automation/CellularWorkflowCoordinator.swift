@@ -1,60 +1,54 @@
-// CellularWorkflowCoordinator.swift — LiveStore Phase 5 Wave 2
+// CellularWorkflowCoordinator.swift — LiveStore 快捷指令续签改版
 //
-// 四步蜂窝续签工作流协调员：快捷指令当工头负责开关蜂窝数据，协调员
-// 是应用侧账房——建会话、点火真刷新管线、把管线在开关点的期望登记
-// 下来并挂起管线、等工头用「继续续签」确认、把进展翻译成 Step
-// 纸条。语义与 base 协调员逐条一致：
-// - 会话落盘 App Group（CellularWorkflowSession.json）；进程被杀后
-//   重启读回对账，未结束且本进程无管线在跑 = 孤儿，收尾 interrupted；
-//   已宣布关数据时先给一轮开数据恢复纸条再给终局（D-3），终局
-//   Step 恒 cellularEnabled=true。已结束会话重复 Continue 返回
-//   保留的真实终局计数（D-5）；Finish 对运行中会话取消管线、
-//   数据关着时保留会话走恢复轮（D-8）。
-// - 开关请求序号防旧确认误放新请求；请求只能在被纸条宣布之后的
-//   下一次 Continue 里确认，绝不在宣布它的同一次里确认。
-// - Continue 短轮询（25 s）等新开关请求或管线结束；重复确认忽略；
-//   未知/陈旧 continuation 返回 finished 拒绝纸条，不抛错。
-// - 开关确认超时 180 s；超时/取消撤下挂起登记，不假装开关成功，
-//   不回退打开 Shortcuts（锁屏打不开，只会藏起真原因）。
-// - srv 2026-12-08 决定蜂窝不做直刷后，Silent 直刷告知入口已移除；
-//   会话只经开关请求推进（工作流本体不变）。
+// 形态对齐 97 版（SideStore 01d2850f CellularRenewalWorkflow
+// Intents + CellularWorkflowCoordinator）：快捷指令当工头，
+// Begin / Continue / Finish + Step 纸条循环；开始 Wi-Fi 续签
+// 为独立入口。旧统一续签（自动判网络分流）已删除不兼容，
+// 网络判断交快捷指令获取网络信息后选入口。
+//
+// 与 97 版的机制差异（srv 2026-12-11 改版要点）：
+// - 97 版管线在开关点挂起等 Continue 确认（requestToggle
+//   AndWait + 序号宣布/确认协议）；本版管线切三段：Begin
+//   点火取齐描述文件并落盘会话，Continue 确认关数据后只
+//   注入（准备批次落盘，进程被杀后 Continue 仍可注入，
+//   不必在数据关闭时重取门户），注入完宣布开数据，下一
+//   轮 Continue 确认恢复后返回终局纸条，Finish 写历史 +
+//   发一次通知并清理会话。关数据确认以 Continue 调用
+//   本身为准，不轮询接口否决整批（97 版 verifyToggle
+//   本就只记日志，本版连核对轮询一并去掉）。
+// - Wi-Fi 入口点火即返回未结束纸条，整批后台跑、完成
+//   通知带计数；重复调用开始 Wi-Fi（带接续标识）轮询
+//   终局，避免 perform() 同步等整批撞 intent 时限
+//   （97 版 Wi-Fi 口同步等整批靠外层看门狗，本版不然）。
+// - 每步幂等：重复 Begin 返回现有会话、重复 Continue
+//   返回当前真实阶段、终局后重复 Continue 返回同一终局、
+//   重复 Finish 返回 true 且不重复写历史 / 发通知
+//   （finalized 落盘认领）。
+// - 会话落盘 App Group；旧统一续签存档（purpose=
+//   segmented 等）不兼容，读到未结束旧会话直接收尾
+//   interrupted 并要求开数据，不冒充新形态推进。
 
 import Foundation
-import Network
 
-/// 四步蜂窝续签工作流的一张 Step 纸条。
-///
-/// 与 base 同字段同标题：`continuation` 同时是会话标识；
-/// `cellularEnabled` 表示快捷指令应把蜂窝数据设为开启（true）还是
-/// 关闭（false）；`finished` 表示本次续签已结束；`state` 为
-/// running / dataOffRequested / dataOnRequested /
-/// succeeded / failed / interrupted；`sequence` 为已宣布的开关
-/// 请求序号。
+/// 续签步骤纸条（字段对齐 97 版 CellularRenewalWorkflow
+/// Step）：接续标识 / 开启蜂窝 / 已结束 / 状态 / 任务
+/// 标识 / 序号。成功失败计数不进纸条，终局通知与历史
+/// 承载计数（与 97 版一致）。
 public struct CellularRenewalStep: Sendable, Equatable {
-    /// 接续标识（同时是会话标识）。
+    /// 接续标识（同时是会话标识与实体 id）。
     public var continuation: String
-    /// 快捷指令应保持蜂窝数据开启（true）还是关闭（false）。
+    /// 快捷指令应把蜂窝数据设为开启（true）还是关闭（false）。
     public var cellularEnabled: Bool
-    /// 本次续签是否已结束。
+    /// 本次续签是否已结束（终局纸条恒 cellularEnabled=true）。
     public var finished: Bool
-    /// 显式阶段名。
+    /// 显式阶段名：running / dataOffRequested / injecting /
+    /// dataOnRequested / succeeded / failed / interrupted。
     public var state: String
-    /// 任务标识。
+    /// 任务标识（会话创建时生成，与接续标识不同）。
     public var taskId: String
-    /// 已宣布的开关请求序号。
+    /// 已宣布的开关请求序号（首张纸条 0，关数据宣布 1，
+    /// 开数据宣布 2；快捷指令不回传，只作可见性）。
     public var sequence: Int
-    /// 网络类型文案（Wi-Fi / 蜂窝 / 未知，随界面语言）。
-    /// 统一续签入口按探测结论填；四步会话恒为蜂窝。
-    public var networkType: String
-    /// 已结束时的成功数（未结束为 0）。
-    public var successCount: Int
-    /// 已结束时的失败数（未结束为 0；整批失败如网络不可知 /
-    /// 管线抛错 / 会话中断记 1，配合 errorMessage 判断）。
-    public var failureCount: Int
-    /// 已结束且有失败时的错误信息；成功 / 未结束为空串。
-    /// 失败不抛错、只进实体，快捷指令循环不被打断，
-    /// 结束后按本字段与失败数判断结果。
-    public var errorMessage: String
 
     public init(
         continuation: String,
@@ -62,11 +56,7 @@ public struct CellularRenewalStep: Sendable, Equatable {
         finished: Bool,
         state: String,
         taskId: String,
-        sequence: Int,
-        networkType: String = NetworkEnvironmentKind.cellular.localizedName,
-        successCount: Int = 0,
-        failureCount: Int = 0,
-        errorMessage: String = ""
+        sequence: Int
     ) {
         self.continuation = continuation
         self.cellularEnabled = cellularEnabled
@@ -74,67 +64,44 @@ public struct CellularRenewalStep: Sendable, Equatable {
         self.state = state
         self.taskId = taskId
         self.sequence = sequence
-        self.networkType = networkType
-        self.successCount = successCount
-        self.failureCount = failureCount
-        self.errorMessage = errorMessage
     }
 }
 
-/// 管线在开关点等待确认的结果。
-public enum CellularWorkflowToggleOutcome: Sendable, Equatable {
-    /// 指令侧已确认按期望设定完蜂窝，可以继续。
-    case confirmed
-    /// 等待超时；不回退打开 Shortcuts，调用方如实失败。
-    case timedOut
-    /// 等待期间任务被取消；不得假装开关成功。
-    case cancelled
-    /// 没有活动会话，调用方走原有逻辑。
-    case noSession
-}
-
-/// 落盘的会话状态（简单类型，跨进程/跨版本可读）。
+/// 落盘的会话状态（简单类型，跨进程可读；新字段容缺
+/// 解码，旧存档读回后按不兼容规则收尾，见文件头）。
 struct CellularWorkflowSessionState: Codable {
     var continuation: String
     var taskId: String = ""
+    /// running / dataOffRequested / injecting /
+    /// dataOnRequested / succeeded / failed / interrupted。
     var stage: String = "running"
     var desiredCellularEnabled: Bool = true
-    var awaitingConfirmation: Bool = false
-    var requestSequence: Int = 0
-    var confirmedSequence: Int = 0
     var announcedSequence: Int = 0
     var finished: Bool = false
     var resultSummary: String?
-    var networkType: String = NetworkEnvironmentKind.cellular.localizedName
-    /// 会话目的："cellular" = 四步工作流（管线在开关点挂起等
-    /// Continue 确认开关数据）；"segmented" = Wi-Fi / unknown
-    /// 分段会话（2026-12-10 Wi-Fi intent 超时修复）：整批在
-    /// 后台管线跑，intent 只点火即返回未结束纸条、Continue
-    /// 轮询终局，避免 perform() 同步等整批撞系统时限被包装
-    /// 成「未知错误」。分段会话不算工作流会话——管线模式
-    /// 判定不因它翻 workflowToggle，Wi-Fi 直刷 / unknown
-    /// 整批拦截 / 复探翻蜂窝诚实拦截语义全部不变。
+    /// "wifi" = 开始 Wi-Fi 续签会话；"cellular" = 蜂窝
+    /// Begin/Continue/Finish 会话。旧值 segmented 等为
+    /// 旧统一续签存档，不兼容收尾。
     var purpose: String = "cellular"
     var successCount: Int = 0
     var failureCount: Int = 0
     var errorMessage: String = ""
-    var lastToggleVerification: String?
-    /// 最近一张已交付纸条宣布的期望（begin 纸条恒 true；
-    /// Continue 宣布开关请求时更新）。终局交付时若为 false，
-    /// 数据正关着，必须先给一轮开数据纸条再给终局（D-3）。
-    var announcedDesiredCellularEnabled: Bool = true
-    /// 开数据恢复轮纸条是否已交付（落盘防重复，D-3）。
-    var restoreRoundDelivered: Bool = false
-    /// Finish 已请求取消（D-8）：管线迟到收尾不得覆盖
-    /// Finish 写下的 interrupted 终局。
-    var finishRequested: Bool = false
+    /// 蜂窝第一段取齐的准备批次（落盘，关数据期间进程
+    /// 被杀后 Continue 凭它注入）。
+    var preparedBatch: PreparedRefreshBatch?
+    /// 注入产出的逐应用结果快照（落盘，Finish 凭它写
+    /// 历史 + 发通知）。
+    var resultSnapshots: [RefreshResultSnapshot]?
+    /// Finish 已认领落盘（写历史 + 发通知只做一次；
+    /// 认领先落盘再执行，进程恰在认领后被杀时下次
+    /// Finish 凭 finalized 不重复执行——该窗口内历史 /
+    /// 通知可能未落，属已知残余风险，见汇报）。
+    var finalized: Bool = false
     var createdAt: Date = Date()
     var updatedAt: Date = Date()
 }
 
 extension CellularWorkflowSessionState {
-    /// 容缺解码：旧版本落盘的会话没有统一续签新增字段，
-    /// 缺键用默认值读回，不因升级把进行中会话整份丢弃。
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         continuation = try container.decode(String.self, forKey: .continuation)
@@ -142,20 +109,11 @@ extension CellularWorkflowSessionState {
         stage = try container.decodeIfPresent(String.self, forKey: .stage) ?? "running"
         desiredCellularEnabled = try container.decodeIfPresent(
             Bool.self, forKey: .desiredCellularEnabled) ?? true
-        awaitingConfirmation = try container.decodeIfPresent(
-            Bool.self, forKey: .awaitingConfirmation) ?? false
-        requestSequence = try container.decodeIfPresent(
-            Int.self, forKey: .requestSequence) ?? 0
-        confirmedSequence = try container.decodeIfPresent(
-            Int.self, forKey: .confirmedSequence) ?? 0
         announcedSequence = try container.decodeIfPresent(
             Int.self, forKey: .announcedSequence) ?? 0
         finished = try container.decodeIfPresent(Bool.self, forKey: .finished) ?? false
         resultSummary = try container.decodeIfPresent(
             String.self, forKey: .resultSummary)
-        networkType = try container.decodeIfPresent(
-            String.self, forKey: .networkType)
-            ?? NetworkEnvironmentKind.cellular.localizedName
         purpose = try container.decodeIfPresent(
             String.self, forKey: .purpose) ?? "cellular"
         successCount = try container.decodeIfPresent(
@@ -164,36 +122,27 @@ extension CellularWorkflowSessionState {
             Int.self, forKey: .failureCount) ?? 0
         errorMessage = try container.decodeIfPresent(
             String.self, forKey: .errorMessage) ?? ""
-        lastToggleVerification = try container.decodeIfPresent(
-            String.self, forKey: .lastToggleVerification)
-        announcedDesiredCellularEnabled = try container.decodeIfPresent(
-            Bool.self, forKey: .announcedDesiredCellularEnabled) ?? true
-        restoreRoundDelivered = try container.decodeIfPresent(
-            Bool.self, forKey: .restoreRoundDelivered) ?? false
-        finishRequested = try container.decodeIfPresent(
-            Bool.self, forKey: .finishRequested) ?? false
+        preparedBatch = try container.decodeIfPresent(
+            PreparedRefreshBatch.self, forKey: .preparedBatch)
+        resultSnapshots = try container.decodeIfPresent(
+            [RefreshResultSnapshot].self, forKey: .resultSnapshots)
+        finalized = try container.decodeIfPresent(
+            Bool.self, forKey: .finalized) ?? false
         createdAt = try container.decodeIfPresent(Date.self, forKey: .createdAt) ?? Date()
         updatedAt = try container.decodeIfPresent(Date.self, forKey: .updatedAt) ?? Date()
     }
 }
 
-/// 四步蜂窝续签工作流协调员。
+/// 快捷指令续签协调员（Wi-Fi 点火轮询 + 蜂窝
+/// Begin/Continue/Finish 状态机）。
 public final class CellularWorkflowCoordinator: @unchecked Sendable {
 
-    /// 开关确认等待上限（秒）。
-    public let toggleConfirmationTimeout: TimeInterval
-    /// Continue 单次短轮询上限（秒）。
+    /// Continue / Wi-Fi 轮询单次短等上限（秒，对齐 97 版 25 s）。
     public let continuePollTimeout: TimeInterval
-    /// 会话总时限（秒，srv 2026-12-10 19:23 蜂窝空转修复）：
-    /// 管线在首个开关请求前（取描述文件 / 排队等无界阶段）
-    /// 挂住时，旧实现无任何总时限——Continue 每轮短轮询后
-    /// 返回同一张 running 纸条，快捷指令 20 轮耗尽仍未
-    /// 终局，历史 / 通知（都在管线完成回调里）迟迟不发生，
-    /// 且未终局会话毒化进程：后续 begin 返回同一会话不
-    /// 重新点火。超时即取消管线并终局 interrupted（失败
-    /// 记 1），终局纸条必在 20 轮循环内交付（默认 360 s
-    /// ≈ 第 15 轮，含恢复轮仍 <20）；已宣布关数据时仍先走 D-3 开数据
-    /// 恢复轮，不把数据留在关闭状态。
+    /// 会话无进展总时限（秒）：取文件 / 注入挂住或快捷
+    /// 指令中途放弃时终局收尾，不让未结束会话毒化后续
+    /// Begin（旧实现空转根因）。等待开关的阶段以最近
+    /// 更新时刻计，工头正常推进不断刷新。
     public let sessionTimeout: TimeInterval
 
     private let sessionFileURL: URL?
@@ -201,33 +150,21 @@ public final class CellularWorkflowCoordinator: @unchecked Sendable {
     private let lock = NSLock()
     private var session: CellularWorkflowSessionState?
     private var didLoadSession = false
-    /// 本进程是否有 Begin 点火的管线在跑（不落盘）。
-    /// begin 在锁内与会话创建原子置位（D-6），消除
-    /// 「会话已建、标志未置」时 Continue 误判孤儿的窗口。
+    /// 本进程是否有后台段（Wi-Fi 整批 / 取文件 / 注入）
+    /// 在跑及其所属会话；进程重启后自然为 false，落盘
+    /// 会话据此判孤儿（等待开关的阶段不算孤儿，凭落盘
+    /// 批次继续推进）。
     private var pipelineRunningInThisProcess = false
-    /// 本进程管线所属会话标识：markFinished / Finish 清
-    /// 标志前核对，不清新会话的标志（D-6）。
     private var pipelineContinuation: String?
-    /// 本进程管线任务句柄（Finish 取消用，D-8）。
     private var pipelineTask: Task<Void, Never>?
-    /// 真刷新管线入口（DI 接线；未接线时 Begin 明确失败收尾）。
-    private var refreshHandler: (@Sendable () async throws -> RefreshAllResult)?
 
-    /// - Parameters:
-    ///   - sessionFileURL: 会话落盘位置；nil 时用 App Group 容器。
-    ///     测试传临时文件。
-    ///   - toggleConfirmationTimeout: 开关确认超时（默认 180 s）。
-    ///   - continuePollTimeout: Continue 轮询超时（默认 25 s）。
-    ///   - sessionTimeout: 会话总时限（默认 360 s，见属性注释）。
     public init(
         sessionFileURL: URL? = nil,
-        toggleConfirmationTimeout: TimeInterval = 180,
         continuePollTimeout: TimeInterval = 25,
         sessionTimeout: TimeInterval = 360,
         logger: UnifiedLogger = .shared
     ) {
         self.sessionFileURL = sessionFileURL ?? Self.defaultSessionFileURL()
-        self.toggleConfirmationTimeout = toggleConfirmationTimeout
         self.continuePollTimeout = continuePollTimeout
         self.sessionTimeout = sessionTimeout
         self.logger = logger
@@ -240,14 +177,18 @@ public final class CellularWorkflowCoordinator: @unchecked Sendable {
         return directory?.appendingPathComponent("CellularWorkflowSession.json")
     }
 
-    /// 接线真刷新管线（refreshAll，method 由调用方定）。
+    /// 旧整批管线接线（统一续签时代 DI 注册 refreshAll
+    /// 分流管线）：已删除不保留——快捷指令入口一律显式
+    /// 注入分段 handler，应用内不判网络分流。本方法只
+    /// 为 DI 调用点兼容保留空实现（DI 在文件边界外，
+    /// 清理时连同注册一并删），传入的 handler 永不执行。
     public func setRefreshHandler(
         _ handler: (@Sendable () async throws -> RefreshAllResult)?
     ) {
-        lock.withLock { refreshHandler = handler }
+        _ = handler
     }
 
-    /// 是否有未结束的会话（四步工作流或 Wi-Fi 分段均算）。
+    /// 是否有未结束会话（Wi-Fi 或蜂窝均算）。
     public var hasActiveSession: Bool {
         lock.withLock {
             guard let session = snapshotLocked() else { return false }
@@ -255,10 +196,9 @@ public final class CellularWorkflowCoordinator: @unchecked Sendable {
         }
     }
 
-    /// 是否有未结束的四步工作流会话（管线模式判定用）：
-    /// Wi-Fi / unknown 分段会话不算，否则分段管线会被误判
-    /// workflowToggle 去请求开关数据。分段会话只承载
-    /// 「点火即返回 + Continue 轮询终局」，不开关数据。
+    /// 是否有未结束的蜂窝会话（自动续签让路 / 应用内
+    /// 批次拦截判定用；Wi-Fi 会话不算，其整批在管线
+    /// 单飞队列里自然串行）。
     public var hasActiveWorkflowSession: Bool {
         lock.withLock {
             guard let session = snapshotLocked() else { return false }
@@ -266,12 +206,9 @@ public final class CellularWorkflowCoordinator: @unchecked Sendable {
         }
     }
 
-    /// 按接续标识读当前会话纸条（App Intents 实体查询用，
-    /// 对齐一体版 fork step(forContinuation:)）：快捷指令
-    /// 把 Step 存进变量后按实体 id 回查属性时，查询必须
-    /// 能读回活会话，旧实现恒返回空集会让纸条属性无从
-    /// 解析（循环条件 / 接续标识读不到，指令 2 秒空转
-    /// 结束且无记录）。标识不匹配返回 nil，不冒充。
+    /// 按接续标识读当前会话纸条（App Intents 实体查询；
+    /// 对齐 97 版 step(forContinuation:)）。标识不匹配
+    /// 返回 nil，不冒充。
     public func step(forContinuation continuation: String) -> CellularRenewalStep? {
         lock.withLock {
             guard let current = snapshotLocked(),
@@ -280,688 +217,604 @@ public final class CellularWorkflowCoordinator: @unchecked Sendable {
         }
     }
 
-    // MARK: - Begin / Continue / Finish
+    // MARK: - 开始 Wi-Fi 续签（点火 + 带标识轮询）
 
-    /// 开始四步蜂窝续签：已有未结束会话时返回现有纸条不重复
-    /// 点火；孤儿会话先收尾 interrupted 再建新会话；新会话
-    /// 点火真管线后立即返回。
-    public func begin() -> CellularRenewalStep {
-        beginSession(purpose: "cellular", networkKind: .cellular, handler: nil)
-    }
-
-    /// 开始 Wi-Fi / unknown 分段续签（2026-12-10 Wi-Fi intent
-    /// 超时修复）：与四步共用同一会话 / 纸条 / Continue 轮询
-    /// 机制，区别只在目的标记与管线入口（handler 由统一
-    /// 入口注入 intentWiFi 管线）。首张纸条未结束 +
-    /// cellularEnabled=true：srv 现有快捷指令内层「开启蜂窝
-    /// 是是→打开蜂窝数据，否则→关闭」只会打开数据（Wi-Fi
-    /// 下无害），绝不误关；随后 Continue 短轮询等终局，
-    /// 终局纸条带成功 / 失败数。整批耗时（逐应用现拉
-    /// Anisette + 门户请求 + 注入）不再压在单次 perform()
-    /// 的系统时限内。
-    public func beginSegmented(
-        networkKind: NetworkEnvironmentKind,
-        handler: @escaping @Sendable () async throws -> RefreshAllResult
-    ) -> CellularRenewalStep {
-        beginSession(purpose: "segmented", networkKind: networkKind, handler: handler)
-    }
-
-    private func beginSession(
-        purpose: String,
-        networkKind: NetworkEnvironmentKind,
-        handler: (@Sendable () async throws -> RefreshAllResult)?
-    ) -> CellularRenewalStep {
-        let (step, continuationToStart, expiredTaskToCancel): (
+    /// 开始 Wi-Fi 续签：点火后台整批并立即返回未结束
+    /// 纸条（开启蜂窝=是，Wi-Fi 下不开关数据），完成
+    /// 通知带计数。带接续标识重复调用 = 轮询同一会话
+    /// 终局（短等上限内）；不带标识且已有未结束 Wi-Fi
+    /// 会话时返回现有纸条不重复点火；蜂窝会话进行中
+    /// 时返回已结束失败纸条，不干扰蜂窝会话。终局后
+    /// 不带标识调用开启新一轮。
+    public func beginWiFi(
+        continuation: String? = nil,
+        handler: (@Sendable () async throws -> RefreshAllResult)? = nil
+    ) async -> CellularRenewalStep {
+        if let continuation, !continuation.isEmpty {
+            return await pollSession(continuation: continuation, purpose: "wifi")
+        }
+        let (step, continuationToStart, expiredTask): (
             CellularRenewalStep, String?, Task<Void, Never>?
         ) = lock.withLock {
-            // unknown 单轮去重（srv 2026-12-10 18:14 两轮
-            // unknown 历史 ×4 条）：10 秒内重复触发且网络
-            // 仍不可知时返回上一轮终局纸条，不再起新批次
-            // 重复写历史 / 发通知；网络恢复 Wi-Fi / 蜂窝
-            // 时照常新起。窗口只兜自动化 + 手动近同时双
-            // 触发：旧 60 秒窗会把 srv 手动复测的一轮整轮
-            // 静默吞掉（2 秒完成、无通知、无记录，2026-12-11
-            // 蜂窝快捷指令证据同型），复测间隔通常 >10 秒
-            // 应如实新起一轮写历史 + 发通知。进行中会话的
-            // 二次触发本就返回现有纸条不重复点火（下方）。
-            if purpose == "segmented", networkKind == .unknown,
-               let existing = snapshotLocked(), existing.finished,
-               existing.purpose == "segmented",
-               existing.networkType
-                   == NetworkEnvironmentKind.unknown.localizedName,
-               Date().timeIntervalSince(existing.updatedAt) < 10 {
-                logger.info(
-                    "统一续签 unknown 去重：10 秒内重复触发，返回上一轮终局纸条，不重复写历史（本轮无新记录 / 通知属去重，非管线未跑）",
-                    category: .automation
-                )
-                return (makeStep(from: existing), nil, nil)
-            }
-            var expiredTask: Task<Void, Never>?
-            if let existing = snapshotLocked(), !existing.finished {
-                var existingState = existing
-                let expiry = expireIfTimedOutLocked(&existingState)
-                if expiry.expired {
-                    // 超时毒化会话（srv 2026-12-10 19:23
-                    // 空转后尾部 Finish 传错参未清理）：终局
-                    // 取消旧管线后照常建新会话重新点火，不再
-                    // 返回同一张 running 纸条让新一轮继续
-                    // 空转。新会话首张纸条 cellularEnabled
-                    // =true，循环首轮先打开数据，旧会话若
-                    // 已宣布关数据也不会把数据留在关闭。
-                    expiredTask = expiry.taskToCancel
-                } else if pipelineRunningInThisProcess {
-                    // 二次触发返回同一会话的纸条（同一接续
-                    // 标识）：其循环只会把数据设为纸条期望
-                    // 值并 Continue 同一会话，不重复点火、
-                    // 不干扰首批取描述文件。日志带会话年龄 /
-                    // 阶段 / 序号，判别是正常进行中还是已
-                    // 挂住（年龄逼近总时限即后者）。
-                    logger.info("续签 begin：已有未结束会话 \(existing.continuation.prefix(8))…（目的 \(existing.purpose)，阶段 \(existing.stage)，年龄 \(String(format: "%.0fs", Date().timeIntervalSince(existing.createdAt)))，期望开=\(existing.desiredCellularEnabled)，请求序号=\(existing.requestSequence)，已宣布=\(existing.announcedSequence)，已确认=\(existing.confirmedSequence)，待确认=\(existing.awaitingConfirmation)），不重复点火，返回现有纸条", category: .automation)
-                    var announced = existing
-                    announced.announcedDesiredCellularEnabled =
-                        existing.desiredCellularEnabled
-                    session = announced
-                    persistLocked()
-                    return (makeStep(from: announced), nil, nil)
-                } else {
+            if let existing = snapshotLocked(),
+               !existing.finished
+                   || (existing.purpose == "cellular" && !existing.finalized) {
+                var state = existing
+                if let task = expireIfTimedOutLocked(&state) {
+                    return (makeStep(from: state), nil, task)
+                }
+                if existing.purpose == "wifi", !existing.finished {
+                    if pipelineRunningInThisProcess {
+                        logger.info(
+                            "开始 Wi-Fi 续签：已有未结束会话 \(existing.continuation.prefix(8))…，不重复点火，返回现有纸条",
+                            category: .automation
+                        )
+                        return (makeStep(from: existing), nil, nil)
+                    }
+                    // 孤儿 Wi-Fi 会话（进程被杀）：收尾
+                    // interrupted 后照常新起一轮。
                     var orphaned = existing
-                    orphaned.finished = true
-                    orphaned.awaitingConfirmation = false
-                    orphaned.desiredCellularEnabled = true
-                    orphaned.stage = "interrupted"
-                    orphaned.resultSummary = LocalizedText.string("automation.summary.sessionInterrupted")
-                    orphaned.failureCount = 1
-                    orphaned.errorMessage = orphaned.resultSummary ?? ""
-                    orphaned.updatedAt = Date()
+                    markInterruptedLocked(&orphaned)
                     session = orphaned
                     persistLocked()
-                    logger.debug("蜂窝续签：孤儿会话 \(existing.continuation) 收尾 interrupted", category: .automation)
+                } else {
+                    logger.warning(
+                        "开始 Wi-Fi 续签：蜂窝会话进行中（阶段 \(existing.stage)），不点火，返回失败纸条",
+                        category: .automation
+                    )
+                    return (Self.busyStep(), nil, nil)
                 }
+            }
+            let newContinuation = UUID().uuidString
+            var state = CellularWorkflowSessionState(
+                continuation: newContinuation, taskId: UUID().uuidString
+            )
+            state.purpose = "wifi"
+            session = state
+            pipelineRunningInThisProcess = true
+            pipelineContinuation = newContinuation
+            pipelineTask = nil
+            persistLocked()
+            logger.info(
+                "开始 Wi-Fi 续签会话已创建 \(newContinuation.prefix(8))…，点火后台整批后立即返回未结束纸条",
+                category: .automation
+            )
+            return (makeStep(from: state), newContinuation, nil)
+        }
+        expiredTask?.cancel()
+        if let continuationToStart {
+            startWiFiPipeline(continuation: continuationToStart, handler: handler)
+        }
+        return step
+    }
+
+    private func startWiFiPipeline(
+        continuation: String,
+        handler: (@Sendable () async throws -> RefreshAllResult)?
+    ) {
+        let effectiveHandler = handler
+        let task = Task.detached { [weak self] in
+            guard let self else { return }
+            guard let effectiveHandler else {
+                let message = LocalizedText.string(
+                    "automation.summary.renewalStartFailedRefreshNotWired")
+                self.markFinished(
+                    continuation: continuation, summary: message,
+                    succeeded: false, failureCount: 1, errorMessage: message
+                )
+                return
+            }
+            do {
+                let summary = try await effectiveHandler()
+                self.logger.info(
+                    "Wi-Fi 续签管线结束：\(summary.successCount) 成功 \(summary.failureCount) 失败（通知已由管线完成回调发出）",
+                    category: .automation
+                )
+                self.markFinished(
+                    continuation: continuation,
+                    summary: summary.results.isEmpty
+                        ? LocalizedText.string("automation.summary.noAppsToRefresh")
+                        : LocalizedText.string(
+                            "automation.summary.successFailureCounts",
+                            summary.successCount, summary.failureCount),
+                    succeeded: summary.failureCount == 0,
+                    successCount: summary.successCount,
+                    failureCount: summary.failureCount,
+                    errorMessage: summary.results
+                        .first(where: { !$0.isSuccess })?.errorDescription ?? ""
+                )
+            } catch {
+                let message = LocalizedText.string(
+                    "automation.summary.renewalStartFailed",
+                    error.localizedDescription)
+                self.markFinished(
+                    continuation: continuation, summary: message,
+                    succeeded: false, failureCount: 1, errorMessage: message
+                )
+            }
+        }
+        lock.withLock {
+            if pipelineContinuation == continuation { pipelineTask = task }
+        }
+    }
+
+    // MARK: - 蜂窝 Begin / Continue / Finish
+
+    /// 开始蜂窝续签（Begin）：建会话并点火取文件段
+    /// （关数据前整批取齐描述文件落盘会话），立即返回
+    /// 首张纸条（未结束、开启蜂窝=是）。已有未结束蜂窝
+    /// 会话时返回现有纸条不重复点火（97 版重入规则）；
+    /// Wi-Fi 会话进行中返回已结束失败纸条不干扰。
+    public func beginCellular(
+        prepare: @escaping @Sendable () async throws -> PreparedRefreshBatch
+    ) -> CellularRenewalStep {
+        let (step, continuationToStart, expiredTask): (
+            CellularRenewalStep, String?, Task<Void, Never>?
+        ) = lock.withLock {
+            if let existing = snapshotLocked(),
+               !existing.finished
+                   || (existing.purpose == "cellular" && !existing.finalized) {
+                var state = existing
+                if let task = expireIfTimedOutLocked(&state) {
+                    return (makeStep(from: state), nil, task)
+                }
+                if existing.purpose == "cellular" {
+                    logger.info(
+                        "开始蜂窝续签：已有未结束会话 \(existing.continuation.prefix(8))…（阶段 \(existing.stage)），不重复点火，返回现有纸条",
+                        category: .automation
+                    )
+                    return (makeStep(from: existing), nil, nil)
+                }
+                logger.warning(
+                    "开始蜂窝续签：Wi-Fi 会话进行中，不点火，返回失败纸条",
+                    category: .automation
+                )
+                return (Self.busyStep(), nil, nil)
             }
             let continuation = UUID().uuidString
             var state = CellularWorkflowSessionState(
-                continuation: continuation,
-                taskId: UUID().uuidString
+                continuation: continuation, taskId: UUID().uuidString
             )
-            state.purpose = purpose
-            state.networkType = networkKind.localizedName
+            state.purpose = "cellular"
             session = state
-            // D-6：标志与会话创建在同一把锁内原子置位，
-            // begin 返回后立刻 Continue 也不会误判孤儿。
             pipelineRunningInThisProcess = true
             pipelineContinuation = continuation
             pipelineTask = nil
             persistLocked()
-            logger.info("续签会话已创建 \(continuation.prefix(8))…（目的 \(purpose)，网络 \(networkKind.rawValue)），点火管线后立即返回未结束纸条", category: .automation)
-            return (makeStep(from: state), continuation, expiredTask)
+            logger.info(
+                "开始蜂窝续签会话已创建 \(continuation.prefix(8))…，点火取文件段后立即返回首张纸条",
+                category: .automation
+            )
+            return (makeStep(from: state), continuation, nil)
         }
-        // 先取消超时旧管线再点火新管线：旧批次占着刷新单飞
-        // 队列时，取消才能让新批次真正开始而不是排队空转。
-        expiredTaskToCancel?.cancel()
+        expiredTask?.cancel()
         if let continuationToStart {
-            startPipeline(continuation: continuationToStart, handlerOverride: handler)
+            startPrepare(continuation: continuationToStart, prepare: prepare)
         }
         return step
     }
 
-    /// 会话总时限看门狗（须持锁）：未终局且年龄超限时终局
-    /// interrupted（失败记 1、期望回到开数据），清管线标志，
-    /// 返回待取消的管线任务（锁外取消）。未超时返回
-    /// expired=false。终局交付仍走 deliverTerminalLocked，
-    /// 已宣布关数据时先给 D-3 开数据恢复轮。
-    private func expireIfTimedOutLocked(
-        _ state: inout CellularWorkflowSessionState
-    ) -> (expired: Bool, taskToCancel: Task<Void, Never>?) {
-        guard !state.finished,
-              Date().timeIntervalSince(state.createdAt) > sessionTimeout
-        else { return (false, nil) }
-        let age = Date().timeIntervalSince(state.createdAt)
-        logger.warning(
-            "续签会话超时终局 \(state.continuation.prefix(8))…（目的 \(state.purpose)，阶段 \(state.stage)，年龄 \(String(format: "%.0fs", age))，时限 \(String(format: "%.0fs", sessionTimeout))，请求序号=\(state.requestSequence)，已宣布=\(state.announcedSequence)，已确认=\(state.confirmedSequence)，待确认=\(state.awaitingConfirmation)，已宣布期望开=\(state.announcedDesiredCellularEnabled)）：取消管线，终局 interrupted，不再让快捷指令循环空转",
-            category: .automation
-        )
-        state.finished = true
-        state.finishRequested = true
-        state.awaitingConfirmation = false
-        state.desiredCellularEnabled = true
-        state.stage = "interrupted"
-        let message = LocalizedText.string(
-            "settings.anisette.latency.timeout")
-            + " (\(Int(sessionTimeout))s)"
-        state.resultSummary = message
-        state.failureCount = 1
-        state.errorMessage = message
-        state.updatedAt = Date()
-        let task = pipelineContinuation == state.continuation
-            ? pipelineTask : nil
-        clearPipelineLocked(continuation: state.continuation)
-        session = state
-        persistLocked()
-        return (true, task)
-    }
-
-    /// 继续：先确认上一张纸条宣布的开关请求（若有），再短轮询等
-    /// 新开关请求宣布或管线结束，返回新纸条。每轮入口 / 出口
-    /// 各记一条判别日志（srv 2026-12-10 19:24 蜂窝失败）：
-    /// 入口会话阶段 / 年龄 / 请求·宣布·确认序号 / 待确认，
-    /// 出口纸条已结束 / 开启蜂窝 / 阶段 / 序号 / 成功失败数。
-    /// 据此区分管线挂在取描述文件（running、序号 0）、开关
-    /// 确认未被消费（待确认且宣布=请求多轮不变）、关数据
-    /// 核实未通过（确认后很快终局失败）三类空转。
-    public func continueSession(continuation: String) async -> CellularRenewalStep {
-        let entry: String = lock.withLock {
-            guard let current = snapshotLocked() else {
-                return "no session archive"
-            }
-            guard current.continuation == continuation else {
-                return "continuation mismatch (current \(current.continuation.prefix(8)) stage=\(current.stage) finished=\(current.finished))"
-            }
-            return "purpose=\(current.purpose) stage=\(current.stage) age=\(String(format: "%.0fs", Date().timeIntervalSince(current.createdAt))) desiredOn=\(current.desiredCellularEnabled) requestSeq=\(current.requestSequence) announcedSeq=\(current.announcedSequence) confirmedSeq=\(current.confirmedSequence) awaiting=\(current.awaitingConfirmation) finished=\(current.finished) pipelineInProcess=\(pipelineRunningInThisProcess)"
-        }
-        logger.info(
-            "继续续签 Continue 入口 \(continuation.prefix(8))…：\(entry)",
-            category: .automation
-        )
-        let started = Date()
-        let step = await performContinueSession(continuation: continuation)
-        logger.info(
-            "继续续签 Continue 出口 \(continuation.prefix(8))…：耗时 \(String(format: "%.2fs", Date().timeIntervalSince(started)))，已结束=\(step.finished)，开启蜂窝=\(step.cellularEnabled)，阶段=\(step.state)，序号=\(step.sequence)，网络=\(step.networkType)，成功=\(step.successCount)，失败=\(step.failureCount)\(step.errorMessage.isEmpty ? "" : "，错误=\(step.errorMessage)")",
-            category: .automation
-        )
-        return step
-    }
-
-    private func performContinueSession(
-        continuation: String
-    ) async -> CellularRenewalStep {
-        let confirmation: (
-            exists: Bool, confirmedDesired: Bool?,
-            terminalStep: CellularRenewalStep?,
-            expiredTaskToCancel: Task<Void, Never>?
-        ) = lock.withLock {
-            guard var current = snapshotLocked(),
-                  current.continuation == continuation else {
-                return (false, nil, nil, nil)
-            }
-            // 总时限看门狗先于开关确认：超时会话不再消费
-            // 确认推进管线，直接终局（已宣布关数据时
-            // deliverTerminalLocked 先给开数据恢复轮）。
-            let expiry = expireIfTimedOutLocked(&current)
-            if expiry.expired {
-                return (
-                    true, nil, deliverTerminalLocked(&current),
-                    expiry.taskToCancel
-                )
-            }
-            if current.finished {
-                // D-5：已正常结束的会话重复 Continue 返回保留
-                // 的真实终局（原成功 / 失败计数与错误信息），
-                // 不再报陈旧 interrupted 覆盖成功计数。
-                return (true, nil, deliverTerminalLocked(&current), nil)
-            }
-            if current.awaitingConfirmation,
-               current.requestSequence == current.announcedSequence,
-               current.confirmedSequence < current.requestSequence {
-                let desired = current.desiredCellularEnabled
-                current.confirmedSequence = current.requestSequence
-                current.awaitingConfirmation = false
-                current.stage = "running"
-                current.updatedAt = Date()
-                session = current
-                persistLocked()
-                logger.info(
-                    "蜂窝续签：Continue 确认开关请求 #\(current.requestSequence)（期望开=\(desired)，会话年龄 \(String(format: "%.0fs", Date().timeIntervalSince(current.createdAt)))），确认以 Continue 为准，管线开关等待解除、继续执行",
-                    category: .automation
-                )
-                return (true, desired, nil, nil)
-            }
-            return (true, nil, nil, nil)
-        }
-        confirmation.expiredTaskToCancel?.cancel()
-        if let terminalStep = confirmation.terminalStep {
-            return terminalStep
-        }
-        guard confirmation.exists else {
-            // 陈旧纸条不触碰当前会话状态，返回已结束 +
-            // 期望开数据的兜底纸条：调用方循环退出且不
-            // 开关数据，不干扰进行中的首批。记短前缀与
-            // 当前会话对照，判别纸条来源（旧变量残留等）。
-            let currentDescription: String = lock.withLock {
-                guard let current = snapshotLocked() else {
-                    return "no current session"
-                }
-                return "current \(current.continuation.prefix(8)) finished=\(current.finished)"
-            }
-            logger.debug("蜂窝续签：Continue 拒绝陈旧纸条 \(continuation.prefix(8))…（\(currentDescription)）", category: .automation)
-            return Self.staleFallbackStep(continuation: continuation)
-        }
-        if let desired = confirmation.confirmedDesired {
-            // 核对只记日志、不阻塞管线（确认已在上方消费、
-            // 管线已解除挂起）：旧实现在 Continue 内 await
-            // 核对（等首个 path 更新，上限 2 秒）才进入短
-            // 轮询宣布下一请求 / 终局，快捷指令每轮白等、
-            // Wi-Fi 分段终局纸条也被拖慢（srv 2026-12-11
-            // 快捷指令完成但 App 卡几秒才通知）。改后台
-            // 核对，判据与落盘字段不变，结果回来再记日志。
-            Task.detached { [weak self] in
-                guard let self else { return }
-                let outcome = await self.verifyToggle(desired: desired)
+    private func startPrepare(
+        continuation: String,
+        prepare: @escaping @Sendable () async throws -> PreparedRefreshBatch
+    ) {
+        let task = Task.detached { [weak self] in
+            guard let self else { return }
+            do {
+                let batch = try await prepare()
                 self.lock.withLock {
-                    if var current = self.snapshotLocked(),
-                       current.continuation == continuation,
-                       !current.finished {
-                        current.lastToggleVerification = outcome
-                        current.updatedAt = Date()
-                        self.session = current
-                        self.persistLocked()
+                    self.clearPipelineLocked(continuation: continuation)
+                    guard var current = self.snapshotLocked(),
+                          current.continuation == continuation,
+                          !current.finished else { return }
+                    current.preparedBatch = batch
+                    if batch.hasReadyApps {
+                        // 取齐且有可注入应用：宣布关数据，
+                        // 等工头关数据后 Continue 确认注入。
+                        current.stage = "dataOffRequested"
+                        current.desiredCellularEnabled = false
+                        current.announcedSequence = 1
+                    } else {
+                        // 无可注入应用（空名单 / 取文件全
+                        // 失败）：不要求关数据，直接宣布
+                        // 开数据，工头 Continue 后终局、
+                        // Finish 写记录发通知。
+                        current.stage = "dataOnRequested"
+                        current.desiredCellularEnabled = true
+                        current.announcedSequence = 2
+                        current.resultSnapshots = batch.apps.map {
+                            RefreshResultSnapshot(
+                                bundleIdentifier: $0.bundleIdentifier,
+                                isSuccess: false,
+                                finishedAt: $0.fetchFinishedAt ?? Date(),
+                                errorMessage: $0.fetchErrorMessage
+                                    ?? LocalizedText.string("refresh.error.failed"),
+                                displayName: $0.displayName
+                            )
+                        }
+                        current.successCount = 0
+                        current.failureCount = current.resultSnapshots?.count ?? 0
+                        current.errorMessage = current.resultSnapshots?
+                            .first?.errorMessage ?? ""
                     }
-                }
-                self.logger.info(
-                    "蜂窝续签：开关核对（期望开=\(desired)）\(outcome)",
-                    category: .automation
-                )
-            }
-        }
-
-        // 孤儿检查：会话未结束但本进程无管线 → interrupted 收尾。
-        let orphanedStep: CellularRenewalStep? = lock.withLock {
-            guard var current = snapshotLocked(),
-                  current.continuation == continuation,
-                  !current.finished,
-                  !pipelineRunningInThisProcess else { return nil }
-            current.finished = true
-            current.awaitingConfirmation = false
-            current.desiredCellularEnabled = true
-            current.stage = "interrupted"
-            current.resultSummary = LocalizedText.string("automation.summary.sessionInterrupted")
-            current.failureCount = 1
-            current.errorMessage = current.resultSummary ?? ""
-            current.updatedAt = Date()
-            session = current
-            persistLocked()
-            logger.debug("蜂窝续签：Continue 发现孤儿会话，收尾 interrupted", category: .automation)
-            // D-3：已宣布关数据（或开数据请求未宣布）时先给
-            // 一轮开数据恢复纸条，下一轮 Continue 再给终局，
-            // 不让循环带着关着的数据退出。
-            return deliverTerminalLocked(&current)
-        }
-        if let orphanedStep { return orphanedStep }
-
-        // 短轮询：等新开关请求出现（宣布它）或管线结束。
-        // 轮询中同样查总时限：管线挂住跨过时限时本轮
-        // Continue 内即终局交付，不等下一轮才发现。
-        let deadline = Date().addingTimeInterval(continuePollTimeout)
-        while Date() < deadline {
-            var expiredTask: Task<Void, Never>?
-            let current: CellularWorkflowSessionState? = lock.withLock {
-                guard var state = snapshotLocked(), state.continuation == continuation else {
-                    return nil
-                }
-                let expiry = expireIfTimedOutLocked(&state)
-                if expiry.expired {
-                    expiredTask = expiry.taskToCancel
-                    return state
-                }
-                if !state.finished,
-                   state.awaitingConfirmation,
-                   state.requestSequence > state.announcedSequence {
-                    state.announcedSequence = state.requestSequence
-                    state.announcedDesiredCellularEnabled =
-                        state.desiredCellularEnabled
-                    state.updatedAt = Date()
-                    session = state
-                    persistLocked()
-                    logger.debug(
-                        "蜂窝续签：Continue 宣布开关请求 #\(state.requestSequence)（期望开=\(state.desiredCellularEnabled)）",
+                    current.updatedAt = Date()
+                    self.session = current
+                    self.persistLocked()
+                    self.logger.info(
+                        "蜂窝取文件段完成 \(continuation.prefix(8))…：阶段 \(current.stage)，可注入 \(batch.apps.filter(\.isReadyToInject).count)/\(batch.apps.count)，准备批次已落盘",
                         category: .automation
                     )
                 }
+            } catch {
+                // 取文件段整批抛错（名单读不出等）：不要求
+                // 关数据，宣布开数据走终局 + Finish 落盘
+                // 通知，不把数据悬置。
+                let message = LocalizedText.string(
+                    "automation.summary.renewalStartFailed",
+                    error.localizedDescription)
+                self.lock.withLock {
+                    self.clearPipelineLocked(continuation: continuation)
+                    guard var current = self.snapshotLocked(),
+                          current.continuation == continuation,
+                          !current.finished else { return }
+                    current.stage = "dataOnRequested"
+                    current.desiredCellularEnabled = true
+                    current.announcedSequence = 2
+                    current.resultSnapshots = []
+                    current.failureCount = 1
+                    current.errorMessage = message
+                    current.resultSummary = message
+                    current.updatedAt = Date()
+                    self.session = current
+                    self.persistLocked()
+                }
+                self.logger.error(
+                    "蜂窝取文件段失败：\(message)",
+                    category: .automation
+                )
+            }
+        }
+        lock.withLock {
+            if pipelineContinuation == continuation { pipelineTask = task }
+        }
+    }
+
+    /// 继续蜂窝续签（Continue）：语义对齐 97 版——调用
+    /// 即确认工头已按上一张纸条设定完蜂窝数据。状态机：
+    /// - running（取文件段）：短轮询等宣布关 / 开数据
+    ///   或终局，超时回当前纸条，循环再来问。
+    /// - dataOffRequested：本调用确认关数据（不轮询
+    ///   接口否决），点火注入段并短轮询；注入未完回
+    ///   injecting 纸条（开启蜂窝=否，数据保持关），
+    ///   注入完宣布开数据（开启蜂窝=是，未结束）。
+    /// - injecting：重复 Continue 只轮询，不重复注入。
+    /// - dataOnRequested：本调用确认数据已恢复，返回
+    ///   终局纸条（计数已定，历史 / 通知待 Finish）。
+    /// - 已结束：重复 Continue 返回同一真实终局。
+    /// - 陈旧 / 未知标识：返回已结束 + 开数据兜底纸条，
+    ///   不触碰当前会话。
+    public func continueCellular(
+        continuation: String,
+        inject: @escaping @Sendable (PreparedRefreshBatch) async -> [RefreshResultSnapshot]
+    ) async -> CellularRenewalStep {
+        // 先处理即时状态变迁（确认关数据点火注入 /
+        // 确认开数据终局 / 孤儿与超时收尾）。
+        let immediate: (step: CellularRenewalStep?, injectBatch: PreparedRefreshBatch?, expiredTask: Task<Void, Never>?) =
+            lock.withLock {
+                guard var current = snapshotLocked(),
+                      current.continuation == continuation,
+                      current.purpose == "cellular" else {
+                    return (Self.staleFallbackStep(continuation: continuation), nil, nil)
+                }
+                if let task = expireIfTimedOutLocked(&current) {
+                    return (makeStep(from: current), nil, task)
+                }
+                if current.finished {
+                    return (makeStep(from: current), nil, nil)
+                }
+                switch current.stage {
+                case "dataOffRequested":
+                    guard let batch = current.preparedBatch else {
+                        // 准备批次丢失（存档损坏）：不注入、
+                        // 宣布开数据走终局，Finish 落盘。
+                        current.stage = "dataOnRequested"
+                        current.desiredCellularEnabled = true
+                        current.announcedSequence = 2
+                        current.resultSnapshots = []
+                        current.failureCount = 1
+                        current.errorMessage = LocalizedText.string(
+                            "automation.summary.sessionInterrupted")
+                        current.updatedAt = Date()
+                        session = current
+                        persistLocked()
+                        return (makeStep(from: current), nil, nil)
+                    }
+                    current.stage = "injecting"
+                    current.desiredCellularEnabled = false
+                    current.updatedAt = Date()
+                    session = current
+                    persistLocked()
+                    pipelineRunningInThisProcess = true
+                    pipelineContinuation = continuation
+                    pipelineTask = nil
+                    logger.info(
+                        "继续蜂窝续签：Continue 确认关数据（调用本身为准，不轮询接口），点火注入段 \(continuation.prefix(8))…",
+                        category: .automation
+                    )
+                    return (nil, batch, nil)
+                case "injecting" where !pipelineRunningInThisProcess:
+                    // 进程在注入期间被杀：准备批次已落盘，
+                    // 重新注入（描述文件注入幂等），不重取
+                    // 文件（数据正关着，门户不可达）。
+                    guard let batch = current.preparedBatch else {
+                        current.stage = "dataOnRequested"
+                        current.desiredCellularEnabled = true
+                        current.announcedSequence = 2
+                        current.resultSnapshots = []
+                        current.failureCount = 1
+                        current.errorMessage = LocalizedText.string(
+                            "automation.summary.sessionInterrupted")
+                        current.updatedAt = Date()
+                        session = current
+                        persistLocked()
+                        return (makeStep(from: current), nil, nil)
+                    }
+                    current.updatedAt = Date()
+                    session = current
+                    persistLocked()
+                    pipelineRunningInThisProcess = true
+                    pipelineContinuation = continuation
+                    pipelineTask = nil
+                    logger.info(
+                        "继续蜂窝续签：注入段孤儿（进程重启），凭落盘准备批次重新注入 \(continuation.prefix(8))…",
+                        category: .automation
+                    )
+                    return (nil, batch, nil)
+                case "dataOnRequested":
+                    // 工头已按纸条恢复数据：终局。历史 /
+                    // 通知在 Finish 落盘发出（只一次）。
+                    current.finished = true
+                    current.desiredCellularEnabled = true
+                    current.stage = current.failureCount == 0
+                        ? "succeeded" : "failed"
+                    current.resultSummary = current.resultSnapshots?.isEmpty == true
+                        && current.errorMessage.isEmpty
+                        ? LocalizedText.string("automation.summary.noAppsToRefresh")
+                        : LocalizedText.string(
+                            "automation.summary.successFailureCounts",
+                            current.successCount, current.failureCount)
+                    current.updatedAt = Date()
+                    session = current
+                    persistLocked()
+                    logger.info(
+                        "继续蜂窝续签：Continue 确认数据已恢复，终局 \(current.stage)（成功 \(current.successCount)，失败 \(current.failureCount)），历史与通知待 Finish",
+                        category: .automation
+                    )
+                    return (makeStep(from: current), nil, nil)
+                case "running" where !pipelineRunningInThisProcess:
+                    // 取文件段孤儿（进程被杀且批次未落盘）：
+                    // 数据未关过，宣布开数据走终局，Finish
+                    // 写失败记录发通知，不假装续签过。
+                    current.stage = "dataOnRequested"
+                    current.desiredCellularEnabled = true
+                    current.announcedSequence = 2
+                    current.resultSnapshots = []
+                    current.failureCount = 1
+                    current.errorMessage = LocalizedText.string(
+                        "automation.summary.sessionInterrupted")
+                    current.updatedAt = Date()
+                    session = current
+                    persistLocked()
+                    logger.warning(
+                        "继续蜂窝续签：取文件段孤儿（进程重启），收尾待 Finish 落盘",
+                        category: .automation
+                    )
+                    return (makeStep(from: current), nil, nil)
+                default:
+                    return (nil, nil, nil)
+                }
+            }
+        immediate.expiredTask?.cancel()
+        if let step = immediate.step { return step }
+        if let batch = immediate.injectBatch {
+            startInject(continuation: continuation, batch: batch, inject: inject)
+        }
+        return await pollSession(continuation: continuation, purpose: "cellular")
+    }
+
+    private func startInject(
+        continuation: String,
+        batch: PreparedRefreshBatch,
+        inject: @escaping @Sendable (PreparedRefreshBatch) async -> [RefreshResultSnapshot]
+    ) {
+        let task = Task.detached { [weak self] in
+            guard let self else { return }
+            let snapshots = await inject(batch)
+            self.lock.withLock {
+                self.clearPipelineLocked(continuation: continuation)
+                guard var current = self.snapshotLocked(),
+                      current.continuation == continuation,
+                      !current.finished else { return }
+                current.resultSnapshots = snapshots
+                current.successCount = snapshots.filter(\.isSuccess).count
+                current.failureCount = snapshots.filter { !$0.isSuccess }.count
+                current.errorMessage = snapshots
+                    .first(where: { !$0.isSuccess })?.errorMessage ?? ""
+                current.stage = "dataOnRequested"
+                current.desiredCellularEnabled = true
+                current.announcedSequence = 2
+                current.updatedAt = Date()
+                self.session = current
+                self.persistLocked()
+                self.logger.info(
+                    "蜂窝注入段完成 \(continuation.prefix(8))…：成功 \(current.successCount)，失败 \(current.failureCount)，宣布开数据，结果快照已落盘",
+                    category: .automation
+                )
+            }
+        }
+        lock.withLock {
+            if pipelineContinuation == continuation { pipelineTask = task }
+        }
+    }
+
+    /// 结束蜂窝续签（Finish，对齐 97 版返回 Bool）：
+    /// 工头无条件恢复数据后调用。会话已终局或正宣布
+    /// 开数据时，认领 finalized 并写历史 + 发一次通知、
+    /// 清理会话返回 true；重复 Finish（已清理）幂等
+    /// true 不重复落盘。会话还在取文件 / 等关数据 /
+    /// 注入时返回 false 保留会话，不强杀、不误取消。
+    /// 参数传错（误绑已结束布尔等）且会话已可收尾时
+    /// 容错收尾；会话进行中传错参绝不误取消。
+    @discardableResult
+    public func finishCellular(
+        continuation: String,
+        finalize: @escaping @Sendable ([RefreshResultSnapshot]) async -> RefreshAllResult
+    ) async -> Bool {
+        logger.info(
+            "结束蜂窝续签 Finish 入参：前缀 \(continuation.prefix(8))，长度 \(continuation.count)，疑似已结束布尔传错=\(Self.looksLikeFinishedBoolean(continuation))",
+            category: .automation
+        )
+        enum Claim {
+            case finalize(continuation: String, snapshots: [RefreshResultSnapshot])
+            case done(Bool)
+        }
+        let claim: Claim = lock.withLock {
+            guard var current = snapshotLocked() else {
+                logger.info(
+                    "结束蜂窝续签：无会话存档，重复 Finish 幂等返回 true",
+                    category: .automation
+                )
+                return .done(true)
+            }
+            guard current.purpose == "cellular" else {
+                // Wi-Fi 会话不经 Finish 收尾（终局通知已由
+                // 管线发出）；误调不清理 Wi-Fi 会话。
+                logger.warning(
+                    "结束蜂窝续签：当前为 Wi-Fi 会话，不清理，返回 false",
+                    category: .automation
+                )
+                return .done(false)
+            }
+            let canFinalize = current.finished
+                || current.stage == "dataOnRequested"
+            if current.continuation != continuation {
+                guard canFinalize else {
+                    logger.warning(
+                        "结束蜂窝续签：接续标识不匹配且会话未终局（阶段 \(current.stage)），不取消批次，返回 false",
+                        category: .automation
+                    )
+                    return .done(false)
+                }
+                logger.warning(
+                    "结束蜂窝续签：接续标识不匹配（疑似传错参），会话已可收尾，容错收尾",
+                    category: .automation
+                )
+            } else if !canFinalize {
+                logger.info(
+                    "结束蜂窝续签：会话仍在 \(current.stage) 阶段，保留会话返回 false（不强杀）",
+                    category: .automation
+                )
+                return .done(false)
+            }
+            if current.finalized {
+                session = nil
+                persistLocked()
+                logger.info(
+                    "结束蜂窝续签：已落盘过，清理会话幂等返回 true（不重复写历史 / 发通知）",
+                    category: .automation
+                )
+                return .done(true)
+            }
+            // 认领先落盘：并发 / 重复 Finish 只执行一次。
+            current.finished = true
+            current.desiredCellularEnabled = true
+            if current.stage == "dataOnRequested" {
+                current.stage = current.failureCount == 0
+                    ? "succeeded" : "failed"
+            }
+            current.finalized = true
+            current.updatedAt = Date()
+            session = current
+            persistLocked()
+            return .finalize(
+                continuation: current.continuation,
+                snapshots: current.resultSnapshots ?? []
+            )
+        }
+        switch claim {
+        case .done(let value):
+            return value
+        case .finalize(let sessionContinuation, let snapshots):
+            let summary = await finalize(snapshots)
+            lock.withLock {
+                if let current = snapshotLocked(),
+                   current.continuation == sessionContinuation {
+                    session = nil
+                    persistLocked()
+                }
+            }
+            logger.info(
+                "结束蜂窝续签完成：历史已写、通知已发（成功 \(summary.successCount)，失败 \(summary.failureCount)），会话已清理",
+                category: .automation
+            )
+            return true
+        }
+    }
+
+    /// 参数是否疑似传错成「已结束」布尔（真机曾误绑）。
+    static func looksLikeFinishedBoolean(_ value: String) -> Bool {
+        ["\u{662F}", "\u{5426}", "true", "false", "True", "False", "1", "0"]
+            .contains(value.trimmingCharacters(in: .whitespaces))
+    }
+
+    // MARK: - 轮询与终局
+
+    /// 短轮询等会话到达下一个宣布点或终局（Continue /
+    /// Wi-Fi 带标识重调共用）：阶段离开 running /
+    /// injecting 即返回当前纸条；超时回当前纸条，循环
+    /// 再来问。陈旧标识返回兜底纸条不触碰会话。
+    private func pollSession(
+        continuation: String, purpose: String
+    ) async -> CellularRenewalStep {
+        let deadline = Date().addingTimeInterval(continuePollTimeout)
+        while true {
+            var expiredTask: Task<Void, Never>?
+            let current: CellularWorkflowSessionState? = lock.withLock {
+                guard var state = snapshotLocked(),
+                      state.continuation == continuation,
+                      state.purpose == purpose else { return nil }
+                expiredTask = expireIfTimedOutLocked(&state)
                 return state
             }
             expiredTask?.cancel()
             guard let current else {
                 return Self.staleFallbackStep(continuation: continuation)
             }
-            if current.finished {
-                var finishedState = current
+            if current.finished
+                || (current.stage != "running" && current.stage != "injecting") {
+                return makeStep(from: current)
+            }
+            // 孤儿后台段（进程重启后轮询）：Wi-Fi 收尾
+            // interrupted；蜂窝 running / injecting 由
+            // Continue 的状态变迁处理，轮询只回当前纸条
+            // 让循环下一轮 Continue 推进，不在此误判。
+            if !pipelineRunningInThisProcess, purpose == "wifi" {
                 return lock.withLock {
-                    deliverTerminalLocked(&finishedState)
+                    guard var state = snapshotLocked(),
+                          state.continuation == continuation,
+                          !state.finished else {
+                        return makeStep(from: current)
+                    }
+                    markInterruptedLocked(&state)
+                    session = state
+                    persistLocked()
+                    return makeStep(from: state)
                 }
             }
-            if current.awaitingConfirmation,
-               current.requestSequence <= current.announcedSequence {
+            if Date() >= deadline {
                 return makeStep(from: current)
             }
             try? await Task.sleep(nanoseconds: 250_000_000)
-        }
-        let current: CellularWorkflowSessionState? = lock.withLock { snapshotLocked() }
-        guard let current, current.continuation == continuation else {
-            return Self.staleFallbackStep(continuation: continuation)
-        }
-        if current.finished {
-            var finishedState = current
-            return lock.withLock { deliverTerminalLocked(&finishedState) }
-        }
-        return makeStep(from: current)
-    }
-
-    /// 交付终局纸条（须持锁）。D-3：最近已宣布期望为关
-    /// 数据且恢复轮未交付时，先返回一轮未结束 +
-    /// cellularEnabled=true 让循环把数据打开（落盘标志
-    /// 防重复），下一轮 Continue 再返回真实终局；desired
-    /// =true 但开数据请求未宣布（上一张纸条仍是关）同理，
-    /// 因 announcedDesired 仍为 false 一并覆盖。终局纸条
-    /// cellularEnabled 恒 true，与全系统终局语义一致。
-    private func deliverTerminalLocked(
-        _ state: inout CellularWorkflowSessionState
-    ) -> CellularRenewalStep {
-        if let current = session,
-           current.continuation == state.continuation, current.finished {
-            state = current
-        }
-        if !state.announcedDesiredCellularEnabled,
-           !state.restoreRoundDelivered {
-            state.restoreRoundDelivered = true
-            state.updatedAt = Date()
-            session = state
-            persistLocked()
-            logger.debug(
-                "蜂窝续签：终局前先交付开数据恢复轮纸条",
-                category: .automation
-            )
-            var step = makeStep(from: state)
-            step.finished = false
-            step.cellularEnabled = true
-            step.state = "dataOnRequested"
-            step.successCount = 0
-            step.failureCount = 0
-            step.errorMessage = ""
-            return step
-        }
-        var step = makeStep(from: state)
-        step.cellularEnabled = true
-        return step
-    }
-
-    /// 结束（D-8）：已结束且无待交付恢复轮 → 清存档返回
-    /// true；恢复轮待交付（数据还关着）→ 返回 false 保留
-    /// 会话，循环须 Continue 拿到开数据纸条后再 Finish，
-    /// 不把数据悬置在关。运行中 → 请求取消管线并写下
-    /// interrupted 终局（期望回到开）：数据本就开着时清
-    /// 存档返回 true；已宣布关数据时保留会话返回 false，
-    /// 走恢复轮路径。未知会话 → false。
-    /// 参数是否疑似传错成「已结束」布尔（srv 2026-12-10
-    /// 真机：结束续签的接续标识参数误绑步骤的已结束，
-    /// 传入「否」）。只用于日志判别与容错路径说明。
-    static func looksLikeFinishedBoolean(_ value: String) -> Bool {
-        ["\u{662F}", "\u{5426}", "true", "false", "True", "False", "1", "0"]  // 是 / 否
-            .contains(value.trimmingCharacters(in: .whitespaces))
-    }
-
-    @discardableResult
-    public func finishSession(continuation: String) -> Bool {
-        // Finish 入参判别日志：只记短前缀 / 长度 / 是否疑似
-        // 布尔传错，不记完整接续标识。通知由管线完成回调在
-        // 终局纸条交付前已发出，Finish 只做会话清理，
-        // 传错参不得吞通知、不得误取消已完成批次。
-        logger.info(
-            "结束续签 Finish 入参：前缀 \(continuation.prefix(8))，长度 \(continuation.count)，疑似已结束布尔传错=\(Self.looksLikeFinishedBoolean(continuation))",
-            category: .automation
-        )
-        let (result, taskToCancel): (Bool, Task<Void, Never>?) =
-            lock.withLock {
-                guard var current = snapshotLocked() else {
-                    // 无会话：重复 Finish（已清理）或从未开始，
-                    // 幂等返回 true，不报错、不影响已发通知。
-                    logger.info(
-                        "结束续签：无会话存档，重复 Finish 幂等返回 true",
-                        category: .automation
-                    )
-                    return (true, nil)
-                }
-                guard current.continuation == continuation else {
-                    if current.finished,
-                       current.announcedDesiredCellularEnabled
-                           || current.restoreRoundDelivered {
-                        // 参数传错但批次已终局且无待交付恢复轮：
-                        // 容错清理该会话返回 true。终局计数 /
-                        // 通知已在管线完成时定局，清理不回滚。
-                        session = nil
-                        persistLocked()
-                        logger.warning(
-                            "结束续签：接续标识不匹配（疑似传错参），会话已终局，容错清理并返回 true（成功 \(current.successCount)，失败 \(current.failureCount)）",
-                            category: .automation
-                        )
-                        return (true, nil)
-                    }
-                    // 会话运行中（或恢复轮待交付）而参数不匹配：
-                    // 绝不误取消进行中的批次，返回 false，
-                    // 循环应继续 Continue 拿终局纸条。
-                    logger.warning(
-                        "结束续签：接续标识不匹配且会话未终局（finished=\(current.finished)），不取消批次，返回 false",
-                        category: .automation
-                    )
-                    return (false, nil)
-                }
-                if current.finished {
-                    if !current.announcedDesiredCellularEnabled,
-                       !current.restoreRoundDelivered {
-                        logger.debug(
-                            "蜂窝续签：Finish 时开数据恢复轮待交付，保留会话等 Continue",
-                            category: .automation
-                        )
-                        return (false, nil)
-                    }
-                    session = nil
-                    persistLocked()
-                    logger.debug("蜂窝续签：会话已清理 \(continuation)", category: .automation)
-                    return (true, nil)
-                }
-                // 运行中：取消管线，不再悬置等开关确认超时。
-                current.finishRequested = true
-                current.finished = true
-                current.awaitingConfirmation = false
-                current.desiredCellularEnabled = true
-                current.stage = "interrupted"
-                current.resultSummary = LocalizedText.string(
-                    "automation.summary.sessionInterrupted")
-                current.failureCount = 1
-                current.errorMessage = current.resultSummary ?? ""
-                current.updatedAt = Date()
-                let task = pipelineContinuation == continuation
-                    ? pipelineTask : nil
-                clearPipelineLocked(continuation: continuation)
-                if current.announcedDesiredCellularEnabled {
-                    session = nil
-                    persistLocked()
-                    logger.debug(
-                        "蜂窝续签：Finish 取消运行中管线并清理会话",
-                        category: .automation
-                    )
-                    return (true, task)
-                }
-                session = current
-                persistLocked()
-                logger.debug(
-                    "蜂窝续签：Finish 取消运行中管线，数据已宣布关闭，保留会话走恢复轮",
-                    category: .automation
-                )
-                return (false, task)
-            }
-        taskToCancel?.cancel()
-        return result
-    }
-
-    /// 清本进程管线标志（须持锁）：仅当标志属于该会话时
-    /// 才清，不清新会话的标志（D-6）。
-    private func clearPipelineLocked(continuation: String) {
-        guard pipelineContinuation == continuation else { return }
-        pipelineRunningInThisProcess = false
-        pipelineContinuation = nil
-        pipelineTask = nil
-    }
-
-    // MARK: - 管线开关点
-
-    /// 管线在开关点调用：登记期望并挂起，直到 Continue 确认、
-    /// 超时或取消。
-    public func requestToggleAndWait(desired: Bool) async -> CellularWorkflowToggleOutcome {
-        let request: (continuation: String, sequence: Int)? = lock.withLock {
-            guard var current = snapshotLocked(), !current.finished,
-                  pipelineContinuation == current.continuation else {
-                return nil
-            }
-            current.desiredCellularEnabled = desired
-            current.requestSequence += 1
-            current.awaitingConfirmation = true
-            current.stage = desired ? "dataOnRequested" : "dataOffRequested"
-            current.updatedAt = Date()
-            session = current
-            persistLocked()
-            return (current.continuation, current.requestSequence)
-        }
-        guard let request else { return .noSession }
-        logger.debug(
-            "蜂窝续签：开关请求 #\(request.sequence)（期望开=\(desired)），管线挂起等确认",
-            category: .automation
-        )
-
-        let deadline = Date().addingTimeInterval(toggleConfirmationTimeout)
-        while Date() < deadline {
-            do {
-                try await Task.sleep(nanoseconds: 200_000_000)
-            } catch {
-                withdrawRequest(request)
-                logger.debug("蜂窝续签：开关等待 #\(request.sequence) 被取消", category: .automation)
-                return .cancelled
-            }
-            let state: (confirmed: Bool, gone: Bool) = lock.withLock {
-                guard let current = snapshotLocked(),
-                      current.continuation == request.continuation else {
-                    return (false, true)
-                }
-                // 会话被中断收尾（finished）不等于开关已确认：只有
-                // confirmedSequence 推进才算确认，否则按会话消失处理，
-                // 管线如实失败而不是误以为数据已开关。
-                if current.finished {
-                    return (current.confirmedSequence >= request.sequence,
-                            current.confirmedSequence < request.sequence)
-                }
-                return (current.confirmedSequence >= request.sequence, false)
-            }
-            if state.confirmed {
-                logger.debug("蜂窝续签：开关请求 #\(request.sequence) 已确认，管线继续", category: .automation)
-                return .confirmed
-            }
-            if state.gone {
-                logger.warning("蜂窝续签：开关请求 #\(request.sequence) 会话已结束，未确认", category: .automation)
-                return .noSession
-            }
-        }
-        withdrawRequest(request)
-        logger.warning("蜂窝续签：开关请求 #\(request.sequence) 确认超时", category: .automation)
-        return .timedOut
-    }
-
-    private func withdrawRequest(_ request: (continuation: String, sequence: Int)) {
-        lock.withLock {
-            if var current = snapshotLocked(),
-               current.continuation == request.continuation,
-               !current.finished,
-               current.requestSequence == request.sequence {
-                current.awaitingConfirmation = false
-                current.stage = "running"
-                current.updatedAt = Date()
-                session = current
-                persistLocked()
-            }
-        }
-    }
-
-    // MARK: - 管线点火与收尾
-
-    private func startPipeline(
-        continuation: String,
-        handlerOverride: (@Sendable () async throws -> RefreshAllResult)? = nil
-    ) {
-        let handler = handlerOverride ?? lock.withLock { refreshHandler }
-        // 点火判别日志：begin 返回未结束纸条不等于管线真
-        // 点火——handler 未接线时当场终局失败（下方），
-        // 日志明示接线状态，判别空转是没点火还是管线挂住。
-        logger.info(
-            "续签管线点火 \(continuation.prefix(8))…：handler 已接线=\(handler != nil)（来源 \(handlerOverride != nil ? "分段注入" : "DI 注册")），会话总时限 \(String(format: "%.0fs", sessionTimeout))",
-            category: .automation
-        )
-        // pipelineRunningInThisProcess 已在 begin 锁内原子
-        // 置位（D-6），此处只登记任务句柄供 Finish 取消。
-        let task = Task.detached { [weak self] in
-            guard let self else { return }
-            guard let handler else {
-                let message = LocalizedText.string("automation.summary.renewalStartFailedRefreshNotWired")
-                self.markFinished(
-                    continuation: continuation,
-                    summary: message,
-                    succeeded: false,
-                    failureCount: 1,
-                    errorMessage: message
-                )
-                return
-            }
-            let pipelineStarted = Date()
-            do {
-                let summary = try await handler()
-                // 管线总耗时入日志：与管线内逐阶段日志对齐，
-                // 判别时间花在取描述文件、等开关确认还是注入；
-                // 单应用有记录、另一应用无记录时先看此处是否
-                // 有结束行（无结束行 = 管线未跑完 / 进程被杀）。
-                self.logger.info(
-                    "蜂窝续签管线结束：\(summary.successCount) 成功 \(summary.failureCount) 失败，总耗时 \(String(format: "%.2fs", Date().timeIntervalSince(pipelineStarted)))",
-                    category: .automation
-                )
-                if summary.results.isEmpty {
-                    self.markFinished(
-                        continuation: continuation,
-                        summary: LocalizedText.string("automation.summary.noAppsToRefresh"),
-                        succeeded: true
-                    )
-                } else {
-                    // 失败只进实体不抛错：最后一张纸条带成功 /
-                    // 失败数与首个失败原因，快捷指令循环正常
-                    // 结束后再判断，不被抛错打断。
-                    let firstFailure = summary.results
-                        .first(where: { !$0.isSuccess })?.errorDescription
-                    self.markFinished(
-                        continuation: continuation,
-                        summary: LocalizedText.string("automation.summary.successFailureCounts", summary.successCount, summary.failureCount),
-                        succeeded: summary.failureCount == 0,
-                        successCount: summary.successCount,
-                        failureCount: summary.failureCount,
-                        errorMessage: summary.failureCount == 0
-                            ? ""
-                            : LocalizedText.string(
-                                "intent.error.renewalIncomplete",
-                                summary.successCount,
-                                summary.failureCount,
-                                firstFailure
-                                    ?? LocalizedText.string("refresh.error.failed")
-                            )
-                    )
-                }
-            } catch {
-                let message = LocalizedText.string("automation.summary.renewalStartFailed", error.localizedDescription)
-                self.markFinished(
-                    continuation: continuation,
-                    summary: message,
-                    succeeded: false,
-                    failureCount: 1,
-                    errorMessage: message
-                )
-            }
-        }
-        lock.withLock {
-            if pipelineContinuation == continuation {
-                pipelineTask = task
-            }
         }
     }
 
@@ -977,11 +830,8 @@ public final class CellularWorkflowCoordinator: @unchecked Sendable {
             clearPipelineLocked(continuation: continuation)
             guard var current = snapshotLocked(),
                   current.continuation == continuation else { return }
-            // 已有终局（Finish 取消写下的 interrupted 等）
-            // 不被管线迟到收尾覆盖（D-5 / D-8）。
             guard !current.finished else { return }
             current.finished = true
-            current.awaitingConfirmation = false
             current.desiredCellularEnabled = true
             current.stage = succeeded ? "succeeded" : "failed"
             current.resultSummary = summary
@@ -991,61 +841,78 @@ public final class CellularWorkflowCoordinator: @unchecked Sendable {
             current.updatedAt = Date()
             session = current
             persistLocked()
-            logger.info("续签会话终局：\(summary)（目的 \(current.purpose)，网络 \(current.networkType)，成功 \(current.successCount)，失败 \(current.failureCount)）", category: .automation)
+            logger.info(
+                "续签会话终局：\(summary)（目的 \(current.purpose)，成功 \(successCount)，失败 \(failureCount)）",
+                category: .automation
+            )
         }
     }
 
-    // MARK: - 开关核对（只记日志，不阻塞管线）
-
-    /// 确认后独立核对蜂窝接口是否真如期望。核对不一致只记录
-    /// （对齐一体版 LC verifyToggle：mismatch 只记 WARNING，
-    /// 管线继续，回环探活真失败才如实失败）；确认以 Continue
-    /// 调用本身为准，开关管理器同样不再以探针整批否决。
-    /// 结果串带接口名与 path.status（srv 2026-12-10 19:24
-    /// 关数据核实未通过判别）：区分「cellular 接口仍在列且
-    /// status=satisfied（数据真没关 / VPN 隧道保活接口）」
-    /// 与「接口仍在列但 status=unsatisfied（数据已关、判据
-    /// 只看接口存在性误杀）」——两种根因修复点不同。
-    private func verifyToggle(desired: Bool) async -> String {
-        let monitor = NWPathMonitor()
-        let path = await withCheckedContinuation { (continuation: CheckedContinuation<NWPath?, Never>) in
-            let box = ResumeOnceBox()
-            monitor.pathUpdateHandler = { path in
-                if box.claim() {
-                    continuation.resume(returning: path)
-                }
-            }
-            monitor.start(queue: DispatchQueue(label: "livestore.workflow.verify"))
-            DispatchQueue.global().asyncAfter(deadline: .now() + 2) {
-                if box.claim() {
-                    continuation.resume(returning: nil)
-                }
-            }
-        }
-        monitor.cancel()
-        guard let path else { return "unverified: no path snapshot" }
-        let cellularAvailable = path.availableInterfaces.contains { $0.type == .cellular }
-        let interfaces = path.availableInterfaces
-            .map { "\($0.name):\($0.type)" }
-            .sorted()
-            .joined(separator: ",")
-        let evidence = "interfaces=[\(interfaces)] status=\(path.status) usesCellular=\(path.usesInterfaceType(.cellular)) usesWiFi=\(path.usesInterfaceType(.wifi)) usesOther=\(path.usesInterfaceType(.other))"
-        if cellularAvailable == desired {
-            return "verified (\(evidence))"
-        }
-        return "mismatch: desired=\(desired) cellularAvailable=\(cellularAvailable) (\(evidence))"
+    /// 孤儿收尾 interrupted（须持锁）：终局恒要求开数据。
+    private func markInterruptedLocked(
+        _ state: inout CellularWorkflowSessionState
+    ) {
+        state.finished = true
+        state.desiredCellularEnabled = true
+        state.stage = "interrupted"
+        state.resultSummary = LocalizedText.string(
+            "automation.summary.sessionInterrupted")
+        state.failureCount = 1
+        state.errorMessage = state.resultSummary ?? ""
+        state.updatedAt = Date()
+        logger.warning(
+            "续签会话孤儿收尾 interrupted \(state.continuation.prefix(8))…（目的 \(state.purpose)）",
+            category: .automation
+        )
     }
 
-    private final class ResumeOnceBox: @unchecked Sendable {
-        private let lock = NSLock()
-        private var claimed = false
-        func claim() -> Bool {
-            lock.withLock {
-                if claimed { return false }
-                claimed = true
-                return true
-            }
+    /// 无进展超时收尾（须持锁）：后台段挂住（running /
+    /// injecting 超总时限）或工头放弃（等待开关阶段超
+    /// 总时限无更新）时，蜂窝会话转宣布开数据待 Finish
+    /// 落盘（结果快照缺席时记整批失败），Wi-Fi 会话
+    /// 直接终局 interrupted。返回待取消的后台任务。
+    /// 未超时返回 nil。
+    private func expireIfTimedOutLocked(
+        _ state: inout CellularWorkflowSessionState
+    ) -> Task<Void, Never>? {
+        guard !state.finished else { return nil }
+        // 以最近阶段变迁计：取文件 / 等开关 / 注入各段
+        // 独立计时，正常推进不断刷新 updatedAt，长会话
+        // 不因总时长被误杀，挂住一段才超时。
+        guard Date().timeIntervalSince(state.updatedAt) > sessionTimeout else {
+            return nil
         }
+        logger.warning(
+            "续签会话无进展超时 \(state.continuation.prefix(8))…（目的 \(state.purpose)，阶段 \(state.stage)，时限 \(String(format: "%.0fs", sessionTimeout))）：收尾，不再让循环空转",
+            category: .automation
+        )
+        let task = pipelineContinuation == state.continuation
+            ? pipelineTask : nil
+        clearPipelineLocked(continuation: state.continuation)
+        if state.purpose == "cellular" {
+            if state.resultSnapshots == nil {
+                state.resultSnapshots = []
+                state.failureCount = 1
+                state.errorMessage = LocalizedText.string(
+                    "automation.summary.sessionInterrupted")
+            }
+            state.stage = "dataOnRequested"
+            state.desiredCellularEnabled = true
+            state.announcedSequence = 2
+            state.updatedAt = Date()
+        } else {
+            markInterruptedLocked(&state)
+        }
+        session = state
+        persistLocked()
+        return task
+    }
+
+    private func clearPipelineLocked(continuation: String) {
+        guard pipelineContinuation == continuation else { return }
+        pipelineRunningInThisProcess = false
+        pipelineContinuation = nil
+        pipelineTask = nil
     }
 
     // MARK: - 存档与纸条
@@ -1055,22 +922,34 @@ public final class CellularWorkflowCoordinator: @unchecked Sendable {
             didLoadSession = true
             if let sessionFileURL,
                FileManager.default.fileExists(atPath: sessionFileURL.path) {
-                // D-7：读回 / 解码失败（含 continuation 缺失）
-                // 记 error，不再静默丢会话；日志不含令牌。
                 do {
                     let data = try Data(contentsOf: sessionFileURL)
                     let decoder = JSONDecoder()
                     decoder.dateDecodingStrategy = .iso8601
-                    let saved = try decoder.decode(
+                    var saved = try decoder.decode(
                         CellularWorkflowSessionState.self, from: data)
-                    session = saved
+                    // 旧统一续签存档不兼容：未结束旧会话
+                    // 直接收尾 interrupted 并要求开数据，
+                    // 不按新形态冒充推进。
+                    if !saved.finished,
+                       saved.purpose != "wifi", saved.purpose != "cellular" {
+                        logger.warning(
+                            "读到旧统一续签会话存档（purpose=\(saved.purpose)），不兼容收尾 interrupted",
+                            category: .automation
+                        )
+                        markInterruptedLocked(&saved)
+                        session = saved
+                        persistLocked()
+                    } else {
+                        session = saved
+                    }
                     logger.debug(
-                        "蜂窝续签：读回落盘会话 \(saved.continuation)（finished=\(saved.finished)）",
+                        "续签会话读回落盘存档 \(saved.continuation.prefix(8))…（目的 \(saved.purpose)，阶段 \(saved.stage)，finished=\(saved.finished)）",
                         category: .automation
                     )
                 } catch {
                     logger.error(
-                        "蜂窝续签：会话存档读回失败，按无会话处理：\(error.localizedDescription)",
+                        "续签会话存档读回失败，按无会话处理：\(error.localizedDescription)",
                         category: .automation
                     )
                 }
@@ -1080,11 +959,9 @@ public final class CellularWorkflowCoordinator: @unchecked Sendable {
     }
 
     private func persistLocked() {
-        // D-7：落盘失败记 error / warning，不再静默；
-        // 日志不含接续令牌。
         guard let sessionFileURL else {
             logger.warning(
-                "蜂窝续签：会话存档路径不可用，状态未落盘",
+                "续签会话存档路径不可用，状态未落盘",
                 category: .automation
             )
             return
@@ -1097,7 +974,7 @@ public final class CellularWorkflowCoordinator: @unchecked Sendable {
                 // 存档本就不存在，清理目标已达成。
             } catch {
                 logger.error(
-                    "蜂窝续签：会话存档清理失败：\(error.localizedDescription)",
+                    "续签会话存档清理失败：\(error.localizedDescription)",
                     category: .automation
                 )
             }
@@ -1110,39 +987,51 @@ public final class CellularWorkflowCoordinator: @unchecked Sendable {
             try data.write(to: sessionFileURL, options: [.atomic])
         } catch {
             logger.error(
-                "蜂窝续签：会话落盘失败：\(error.localizedDescription)",
+                "续签会话落盘失败：\(error.localizedDescription)",
                 category: .automation
             )
         }
     }
 
-    private func makeStep(from state: CellularWorkflowSessionState) -> CellularRenewalStep {
+    private func makeStep(
+        from state: CellularWorkflowSessionState
+    ) -> CellularRenewalStep {
         CellularRenewalStep(
             continuation: state.continuation,
-            cellularEnabled: state.desiredCellularEnabled,
+            cellularEnabled: state.finished
+                ? true : state.desiredCellularEnabled,
             finished: state.finished,
             state: state.stage,
             taskId: state.taskId,
-            sequence: state.announcedSequence,
-            networkType: state.networkType,
-            successCount: state.successCount,
-            failureCount: state.failureCount,
-            errorMessage: state.errorMessage
+            sequence: state.announcedSequence
         )
     }
 
-    private static func staleFallbackStep(continuation: String) -> CellularRenewalStep {
+    /// 陈旧纸条兜底：已结束 + 开数据，循环退出且不开关
+    /// 数据，不干扰进行中的会话（97 版同款）。
+    private static func staleFallbackStep(
+        continuation: String
+    ) -> CellularRenewalStep {
         CellularRenewalStep(
             continuation: continuation,
             cellularEnabled: true,
             finished: true,
             state: "interrupted",
             taskId: "",
-            sequence: 0,
-            networkType: NetworkEnvironmentKind.unknown.localizedName,
-            failureCount: 1,
-            errorMessage: LocalizedText.string(
-                "automation.summary.sessionInterrupted")
+            sequence: 0
+        )
+    }
+
+    /// 另一入口会话进行中时的忙碌纸条：已结束失败，
+    /// 不点火、不干扰现有会话。
+    private static func busyStep() -> CellularRenewalStep {
+        CellularRenewalStep(
+            continuation: UUID().uuidString,
+            cellularEnabled: true,
+            finished: true,
+            state: "failed",
+            taskId: "",
+            sequence: 0
         )
     }
 }

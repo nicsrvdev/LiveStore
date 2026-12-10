@@ -113,6 +113,138 @@ public protocol RefreshService: AnyObject, Sendable {
     /// - Parameter bundleID: 应用的 Bundle ID。
     /// - Throws: 取消失败时抛出 Core 的 `AppError`。
     func cancelRefresh(bundleID: String) async throws
+
+    /// 快捷指令「开始 Wi-Fi 续签」整批直刷：网络判断已由
+    /// 快捷指令完成（srv 2026-12-11 改版），管线不再探测 /
+    /// 分流，强制 Wi-Fi 直刷模式跑同一刷新管线，历史方式
+    /// 记 intentWiFi。应用内刷新不经此入口，模式判定不变。
+    func refreshAllForShortcutWiFi() async throws -> RefreshAllResult
+
+    /// 蜂窝第一步（关数据前）：整批取齐描述文件并返回可落盘
+    /// 的准备批次。不开关数据、不注入、不写历史、不发通知
+    /// ——历史与通知统一在结束步 finalize 时落盘 / 发出，
+    /// 避免关数据前先报终局。取文件失败逐应用进批次快照。
+    func prepareCellularRefreshAll() async throws -> PreparedRefreshBatch
+
+    /// 蜂窝第二步（快捷指令已关数据后调用，调用本身即关
+    /// 数据确认，不再轮询接口否决整批）：只注入准备批次的
+    /// 描述文件。不取文件、不开关数据、不写历史、不发通知。
+    /// 返回逐应用结果快照（含第一步取文件失败项）。
+    func injectPreparedCellularRefresh(
+        _ batch: PreparedRefreshBatch
+    ) async -> [RefreshResultSnapshot]
+
+    /// 蜂窝结束步（快捷指令已恢复数据后调用）：逐应用写
+    /// 刷新历史并经完成回调发一次终局通知。只许调用一次
+    /// （协调员以落盘 finalized 认领保证幂等）。
+    func finalizeCellularRefresh(
+        results: [RefreshResultSnapshot]
+    ) async -> RefreshAllResult
+}
+
+/// 准备批次里的一份描述文件（可落盘：进程在关数据期间
+/// 被杀后，第二步仍能凭落盘会话注入，不必重新取文件——
+/// 那时数据已关、门户不可达）。
+public struct PreparedProvisioningProfile: Codable, Sendable, Equatable {
+    public var bundleIdentifier: String
+    public var data: Data
+    public var expirationDate: Date
+    public init(bundleIdentifier: String, data: Data, expirationDate: Date) {
+        self.bundleIdentifier = bundleIdentifier
+        self.data = data
+        self.expirationDate = expirationDate
+    }
+}
+
+/// 准备批次里的一个应用：取齐的描述文件，或取文件失败原因。
+public struct PreparedAppRefresh: Codable, Sendable, Equatable {
+    public var bundleIdentifier: String
+    public var displayName: String?
+    public var profiles: [PreparedProvisioningProfile]
+    /// 取描述文件失败原因（有值时 profiles 为空，第二步
+    /// 不注入、结果直接记失败）。
+    public var fetchErrorMessage: String?
+    public var fetchFinishedAt: Date?
+    public init(
+        bundleIdentifier: String,
+        displayName: String? = nil,
+        profiles: [PreparedProvisioningProfile] = [],
+        fetchErrorMessage: String? = nil,
+        fetchFinishedAt: Date? = nil
+    ) {
+        self.bundleIdentifier = bundleIdentifier
+        self.displayName = displayName
+        self.profiles = profiles
+        self.fetchErrorMessage = fetchErrorMessage
+        self.fetchFinishedAt = fetchFinishedAt
+    }
+    /// 是否有可注入的描述文件（决定第一步是否要求关数据）。
+    public var isReadyToInject: Bool {
+        fetchErrorMessage == nil && !profiles.isEmpty
+    }
+}
+
+/// 蜂窝第一步取齐的整批准备结果（落盘进协调员会话）。
+public struct PreparedRefreshBatch: Codable, Sendable, Equatable {
+    public var apps: [PreparedAppRefresh]
+    public var preparedAt: Date
+    public init(apps: [PreparedAppRefresh], preparedAt: Date = Date()) {
+        self.apps = apps
+        self.preparedAt = preparedAt
+    }
+    public var hasReadyApps: Bool { apps.contains(where: \.isReadyToInject) }
+}
+
+/// 逐应用刷新结果的可落盘快照（第二步产出、结束步消费；
+/// 跨进程重启不丢计数与失败原因）。
+public struct RefreshResultSnapshot: Codable, Sendable, Equatable {
+    public var bundleIdentifier: String
+    public var isSuccess: Bool
+    public var finishedAt: Date
+    public var errorMessage: String?
+    public var daysRemaining: Int?
+    public var displayName: String?
+    public var expirationDate: Date?
+    public init(
+        bundleIdentifier: String,
+        isSuccess: Bool,
+        finishedAt: Date,
+        errorMessage: String? = nil,
+        daysRemaining: Int? = nil,
+        displayName: String? = nil,
+        expirationDate: Date? = nil
+    ) {
+        self.bundleIdentifier = bundleIdentifier
+        self.isSuccess = isSuccess
+        self.finishedAt = finishedAt
+        self.errorMessage = errorMessage
+        self.daysRemaining = daysRemaining
+        self.displayName = displayName
+        self.expirationDate = expirationDate
+    }
+    public init(result: RefreshResult) {
+        self.init(
+            bundleIdentifier: result.bundleIdentifier,
+            isSuccess: result.isSuccess,
+            finishedAt: result.finishedAt,
+            errorMessage: result.errorDescription,
+            daysRemaining: result.daysRemaining,
+            displayName: result.displayName,
+            expirationDate: result.expirationDate
+        )
+    }
+    public func refreshResult(method: RefreshMethod) -> RefreshResult {
+        RefreshResult(
+            bundleIdentifier: bundleIdentifier,
+            isSuccess: isSuccess,
+            method: method,
+            finishedAt: finishedAt,
+            errorDescription: errorMessage,
+            daysRemaining: daysRemaining,
+            displayName: displayName,
+            expirationDate: expirationDate
+        )
+    }
 }
 
 // MARK: - 应用内手动触发的无 method 重载（既有调用方）
@@ -126,5 +258,38 @@ public extension RefreshService {
     /// 应用内手动刷新全部应用。
     func refreshAll() async throws -> RefreshAllResult {
         try await refreshAll(method: .inAppManual)
+    }
+
+    // 分段入口默认未接线（测试替身不实现时明确抛错 /
+    // 记失败，不假装成功）；生产实现 RefreshServiceImpl 覆盖。
+    func refreshAllForShortcutWiFi() async throws -> RefreshAllResult {
+        throw AppError.runtime(reason: LocalizedText.string(
+            "automation.error.refreshServiceNotWired"))
+    }
+    func prepareCellularRefreshAll() async throws -> PreparedRefreshBatch {
+        throw AppError.runtime(reason: LocalizedText.string(
+            "automation.error.refreshServiceNotWired"))
+    }
+    func injectPreparedCellularRefresh(
+        _ batch: PreparedRefreshBatch
+    ) async -> [RefreshResultSnapshot] {
+        batch.apps.map {
+            RefreshResultSnapshot(
+                bundleIdentifier: $0.bundleIdentifier,
+                isSuccess: false,
+                finishedAt: Date(),
+                errorMessage: LocalizedText.string(
+                    "automation.error.refreshServiceNotWired"),
+                displayName: $0.displayName
+            )
+        }
+    }
+    func finalizeCellularRefresh(
+        results: [RefreshResultSnapshot]
+    ) async -> RefreshAllResult {
+        RefreshAllResult(
+            results: results.map { $0.refreshResult(method: .intentCellular) },
+            finishedAt: Date()
+        )
     }
 }
