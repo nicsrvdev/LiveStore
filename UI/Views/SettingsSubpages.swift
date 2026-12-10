@@ -1311,6 +1311,10 @@ func logLevelDisplayName(_ level: LogLevel) -> String {
 struct ErrorLogView: View {
     @ObservedObject var viewModel: SettingsDetailViewModel
     @State private var logURL: URL?
+    /// 清除全部二次确认是否呈现（srv 2026-12-10）。
+    @State private var showClearAllConfirmation = false
+    /// 当前左划展开删除按钮的日志组 id（同时只展开一组）。
+    @State private var revealedLogGroupID: String?
 
     private var groups: [ErrorLogGroup] {
         viewModel.displayedErrorLogGroups
@@ -1343,7 +1347,7 @@ struct ErrorLogView: View {
                     title: LS("settings.tech.log.share.filtered"),
                     style: .link,
                     trailing: .none,
-                    showsDivider: logURL != nil
+                    showsDivider: true
                 ) {
                     logURL = viewModel.exportErrorLogFile(scope: .filtered)
                 }
@@ -1352,15 +1356,29 @@ struct ErrorLogView: View {
                         AppListRow(
                             title: LS("settings.common.share"),
                             style: .link,
-                            trailing: .none
+                            trailing: .none,
+                            showsDivider: true
                         )
                     }
                     .buttonStyle(.plain)
                 }
+                // 清除全部（srv 2026-12-10）：与当前级别筛选
+                // 无关，筛选下未显示的条目一并清除，二次确认
+                // 文案明示口径；无日志时禁用。
+                AppListRow(
+                    title: LS("settings.tech.log.clearAll"),
+                    style: .danger,
+                    trailing: .none,
+                    isDisabled: viewModel.errorLogEntries.isEmpty
+                ) {
+                    showClearAllConfirmation = true
+                }
             }
             SettingsFeedbackRow(
                 viewModel: viewModel,
-                actions: [.errorLogRefresh, .errorLogExport]
+                actions: [
+                    .errorLogRefresh, .errorLogExport, .errorLogDelete,
+                ]
             )
             AppFootnote(LS("settings.tech.log.share.footnote"))
 
@@ -1427,9 +1445,22 @@ struct ErrorLogView: View {
             } else if viewModel.errorLogLoaded && groups.isEmpty {
                 AppFootnote(LS("settings.tech.log.filter.empty"))
             } else if !groups.isEmpty {
+                // 左划删一组（srv 2026-12-10）：本页在
+                // ScrollView 内、非 List，swipeActions 不可用，
+                // 由 ErrorLogSwipeRow 自绘左划删除（全划直接
+                // 删、半划露出删除按钮），口径为该组全部条目。
                 VStack(alignment: .leading, spacing: 10) {
                     ForEach(groups) { group in
-                        logGroupRow(group)
+                        ErrorLogSwipeRow(
+                            isRevealed: revealedLogGroupID == group.id,
+                            onRevealChange: { revealed in
+                                revealedLogGroupID = revealed
+                                    ? group.id : nil
+                            },
+                            onDelete: { deleteGroup(group) }
+                        ) {
+                            logGroupRow(group)
+                        }
                     }
                 }
                 .padding(.top, 12)
@@ -1437,6 +1468,50 @@ struct ErrorLogView: View {
             AppFootnote(LS("settings.tech.log.footnote"))
         }
         .task { await viewModel.loadErrorLog() }
+        .appConfirmationDialog(
+            title: LS("settings.tech.log.clearAll.confirm.title"),
+            isPresented: $showClearAllConfirmation,
+            message: LS("settings.tech.log.clearAll.confirm.message"),
+            actions: [
+                AppAlertAction(
+                    title: LS("Clear All"), role: .destructive
+                ) {
+                    clearAllLogs()
+                },
+                AppAlertAction(
+                    title: LS("common.cancel"), role: .cancel
+                ),
+            ]
+        )
+    }
+
+    /// 删除一组日志：成功后作废此前生成的导出文件
+    /// （文件里含已删条目，不得再经分享入口流出），
+    /// 重新导出自然不含已删。
+    private func deleteGroup(_ group: ErrorLogGroup) {
+        revealedLogGroupID = nil
+        withAnimation(.easeInOut(duration: 0.25)) {
+            if viewModel.deleteErrorLogGroup(group) {
+                discardExportedLogFile()
+            }
+        }
+    }
+
+    /// 清除全部日志（二次确认后）：同上作废旧导出文件。
+    private func clearAllLogs() {
+        revealedLogGroupID = nil
+        withAnimation(.easeInOut(duration: 0.25)) {
+            if viewModel.clearAllErrorLogs() {
+                discardExportedLogFile()
+            }
+        }
+    }
+
+    private func discardExportedLogFile() {
+        if let logURL {
+            try? FileManager.default.removeItem(at: logURL)
+        }
+        logURL = nil
     }
 
     private func filterChip(_ filter: ErrorLogLevelFilter) -> some View {
@@ -1507,6 +1582,102 @@ struct ErrorLogView: View {
             return AppColors.warning
         case .error, .fault:
             return AppColors.danger
+        }
+    }
+}
+
+/// 日志组左划删除行（srv 2026-12-10）：日志页内容在
+/// ScrollView 内，List 的 swipeActions 用不了，故自绘——
+/// 左划半程露出红色删除按钮点按删除，左划过全划阈值
+/// 松手直接删除；展开状态下右划或点按行内容收起。
+/// 手势用 simultaneousGesture 并做方向判定：纵向滑动
+/// 交还页面滚动，只有横向占优时行才跟随偏移。
+/// VoiceOver 经 accessibilityAction 删除，不依赖手势。
+private struct ErrorLogSwipeRow<Content: View>: View {
+    let isRevealed: Bool
+    let onRevealChange: (Bool) -> Void
+    let onDelete: () -> Void
+    @ViewBuilder var content: () -> Content
+
+    /// 拖动中的横向增量（松手归零，展开量由 isRevealed 定）。
+    @State private var dragOffset: CGFloat = 0
+
+    private static var revealWidth: CGFloat { 88 }
+    private static var fullSwipeThreshold: CGFloat { 160 }
+
+    private var offset: CGFloat {
+        let base = isRevealed ? -Self.revealWidth : 0
+        return min(0, max(-220, base + dragOffset))
+    }
+
+    var body: some View {
+        ZStack(alignment: .trailing) {
+            if offset < 0 {
+                Button(role: .destructive, action: onDelete) {
+                    VStack(spacing: 2) {
+                        Image(systemName: "trash")
+                        Text(LS("home.menu.delete"))
+                            .font(AppFont.secondary())
+                    }
+                    .foregroundStyle(Color.white)
+                    .frame(width: max(Self.revealWidth, -offset))
+                    .frame(maxHeight: .infinity)
+                    .background(AppColors.danger)
+                    .clipShape(RoundedRectangle(
+                        cornerRadius: 10, style: .continuous))
+                }
+                .buttonStyle(.plain)
+                .accessibilityHidden(true)
+            }
+            content()
+                .padding(.vertical, 4)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(AppColors.pageBackground)
+                .offset(x: offset)
+                .onTapGesture {
+                    if isRevealed {
+                        withAnimation(.easeInOut(duration: 0.2)) {
+                            onRevealChange(false)
+                        }
+                    }
+                }
+        }
+        .clipped()
+        .simultaneousGesture(
+            DragGesture(minimumDistance: 16)
+                .onChanged { value in
+                    // 纵向占优交还页面滚动，行不跟随。
+                    guard abs(value.translation.width)
+                        > abs(value.translation.height)
+                    else {
+                        dragOffset = 0
+                        return
+                    }
+                    dragOffset = value.translation.width
+                }
+                .onEnded { value in
+                    // 纵向滚动松手不改变展开状态。
+                    guard abs(value.translation.width)
+                        > abs(value.translation.height)
+                    else {
+                        dragOffset = 0
+                        return
+                    }
+                    let total = (isRevealed ? -Self.revealWidth : 0)
+                        + value.translation.width
+                    dragOffset = 0
+                    if total < -Self.fullSwipeThreshold {
+                        onDelete()
+                    } else {
+                        withAnimation(.easeInOut(duration: 0.2)) {
+                            onRevealChange(
+                                total < -Self.revealWidth / 2)
+                        }
+                    }
+                }
+        )
+        .accessibilityAction(named: Text(LS("home.menu.delete"))) {
+            onDelete()
         }
     }
 }

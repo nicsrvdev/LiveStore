@@ -690,4 +690,131 @@ password: "test" + "pass",
                 scope: .filtered, date: date, timeZone: utc),
             "LiveStore-Log-Filtered-\(stamp).txt")
     }
+
+    // MARK: - 日志删除（srv 2026-12-10）
+
+    private func logEntry(
+        _ offset: TimeInterval, category: String = "refresh",
+        level: LogLevel? = .error, message: String
+    ) -> ErrorLogEntry {
+        ErrorLogEntry(
+            date: Date(timeIntervalSince1970: 1_700_000_000 + offset),
+            category: category, level: level, message: message)
+    }
+
+    /// 左划删一组：该组全部条目（含重复 ×N）被删，其它组
+    /// 不受影响；同文案之后新产生的条目仍会出现。
+    func testDeleteLogGroupEntriesOnly() {
+        let dupA = logEntry(0, message: "重复错误")
+        let dupB = logEntry(60, message: "重复错误")
+        let other = logEntry(120, category: "ui", level: .info,
+                             message: "另一条")
+        var state = ErrorLogDeletionState()
+        XCTAssertEqual(state.delete(entries: [dupA, dupB]), 2)
+        // 重复删除不重复计数。
+        XCTAssertEqual(state.delete(entries: [dupA]), 0)
+        XCTAssertEqual(
+            state.visible(from: [dupA, dupB, other]), [other])
+        let futureSame = logEntry(3600, message: "重复错误")
+        XCTAssertEqual(
+            state.visible(from: [dupA, futureSame]), [futureSame])
+    }
+
+    /// 清除全部水位线：不晚于水位线的条目全删（含恰在
+    /// 水位线上的、含筛选未显示的其它级别），之后的保留；
+    /// 水位线只进不退。
+    func testClearAllLogsWatermark() {
+        let before = logEntry(0, message: "清除前")
+        let atMark = logEntry(60, category: "ui", level: .debug,
+                              message: "水位线上")
+        let after = logEntry(120, message: "清除后新日志")
+        var state = ErrorLogDeletionState()
+        state.clearAll(through: atMark.date)
+        XCTAssertEqual(
+            state.visible(from: [before, atMark, after]), [after])
+        state.clearAll(through: before.date)
+        XCTAssertEqual(state.clearedThrough, atMark.date)
+        XCTAssertEqual(
+            state.visible(from: [before, atMark, after]), [after])
+    }
+
+    /// 删除状态落盘往返：保存后重新读取（模拟重进页面 /
+    /// 重启后新 ViewModel）过滤口径一致；损坏数据回落空。
+    func testErrorLogDeletionStatePersistence() throws {
+        let suiteName = "livestore-log-delete-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let deleted = logEntry(0, message: "已删条目")
+        let kept = logEntry(60, message: "保留条目")
+        var state = ErrorLogDeletionState()
+        state.delete(entries: [deleted])
+        XCTAssertTrue(SettingsDetailViewModel
+            .saveErrorLogDeletionState(state, defaults: defaults))
+
+        let loaded = SettingsDetailViewModel
+            .loadErrorLogDeletionState(defaults: defaults)
+        XCTAssertEqual(loaded, state)
+        XCTAssertEqual(loaded.visible(from: [deleted, kept]), [kept])
+
+        defaults.set(
+            Data("not-json".utf8),
+            forKey: SettingsDetailViewModel.errorLogDeletionStateKey)
+        XCTAssertEqual(
+            SettingsDetailViewModel
+                .loadErrorLogDeletionState(defaults: defaults),
+            ErrorLogDeletionState())
+    }
+
+    /// 墓碑键回收：不在本次读取结果内的键被清掉，仍对应
+    /// 已读取条目的键保留（防无界增长且不复活已删条目）。
+    func testErrorLogDeletionStatePrune() {
+        let inWindow = logEntry(0, message: "窗口内已删")
+        let outWindow = logEntry(60, message: "窗口外已删")
+        var state = ErrorLogDeletionState()
+        state.delete(entries: [inWindow, outWindow])
+        XCTAssertTrue(state.prune(keepingKeysFor: [inWindow]))
+        XCTAssertEqual(state.deletedKeys, [inWindow.deletionKey])
+        XCTAssertFalse(state.prune(keepingKeysFor: [inWindow]))
+        XCTAssertTrue(state.isDeleted(inWindow))
+    }
+
+    /// 导出不含已删：整份导出只喂 visible 条目（与
+    /// loadErrorLog 出口同口径），已删文案不进导出文本。
+    func testExportExcludesDeletedEntries() {
+        let deleted = logEntry(0, message: "不应导出的错误")
+        let kept = logEntry(60, message: "应导出的错误")
+        var state = ErrorLogDeletionState()
+        state.delete(entries: [deleted])
+        let text = SettingsDetailViewModel.fullErrorLogText(
+            entries: state.visible(from: [deleted, kept]),
+            exportedAt: Date(timeIntervalSince1970: 1_700_003_600))
+        XCTAssertFalse(text.contains("不应导出的错误"))
+        XCTAssertTrue(text.contains("应导出的错误"))
+    }
+
+    /// ViewModel 清除全部真落盘：水位线写入注入的
+    /// UserDefaults，新实例读回同一状态。
+    @MainActor
+    func testClearAllErrorLogsPersistsWatermark() throws {
+        let suiteName = "livestore-log-clear-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        let configuration = Configuration(
+            standard: defaults, appGroup: defaults)
+        let viewModel = SettingsDetailViewModel(
+            configuration: configuration,
+            pairingFileStore: PairingFileStore(
+                configuration: configuration),
+            loopbackProvider: MinimuxerLoopbackProvider(
+                configuration: configuration),
+            errorLogDefaults: defaults
+        )
+        let now = Date(timeIntervalSince1970: 1_700_100_000)
+        XCTAssertTrue(viewModel.clearAllErrorLogs(now: now))
+        let persisted = SettingsDetailViewModel
+            .loadErrorLogDeletionState(defaults: defaults)
+        XCTAssertEqual(persisted.clearedThrough, now)
+        XCTAssertTrue(viewModel.errorLogEntries.isEmpty)
+    }
 }

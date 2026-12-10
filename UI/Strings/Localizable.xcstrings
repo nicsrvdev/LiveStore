@@ -14438,13 +14438,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Logs are read from the system log for this process (last 24 hours, newest first)."
+            "value": "Logs are read from the system log for this process (last 24 hours, newest first). Swipe left to delete a group, or clear all above; deleted entries no longer appear here or in exports (the system log itself is unaffected)."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "日志从本进程系统日志读取（最近 24 小时，最新在前）。"
+            "value": "日志从本进程系统日志读取（最近 24 小时，最新在前）。左划可删除一组日志，也可在上方清除全部；已删除的日志不再在本页显示，也不会出现在导出中（系统日志本身不受影响）。"
           }
         }
       }
@@ -18285,6 +18285,102 @@
           "stringUnit": {
             "state": "translated",
             "value": "显示 %1$lld 组 · 共 %2$lld 条"
+          }
+        }
+      }
+    },
+    "settings.tech.log.clearAll": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clear All Logs"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "清除全部日志"
+          }
+        }
+      }
+    },
+    "settings.tech.log.clearAll.confirm.title": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Clear all logs?"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "清除全部日志？"
+          }
+        }
+      }
+    },
+    "settings.tech.log.clearAll.confirm.message": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This deletes all loaded log entries, including those hidden by the current level filter. This cannot be undone; new entries will still be recorded."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "将删除全部已读取日志，包括当前级别筛选下未显示的。此操作不可撤销；之后新产生的日志仍会正常记录。"
+          }
+        }
+      }
+    },
+    "settings.tech.log.deleted": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deleted %lld log entries."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已删除 %lld 条日志。"
+          }
+        }
+      }
+    },
+    "settings.tech.log.cleared": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "All logs cleared."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已清除全部日志。"
+          }
+        }
+      }
+    },
+    "settings.tech.log.delete.failed": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn't delete — the log entries were not removed. Try again."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "删除失败，日志未删除，请重试。"
           }
         }
       }

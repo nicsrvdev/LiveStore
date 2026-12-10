@@ -8,6 +8,7 @@
 // 失败一律进 errorMessage 如实呈现，不填假数据、不假装成功。
 
 import Combine
+import CryptoKit
 import Foundation
 import Network
 import OSLog
@@ -122,6 +123,18 @@ public struct ErrorLogEntry: Equatable, Sendable {
         self.message = message
     }
 
+    /// 删除墓碑键（srv 2026-12-10 日志支持删除）：时间 +
+    /// 分类 + 级别 + 消息的 SHA-256。只存哈希、不把日志
+    /// 原文再抄一份进持久化；同文案之后新产生的条目时间
+    /// 不同、键不同，删除后仍会正常出现，不会被误杀。
+    public var deletionKey: String {
+        let material = "\(date.timeIntervalSinceReferenceDate.bitPattern)"
+            + "|\(category)|\(level?.rawValue ?? "-")|\(message)"
+        return SHA256.hash(data: Data(material.utf8))
+            .map { String(format: "%02x", $0) }
+            .joined()
+    }
+
     /// 解析 composedMessage 的级别前缀并剥离（纯函数，可单测）。
     /// 形如 `[signing] [warning] 正文`；分类段与条目 category
     /// 不要求一致（以消息自带为准），级别段必须是合法 rawValue。
@@ -206,6 +219,80 @@ public enum ErrorLogLevelFilter: String, CaseIterable, Equatable, Sendable {
 public enum ErrorLogExportScope: String, Equatable, Sendable {
     case full
     case filtered
+}
+
+/// 日志删除状态（srv 2026-12-10：日志页支持删除）。
+///
+/// 日志数据源是系统统一日志（OSLogStore），App 无权抹除
+/// 系统日志本身；删除因此以持久化墓碑实现：单条（组）删除
+/// 记条目墓碑键，清除全部记水位线时刻。加载与导出统一经
+/// `visible(from:)` 过滤，删除刷新 / 重进页面后仍生效，
+/// 导出不含已删；水位线之后新产生的日志正常出现。
+/// 状态 JSON 存 UserDefaults（见 ViewModel 的
+/// `errorLogDeletionStateKey`），只含哈希键与时刻。
+public struct ErrorLogDeletionState: Codable, Equatable, Sendable {
+    /// 清除全部水位线：不晚于此时刻的条目视为已删除。
+    public var clearedThrough: Date?
+    /// 单条删除墓碑键集合（`ErrorLogEntry.deletionKey`）。
+    public var deletedKeys: Set<String>
+
+    public init(
+        clearedThrough: Date? = nil, deletedKeys: Set<String> = []
+    ) {
+        self.clearedThrough = clearedThrough
+        self.deletedKeys = deletedKeys
+    }
+
+    public func isDeleted(_ entry: ErrorLogEntry) -> Bool {
+        if let clearedThrough, entry.date <= clearedThrough {
+            return true
+        }
+        return deletedKeys.contains(entry.deletionKey)
+    }
+
+    /// 过滤出未删除条目（加载 / 导出共用口径，纯函数）。
+    public func visible(
+        from entries: [ErrorLogEntry]
+    ) -> [ErrorLogEntry] {
+        entries.filter { !isDeleted($0) }
+    }
+
+    /// 删除给定条目（左划删一组时传入该组全部条目）；
+    /// 返回本次新删条数（已删 / 水位线内的不重复计数）。
+    @discardableResult
+    public mutating func delete(
+        entries: [ErrorLogEntry]
+    ) -> Int {
+        var newlyDeleted = 0
+        for entry in entries where !isDeleted(entry) {
+            deletedKeys.insert(entry.deletionKey)
+            newlyDeleted += 1
+        }
+        return newlyDeleted
+    }
+
+    /// 清除全部：水位线推进到 `date`（只进不退，避免时钟
+    /// 回拨把已清日志放回来）；水位线内的墓碑键随之冗余，
+    /// 但键本身不带时间、无法在此判别，靠加载时 `prune`
+    /// 回收。此后新产生的条目（晚于水位线）不受影响。
+    public mutating func clearAll(through date: Date) {
+        if let clearedThrough, clearedThrough >= date { return }
+        clearedThrough = date
+    }
+
+    /// 回收无用墓碑键：只保留仍对应本次已读取条目的键。
+    /// 不在读取窗口（24 h / 2000 条 / 本进程）内的条目
+    /// 之后也不会再被读到，删其键不会让它复活；防键集合
+    /// 无界增长。返回是否发生了回收（需回写持久化）。
+    @discardableResult
+    public mutating func prune(
+        keepingKeysFor entries: [ErrorLogEntry]
+    ) -> Bool {
+        let liveKeys = Set(entries.map(\.deletionKey))
+        let before = deletedKeys.count
+        deletedKeys.formIntersection(liveKeys)
+        return deletedKeys.count != before
+    }
 }
 
 /// 备份文件格式（配置 + 配对文件；证书不进备份——.p12 带密码
@@ -307,6 +394,7 @@ public enum SettingsActionID: String, Equatable, Sendable {
     case guestDataDelete
     case errorLogRefresh
     case errorLogExport
+    case errorLogDelete
     case logMinimumLevel
     case clearNotifications
 }
@@ -385,6 +473,11 @@ public final class SettingsDetailViewModel: ObservableObject {
     private let certificateService: (any CertificateService)?
     private let paths: RuntimePaths
     private let anisetteServerListDefaults: UserDefaults
+    /// 日志删除状态的持久化来源（可注入供测试隔离）。
+    private let errorLogDefaults: UserDefaults
+    /// 当前日志删除状态（墓碑键 + 清除水位线，落盘见
+    /// `persistErrorLogDeletionState`）。
+    private var errorLogDeletionState: ErrorLogDeletionState
     private var isSilentlyRefreshingAnisetteServers = false
     private let logger = UnifiedLogger.shared
 
@@ -435,7 +528,8 @@ public final class SettingsDetailViewModel: ObservableObject {
         accountSessionService: AccountSessionService? = nil,
         certificateService: (any CertificateService)? = nil,
         paths: RuntimePaths = .standard,
-        anisetteServerListDefaults: UserDefaults = .standard
+        anisetteServerListDefaults: UserDefaults = .standard,
+        errorLogDefaults: UserDefaults = .standard
     ) {
         self.configuration = configuration
         self.pairingFileStore = pairingFileStore
@@ -445,6 +539,10 @@ public final class SettingsDetailViewModel: ObservableObject {
         self.certificateService = certificateService
         self.paths = paths
         self.anisetteServerListDefaults = anisetteServerListDefaults
+        self.errorLogDefaults = errorLogDefaults
+        self.errorLogDeletionState = Self.loadErrorLogDeletionState(
+            defaults: errorLogDefaults
+        )
         // 打开页面直接显示缓存列表，不等网络、不需手动加载；
         // 无缓存时为空，由 prepareAnisetteServers 首次自动拉取。
         self.anisetteServers = Self.cachedAnisetteServers(
@@ -1336,9 +1434,17 @@ public final class SettingsDetailViewModel: ObservableObject {
                 }
                 return Array(parsed.suffix(Self.errorLogEntryLimit).reversed())
             }.value
-            errorLogEntries = loaded
+            // 删除口径在加载出口统一应用（srv 2026-12-10）：
+            // 已删条目不进 errorLogEntries，页面汇总、筛选与
+            // 两种导出随之都不含已删。墓碑键顺带按本次读取
+            // 结果回收，回收失败不阻塞显示（下次加载再试）。
+            if errorLogDeletionState.prune(keepingKeysFor: loaded) {
+                _ = persistErrorLogDeletionState(errorLogDeletionState)
+            }
+            let visible = errorLogDeletionState.visible(from: loaded)
+            errorLogEntries = visible
             errorLogText = Self.errorLogText(
-                for: Self.groupedErrorLogEntries(loaded, filter: .all)
+                for: Self.groupedErrorLogEntries(visible, filter: .all)
             )
             errorLogLoaded = true
         }
@@ -1474,6 +1580,115 @@ public final class SettingsDetailViewModel: ObservableObject {
             report(.errorLogExport, error.localizedDescription, isError: true)
             return nil
         }
+    }
+
+    /// 日志删除状态的 UserDefaults 键（JSON 信封：
+    /// 水位线 + 墓碑哈希键，见 `ErrorLogDeletionState`）。
+    public nonisolated static let errorLogDeletionStateKey =
+        "errorLogDeletionState.v1"
+
+    /// 读删除状态（无记录 / 损坏回落空状态，不阻塞日志页；
+    /// 损坏时已删条目会重新出现，如实如此、不假装仍删着）。
+    public nonisolated static func loadErrorLogDeletionState(
+        defaults: UserDefaults
+    ) -> ErrorLogDeletionState {
+        guard let data = defaults.data(
+            forKey: errorLogDeletionStateKey
+        ), let state = try? JSONDecoder().decode(
+            ErrorLogDeletionState.self, from: data
+        ) else { return ErrorLogDeletionState() }
+        return state
+    }
+
+    /// 写删除状态并返回是否落盘成功。编码失败视为未落盘，
+    /// 调用方据此回滚内存状态、如实报错，不假装已删除。
+    @discardableResult
+    public nonisolated static func saveErrorLogDeletionState(
+        _ state: ErrorLogDeletionState, defaults: UserDefaults
+    ) -> Bool {
+        guard let data = try? JSONEncoder().encode(state) else {
+            return false
+        }
+        defaults.set(data, forKey: errorLogDeletionStateKey)
+        return true
+    }
+
+    private func persistErrorLogDeletionState(
+        _ state: ErrorLogDeletionState
+    ) -> Bool {
+        Self.saveErrorLogDeletionState(state, defaults: errorLogDefaults)
+    }
+
+    /// 删除一组日志（左划单条，srv 2026-12-10）：页面行是
+    /// 去重折叠组，删除口径即该组全部已读取条目（同分类 /
+    /// 同级别 / 同消息，含 ×N 的每一条），与当前级别筛选
+    /// 无关——删的就是所见这一组。先落盘墓碑再更新列表；
+    /// 落盘失败回滚并报错，条目原样保留。返回是否删除成功
+    /// （视图据此作废此前生成的导出文件，防分享含已删）。
+    @discardableResult
+    public func deleteErrorLogGroup(_ group: ErrorLogGroup) -> Bool {
+        let targets = errorLogEntries.filter {
+            $0.category == group.category
+                && $0.level == group.level
+                && $0.message == group.message
+        }
+        var nextState = errorLogDeletionState
+        let deletedCount = nextState.delete(entries: targets)
+        guard persistErrorLogDeletionState(nextState) else {
+            report(
+                .errorLogDelete,
+                NSLocalizedString(
+                    "settings.tech.log.delete.failed", comment: ""),
+                isError: true
+            )
+            return false
+        }
+        errorLogDeletionState = nextState
+        errorLogEntries = nextState.visible(from: errorLogEntries)
+        errorLogText = Self.errorLogText(
+            for: Self.groupedErrorLogEntries(
+                errorLogEntries, filter: .all)
+        )
+        report(
+            .errorLogDelete,
+            String(
+                format: NSLocalizedString(
+                    "settings.tech.log.deleted", comment: ""),
+                deletedCount)
+        )
+        return true
+    }
+
+    /// 清除全部日志（二次确认后调用，srv 2026-12-10）：
+    /// 水位线推进到当前时刻，全部已读取条目一并删除，
+    /// 包括当前级别筛选下未显示的——口径与筛选无关，确认
+    /// 文案已明示。之后新产生的日志晚于水位线、正常出现。
+    /// 落盘失败回滚并报错。返回是否清除成功（视图据此
+    /// 作废此前生成的导出文件）。
+    @discardableResult
+    public func clearAllErrorLogs(now: Date = Date()) -> Bool {
+        var nextState = errorLogDeletionState
+        nextState.clearAll(through: now)
+        guard persistErrorLogDeletionState(nextState) else {
+            report(
+                .errorLogDelete,
+                NSLocalizedString(
+                    "settings.tech.log.delete.failed", comment: ""),
+                isError: true
+            )
+            return false
+        }
+        errorLogDeletionState = nextState
+        errorLogEntries = nextState.visible(from: errorLogEntries)
+        errorLogText = Self.errorLogText(
+            for: Self.groupedErrorLogEntries(
+                errorLogEntries, filter: .all)
+        )
+        report(
+            .errorLogDelete,
+            NSLocalizedString("settings.tech.log.cleared", comment: "")
+        )
+        return true
     }
 
     // MARK: - 通知清理（续签通知页）
