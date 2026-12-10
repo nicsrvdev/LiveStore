@@ -1,10 +1,10 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
-// MARK: - CategoryDetailView（设置详情，动态单屏，15 分类）
+// MARK: - CategoryDetailView（设置详情，动态单屏，14 分类）
 //
 // 原型：SCREEN_INVENTORY Screen 4（cat-detail）。单屏动态渲染，
-// 15 分类的内容边界以 SCREEN_INVENTORY §4 为准。
+// 14 分类的内容边界以 SCREEN_INVENTORY §4 为准。
 // Phase 7 Wave 4a：全部开关 / 步进 / 滑杆 / 分段 / JIT 选择
 // 直绑 Configuration 对应键（改了即持久化，消费点见
 // Configuration 各访问器注释）；死端行逐行接真页
@@ -26,19 +26,18 @@ enum CategoryDetailKind: String, CaseIterable {
     case beta
     case advanced
     case diag
-    case connection
 
     static let containerKinds: [CategoryDetailKind] = [
         .cert, .renew, .multi, .jit, .appearance, .silent, .storage, .dev,
     ]
     static let signingKinds: [CategoryDetailKind] = [
-        .account, .autorefresh, .tech, .beta, .advanced, .diag, .connection,
+        .account, .autorefresh, .tech, .beta, .advanced, .diag,
     ]
 
     /// 详情页设置行数（Wave 4a 更新；不含脚注 / 分区标题 / 空态，
     /// 动态内容取最少行数）：证书 ≥5、续签 5、多任务 19、JIT 8、
     /// 外观 3、静默 2、存储 3、开发者 12、账户 ≥7、自动刷新 4、
-    /// 技术 4、Beta 3、高级 10、诊断 3、回环 5。
+    /// 技术 4、Beta 3、高级 10、诊断 3。
     /// 当前无单行子分类；行数变化时同步更新本表。
     var settingRowCount: Int {
         switch self {
@@ -56,7 +55,6 @@ enum CategoryDetailKind: String, CaseIterable {
         case .beta: return 3
         case .advanced: return 10
         case .diag: return 3
-        case .connection: return 5
         }
     }
 
@@ -79,7 +77,6 @@ enum CategoryDetailKind: String, CaseIterable {
         case .beta: return LS("cat.beta.title")
         case .advanced: return LS("cat.advanced.title")
         case .diag: return LS("cat.diag.title")
-        case .connection: return LS("cat.connection.title")
         }
     }
 
@@ -99,7 +96,6 @@ enum CategoryDetailKind: String, CaseIterable {
         case .beta: return "flask.fill"
         case .advanced: return "gearshape.2.fill"
         case .diag: return "stethoscope"
-        case .connection: return "cable.connector"
         }
     }
 
@@ -117,7 +113,6 @@ enum CategoryDetailKind: String, CaseIterable {
         case .beta: return AppColors.warning
         case .advanced: return Color(red: 0.369, green: 0.361, blue: 0.902)
         case .diag: return AppColors.danger
-        case .connection: return AppColors.success
         }
     }
 }
@@ -484,7 +479,6 @@ struct CategoryDetailContentView: View {
         case .beta: betaContent
         case .advanced: advancedContent
         case .diag: diagContent
-        case .connection: connectionContent
         }
     }
 
@@ -1245,12 +1239,6 @@ struct CategoryDetailContentView: View {
             )
             AppFootnote(LS("cat.diag.footnote"))
         }
-    }
-
-    // MARK: 4.15 回环连接
-
-    private var connectionContent: some View {
-        LoopbackConfigView()
     }
 }
 

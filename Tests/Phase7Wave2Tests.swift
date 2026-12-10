@@ -392,8 +392,14 @@ final class Phase7Wave2Tests: XCTestCase {
     // MARK: 单行内联判定（两大类不支持折叠，始终展开）
 
     func testSingleRowInlineJudgement() {
-        // 15 分类行数表完整；当前无单行子分类（核实结果）。
-        XCTAssertEqual(CategoryDetailKind.allCases.count, 15)
+        // 14 分类行数表完整；当前无单行子分类（核实结果）。
+        // 签名大类不再单列回环连接（与高级 · 连接配置同页去重）。
+        XCTAssertEqual(CategoryDetailKind.allCases.count, 14)
+        XCTAssertEqual(CategoryDetailKind.signingKinds.count, 6)
+        XCTAssertFalse(
+            CategoryDetailKind.allCases.contains { $0.rawValue == "connection" }
+        )
+        XCTAssertTrue(CategoryDetailKind.signingKinds.contains(.advanced))
         for kind in CategoryDetailKind.allCases {
             XCTAssertGreaterThan(kind.settingRowCount, 1, "\(kind) 行数应 > 1")
             XCTAssertFalse(kind.isSingleRowInline, "\(kind) 当前不应内联")

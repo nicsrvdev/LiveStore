@@ -2577,22 +2577,6 @@
         }
       }
     },
-    "cat.connection.title": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Loopback"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "回环连接"
-          }
-        }
-      }
-    },
     "cat.dev.disable.watchdog": {
       "localizations": {
         "en": {

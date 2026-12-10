@@ -6,7 +6,7 @@ import UIKit
 // 原型：SCREEN_INVENTORY Screen 3（settings）。
 // 结构：文字返回「‹ 首页」+ 大标题「设置」；
 // 大类头「容器设置」（LC 图标，8 行）+ 大类头「签名设置」
-//（SS 图标，7 行）；「关于 LiveStore」行 + 版本行。
+//（SS 图标，6 行）；「关于 LiveStore」行 + 版本行。
 // 导航（NAVIGATION_MAP #9–#24）：文字返回 → 首页（真实导航栈回退）；
 // 子分类行 → 设置详情（CategoryDetailView，动态单屏）；
 // 「关于 LiveStore」行 → 关于。
@@ -18,7 +18,7 @@ import UIKit
 // 禁用决定）；
 // 单行子分类（详情只有一个设置项）在总览直接内联渲染
 //（与详情共用 CategoryDetailContentView，不进详情页）——
-// 当前 15 分类经核实均非单行（见 settingRowCount），
+// 当前 14 分类经核实均非单行（见 settingRowCount），
 // 判定机制就绪，行数变化时自动生效。
 // Phase 7 Wave 4a：诊断分类默认隐藏，设置页三指上滑三次
 // 切换显示（解锁态持久化 Configuration.diagnosticsUnlocked）；

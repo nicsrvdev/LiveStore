@@ -33,7 +33,7 @@ public struct ContentRootView: View {
                     destinationView(for: route)
                 }
             }
-            // 回环配置 ViewModel：供设置 · 回环连接页读取（Phase 4）。
+            // 回环配置 ViewModel：供高级 · 连接配置页读取（Phase 4）。
             .environmentObject(container.loopbackConfigViewModel)
             // 刷新中心 ViewModel：健康页 / 历史页 / My Apps 步进卡
             // 与刷新头读取（Phase 7 Wave 2）。
