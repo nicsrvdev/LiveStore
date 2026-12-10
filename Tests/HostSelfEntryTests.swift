@@ -2,7 +2,8 @@
 //
 // 覆盖：自条目生成（embedded 描述文件到期日 → 数据库行）、
 // 幂等与只进不退同步、停用自愈、列表置顶与菜单过滤、
-// 单刷宿主与全部刷新包含宿主（同一管线，含扩展描述文件）。
+// 单刷宿主与全部刷新包含宿主（同一管线；宿主扩展共用
+// 主 profile，刷新只取主描述文件、不单独注册扩展 App ID）。
 // 设备 / 门户步骤用注入替身测编排；生产路径接真实服务。
 
 import Foundation
@@ -434,12 +435,14 @@ final class HostSelfEntryTests: XCTestCase {
         // 替身过期日为创建时 +7 天，刷新完成时剩余 6.x 天，
         // 向上取整回 7（真机回归：旧截断口径显示 6）。
         XCTAssertEqual(result.daysRemaining, 7)
-        // 主应用 + 扩展描述文件整批取、逐个注入。
+        // 宿主扩展与主 App 共用主 profile（Keep App
+        // Extensions 语义）：只取、只注入主描述文件，
+        // 不为扩展单独注册 App ID 占名额。
         XCTAssertEqual(
             adapter.fetchedIdentifiers,
-            [["com.livestore.app", "com.livestore.app.widget"]]
+            [["com.livestore.app"]]
         )
-        XCTAssertEqual(provider.injectedCount, 2)
+        XCTAssertEqual(provider.injectedCount, 1)
         // 自条目落盘且过期日推进。
         let record = try await database.installedAppRecord(
             bundleID: "com.livestore.app"
@@ -476,10 +479,59 @@ final class HostSelfEntryTests: XCTestCase {
             Set(summary.results.map(\.bundleIdentifier)),
             ["com.example.a", "com.livestore.app"]
         )
-        // 宿主扩展描述文件也取了（批次记录扩展叠加）。
+        // 宿主只取主 profile（扩展共用，不单独注册）；
+        // 普通应用照旧取自身。
         XCTAssertTrue(adapter.fetchedIdentifiers.contains(
+            ["com.livestore.app"]
+        ))
+        XCTAssertFalse(adapter.fetchedIdentifiers.contains(
             ["com.livestore.app", "com.livestore.app.widget"]
         ))
+    }
+
+    /// 取描述文件清单：宿主只取主应用（扩展共用主
+    /// profile、不单独注册 App ID）；普通侧载应用主 +
+    /// 扩展逐个取（安装时已逐个注册、刷新复用）；
+    /// 无宿主描述时按普通应用处理。
+    func testProfileFetchIdentifiersHostMainOnlyOrdinaryIncludesExtensions() {
+        func record(_ id: String, extensions: [String]) -> InstalledAppRecord {
+            InstalledAppRecord(
+                bundleIdentifier: id, name: id, target: "sideloaded",
+                isActive: true, expirationDate: nil, refreshedDate: Date(),
+                extensionBundleIdentifiers: extensions
+            )
+        }
+        let descriptor = hostDescriptor()
+        XCTAssertEqual(
+            HostSelfEntry.profileFetchIdentifiers(
+                record: record(
+                    "com.livestore.app",
+                    extensions: ["com.livestore.app.widget"]
+                ),
+                descriptor: descriptor
+            ),
+            ["com.livestore.app"]
+        )
+        XCTAssertEqual(
+            HostSelfEntry.profileFetchIdentifiers(
+                record: record(
+                    "com.example.a",
+                    extensions: ["com.example.a.widget"]
+                ),
+                descriptor: descriptor
+            ),
+            ["com.example.a", "com.example.a.widget"]
+        )
+        XCTAssertEqual(
+            HostSelfEntry.profileFetchIdentifiers(
+                record: record(
+                    "com.livestore.app",
+                    extensions: ["com.livestore.app.widget"]
+                ),
+                descriptor: nil
+            ),
+            ["com.livestore.app", "com.livestore.app.widget"]
+        )
     }
 
     func testRefreshAllHostOnlyWhenNoOtherApps() async throws {

@@ -1388,6 +1388,65 @@ final class SigningTests: XCTestCase {
         )
     }
 
+    /// App ID name 清洗：门户只许字母 / 数字 / 空格。
+    /// 刷新路径此前把带点号的 Bundle ID 当 name 传，
+    /// 首次注册（宿主扩展从未单独注册）被门户拒绝
+    /// （1.0 (18) 真机：'com.livestore.app.MPM5N98R49
+    /// .LiveProcess' is not a valid name）；显示名含
+    /// 连字符 / 表情 / 非 ASCII 同病，一并清洗。
+    func testAppIDNameSanitizerStripsDotsAndIllegalCharacters() {
+        // 真机现场：name 即扩展 Bundle ID，点号折叠为空格。
+        XCTAssertEqual(
+            AppIDNameSanitizer.sanitizedName(
+                name: "com.livestore.app.MPM5N98R49.LiveProcess",
+                bundleIdentifier: "com.livestore.app.MPM5N98R49.LiveProcess"
+            ),
+            "com livestore app MPM5N98R49 LiveProcess"
+        )
+        // 普通显示名原样保留；扩展的「父名 扩展名」形态亦然。
+        XCTAssertEqual(
+            AppIDNameSanitizer.sanitizedName(
+                name: "LiveStore LiveProcess",
+                bundleIdentifier: "com.livestore.app.TEAMID1234.LiveProcess"
+            ),
+            "LiveStore LiveProcess"
+        )
+        // 连字符 / 下划线 / 表情等非法字符折叠为单个空格，
+        // 首尾不留空格。
+        XCTAssertEqual(
+            AppIDNameSanitizer.sanitized("  My-App_2 🎉 Pro! "),
+            "My App 2 Pro"
+        )
+        // 重音字母转写为 ASCII。
+        XCTAssertEqual(
+            AppIDNameSanitizer.sanitized("Café Über"),
+            "Cafe Uber"
+        )
+        // name 清洗后为空时退化为清洗后的 Bundle ID；
+        // 两者皆空才用占位名，保证非空。
+        XCTAssertEqual(
+            AppIDNameSanitizer.sanitizedName(
+                name: "🎉🎉",
+                bundleIdentifier: "com.example.app.TEAMID1234"
+            ),
+            "com example app TEAMID1234"
+        )
+        XCTAssertEqual(
+            AppIDNameSanitizer.sanitizedName(name: "", bundleIdentifier: ""),
+            "App"
+        )
+        // 截断 50 字且不以空格结尾。
+        let long = AppIDNameSanitizer.sanitized(
+            String(repeating: "a", count: 60)
+        )
+        XCTAssertEqual(long.count, AppIDNameSanitizer.maximumLength)
+        XCTAssertFalse(
+            AppIDNameSanitizer.sanitized(
+                String(repeating: "a ", count: 40)
+            ).hasSuffix(" ")
+        )
+    }
+
     /// 签名前改写：主包 ID 与 BGTask 条目按前缀同步，
     /// 非前缀条目与其它键不动。
     func testBundleIdentifierRewriteMainBundleAndTaskIdentifiers() {

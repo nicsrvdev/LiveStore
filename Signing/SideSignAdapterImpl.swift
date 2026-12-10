@@ -445,6 +445,81 @@ public enum ResignedAppIDResolver {
     }
 }
 
+/// 新建 App ID 的 name 清洗（纯逻辑）。
+///
+/// Apple 门户对 App ID name 的硬性要求：只能含字母、数字
+/// 与空格。把带点号的 Bundle ID 当 name 传（刷新路径此前
+/// 正是如此：`name: bundleIdentifier`），或显示名含连字符 /
+/// 表情 / 非 ASCII 字符时，addAppID 被门户直接拒绝
+/// （`'...' is not a valid name for an app id`）——已注册
+/// 的 App ID 走复用不新建，所以只有首次注册（典型：宿主
+/// 扩展从未单独注册）才爆。清洗口径对齐原版 SideStore
+/// `sanitizeAppIDName`：先转写为拉丁 / ASCII，只保留
+/// `[0-9A-Za-z]`，其余字符折叠为单个空格，截断 50 字；
+/// name 清洗后为空时退化为清洗后的 Bundle ID（点号变
+/// 空格），仍为空才用占位名。identifier 不经此清洗、
+/// 原样传门户，name 与 identifier 分开。
+public enum AppIDNameSanitizer {
+
+    /// 门户 name 上限（对齐原版截断长度）。
+    public static let maximumLength = 50
+
+    /// 清洗后的 App ID name，保证非空且只含字母、数字、空格。
+    public static func sanitizedName(
+        name: String,
+        bundleIdentifier: String
+    ) -> String {
+        let fromName = sanitized(name)
+        if !fromName.isEmpty {
+            return fromName
+        }
+        let fromIdentifier = sanitized(bundleIdentifier)
+        if !fromIdentifier.isEmpty {
+            return fromIdentifier
+        }
+        return "App"
+    }
+
+    /// 单串清洗：转写 ASCII 后保留字母数字，其余折叠为
+    /// 单个空格，首尾空格去除，截断 `maximumLength`。
+    public static func sanitized(_ string: String) -> String {
+        let romanized = string.applyingTransform(.toLatin, reverse: false)
+            ?? string
+        let asciiConverted: String
+        if let transliterated = romanized.applyingTransform(
+            StringTransform("Latin-ASCII"), reverse: false
+        ) {
+            asciiConverted = transliterated
+        } else if let lossyData = romanized.data(
+            using: .ascii, allowLossyConversion: true
+        ), let lossyString = String(data: lossyData, encoding: .ascii) {
+            asciiConverted = lossyString
+        } else {
+            asciiConverted = romanized
+        }
+
+        var result = ""
+        result.reserveCapacity(min(asciiConverted.utf8.count, maximumLength))
+        var lastWasSpace = true
+        for scalar in asciiConverted.unicodeScalars {
+            if result.count >= maximumLength { break }
+            if (scalar.value >= 0x30 && scalar.value <= 0x39)
+                || (scalar.value >= 0x41 && scalar.value <= 0x5A)
+                || (scalar.value >= 0x61 && scalar.value <= 0x7A) {
+                result.unicodeScalars.append(scalar)
+                lastWasSpace = false
+            } else if !lastWasSpace {
+                result.append(" ")
+                lastWasSpace = true
+            }
+        }
+        if lastWasSpace, !result.isEmpty {
+            result.removeLast()
+        }
+        return result
+    }
+}
+
 /// 签名前 Bundle ID 改写的纯逻辑（P8-026）。
 ///
 /// 门户描述文件的 Bundle ID 是重签 ID，包内 Info.plist
@@ -1209,7 +1284,11 @@ public final class SideSignAdapterImpl: SideSignServiceProvider, Sendable {
                     for: bundle.bundleIdentifier,
                     parentBundleIdentifier: isMain
                         ? nil : appBundle.bundleIdentifier,
-                    name: bundle.name,
+                    // 扩展 name 带父名（对齐原版 preferredName），
+                    // 门户列表里可辨认；非法字符在新建出口统一清洗。
+                    name: isMain
+                        ? bundle.name
+                        : "\(appBundle.name) \(bundle.name)",
                     portalSession: portalSession
                 )
             } catch {
@@ -1279,8 +1358,14 @@ public final class SideSignAdapterImpl: SideSignServiceProvider, Sendable {
                     "signing.error.failedRetry"
                 ))
             }
+            // name 与 identifier 分开：门户 name 只许字母 /
+            // 数字 / 空格，调用方传的显示名或 Bundle ID
+            // 都必须先清洗（见 AppIDNameSanitizer），
+            // identifier 原样传。
             return try await portal.addAppID(
-                withName: name,
+                withName: AppIDNameSanitizer.sanitizedName(
+                    name: name, bundleIdentifier: creationID
+                ),
                 bundleIdentifier: creationID,
                 team: portalSession.team,
                 session: portalSession.session
