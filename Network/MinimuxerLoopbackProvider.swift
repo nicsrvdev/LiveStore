@@ -633,8 +633,12 @@ public final class MinimuxerLoopbackProvider: LoopbackProvider, @unchecked Senda
 
     /// 执行一次设备请求并返回响应（设备上真实执行；模拟器上无设备，抛错）。
     ///
-    /// 支持的命令：`fetchUDID`、`installIpa`、`isAppInstalled`、
+    /// 支持的命令：`fetchUDID`、`installIpa`、`sendIpaAfc`、
+    /// `installUploadedIpa`、`isAppInstalled`、
     /// `installProvisioningProfile`。未知命令抛校验错。
+    /// `sendIpaAfc` + `installUploadedIpa` 是 `installIpa` 的
+    /// 两步拆分（P8-036 自装：上传前台完成、武装挂起后再发
+    /// 安装请求）；普通安装仍走合并命令，行为不变。
     public func execute(request: DeviceRequest) async throws -> DeviceResponse {
         #if targetEnvironment(simulator)
         throw NetworkError.notConnected
@@ -646,6 +650,10 @@ public final class MinimuxerLoopbackProvider: LoopbackProvider, @unchecked Senda
                 return DeviceResponse(isSuccess: true, payload: ["udid": udid])
             case "installIpa":
                 return try await executeInstallIpa(request)
+            case "sendIpaAfc":
+                return try await executeSendIpaAfc(request)
+            case "installUploadedIpa":
+                return try await executeInstallUploadedIpa(request)
             case "isAppInstalled":
                 return try await executeIsAppInstalled(request)
             case "installProvisioningProfile":
@@ -786,8 +794,16 @@ public final class MinimuxerLoopbackProvider: LoopbackProvider, @unchecked Senda
 
     // MARK: - 设备命令
 
-    /// `installIpa`：把已签名 IPA 经 AFC 发到设备并安装。
+    /// `installIpa`：把已签名 IPA 经 AFC 发到设备并安装
+    /// （上传 + 安装合并命令，普通侧载走此路，行为不变）。
     private func executeInstallIpa(_ request: DeviceRequest) async throws -> DeviceResponse {
+        _ = try await executeSendIpaAfc(request)
+        return try await executeInstallUploadedIpa(request)
+    }
+
+    /// `sendIpaAfc`：只把已签名 IPA 经 AFC 发到设备，不安装
+    /// （P8-036 自装第一步：前台上传，武装挂起后再安装）。
+    private func executeSendIpaAfc(_ request: DeviceRequest) async throws -> DeviceResponse {
         guard let bundleID = request.parameters["bundleID"], !bundleID.isEmpty else {
             throw AppError.validation(reason: LocalizedText.string("loopback.error.installMissingBundleID"))
         }
@@ -801,6 +817,15 @@ public final class MinimuxerLoopbackProvider: LoopbackProvider, @unchecked Senda
             throw AppError.storage(reason: LocalizedText.string("loopback.error.readSignedIPAFailed", error.localizedDescription))
         }
         try await Minimuxer.shared.core.sendIpaAfc(bundleId: bundleID, ipaBytes: ipaBytes)
+        return DeviceResponse(isSuccess: true, payload: ["bundleID": bundleID])
+    }
+
+    /// `installUploadedIpa`：安装已上传到设备的 IPA，等系统
+    /// Complete（P8-036 自装第二步：武装挂起后在后台等待）。
+    private func executeInstallUploadedIpa(_ request: DeviceRequest) async throws -> DeviceResponse {
+        guard let bundleID = request.parameters["bundleID"], !bundleID.isEmpty else {
+            throw AppError.validation(reason: LocalizedText.string("loopback.error.installMissingBundleID"))
+        }
         try await Minimuxer.shared.core.installIpa(bundleId: bundleID)
         return DeviceResponse(isSuccess: true, payload: ["bundleID": bundleID])
     }

@@ -294,6 +294,24 @@ public final class DependencyContainer: ObservableObject {
             certificateService: certificateService
         )
         let ipaService: any IPAService = IPAServiceImpl()
+        // 保活单例提前取（运行时图亦用同一实例，见下方）。
+        let keepAlive = CZFHostKeepAlive.shared
+        // 自装挂起器（P8-036）：停 / 恢复保活经闭包接到
+        // CZFHostKeepAlive，Services 层不硬引用 Runtime 类型；
+        // 保活方法须主队列调用（UIApplication / Timer）。
+        let selfInstallSuspender = LiveSelfInstallSuspender(
+            stopKeepAlive: {
+                await MainActor.run {
+                    keepAlive.suspendForSelfInstall()
+                }
+            },
+            resumeKeepAlive: {
+                await MainActor.run {
+                    keepAlive.resumeAfterSelfInstall()
+                }
+            },
+            logger: logger
+        )
         let installationServiceImpl: InstallationServiceImpl? = databaseStack.map { stack in
             InstallationServiceImpl(
                 ipaService: ipaService,
@@ -310,7 +328,8 @@ public final class DependencyContainer: ObservableObject {
                     await accountViewModel
                         .ensureCertificateIfNeeded(trigger: .beforeInstall)
                         .failureMessage
-                }
+                },
+                selfInstallSuspender: selfInstallSuspender
             )
         }
         let installationService: (any InstallationService)? = installationServiceImpl
@@ -349,7 +368,6 @@ public final class DependencyContainer: ObservableObject {
         )
         let downloadStore = LCDownloadStore.shared
         let downloadHelper = DownloadHelper(store: downloadStore)
-        let keepAlive = CZFHostKeepAlive.shared
         let runtimeManagerStore: any RuntimeManagerStore = RuntimeManagerStoreImpl(
             runtimeService: runtimeService,
             multitaskService: multitaskService,
