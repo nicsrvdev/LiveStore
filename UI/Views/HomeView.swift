@@ -1578,7 +1578,8 @@ struct HomeView: View {
                 database: database,
                 installationService: installationService,
                 configuration: configuration,
-                accountViewModel: accountViewModel
+                accountViewModel: accountViewModel,
+                settingsViewModel: settingsViewModel
             )
         }
         .appAlert(

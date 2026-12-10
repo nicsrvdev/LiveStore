@@ -350,6 +350,9 @@ struct MyAppsView: View {
     private let configuration: Configuration
     /// 账户 VM（P8-027 进页自动获取证书）；未注入时不触发。
     private let accountViewModel: AccountViewModel?
+    /// 设置子页 VM：健康半屏三行跳转（连接配置 / JIT /
+    /// 配对文件管理）目标页依赖；未注入时半屏内回落组装。
+    private let settingsViewModel: SettingsDetailViewModel?
 
     /// 创建我的应用视图。刷新经刷新中心 ViewModel
     ///（environmentObject）；安装服务可选注入，未注入时对应按钮
@@ -359,12 +362,14 @@ struct MyAppsView: View {
         database: DatabaseStack? = nil,
         installationService: (any InstallationService)? = nil,
         configuration: Configuration = Configuration(),
-        accountViewModel: AccountViewModel? = nil
+        accountViewModel: AccountViewModel? = nil,
+        settingsViewModel: SettingsDetailViewModel? = nil
     ) {
         self.database = database
         self.installationService = installationService
         self.configuration = configuration
         self.accountViewModel = accountViewModel
+        self.settingsViewModel = settingsViewModel
     }
 
     private var targetResolver: InstallTargetResolver {
@@ -494,7 +499,10 @@ struct MyAppsView: View {
         // 左上角返回亦可关闭。打开触发一次真检查（见
         // HealthStatusSheet，与整页健康页进页行为一致）。
         .sheet(isPresented: $showHealthSheet) {
-            HealthStatusSheet()
+            HealthStatusSheet(
+                configuration: configuration,
+                settingsViewModel: settingsViewModel
+            )
                 .presentationDetents([.medium])
                 .presentationDragIndicator(.visible)
         }

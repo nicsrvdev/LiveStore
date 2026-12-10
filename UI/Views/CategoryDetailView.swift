@@ -446,7 +446,10 @@ struct CategoryDetailContentView: View {
     var body: some View {
         content
             .navigationDestination(isPresented: $viewModel.showHealth) {
-                HealthView()
+                HealthView(
+                    configuration: configuration,
+                    settingsViewModel: settingsViewModel
+                )
             }
             .navigationDestination(isPresented: $viewModel.showHistory) {
                 HistoryView()
