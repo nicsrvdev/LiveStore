@@ -629,42 +629,6 @@ final class RefreshTests: XCTestCase {
         let clearedAgain = try await database.clearRefreshHistory()
         XCTAssertEqual(clearedAgain, 0)
     }
-}
-
-// MARK: - P8-039 应用内蜂窝恢复转跳
-
-/// 蜂窝接口存在性探测替身（恢复转跳判别用）。
-private final class RestoreProbe: NetworkEnvironmentProbing, @unchecked Sendable {
-    enum Presence { case present, absent, unknown }
-    private let lock = NSLock()
-    private var _presence: Presence = .present
-    var presence: Presence {
-        get { lock.withLock { _presence } }
-        set { lock.withLock { _presence = newValue } }
-    }
-    func probeNetworkEnvironment(
-        timeout: TimeInterval
-    ) async -> NetworkEnvironmentProbeResult {
-        switch presence {
-        case .present:
-            return NetworkEnvironmentProbeResult(
-                kind: .cellular, interfaceKinds: [.cellular])
-        case .absent:
-            return NetworkEnvironmentProbeResult(
-                kind: .unknown, interfaceKinds: [.other])
-        case .unknown:
-            return NetworkEnvironmentProbeResult(
-                kind: .unknown, interfaceKinds: nil, timedOut: true)
-        }
-    }
-}
-
-private final class RestoreOpenedBox: @unchecked Sendable {
-    private let lock = NSLock()
-    private var _urls: [String] = []
-    var urls: [String] { lock.withLock { _urls } }
-    func append(_ url: String) { lock.withLock { _urls.append(url) } }
-
     // MARK: 快捷指令分段管线（srv 2026-12-11 改版）
 
     func testShortcutWiFiForcesDirectRefreshWithoutProbing() async throws {
@@ -747,6 +711,42 @@ private final class RestoreOpenedBox: @unchecked Sendable {
         XCTAssertEqual(history.count, 1)
         XCTAssertEqual(history.first?.succeeded, false)
     }
+
+}
+
+// MARK: - P8-039 应用内蜂窝恢复转跳
+
+/// 蜂窝接口存在性探测替身（恢复转跳判别用）。
+private final class RestoreProbe: NetworkEnvironmentProbing, @unchecked Sendable {
+    enum Presence { case present, absent, unknown }
+    private let lock = NSLock()
+    private var _presence: Presence = .present
+    var presence: Presence {
+        get { lock.withLock { _presence } }
+        set { lock.withLock { _presence = newValue } }
+    }
+    func probeNetworkEnvironment(
+        timeout: TimeInterval
+    ) async -> NetworkEnvironmentProbeResult {
+        switch presence {
+        case .present:
+            return NetworkEnvironmentProbeResult(
+                kind: .cellular, interfaceKinds: [.cellular])
+        case .absent:
+            return NetworkEnvironmentProbeResult(
+                kind: .unknown, interfaceKinds: [.other])
+        case .unknown:
+            return NetworkEnvironmentProbeResult(
+                kind: .unknown, interfaceKinds: nil, timedOut: true)
+        }
+    }
+}
+
+private final class RestoreOpenedBox: @unchecked Sendable {
+    private let lock = NSLock()
+    private var _urls: [String] = []
+    var urls: [String] { lock.withLock { _urls } }
+    func append(_ url: String) { lock.withLock { _urls.append(url) } }
 
 }
 
