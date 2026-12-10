@@ -1176,6 +1176,11 @@ struct HomeView: View {
     /// 清除，见 HomeDragDimState）：原位半透明占位，
     /// 拖动中全部关闭角标隐藏不响应，防第二指误触。
     @State private var draggingID: String? = nil
+    /// 手指当前按住的客人卡 Bundle ID（按压追踪置位 /
+    /// 复位）：拖动预览 onAppear 可能迟于松手到达
+    /// （菜单胜出后系统补建预览），此时不得再置蒙版，
+    /// 否则松手后灰蒙版卡住、长按另一图标才恢复。
+    @State private var pressingCardID: String? = nil
     /// 自动续签蜂窝确认动作（srv 2026-12-10）：黄色药丸点按
     /// 弹确认后，「执行转跳续签」/「取消」回调到状态机；
     /// 未注入时无操作（药丸仍按 AppState 提醒态呈现）。
@@ -1320,9 +1325,11 @@ struct HomeView: View {
         // 推走（进设置 / 启动客人）时无条件清，任何
         // 残留灰蒙版不带到下一次呈现。
         .onChange(of: isReordering) { _, _ in
+            pressingCardID = nil
             applyDragDim(.contextReset, appID: nil)
         }
         .onDisappear {
+            pressingCardID = nil
             applyDragDim(.contextReset, appID: nil)
         }
         // P8-015：安装 sheet 关闭即重载（sheet 内装完的
@@ -1933,7 +1940,8 @@ struct HomeView: View {
         appID: String?
     ) {
         draggingID = HomeDragDimState.next(
-            current: draggingID, event: event, appID: appID
+            current: draggingID, event: event, appID: appID,
+            isPressing: appID != nil && pressingCardID == appID
         )
     }
 
@@ -1966,9 +1974,17 @@ struct HomeView: View {
             // 蒙版清除主路：松手 / 菜单呈现取消手势都清，
             // 不等拖动预览 onDisappear（菜单胜出时可能
             // 永不触发，蒙版会卡住，见 HomeDragDimState）。
-            .modifier(HomeCardPressEndTracker {
-                applyDragDim(.pressEndedOrCancelled, appID: app.id)
-            })
+            .modifier(HomeCardPressEndTracker(
+                onPressBegin: { pressingCardID = app.id },
+                onPressEnd: {
+                    if pressingCardID == app.id {
+                        pressingCardID = nil
+                    }
+                    applyDragDim(
+                        .pressEndedOrCancelled, appID: app.id
+                    )
+                }
+            ))
             .onDisappear {
                 applyDragDim(.cardDisappeared, appID: app.id)
             }
@@ -2355,11 +2371,14 @@ enum HomeDragDimState {
     static func next(
         current: String?,
         event: Event,
-        appID: String?
+        appID: String?,
+        isPressing: Bool = true
     ) -> String? {
         switch event {
         case .previewAppeared:
-            return appID
+            // 预览迟到（松手 / 菜单呈现后才 onAppear）不
+            // 置位：已无按压结束事件来清除，置位即卡住。
+            return isPressing ? appID : current
         case .previewDisappeared:
             return current == appID ? nil : current
         case .pressEndedOrCancelled:
@@ -2381,6 +2400,7 @@ enum HomeDragDimState {
 /// onEnded 拿不到的取消信号，也是蒙版清除的主路。
 /// 真拖动全程手指不离屏，状态保持，不会中途误清。
 private struct HomeCardPressEndTracker: ViewModifier {
+    let onPressBegin: () -> Void
     let onPressEnd: () -> Void
 
     @GestureState private var isPressing = false
@@ -2394,7 +2414,9 @@ private struct HomeCardPressEndTracker: ViewModifier {
                     }
             )
             .onChange(of: isPressing) { _, pressing in
-                if !pressing {
+                if pressing {
+                    onPressBegin()
+                } else {
                     onPressEnd()
                 }
             }

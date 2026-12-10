@@ -1298,6 +1298,45 @@ final class RuntimeTests: XCTestCase {
         )
     }
 
+    @MainActor
+    func testTerminateAppDockEntryWithoutHostVCDoesNotFakeNativeClose() {
+        MultitaskManager.resetForTests()
+        defer {
+            MultitaskManager.resetForTests()
+            MultitaskDockManager.shared.apps.removeAll {
+                $0.appUUID == "VIRTUAL-ORPHAN"
+            }
+        }
+        MultitaskManager.registerMultitaskContainer(
+            container: "VIRTUAL-ORPHAN"
+        )
+        // Virtual guest still in the dock, but its host VC is
+        // unreachable (plain view, no _viewDelegate). The
+        // native close path must not be used as a fallback:
+        // it posts to nobody and used to report success —
+        // the fake close (feedback fired, guest kept
+        // running in the dock/fan).
+        MultitaskDockManager.shared.apps.append(
+            DockAppModel(
+                appName: "Orphan",
+                appUUID: "VIRTUAL-ORPHAN",
+                view: UIView()
+            )
+        )
+        var nativeCalled = false
+        MultitaskManager.nativeWindowCloserOverride = { _ in
+            nativeCalled = true
+            return true
+        }
+        XCTAssertFalse(
+            MultitaskManager.terminateApp(container: "VIRTUAL-ORPHAN")
+        )
+        XCTAssertFalse(nativeCalled)
+        XCTAssertTrue(
+            MultitaskManager.isUsing(container: "VIRTUAL-ORPHAN")
+        )
+    }
+
     func testTerminateAppsTimeoutDoesNotReportStopped() async {
         MultitaskManager.resetForTests()
         defer { MultitaskManager.resetForTests() }

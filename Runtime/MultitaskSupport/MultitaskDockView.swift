@@ -192,8 +192,8 @@ class AppInfoProvider {
     private var statusBarFixApplied = false
 
     /// The app currently in front in multitask (nil when every window
-    /// is minimized, i.e. the user is on the LC home screen). The dock
-    /// marks its icon with a breathing green dot. Maintained by
+    /// is minimized, i.e. the user is on the LC home screen).
+    /// Maintained by
     /// updateStatusBarFix(), which already runs on every front-app
     /// change.
     @Published var frontAppUUID: String?
@@ -245,7 +245,6 @@ class AppInfoProvider {
         static let maxHeightRatioOfAvailableArea: CGFloat = 0.85
         
         // MARK: - Animation & Interaction
-
 
         static let standardAnimationDuration: TimeInterval = 0.3
         static let longAnimationDuration: TimeInterval = 0.4
@@ -1981,8 +1980,6 @@ public struct MultitaskDockSwiftView: View {
             .position(x: g.size.width / 2, y: g.size.height / 2)
         }
 
-
-
         .ignoresSafeArea()
         .gesture(
             DragGesture(minimumDistance: 8)
@@ -2104,7 +2101,6 @@ public struct MultitaskDockSwiftView: View {
     public init() {}
 }
 
-
 // MARK: - Home Button View
 @available(iOS 16.0, *)
 struct HomeButtonView: View {
@@ -2159,31 +2155,9 @@ class IconCacheManager {
         }
     }
 }
-// MARK: - Front App Marker
-/// Breathing green dot on the icon of the app currently in front,
-/// ported from Weizhu's running light (FMMakeRunningLight): a solid
-/// core over a soft halo whose opacity pulses 0.18 -> 0.78 over
-/// 1.85s.
-@available(iOS 16.0, *)
-private struct FrontAppMarkerView: View {
-    @State private var breathing = false
-
-    var body: some View {
-        ZStack {
-            Circle()
-                .fill(Color.green)
-                .frame(width: 13, height: 13)
-                .blur(radius: 2)
-                .opacity(breathing ? 0.78 : 0.18)
-            Circle()
-                .fill(Color.green)
-                .frame(width: 8, height: 8)
-                .overlay(Circle().stroke(Color.white.opacity(0.9), lineWidth: 1))
-        }
-        .animation(.easeInOut(duration: 1.85).repeatForever(autoreverses: true), value: breathing)
-        .onAppear { breathing = true }
-    }
-}
+// Front-app breathing marker removed (srv 2026-12-11):
+// no green breathing dot on the active task's dock icon;
+// the red close badge / window close dot stay.
 
 // MARK: - App Icon View
 @available(iOS 16.0, *)
@@ -2268,12 +2242,6 @@ struct AppIconView: View {
                 }
             )
         }
-        .overlay(alignment: .bottomTrailing) {
-            if dockManager.frontAppUUID == app.appUUID {
-                FrontAppMarkerView()
-                    .offset(x: 3, y: 3)
-            }
-        }
         .shadow(color: .black.opacity(0.3), radius: 4, x: 0, y: 3)
         .scaleEffect(isPressed ? 1.15 : 1.0)
         .animation(.easeInOut(duration: 0.1), value: isPressed)
@@ -2292,8 +2260,13 @@ struct AppIconView: View {
         .simultaneousGesture(
             LongPressGesture(minimumDuration: 0.5)
                 .onEnded { _ in
-                    closeTriggered = true
+                    // Only a dispatched close swallows the
+                    // release; a failed dispatch must leave
+                    // the icon fully usable (tap to front /
+                    // retry) instead of eating the touch-up
+                    // over a guest that never closed.
                     if MultitaskManager.terminateApp(container: app.appUUID) {
+                        closeTriggered = true
                         let impactFeedback = UIImpactFeedbackGenerator(style: .medium)
                         impactFeedback.impactOccurred()
                     }

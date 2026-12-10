@@ -78,6 +78,10 @@ struct HistoryView: View {
         // 不只依赖首页探针（List 左划删除 pan 抢手势
         // 的口径见 InteractivePopGesture 文件头）。
         .interactivePopGestureInstalled()
+        // 左边缘右划返回兜底：不只依赖系统 pop 识别器
+        // （List 左划删除 pan 可抢先），本页自带边缘
+        // 手势，触发与返回按钮同路 dismiss。
+        .edgeSwipeBack { dismiss() }
         .task {
             await viewModel.reloadHistory()
         }

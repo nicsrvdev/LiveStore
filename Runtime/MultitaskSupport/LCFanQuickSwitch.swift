@@ -27,9 +27,9 @@
 //    dock-style setting on the vaeann dock, and the fan IS the
 //    swipe-to-centre selector (no competing style).
 //  - LCFanBreathingLightColor (hex setting): the vaeann dock already
-//    has LCBreathingLightColor (15 presets) for the grip; the fan's
-//    front-app marker is green, matching the dock's own
-//    FrontAppMarkerView, not the grip color.
+//    has LCBreathingLightColor (15 presets) for the grip; the fan
+//    has no front-app marker (green breathing dot removed,
+//    srv 2026-12-11).
 //  - fanFrontmostAppIndex: the vaeann manager already tracks the
 //    front app in frontAppUUID (maintained by updateStatusBarFix);
 //    the controller reads it from there at summon time.
@@ -141,10 +141,8 @@ func lcEaseOutCubic(_ t: CGFloat) -> CGFloat {
 ///   replaces the Home icon as the fan's visual anchor — and it is
 ///   the Stage C gesture boundary (the finger reaches the arc edge
 ///   when its inward travel equals the arc's radius).
-/// - A breathing marker (frontMarker) on the front app's icon,
-///   matching the dock's FrontAppMarkerView: a green dot (13pt
-///   halo pulsing 0.18→0.78 over 1.85s, 8pt solid core with a 1pt
-///   white ring) at the icon's bottom-trailing corner.
+/// - No front-app marker: the green breathing dot was removed
+///   (srv 2026-12-11), matching the dock.
 final class LCDockQuickSwitchView: UIView {
     struct Item {
         let name: String
@@ -264,19 +262,6 @@ final class LCDockQuickSwitchView: UIView {
     private static let arcMinWidth: CGFloat = 0.75
     private static let arcMaxWidth: CGFloat = 2.5
 
-    /// The front app's breathing marker (2026-12-03, req 3): a
-    /// green dot on the front app's icon, matching the dock's
-    /// FrontAppMarkerView. The index of the front stop, set by
-    /// the controller at summon time (nil: none in front — all
-    /// windows minimized, the user is on the LC home screen).
-    var frontIndex: Int?
-    /// The marker container (13pt, the halo's size). Its alpha
-    /// follows the front stop's alpha; the halo's own pulse runs
-    /// on the halo subview, so the two never fight.
-    private let frontMarker = UIView()
-    private let frontMarkerHalo = UIView()
-    private let frontMarkerCore = UIView()
-
     private var itemViews: [UIView] = []
     private var lastNamedIndex = -1
 
@@ -337,38 +322,6 @@ final class LCDockQuickSwitchView: UIView {
             return segment
         }
 
-        // The front-app marker: the dock's FrontAppMarkerView
-        // as UIKit — a 13pt green halo (soft, via a shadow,
-        // pulsing 0.18→0.78 over 1.85s) over an 8pt solid core
-        // with a 1pt white ring. The container rides above the
-        // icons and the lens (zPosition), so the dot stays
-        // readable even when the front icon sits under the lens.
-        frontMarker.bounds = CGRect(x: 0, y: 0, width: 13, height: 13)
-        frontMarkerHalo.frame = frontMarker.bounds
-        frontMarkerHalo.backgroundColor = .systemGreen
-        frontMarkerHalo.layer.cornerRadius = 6.5
-        frontMarkerHalo.layer.shadowColor = UIColor.systemGreen.cgColor
-        frontMarkerHalo.layer.shadowOpacity = 0.8
-        frontMarkerHalo.layer.shadowRadius = 2
-        frontMarkerHalo.layer.shadowOffset = .zero
-        let pulse = CABasicAnimation(keyPath: "opacity")
-        pulse.fromValue = 0.18
-        pulse.toValue = 0.78
-        pulse.duration = 1.85
-        pulse.autoreverses = true
-        pulse.repeatCount = .infinity
-        pulse.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
-        frontMarkerHalo.layer.add(pulse, forKey: "breathing")
-        frontMarkerCore.frame = CGRect(x: 2.5, y: 2.5, width: 8, height: 8)
-        frontMarkerCore.backgroundColor = .systemGreen
-        frontMarkerCore.layer.cornerRadius = 4
-        frontMarkerCore.layer.borderColor = UIColor.white.withAlphaComponent(0.9).cgColor
-        frontMarkerCore.layer.borderWidth = 1
-        frontMarker.addSubview(frontMarkerHalo)
-        frontMarker.addSubview(frontMarkerCore)
-        frontMarker.layer.zPosition = 10
-        frontMarker.isHidden = true
-        addSubview(frontMarker)
     }
 
     @available(*, unavailable)
@@ -395,8 +348,7 @@ final class LCDockQuickSwitchView: UIView {
         // magnifier over what it magnifies (Ann
         // 2026-11-30 — the under-icon pad of the
         // second build was not the lens she meant).
-        // Only the name chip rides above it. The front
-        // marker stays above both by zPosition.
+        // Only the name chip rides above it.
         bringSubviewToFront(glassBlock)
         bringSubviewToFront(nameChip)
         lastNamedIndex = -1
@@ -603,24 +555,6 @@ final class LCDockQuickSwitchView: UIView {
             segment.strokeColor = UIColor.label.withAlphaComponent(
                 Self.arcMinAlpha + (Self.arcMaxAlpha - Self.arcMinAlpha) * m).cgColor
             segment.lineWidth = Self.arcMinWidth + (Self.arcMaxWidth - Self.arcMinWidth) * m
-        }
-        // The front-app marker: on the front stop's icon,
-        // at its bottom-trailing corner — the marker
-        // straddles the corner the way the dock's
-        // FrontAppMarkerView does (its bottom-trailing
-        // corner lands at the icon's corner, offset (3, 3),
-        // so its centre is the corner minus half its size
-        // plus the offset). It fades with the stop it sits
-        // on, and hides when the stop does.
-        if let front = frontIndex, itemViews.indices.contains(front) {
-            let container = itemViews[front]
-            frontMarker.isHidden = container.isHidden
-            frontMarker.alpha = container.alpha
-            frontMarker.center = CGPoint(
-                x: container.frame.maxX - 3.5,
-                y: container.frame.maxY - 3.5)
-        } else {
-            frontMarker.isHidden = true
         }
     }
 }
@@ -934,7 +868,6 @@ final class FanQuickSwitchController {
         strip.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         strip.iconSize = manager.adaptiveIconSize
         strip.isOnRightSide = handle.isOnRightSide
-        strip.frontIndex = quickSwitchFrontIndex
         // The fan hangs off the pill itself: its pivot IS the
         // handle's centre, so the opened fan reads as the pill
         // blooming, not a separate strip parked next to it. The

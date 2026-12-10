@@ -106,11 +106,29 @@ public extension NSNotification {
                 return true
             }
         } else if let app = MultitaskDockManager.shared.apps
-            .first(where: { $0.appUUID == container }),
-            let decoratedVC = app.view?._viewDelegate()
-                as? DecoratedAppSceneViewController {
-            decoratedVC.closeWindow()
-            return true
+            .first(where: { $0.appUUID == container }) {
+            // A dock entry means a virtual-window guest: only
+            // its DecoratedAppSceneViewController can really
+            // close it. Resolve it along the view chain (the
+            // dock model retains the view, not the VC, so
+            // _viewDelegate on the view itself can be nil
+            // after the window leaves the hierarchy while a
+            // superview still carries the delegate). When no
+            // host VC is reachable, fail honestly — falling
+            // through to the native close notification below
+            // posted to nobody yet returned true, which was
+            // the fake close: haptic/badge feedback fired
+            // while the guest kept running in the dock/fan.
+            var view: UIView? = app.view
+            while let current = view {
+                if let decoratedVC = current._viewDelegate()
+                    as? DecoratedAppSceneViewController {
+                    decoratedVC.closeWindow()
+                    return true
+                }
+                view = current.superview
+            }
+            return false
         }
         if let nativeWindowCloserOverride {
             return nativeWindowCloserOverride(container)

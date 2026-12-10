@@ -528,6 +528,32 @@ final class HomeDragReorderTests: XCTestCase {
         )
     }
 
+    func testDragDimLatePreviewAfterPressEndDoesNotStick() {
+        // 菜单胜出竞态：松手已清蒙版，拖动预览 onAppear
+        // 迟到——手指已不在卡上，不得重新置位，否则灰
+        // 蒙版松手不消失、长按另一图标才恢复。
+        XCTAssertNil(HomeDragDimState.next(
+            current: nil, event: .previewAppeared, appID: "a",
+            isPressing: false
+        ))
+        // 迟到预览也不得抢走新长按卡的蒙版。
+        XCTAssertEqual(
+            HomeDragDimState.next(
+                current: "b", event: .previewAppeared, appID: "a",
+                isPressing: false
+            ),
+            "b"
+        )
+        // 手指仍按住时预览出现照常置位（真拖动）。
+        XCTAssertEqual(
+            HomeDragDimState.next(
+                current: nil, event: .previewAppeared, appID: "a",
+                isPressing: true
+            ),
+            "a"
+        )
+    }
+
     func testDragDimClearedOnEveryEndPath() {
         // 松手 / 取消、预览消失、落点完成、卡消失：
         // 任一到达都清（菜单胜出时预览消失可能不来，
@@ -613,5 +639,32 @@ final class HomeDragReorderTests: XCTestCase {
                 otherIsPan: false, otherIsEdgePan: false
             )
         )
+    }
+
+    func testEdgeSwipeBackDecision() {
+        // 左边缘向右划过阈值：返回（刷新记录页兜底手势）。
+        XCTAssertTrue(EdgeSwipeBackDecision.shouldGoBack(
+            startX: 8,
+            translation: CGSize(width: 80, height: 10)
+        ))
+        // 触点不在左边缘：不返回（行内右划无动作）。
+        XCTAssertFalse(EdgeSwipeBackDecision.shouldGoBack(
+            startX: 120,
+            translation: CGSize(width: 80, height: 10)
+        ))
+        // 向左划（删单条方向）：不返回。
+        XCTAssertFalse(EdgeSwipeBackDecision.shouldGoBack(
+            startX: 8,
+            translation: CGSize(width: -80, height: 0)
+        ))
+        // 右移不足阈值 / 纵向占优（滚动）：不返回。
+        XCTAssertFalse(EdgeSwipeBackDecision.shouldGoBack(
+            startX: 8,
+            translation: CGSize(width: 40, height: 0)
+        ))
+        XCTAssertFalse(EdgeSwipeBackDecision.shouldGoBack(
+            startX: 8,
+            translation: CGSize(width: 80, height: 80)
+        ))
     }
 }
