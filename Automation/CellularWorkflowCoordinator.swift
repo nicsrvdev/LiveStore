@@ -492,7 +492,7 @@ public final class CellularWorkflowCoordinator: @unchecked Sendable {
                 session = current
                 persistLocked()
                 logger.info(
-                    "蜂窝续签：Continue 确认开关请求 #\(current.requestSequence)（期望开=\(desired)，会话年龄 \(String(format: "%.0fs", Date().timeIntervalSince(current.createdAt)))），管线开关等待解除、进入开关核实",
+                    "蜂窝续签：Continue 确认开关请求 #\(current.requestSequence)（期望开=\(desired)，会话年龄 \(String(format: "%.0fs", Date().timeIntervalSince(current.createdAt)))），确认以 Continue 为准，管线开关等待解除、继续执行",
                     category: .automation
                 )
                 return (true, desired, nil, nil)
@@ -965,8 +965,10 @@ public final class CellularWorkflowCoordinator: @unchecked Sendable {
 
     // MARK: - 开关核对（只记日志，不阻塞管线）
 
-    /// 确认后独立核对蜂窝接口是否真如期望。核对不一致只记录——
-    /// 真正的关数据门在开关管理器的有界轮询核实（分配外）。
+    /// 确认后独立核对蜂窝接口是否真如期望。核对不一致只记录
+    /// （对齐一体版 LC verifyToggle：mismatch 只记 WARNING，
+    /// 管线继续，回环探活真失败才如实失败）；确认以 Continue
+    /// 调用本身为准，开关管理器同样不再以探针整批否决。
     /// 结果串带接口名与 path.status（srv 2026-12-10 19:24
     /// 关数据核实未通过判别）：区分「cellular 接口仍在列且
     /// status=satisfied（数据真没关 / VPN 隧道保活接口）」

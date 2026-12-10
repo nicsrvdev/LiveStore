@@ -592,4 +592,77 @@ final class RenewalSigningAuditTests: XCTestCase {
             refreshed.addingTimeInterval(364 * day)
         )
     }
+
+    // MARK: - 门户瞬时重试（对齐一体版 LC）
+
+    /// Anisette 现拉超时（账号层包装形态）/ URLError /
+    /// session expired 均为瞬时；硬错误与取消不重试。
+    func testPortalTransientClassification() {
+        let anisetteTimeout = AppError.network(reason: LocalizedText.string(
+            "account.error.anisetteFetchFailed", "请求超时"
+        ))
+        XCTAssertTrue(PortalTransientRetry.isTransient(anisetteTimeout))
+        XCTAssertTrue(PortalTransientRetry.isTransient(
+            URLError(.timedOut)
+        ))
+        XCTAssertTrue(PortalTransientRetry.isTransient(
+            ServerError.underlyingError(
+                code: -1,
+                message: "Your session has expired. Please log in."
+            )
+        ))
+        XCTAssertFalse(PortalTransientRetry.isTransient(
+            AppError.network(reason: "maximum App ID limit reached")
+        ))
+        XCTAssertFalse(PortalTransientRetry.isTransient(
+            AppError.signing(reason: "bad certificate")
+        ))
+        XCTAssertFalse(PortalTransientRetry.isTransient(
+            CancellationError()
+        ))
+    }
+
+    /// 瞬时失败重试到成功：尝试次数与 onRetry 回调一致，
+    /// 每次重试都重新执行 operation（现拉新头在内）。
+    func testPortalTransientRetrySucceedsWithinBound() async throws {
+        var attempts = 0
+        var retries: [Int] = []
+        let value = try await PortalTransientRetry.run(
+            delay: 0,
+            onRetry: { attempt, _ in retries.append(attempt) }
+        ) { () async throws -> String in
+            attempts += 1
+            if attempts < 3 { throw URLError(.timedOut) }
+            return "ok"
+        }
+        XCTAssertEqual(value, "ok")
+        XCTAssertEqual(attempts, 3)
+        XCTAssertEqual(retries, [1, 2])
+    }
+
+    /// 瞬时失败耗尽 3 次如实抛出；硬错误只尝试一次。
+    func testPortalTransientRetryBoundAndHardError() async {
+        var attempts = 0
+        do {
+            _ = try await PortalTransientRetry.run(delay: 0) {
+                () async throws -> String in
+                attempts += 1
+                throw URLError(.timedOut)
+            }
+            XCTFail("应抛错")
+        } catch {
+            XCTAssertEqual(attempts, PortalTransientRetry.maxAttempts)
+        }
+        attempts = 0
+        do {
+            _ = try await PortalTransientRetry.run(delay: 0) {
+                () async throws -> String in
+                attempts += 1
+                throw AppError.network(reason: "9120")
+            }
+            XCTFail("应抛错")
+        } catch {
+            XCTAssertEqual(attempts, 1, "硬错误不得重试")
+        }
+    }
 }
