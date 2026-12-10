@@ -570,7 +570,8 @@ final class Phase7Wave3Tests: XCTestCase {
     // MARK: 长按菜单动作可用性
 
     func testAppMenuAvailability() {
-        // 客人全接线：启动 / 隐藏 / 删除。客人无刷新
+        // 客人全接线：启动 / 删除（隐藏只在设置页，
+        // 长按菜单无隐藏项，srv 2026-12-10）。客人无刷新
         // （P8-019）：canRefresh 传 true 也不出现——刷新
         // 是侧载续签链路，原版客人无此概念。
         XCTAssertEqual(
@@ -578,7 +579,7 @@ final class Phase7Wave3Tests: XCTestCase {
                 target: .guest, isHidden: false, isActive: true,
                 canLaunch: true, canRefresh: true, canModify: true
             ),
-            [.launch, .hide, .deleteGuest]
+            [.launch, .deleteGuest]
         )
         XCTAssertFalse(
             AppMenuAvailability.actions(
@@ -587,13 +588,13 @@ final class Phase7Wave3Tests: XCTestCase {
                 canManageContainers: true, canCopyLaunchURL: true
             ).contains(.refresh)
         )
-        // 客人已隐藏：取消隐藏。
+        // 客人已隐藏：菜单同样无取消隐藏项（设置页开关）。
         XCTAssertEqual(
             AppMenuAvailability.actions(
                 target: .guest, isHidden: true, isActive: true,
                 canLaunch: true, canRefresh: false, canModify: true
             ),
-            [.launch, .unhide, .deleteGuest]
+            [.launch, .deleteGuest]
         )
         // 客人无服务：无假菜单项。
         XCTAssertEqual(
