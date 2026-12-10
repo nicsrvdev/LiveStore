@@ -1523,6 +1523,18 @@ public final class SideSignAdapterImpl: SideSignServiceProvider, Sendable {
             throw AppError.signing(reason: LocalizedText.string("signing.error.appBundleParseFailed", appURL.lastPathComponent))
         }
 
+        // 声明 entitlements 读不到（包内签名无可解析
+        // entitlements blob）时，features/group 规划只能
+        // 靠 mandatory + 宿主恒确保，签名器保留 profile
+        // 全部授权（ProfileEntitlementFilter）；如实记
+        // warning，免得事后对着 entitled 判别猜声明来源。
+        if appBundle.entitlements.isEmpty {
+            logger.warning(
+                "包内声明 entitlements 读不到（\(appBundle.bundleIdentifier)）：features 只开 mandatory、宿主 group 靠恒确保分配，签名保留 profile 全部授权",
+                category: .signing
+            )
+        }
+
         let outcome = await portalSessionOutcome()
         let portalSession = outcome.session
         let resolved = try await resolveProfiles(

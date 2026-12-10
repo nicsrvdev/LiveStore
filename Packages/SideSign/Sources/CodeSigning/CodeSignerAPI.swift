@@ -22,6 +22,75 @@ public extension CodeSignerAPI {
     }
 }
 
+/// Which profile entitlements end up in the signature.
+///
+/// The profile is the grant: AMFI only accepts signed
+/// entitlements the profile carries, so keeping a profile
+/// entitlement can never exceed what the certificate/team
+/// was given. When the bundle's declared entitlements are
+/// readable, the historical declared-only filter applies
+/// (profile keys the app never declared are dropped, except
+/// the identity keys and application-groups, and declared
+/// keychain groups are re-prefixed with the profile team).
+///
+/// When the declared entitlements cannot be read at all
+/// (empty: unsigned/ad-hoc bundle whose Mach-O carries no
+/// parseable entitlements blob), declared-only filtering
+/// would strip nearly everything the profile granted —
+/// keychain-access-groups, increased-memory-limit,
+/// healthkit, and (before its exemption) application-groups
+/// — silently signing a host whose guests then have no app
+/// group or keychain isolation even though provisioning
+/// assigned them. In that case the profile entitlements are
+/// kept wholesale: they were enabled for this App ID from
+/// the app's declarations at provisioning time (or ensured
+/// for the host), and their values (keychain groups
+/// included) are already team-prefixed by the portal.
+public enum ProfileEntitlementFilter {
+
+    public static func filtered(
+        profileEntitlements: [String: any Sendable],
+        declaredEntitlements: [String: any Sendable],
+        teamIdentifier: String
+    ) throws -> [String: any Sendable] {
+        guard !declaredEntitlements.isEmpty else {
+            return profileEntitlements
+        }
+        var filtered = profileEntitlements
+        for (key, _) in profileEntitlements {
+            if let declaredValue = declaredEntitlements[key] {
+                if key == "keychain-access-groups" {
+                    guard let groups = declaredValue as? [String] else {
+                        verboseLog("[SideSign] The app's keychain-access-groups entitlement is not an array of strings.")
+                        continue
+                    }
+                    filtered[key] = try groups.map { group in
+                        guard let separator = group.firstIndex(of: ".") else {
+                            debugLog("[SideSign] The keychain access group does not contain a Team ID prefix")
+                            verboseLog("[SideSign] Group: '\(group)'")
+                            throw SignerError.invalidApp(cause: "The keychain access group '\(group)' does not contain a Team ID prefix.")
+                        }
+                        return teamIdentifier + group[separator...]
+                    }
+                }
+            } else if key != "application-identifier" &&
+                      key != "com.apple.developer.team-identifier" &&
+                      key != "get-task-allow" &&
+                      key != "com.apple.security.application-groups"
+            {
+                filtered.removeValue(forKey: key)
+            }
+            // application-groups is exempt from the
+            // declared-only filter above: the profile only
+            // carries groups assigned to this App ID on the
+            // portal (from the app's declared groups, or the
+            // host's ensured group), so keeping the profile
+            // value is authoritative.
+        }
+        return filtered
+    }
+}
+
 public struct AppBundleSigner: CodeSignerAPI, Sendable {
     public let team: Team
     public let keyStore: KeyStore
@@ -138,47 +207,16 @@ public struct AppBundleSigner: CodeSignerAPI, Sendable {
                 throw SignerError.missingProvisioningProfile(bundleIdentifier: app.bundleIdentifier)
             }
 
-            var filteredEntitlements = matchedProfile.entitlements
-            verboseLog("[SideSign] Original profile entitlements: \(filteredEntitlements)")
+            verboseLog("[SideSign] Original profile entitlements: \(matchedProfile.entitlements)")
 
-            let applicationEntitlements = app.entitlements
-
-            for (key, _) in filteredEntitlements {
-                if let applicationValue = applicationEntitlements[key] {
-                    if key == "keychain-access-groups" {
-                        guard let groups = applicationValue as? [String] else {
-                            verboseLog("[SideSign] The app's keychain-access-groups entitlement is not an array of strings.")
-                            continue
-                        }
-
-                        filteredEntitlements[key] = try groups.map { group in
-                            guard let separator = group.firstIndex(of: ".") else {
-                                debugLog("[SideSign] The keychain access group does not contain a Team ID prefix")
-                                verboseLog("[SideSign] Group: '\(group)'")
-                                throw SignerError.invalidApp(cause: "The keychain access group '\(group)' does not contain a Team ID prefix.")
-                            }
-                            return matchedProfile.teamIdentifier + group[separator...]
-                        }
-                    }
-                } else if key != "application-identifier"               &&
-                          key != "com.apple.developer.team-identifier"  &&
-                          key != "get-task-allow"                       &&
-                          key != "com.apple.security.application-groups"
-                {
-                    filteredEntitlements.removeValue(forKey: key)
-                }
-                // application-groups is exempt from the
-                // declared-only filter above: the profile
-                // only carries groups assigned to this App
-                // ID on the portal (from the app's declared
-                // groups, or the host's ensured group), so
-                // keeping the profile value is authoritative.
-                // Stripping it whenever the bundle's declared
-                // entitlements could not be read from its
-                // existing signature silently produced a
-                // host with no app-group entitlement even
-                // though provisioning had assigned one.
-            }
+            // Declared entitlements unreadable (empty) keeps
+            // the profile grant wholesale instead of stripping
+            // it; see ProfileEntitlementFilter.
+            let filteredEntitlements = try ProfileEntitlementFilter.filtered(
+                profileEntitlements: matchedProfile.entitlements,
+                declaredEntitlements: app.entitlements,
+                teamIdentifier: matchedProfile.teamIdentifier
+            )
 
             verboseLog("[SideSign] Filtered entitlements for signing: \(filteredEntitlements)")
 
