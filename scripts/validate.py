@@ -1843,7 +1843,7 @@ _home2 = (ROOT / "UI/Views/HomeView.swift").read_text(encoding="utf-8")
 _myapps2 = (ROOT / "UI/Views/MyAppsView.swift").read_text(encoding="utf-8")
 _health2 = (ROOT / "UI/Views/HealthView.swift").read_text(encoding="utf-8")
 _settings2 = (ROOT / "UI/Views/SettingsView.swift").read_text(encoding="utf-8")
-check("首页 ID签药丸与模块入口（2026-12-10 改版）",
+check("首页侧载药丸与模块入口（2026-12-10 改版）",
       "SSAppIcon" not in _home2
       and "HealthView()" not in _home2
       and "home.section.apps" not in _home2
@@ -1860,7 +1860,7 @@ check("首页 ID签药丸与模块入口（2026-12-10 改版）",
       and "home.section.modules" not in _xc
       and all(k in _xc for k in (
           "home.topbar.idsign", "home.topbar.modules")))
-check("ID签页健康半屏与呼吸灯（2026-12-10 改版）",
+check("侧载页健康半屏与呼吸灯（2026-12-10 改版）",
       "HealthStatusSheet" in _myapps2
       and "showHealthSheet" in _myapps2
       and ".interactiveDismissDisabled(" not in _myapps2
@@ -1871,6 +1871,17 @@ check("ID签页健康半屏与呼吸灯（2026-12-10 改版）",
       and "health.recheck" in _health2
       and _health2.count("runHealthCheck()") >= 3
       and ".myApps" in _myapps2)
+
+# 侧载改名防回潮（srv 2026-12-10）：顶部药丸「侧载 / Sideload」，
+# xcstrings 可见值不得再出现 ID签 / ID Sign / ID-signed 等旧称呼
+# （键名 home.topbar.idsign 等内部标识保留，不在此列）。
+_xc_values = [loc.get("stringUnit", {}).get("value", "")
+              for entry in _xc.values()
+              for loc in entry.get("localizations", {}).values()]
+check("可见文案侧载改名无旧称呼残留",
+      _xc["home.topbar.idsign"]["localizations"]["en"]["stringUnit"]["value"] == "Sideload"
+      and _xc["home.topbar.idsign"]["localizations"]["zh-Hans"]["stringUnit"]["value"] == "侧载"
+      and not any(re.search(r"ID\s*签|ID[-\s][Ss]ign", v) for v in _xc_values))
 
 
 # 脱敏占位符不得落进源码（曾把测试密码字面量改坏致编译失败）
