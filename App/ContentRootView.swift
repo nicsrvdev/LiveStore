@@ -308,7 +308,7 @@ public struct ContentRootView: View {
                 settingsViewModel: container.settingsDetailViewModel
             )
         case .categoryDetail(let id):
-            if let kind = CategoryDetailKind(rawValue: id) {
+            if let kind = CategoryDetailKind(routeID: id) {
                 CategoryDetailView(
                     kind: kind,
                     certificateService: container.certificateService,

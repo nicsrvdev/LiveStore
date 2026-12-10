@@ -392,20 +392,34 @@ final class Phase7Wave2Tests: XCTestCase {
     // MARK: 单行内联判定（两大类不支持折叠，始终展开）
 
     func testSingleRowInlineJudgement() {
-        // 14 分类行数表完整；当前无单行子分类（核实结果）。
-        // 签名大类不再单列回环连接（与高级 · 连接配置同页去重）。
+        // 两大类重组（2026-12-11）：容器 7 + 侧载 6 子分类，
+        // 另有隐藏诊断（解锁后显示）；当前无单行子分类。
         XCTAssertEqual(CategoryDetailKind.allCases.count, 14)
-        XCTAssertEqual(CategoryDetailKind.signingKinds.count, 6)
-        XCTAssertFalse(
-            CategoryDetailKind.allCases.contains { $0.rawValue == "connection" }
+        XCTAssertEqual(
+            CategoryDetailKind.containerKinds,
+            [.multi, .jit, .silent, .appearance, .keepalive, .storage, .dev]
         )
-        XCTAssertTrue(CategoryDetailKind.signingKinds.contains(.advanced))
+        XCTAssertEqual(
+            CategoryDetailKind.sideloadKinds,
+            [.account, .cert, .renew, .connection, .cache, .beta, .diag]
+        )
+        // 旧杂物筐分类不再存在；旧路由 rawValue 兼容映射。
+        for legacy in ["advanced", "tech", "autorefresh"] {
+            XCTAssertFalse(
+                CategoryDetailKind.allCases.contains { $0.rawValue == legacy }
+            )
+        }
+        XCTAssertEqual(CategoryDetailKind(routeID: "autorefresh"), .renew)
+        XCTAssertEqual(CategoryDetailKind(routeID: "tech"), .connection)
+        XCTAssertEqual(CategoryDetailKind(routeID: "advanced"), .connection)
+        XCTAssertEqual(CategoryDetailKind(routeID: "cert"), .cert)
+        XCTAssertNil(CategoryDetailKind(routeID: "nope"))
         for kind in CategoryDetailKind.allCases {
             XCTAssertGreaterThan(kind.settingRowCount, 1, "\(kind) 行数应 > 1")
             XCTAssertFalse(kind.isSingleRowInline, "\(kind) 当前不应内联")
         }
         XCTAssertEqual(CategoryDetailKind.silent.settingRowCount, 2)
-        XCTAssertEqual(CategoryDetailKind.multi.settingRowCount, 19)
+        XCTAssertEqual(CategoryDetailKind.multi.settingRowCount, 15)
     }
 
     // MARK: 版本派生 / 证书横幅
@@ -561,5 +575,80 @@ final class Phase7Wave2Tests: XCTestCase {
             ["preparing", "mode:directWiFi", "fetchingProfiles", "togglingDataOff",
              "injectingProfiles", "togglingDataOn", "finishing"]
         )
+    }
+
+    // MARK: 设置搜索目录（两大类重组，2026-12-11）
+
+    func testSettingsSearchCatalogCoversTaxonomy() {
+        let entries = SettingsSearchCatalog.entries
+        // 13 子分类 + 诊断各有子分类条目（anchor 为 nil）。
+        for kind in CategoryDetailKind.allCases {
+            XCTAssertTrue(
+                entries.contains {
+                    $0.destination == .category(kind) && $0.anchor == nil
+                },
+                "\(kind) 缺子分类搜索条目"
+            )
+        }
+        // 条目 id 唯一（同页锚点不重复）。
+        XCTAssertEqual(Set(entries.map(\.id)).count, entries.count)
+        // 证书条目全在侧载 › 证书，JIT 条目全在容器 › JIT。
+        for key in ["cert.generate.title", "cert.import.title",
+                    "cat.account.certificates.reload",
+                    "cat.dev.export.cert", "cat.advanced.profiles"] {
+            XCTAssertEqual(
+                entries.first { $0.titleKey == key }?.destination,
+                .category(.cert), key
+            )
+        }
+        for key in ["cat.jit.tool", "cat.advanced.sidejitserver",
+                    "cat.dev.ignore.jit", "cat.cert.jitless.diagnose"] {
+            XCTAssertEqual(
+                entries.first { $0.titleKey == key }?.destination,
+                .category(.jit), key
+            )
+        }
+        // 续签通知只出现一次（原用户自定义重复项已删）。
+        XCTAssertEqual(
+            entries.filter {
+                $0.titleKey == "cat.renew.notification.enabled"
+            }.count, 1
+        )
+        // 权限三项 + 关于。
+        XCTAssertEqual(
+            entries.filter { $0.destination == .permission }.count, 3
+        )
+        XCTAssertTrue(entries.contains { $0.destination == .about })
+    }
+
+    func testSettingsSearchMatching() {
+        // 纯匹配：忽略大小写/空格/间隔号，中英均可。
+        XCTAssertTrue(SettingsSearchCatalog.matches(
+            query: "续签刷新", candidates: ["续签 · 刷新"]
+        ))
+        XCTAssertTrue(SettingsSearchCatalog.matches(
+            query: "sidejit", candidates: ["SideJITServer"]
+        ))
+        XCTAssertTrue(SettingsSearchCatalog.matches(
+            query: "证书", candidates: ["Certificates", "证书"]
+        ))
+        XCTAssertFalse(SettingsSearchCatalog.matches(
+            query: "不存在的词", candidates: ["证书", "Certificates"]
+        ))
+        XCTAssertFalse(SettingsSearchCatalog.matches(
+            query: "  ", candidates: ["证书"]
+        ))
+        // 过滤：空查询无结果；诊断未解锁不出现诊断条目。
+        XCTAssertTrue(SettingsSearchCatalog.filter(
+            query: "", diagnosticsUnlocked: true
+        ).isEmpty)
+        let locked = SettingsSearchCatalog.filter(
+            query: "诊断", diagnosticsUnlocked: false
+        )
+        XCTAssertFalse(locked.contains { $0.requiresDiagnostics })
+        let unlocked = SettingsSearchCatalog.filter(
+            query: "诊断", diagnosticsUnlocked: true
+        )
+        XCTAssertTrue(unlocked.contains { $0.destination == .category(.diag) })
     }
 }

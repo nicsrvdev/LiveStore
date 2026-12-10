@@ -3,11 +3,12 @@ import UniformTypeIdentifiers
 
 // MARK: - SettingsSubpages（设置子页，Phase 7 Wave 4a）
 //
-// 高级 / 技术 / 存储 / 多任务 / 证书的死端行逐行接真页：
-// 配对文件管理、Anisette 服务器、描述文件管理、开发者门户、
-// 备份与恢复、网络发现、SideJITServer、用户自定义、存储与
-// 数据管理、错误日志、存储浏览器、多实例、教程、呼吸灯颜色、
-// 免 JIT 诊断、诊断（开发者选项 / 实验性功能）。
+// 各子分类的死端行逐行接真页：配对文件管理、Anisette 服务器、
+// 描述文件管理、开发者门户、备份与恢复、网络发现、
+// SideJITServer、存储与数据管理、错误日志、存储浏览器、
+// 多实例、教程、呼吸灯颜色、免 JIT 诊断、诊断（开发者选项 /
+// 实验性功能）。原「用户自定义」页已拆入各子分类（后台保活 /
+// 账户 / 续签 · 刷新 / 连接 · 配对），续签通知重复项删除。
 // 数据与动作经 SettingsDetailViewModel；开关直绑 Configuration。
 
 /// 子页脚手架：固定居中标题头（圆形返回在左）+ 滚动内容（与分类详情同款）。
@@ -83,10 +84,20 @@ struct SettingsFeedbackRow: View {
 /// 可编辑字段行（标签 + 右对齐输入框）。
 struct SettingsFieldRow: View {
     let label: String
+    /// 设置搜索定位锚点（通常即标签文案键）。
+    var anchorKey: String? = nil
     @Binding var text: String
     var keyboard: UIKeyboardType = .default
 
     var body: some View {
+        if let anchorKey {
+            fieldBody.settingsSearchAnchor(anchorKey)
+        } else {
+            fieldBody
+        }
+    }
+
+    private var fieldBody: some View {
         HStack(spacing: 10) {
             Text(label)
                 .font(AppFont.body())
@@ -916,223 +927,6 @@ struct SideJITServerView: View {
                 message: saved ? LS("settings.sidejit.saved") : nil
             )
             AppFootnote(LS("settings.sidejit.footnote"))
-        }
-    }
-}
-
-// MARK: - 用户自定义
-
-struct UserCustomizationsView: View {
-    @Environment(\.permissionCenter) private var permissionCenter
-    private let configuration: Configuration
-    @State private var backgroundService: Bool
-    @State private var localVPN: Bool
-    @State private var keepAnisetteData: Bool
-    @State private var keepAnisetteHeaders: Bool
-    @State private var notificationEnabled: Bool
-    @State private var notificationMode: Int
-    @State private var pairingProtocol: Int
-    @State private var backend: Int
-    @State private var turnOffName: String
-    @State private var turnOnName: String
-
-    init(configuration: Configuration) {
-        self.configuration = configuration
-        _backgroundService = State(initialValue: configuration.isBackgroundServiceEnabled)
-        _localVPN = State(initialValue: configuration.useLocalVPN)
-        _keepAnisetteData = State(initialValue: configuration.keepAnisetteDataAfterLogout)
-        _keepAnisetteHeaders = State(
-            initialValue: configuration.keepAnisetteHeadersAfterLogout
-        )
-        _notificationEnabled = State(
-            initialValue: configuration.isRenewalNotificationEnabled
-        )
-        _notificationMode = State(
-            initialValue: configuration.renewalNotificationMode == "failuresOnly" ? 1 : 0
-        )
-        switch configuration.preferredPairingProtocol {
-        case "rppairing": _pairingProtocol = State(initialValue: 1)
-        case "lockdown": _pairingProtocol = State(initialValue: 2)
-        default: _pairingProtocol = State(initialValue: 0)
-        }
-        _backend = State(
-            initialValue: configuration.minimuxerGatewayBackend == "libimobiledevice" ? 1 : 0
-        )
-        _turnOffName = State(initialValue: configuration.turnOffDataShortcutName)
-        _turnOnName = State(initialValue: configuration.turnOnDataShortcutName)
-    }
-
-    var body: some View {
-        SettingsSubpageScaffold(title: LS("cat.advanced.custom")) {
-            AppGroupCard {
-                AppListRow(
-                    title: LS("settings.custom.background.service"),
-                    trailing: .toggle(Binding(
-                        get: { backgroundService },
-                        set: {
-                            backgroundService = $0
-                            configuration.isBackgroundServiceEnabled = $0
-                        }
-                    )),
-                    showsDivider: true
-                )
-                AppListRow(
-                    title: LS("settings.custom.background.mode"),
-                    style: .keyValue,
-                    trailing: .value(LS("settings.custom.background.mode.audio")),
-                    showsDivider: true
-                )
-                AppListRow(
-                    title: LS("settings.custom.local.vpn"),
-                    trailing: .toggle(Binding(
-                        get: { localVPN },
-                        set: {
-                            localVPN = $0
-                            configuration.useLocalVPN = $0
-                        }
-                    )),
-                    showsDivider: true
-                )
-                AppListRow(
-                    title: LS("settings.custom.pairing.protocol"),
-                    trailing: .segmented(
-                        [LS("settings.custom.pairing.auto"), "rppairing", "lockdown"],
-                        Binding(
-                            get: { pairingProtocol },
-                            set: {
-                                pairingProtocol = $0
-                                switch $0 {
-                                case 1:
-                                    configuration.preferredPairingProtocol = "rppairing"
-                                case 2:
-                                    configuration.preferredPairingProtocol = "lockdown"
-                                default:
-                                    configuration.preferredPairingProtocol = nil
-                                }
-                            }
-                        )
-                    ),
-                    showsDivider: true
-                )
-                AppListRow(
-                    title: LS("settings.custom.backend"),
-                    trailing: .segmented(
-                        ["idevice", "libimobiledevice"],
-                        Binding(
-                            get: { backend },
-                            set: {
-                                backend = $0
-                                configuration.minimuxerGatewayBackend =
-                                    $0 == 1 ? "libimobiledevice" : "idevice"
-                            }
-                        )
-                    )
-                )
-            }
-            AppGroupCard {
-                AppListRow(
-                    title: LS("cat.renew.notification.enabled"),
-                    trailing: .toggle(Binding(
-                        get: { notificationEnabled },
-                        set: {
-                            notificationEnabled = $0
-                            configuration.isRenewalNotificationEnabled = $0
-                            // 打开时经统一权限服务请求系统权限
-                            //（未决定才弹窗，已拒绝不反复弹；
-                            // 与首启引导 / 设置「权限」区同一
-                            // 服务）。未注入时回落临时实例。
-                            if $0 {
-                                let configuration = configuration
-                                let permissionCenter = permissionCenter
-                                Task { @MainActor in
-                                    if let permissionCenter {
-                                        await permissionCenter
-                                            .request(.notifications)
-                                    } else {
-                                        await RenewalNotificationService(
-                                            configuration: configuration
-                                        ).requestAuthorizationIfNeeded()
-                                    }
-                                }
-                            }
-                        }
-                    )),
-                    showsDivider: true
-                )
-                AppListRow(
-                    title: LS("cat.renew.notification.mode"),
-                    trailing: .segmented(
-                        [
-                            LS("cat.renew.notification.mode.all"),
-                            LS("cat.renew.notification.mode.failures"),
-                        ],
-                        Binding(
-                            get: { notificationMode },
-                            set: {
-                                notificationMode = $0
-                                configuration.renewalNotificationMode =
-                                    $0 == 1 ? "failuresOnly" : "all"
-                            }
-                        )
-                    ),
-                    showsDivider: true
-                )
-                AppListRow(
-                    title: LS("settings.custom.keep.anisette.data"),
-                    trailing: .toggle(Binding(
-                        get: { keepAnisetteData },
-                        set: {
-                            keepAnisetteData = $0
-                            configuration.keepAnisetteDataAfterLogout = $0
-                        }
-                    )),
-                    showsDivider: true
-                )
-                AppListRow(
-                    title: LS("settings.custom.keep.anisette.headers"),
-                    trailing: .toggle(Binding(
-                        get: { keepAnisetteHeaders },
-                        set: {
-                            keepAnisetteHeaders = $0
-                            configuration.keepAnisetteHeadersAfterLogout = $0
-                        }
-                    ))
-                )
-            }
-            .padding(.top, 12)
-            AppGroupCard {
-                SettingsFieldRow(
-                    label: LS("settings.custom.turnoff.name"),
-                    text: Binding(
-                        get: { turnOffName },
-                        set: {
-                            turnOffName = $0
-                            configuration.turnOffDataShortcutName = $0
-                        }
-                    )
-                )
-                Divider().padding(.leading, 14)
-                SettingsFieldRow(
-                    label: LS("settings.custom.turnon.name"),
-                    text: Binding(
-                        get: { turnOnName },
-                        set: {
-                            turnOnName = $0
-                            configuration.turnOnDataShortcutName = $0
-                        }
-                    )
-                )
-            }
-            .padding(.top, 12)
-            // 统一续签快捷指令搭建说明：一个动作自动分流
-            // Wi-Fi / 蜂窝，搭建步骤与动作标题一致。
-            AppSectionTitle(
-                LS("settings.custom.shortcut.guide.title"),
-                centered: true
-            )
-            AppFootnote(LS("settings.custom.shortcut.guide"))
-            AppFootnote(LS("settings.custom.autosaved"))
-            AppFootnote(LS("settings.custom.footnote"))
         }
     }
 }
