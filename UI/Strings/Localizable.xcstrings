@@ -11185,6 +11185,22 @@
         }
       }
     },
+    "runtime.launchError.unexpected": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The last operation ended unexpectedly. Details were recorded in the log."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "上次操作异常结束，详情已记录到日志。"
+          }
+        }
+      }
+    },
     "runtime.launchEntry.stale": {
       "localizations": {
         "en": {

@@ -151,7 +151,7 @@ public final class RuntimeManagerStoreImpl: RuntimeManagerStore {
     /// 首行并限长，避免任何多行内部细节直接上弹窗。
     nonisolated public static func presentedLaunchErrorMessage(_ raw: String) -> String {
         if raw.contains("Call stack:") {
-            return LocalizedText.string("common.error.operationFailed")
+            return LocalizedText.string("runtime.launchError.unexpected")
         }
         let firstLine = raw
             .split(separator: "\n", maxSplits: 1, omittingEmptySubsequences: false)

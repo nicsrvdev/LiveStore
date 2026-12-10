@@ -251,7 +251,7 @@ final class RuntimeManagerStoreTests: XCTestCase {
     func testPresentedLaunchErrorMessageStripsCallStack() {
         let raw = "Call must be made on main thread\nCall stack: [\"0 UIKitCore 0x0\", \"1 LiveStore 0x0\"]"
         let presented = RuntimeManagerStoreImpl.presentedLaunchErrorMessage(raw)
-        XCTAssertEqual(presented, LocalizedText.string("common.error.operationFailed"))
+        XCTAssertEqual(presented, LocalizedText.string("runtime.launchError.unexpected"))
         XCTAssertFalse(presented.contains("Call stack"))
         XCTAssertFalse(presented.contains("UIKitCore"))
     }
@@ -285,7 +285,7 @@ final class RuntimeManagerStoreTests: XCTestCase {
         await store.handleLaunchEntry()
         XCTAssertEqual(
             appState.lastLaunchError,
-            LocalizedText.string("common.error.operationFailed")
+            LocalizedText.string("runtime.launchError.unexpected")
         )
         XCTAssertNil(GuestLaunchEntry(defaults: testDefaults, paths: paths).readLaunchError())
     }

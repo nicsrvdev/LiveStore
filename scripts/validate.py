@@ -426,6 +426,32 @@ for p in files:
     if "DispatchQueue.main.async" in t:
         check(f"无 DispatchQueue.main.async: {p.relative_to(ROOT)}", False)
 
+# UNUserNotificationCenterDelegate 禁止 async 版方法（1.0 (18) 真机回归）：
+# 非 @MainActor 类的 async 代理方法在协作线程池恢复，编译器桥接在恢复
+# 线程上调用 UIKit completion block，抛 "Call must be made on main
+# thread"。一律用 completion-handler 版并切主线程调用 completion。
+bad_async_delegate = []
+for p in files:
+    t = p.read_text()
+    if "UNUserNotificationCenterDelegate" not in t:
+        continue
+    for m in re.finditer(
+            r"func userNotificationCenter\([^)]*\)\s*async\b", t, re.S):
+        bad_async_delegate.append(str(p.relative_to(ROOT)))
+check("通知代理无 async 版方法", not bad_async_delegate,
+      "; ".join(sorted(set(bad_async_delegate))[:5]))
+
+# addAppID 的 name 必须经 AppIDNameSanitizer 清洗（1.0 (18) 真机回归）：
+# 门户只接受字母数字+空格，带点号的 Bundle ID 当 name 首次注册必被拒。
+bad_appid_name = []
+for p in files:
+    t = p.read_text()
+    for m in re.finditer(r"addAppID\(\s*withName:\s*([^\n,]+)", t):
+        if "AppIDNameSanitizer" not in m.group(1):
+            bad_appid_name.append(f"{p.relative_to(ROOT)}: {m.group(1).strip()[:60]}")
+check("addAppID name 均经清洗", not bad_appid_name,
+      "; ".join(bad_appid_name[:5]))
+
 # fatalError 只允许带 Phase 标注的占位
 bad_fatal = []
 for p in files:
