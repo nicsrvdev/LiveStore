@@ -868,4 +868,110 @@ final class AppFeatureProvisioningTests: XCTestCase {
             .unreadable
         )
     }
+
+    // MARK: - 签名 entitlements 过滤（profile 授权保留）
+
+    /// 门户 profile 授权的典型形态：application-groups
+    /// 已是 adjusted 形、keychain 组已带团队前缀。
+    private var profileEntitlements: [String: any Sendable] {
+        [
+            "application-identifier":
+                "\(team).com.livestore.app.\(team)",
+            "com.apple.developer.team-identifier": team,
+            "get-task-allow": true,
+            AppGroupProvisioningPlanner
+                .applicationGroupsEntitlementKey: [adjustedBase],
+            "keychain-access-groups": [
+                "\(team).com.nicsrvdev.livestore.shared"
+            ],
+            "com.apple.developer.kernel.increased-memory-limit":
+                true,
+            "com.apple.developer.healthkit": true,
+        ]
+    }
+
+    func testEntitlementFilterKeepsProfileGrantWhenDeclaredUnreadable()
+        throws
+    {
+        // 声明读不到（空）时 profile 授权全保留：此前只
+        // 豁免 application-groups，keychain / increased-
+        // memory-limit / healthkit 被静默剥掉，客人
+        // keychain 隔离与宿主权限随之缺失。
+        let filtered = try SideSign.ProfileEntitlementFilter
+            .filtered(
+                profileEntitlements: profileEntitlements,
+                declaredEntitlements: [:],
+                teamIdentifier: team
+            )
+        XCTAssertEqual(
+            Set(filtered.keys), Set(profileEntitlements.keys)
+        )
+        XCTAssertEqual(
+            filtered["keychain-access-groups"] as? [String],
+            ["\(team).com.nicsrvdev.livestore.shared"]
+        )
+        XCTAssertEqual(
+            filtered[
+                AppGroupProvisioningPlanner
+                    .applicationGroupsEntitlementKey
+            ] as? [String],
+            [adjustedBase]
+        )
+    }
+
+    func testEntitlementFilterDeclaredOnlyWhenDeclaredReadable()
+        throws
+    {
+        // 声明可读时维持原版过滤：未声明的 profile 键
+        // 丢弃，身份键与 application-groups 豁免保留，
+        // keychain 组按 profile 团队重前缀。
+        let declared: [String: any Sendable] = [
+            AppGroupProvisioningPlanner
+                .applicationGroupsEntitlementKey: [base],
+            "keychain-access-groups": [
+                "AAAAA11111.com.nicsrvdev.livestore.shared"
+            ],
+        ]
+        let filtered = try SideSign.ProfileEntitlementFilter
+            .filtered(
+                profileEntitlements: profileEntitlements,
+                declaredEntitlements: declared,
+                teamIdentifier: team
+            )
+        XCTAssertEqual(Set(filtered.keys), [
+            "application-identifier",
+            "com.apple.developer.team-identifier",
+            "get-task-allow",
+            AppGroupProvisioningPlanner
+                .applicationGroupsEntitlementKey,
+            "keychain-access-groups",
+        ])
+        XCTAssertEqual(
+            filtered["keychain-access-groups"] as? [String],
+            ["\(team).com.nicsrvdev.livestore.shared"]
+        )
+        // application-groups 取 profile 的 adjusted 形，
+        // 不回退声明的裸值。
+        XCTAssertEqual(
+            filtered[
+                AppGroupProvisioningPlanner
+                    .applicationGroupsEntitlementKey
+            ] as? [String],
+            [adjustedBase]
+        )
+    }
+
+    func testEntitlementFilterRejectsKeychainGroupWithoutPrefix()
+    {
+        let declared: [String: any Sendable] = [
+            "keychain-access-groups": ["nodotgroup"]
+        ]
+        XCTAssertThrowsError(
+            try SideSign.ProfileEntitlementFilter.filtered(
+                profileEntitlements: profileEntitlements,
+                declaredEntitlements: declared,
+                teamIdentifier: team
+            )
+        )
+    }
 }
