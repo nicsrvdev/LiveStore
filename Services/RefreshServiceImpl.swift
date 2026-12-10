@@ -671,6 +671,13 @@ public actor RefreshServiceImpl: RefreshService {
                 id: task.id, progress: 0.9, stage: TaskStage(rawValue: "togglingDataOn")
             )
             await emitStage("togglingDataOn")
+            // 终局恢复判别日志（P8-039）：注入成功 / 失败 /
+            // 部分失败 / 关数据失败都走到这里恢复数据；
+            // 转跳与否由开关层按本轮授权判别并记日志。
+            logger.info(
+                "恢复数据阶段：模式 \(mode.rawValue)，关数据通过=\(togglePassed)，已出结果 \(resultsByBundleID.count)/\(ready.count)",
+                category: .refresh
+            )
             await toggler.turnOnDataIfNeeded()
         }
 
