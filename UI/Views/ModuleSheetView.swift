@@ -1074,7 +1074,7 @@ struct ModuleSheetView: View {
     private func signedBadge(_ entry: ModuleEntry) -> some View {
         HStack(spacing: 3) {
             Image(
-                systemImage: entry.isSigned
+                systemName: entry.isSigned
                     ? "checkmark.seal.fill"
                     : "exclamationmark.triangle.fill"
             )
