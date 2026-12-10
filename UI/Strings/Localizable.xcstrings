@@ -21425,6 +21425,38 @@
         }
       }
     },
+    "Signed %lld of %lld modules. Failures:": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Signed %lld of %lld modules. Failures:"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已签名 %lld/%lld 个模块，失败如下："
+          }
+        }
+      }
+    },
+    "Signing failed.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Signing failed."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "签名失败。"
+          }
+        }
+      }
+    },
     "Signing finished. %lld of %lld modules are signed.": {
       "localizations": {
         "en": {

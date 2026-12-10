@@ -13,7 +13,8 @@ import UniformTypeIdentifiers
 // 标记）、导入 .dylib、签名全部、删除。
 // 已签名标记来自 checkCodeSignature 真实判定（见
 // ModuleService 文件头），签名后重扫列表刷新标记。
-// 新文案为英文键（待协调者补 Localizable.xcstrings）。
+// 文案为英文键，zh/en 在 Localizable.xcstrings；传给
+// String 参数组件的必须经 LS() 查表，裸字面量不本地化。
 
 @MainActor
 final class ModuleSheetViewModel: ObservableObject {
@@ -76,48 +77,60 @@ final class ModuleSheetViewModel: ObservableObject {
         }
     }
 
-    /// 签名全部全局模块（右上角按钮）：进行中转圈禁用，
-    /// 结果如实反馈（已签数量按重扫后的真实标记计），
-    /// 失败记日志并显示原因，不假装成功。
+    /// 签名全部全局模块（右上角按钮）：进行中转圈禁用。
+    /// 结果以签后复查为准如实反馈：全部已签名才报成功；
+    /// 部分 / 全部失败报成功数与逐个真实原因（红字 + 日志），
+    /// 绝不以「签名完成」掩盖 0 成功。
     func signModules() async {
         guard !isSigning else { return }
         isSigning = true
         statusMessage = nil
         defer { isSigning = false }
-        do {
-            let outcome = try await ModuleService.signModules()
-            await load()
-            if outcome.skippedNoCertificate {
-                let message = String(localized: "No certificate is available, so modules were not signed. Import a certificate in Settings first.")
+        let outcome = await ModuleService.signModules()
+        await load()
+        if outcome.skippedNoCertificate {
+            let message = String(localized: "No certificate is available, so modules were not signed. Import a certificate in Settings first.")
+            UnifiedLogger.shared.warning(
+                presentedMessage: message,
+                context: "签名模块跳过：无证书",
+                category: .signing
+            )
+            statusIsError = true
+            statusMessage = message
+        } else if outcome.noFiles {
+            statusIsError = false
+            statusMessage = String(localized: "There are no modules to sign.")
+        } else if outcome.isFullSuccess {
+            UnifiedLogger.shared.info(
+                "模块签名完成：\(outcome.signedCount)/\(outcome.totalCount) 已签名",
+                category: .signing
+            )
+            statusIsError = false
+            statusMessage = String(
+                format: String(localized: "Signing finished. %lld of %lld modules are signed."),
+                outcome.signedCount, outcome.totalCount
+            )
+        } else {
+            for failure in outcome.failures {
                 UnifiedLogger.shared.warning(
-                    presentedMessage: message,
-                    context: "签名模块跳过：无证书",
+                    presentedMessage: "\(failure.name)：\(failure.reason)",
+                    context: "模块签名失败",
                     category: .signing
-                )
-                statusIsError = true
-                statusMessage = message
-            } else if outcome.noFiles {
-                statusIsError = false
-                statusMessage = String(localized: "There are no modules to sign.")
-            } else {
-                let signed = modules.filter(\.isSigned).count
-                UnifiedLogger.shared.info(
-                    "模块签名完成：\(signed)/\(modules.count) 已签名",
-                    category: .signing
-                )
-                statusIsError = false
-                statusMessage = String(
-                    format: String(localized: "Signing finished. %lld of %lld modules are signed."),
-                    signed, modules.count
                 )
             }
-        } catch {
-            UnifiedLogger.shared.error(
-                error, context: "签名模块失败", category: .signing
+            UnifiedLogger.shared.warning(
+                presentedMessage: "模块签名未全部成功：\(outcome.signedCount)/\(outcome.totalCount) 已签名",
+                context: "模块签名结果",
+                category: .signing
             )
-            await load()
             statusIsError = true
-            statusMessage = error.localizedDescription
+            let details = outcome.failures
+                .map { "\($0.name): \($0.reason)" }
+                .joined(separator: "\n")
+            statusMessage = String(
+                format: String(localized: "Signed %lld of %lld modules. Failures:"),
+                outcome.signedCount, outcome.totalCount
+            ) + "\n" + details
         }
     }
 
@@ -172,7 +185,7 @@ struct ModuleSheetView: View {
                     }
                     AppGroupCard {
                         AppListRow(
-                            title: "Import Module",
+                            title: LS("Import Module"),
                             subtitle: ".dylib",
                             style: .link,
                             trailing: .none,
@@ -187,7 +200,7 @@ struct ModuleSheetView: View {
                     moduleList
                         .padding(.top, 12)
                     AppFootnote(
-                        "Modules in the global Tweaks folder load into guest apps. Sign modules after importing or changing certificates."
+                        LS("Modules in the global Tweaks folder load into guest apps. Sign modules after importing or changing certificates.")
                     )
                 }
                 .padding(.init(top: 0, leading: 16, bottom: 28, trailing: 16))
@@ -268,7 +281,7 @@ struct ModuleSheetView: View {
                         .controlSize(.mini)
                         .tint(AppColors.accent)
                 }
-                Text("Sign Modules")
+                Text(LS("Sign Modules"))
                     .font(AppFont.pill())
                     .foregroundStyle(
                         signButtonEnabled
@@ -281,7 +294,7 @@ struct ModuleSheetView: View {
         }
         .buttonStyle(.plain)
         .disabled(!signButtonEnabled)
-        .accessibilityLabel("Sign Modules")
+        .accessibilityLabel(LS("Sign Modules"))
     }
 
     private var signButtonEnabled: Bool {
@@ -301,8 +314,8 @@ struct ModuleSheetView: View {
             .padding(.vertical, 20)
         } else if viewModel.modules.isEmpty {
             AppEmptyState(
-                title: "No Modules",
-                detail: "Import a .dylib module to get started."
+                title: LS("No Modules"),
+                detail: LS("Import a .dylib module to get started.")
             )
         } else {
             AppGroupCard {
@@ -366,8 +379,8 @@ struct ModuleSheetView: View {
                 fromByteCount: entry.sizeBytes, countStyle: .file
             )
         ]
-        if entry.isShared { parts.append("Shared") }
-        if entry.isDisabled { parts.append("Disabled") }
+        if entry.isShared { parts.append(LS("Shared")) }
+        if entry.isDisabled { parts.append(LS("Disabled")) }
         return parts.joined(separator: " · ")
     }
 
