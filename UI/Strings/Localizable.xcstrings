@@ -11409,6 +11409,22 @@
         }
       }
     },
+    "refresh.message.dataTurnOffFailedIntent": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could not confirm cellular data was turned off, so no provisioning profiles were injected this time. Restoring cellular data was attempted. Check the shortcut's cellular data actions, then try again."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未能确认蜂窝数据已关，本次未注入描述文件，已尝试恢复蜂窝数据。请检查快捷指令里的开关蜂窝数据动作后重试。"
+          }
+        }
+      }
+    },
     "refresh.message.notExecuted": {
       "localizations": {
         "en": {

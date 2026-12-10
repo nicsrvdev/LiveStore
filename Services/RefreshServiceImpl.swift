@@ -551,8 +551,12 @@ public actor RefreshServiceImpl: RefreshService {
                     "关数据失败，整批不注入：模式 \(mode.rawValue)，耗时 \(String(format: "%.2fs", Date().timeIntervalSince(toggleOffStarted)))，ready 应用 \(ready.count) 个逐个记失败，仍尝试恢复数据",
                     category: .refresh
                 )
+                // 文案按入口区分：快捷指令原生开关入口不得
+                // 误导去查 TurnOffData（srv 2026-12-10 19:24）。
                 let message = LocalizedText.string(
-                    "refresh.message.dataTurnOffFailed"
+                    historyMethod == .intentCellular
+                        ? "refresh.message.dataTurnOffFailedIntent"
+                        : "refresh.message.dataTurnOffFailed"
                 )
                 for (record, _) in ready {
                     let result = failureResult(

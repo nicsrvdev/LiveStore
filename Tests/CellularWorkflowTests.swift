@@ -894,6 +894,35 @@ final class CellularWorkflowTests: XCTestCase {
         XCTAssertFalse(configuration.cellularRefreshDataTurnedOff)
     }
 
+    func testClassifyPresenceUsesPathStatusWhenInterfaceLingers() {
+        // 19:24 真机：原生关数据后 pdp_ip0 仍在列但 path
+        // 已 unsatisfied——判已关，不误杀整批。satisfied
+        // 仍判在列；Wi-Fi 在列时 status 由 Wi-Fi 决定，
+        // 不据此判蜂窝已关；status 缺失退回接口判据。
+        func result(
+            _ kinds: Set<NetworkInterfaceKind>, _ status: String?
+        ) -> NetworkEnvironmentProbeResult {
+            NetworkEnvironmentProbeResult(
+                kind: .cellular, interfaceKinds: kinds,
+                interfaceNames: ["pdp_ip0"], pathStatus: status)
+        }
+        XCTAssertEqual(
+            CellularDataToggleManager.classifyPresence(
+                result([.cellular, .other], "unsatisfied")), .absent)
+        XCTAssertEqual(
+            CellularDataToggleManager.classifyPresence(
+                result([.cellular], "satisfied")), .present)
+        XCTAssertEqual(
+            CellularDataToggleManager.classifyPresence(
+                result([.cellular, .wifi], "unsatisfied")), .present)
+        XCTAssertEqual(
+            CellularDataToggleManager.classifyPresence(
+                result([.cellular], nil)), .present)
+        XCTAssertEqual(
+            CellularDataToggleManager.classifyPresence(
+                result([.other], "unsatisfied")), .absent)
+    }
+
     func testShortcutNameSanitization() {
         XCTAssertEqual(
             CellularDataToggleManager.sanitizeShortcutName(" Turn\nOff ", fallback: "TurnOffData"),

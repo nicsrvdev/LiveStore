@@ -489,7 +489,7 @@ public final class CellularDataToggleManager: CellularDataToggling, @unchecked S
     /// 数据后 kind 为 unknown 但接口集合已无 cellular——
     /// 两者都以接口集合为准。拿不到快照（探测超时）才是
     /// unknown，不猜。
-    private enum CellularPresence: String {
+    enum CellularPresence: String {
         case present
         case absent
         case unknown
@@ -505,11 +505,27 @@ public final class CellularDataToggleManager: CellularDataToggling, @unchecked S
         case unknown
     }
 
-    private func classify(_ result: NetworkEnvironmentProbeResult) -> CellularPresence {
+    /// 蜂窝接口在列但 path 已不 satisfied（无 Wi-Fi 在列）=
+    /// 数据已关、接口消失滞后（快捷指令原生关数据后 VPN
+    /// 隧道保活 pdp_ip0 在列，纯接口判据满窗口误杀整批，
+    /// srv 2026-12-10 19:24 真机）。status 缺失时退回纯
+    /// 接口判据，不猜。
+    static func classifyPresence(
+        _ result: NetworkEnvironmentProbeResult
+    ) -> CellularPresence {
         guard !result.timedOut, let interfaceKinds = result.interfaceKinds else {
             return .unknown
         }
-        return interfaceKinds.contains(.cellular) ? .present : .absent
+        guard interfaceKinds.contains(.cellular) else { return .absent }
+        if !interfaceKinds.contains(.wifi),
+           let status = result.pathStatus, status != "satisfied" {
+            return .absent
+        }
+        return .present
+    }
+
+    private func classify(_ result: NetworkEnvironmentProbeResult) -> CellularPresence {
+        Self.classifyPresence(result)
     }
 
     private func probeCellularPresence() async -> CellularPresence {

@@ -446,6 +446,11 @@ final class RefreshTests: XCTestCase {
         XCTAssertTrue(provider.injectedCommands.isEmpty)
         XCTAssertEqual(toggler.turnOnCount, 1)
         XCTAssertEqual(summary.results.first?.method, .intentCellular)
+        // 快捷指令入口文案不得提 TurnOffData（19:24 误导）。
+        let expected = LocalizedText.string(
+            "refresh.message.dataTurnOffFailedIntent")
+        XCTAssertEqual(summary.results.first?.errorDescription, expected)
+        XCTAssertFalse(expected.contains("TurnOffData"))
     }
 
     func testDirectWiFiTurnOffFalseStillInjects() async throws {
