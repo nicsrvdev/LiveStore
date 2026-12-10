@@ -228,6 +228,119 @@ enum GuestLaunchURL {
     }
 }
 
+/// 首页排序模式（srv 2026-12-10 长按拖动排序）：名称
+/// 升序 / 降序（既有能力）与手动顺序三选，与布局 /
+/// 图标尺寸同在顶栏合并菜单的排序 Picker 里，当前项
+/// 打勾、选择即持久化（Configuration.homeSortMode，
+/// 旧 homeSortAscending 同步回写 / 推导兼容）。
+/// 规则：升 / 降序只是显示口径，不改写已存手动序，
+/// 切回手动即恢复原手动序；在名称模式下直接拖动则以
+/// 当前显示序为种子切到手动（图标不跳位），此后拖动
+/// 只改手动序。手动序为空时切到手动同样以当前显示序
+/// 为种子（见 HomeViewModel）。
+enum HomeSortMode: String, CaseIterable, Equatable {
+    case nameAscending
+    case nameDescending
+    case manual
+
+    /// 由持久化原始值还原；未设置（旧版本只有
+    /// homeSortAscending）或未知值按旧升 / 降序推导，
+    /// 不崩、不丢用户原有排序方向。
+    init(storageValue: String?, legacyAscending: Bool) {
+        if let storageValue,
+           let mode = HomeSortMode(rawValue: storageValue) {
+            self = mode
+        } else {
+            self = legacyAscending ? .nameAscending : .nameDescending
+        }
+    }
+
+    /// 是否名称排序（升 / 降）；手动为 false。
+    var isNameSort: Bool { self != .manual }
+}
+
+/// 首页手动顺序的纯逻辑（单测钉死）：一条 Bundle ID
+/// 数组承载普通 / 隐藏两区，区内显示序即相对序。
+/// 拖动只在区内重排：另一区的相对序与在数组中的
+/// 占位不动；跨区拖动不接受（返回 nil，视图回弹）。
+/// 新装客人追加末尾（其所在区末尾），卸载 / 对账
+/// 清理已不存在的残留序。
+enum HomeManualOrder {
+
+    /// 持久化编解码清洗：去空串、去重（保留首次出现
+    /// 的位置）。读回 Configuration.homeManualOrder 后
+    /// 一律过此清洗，脏数据不进显示序。
+    static func sanitized(_ raw: [String]) -> [String] {
+        var seen = Set<String>()
+        return raw.filter { !$0.isEmpty && seen.insert($0).inserted }
+    }
+
+    /// 与当前已安装集对账：已卸载的残留序移除，
+    /// 新装（不在序中）按传入顺序追加末尾；既有相对
+    /// 序不动。`installedIDs` 传名称升序（数据库取序），
+    /// 多个新装客人之间即名称升序追加。
+    static func reconciled(
+        stored: [String],
+        installedIDs: [String]
+    ) -> [String] {
+        let installed = Set(installedIDs)
+        var result = sanitized(stored).filter { installed.contains($0) }
+        let known = Set(result)
+        result += installedIDs.filter { !known.contains($0) }
+        return result
+    }
+
+    /// 区内移动：把 `draggedID` 移到 `targetID` 当前
+    /// 所在位置（拖动悬停实时重排口径，落点即目标位）。
+    /// `sectionIDs` 为该区当前显示序；被拖与目标必须
+    /// 都在区内，否则返回 nil（跨区 / 搜索子集不接受）。
+    /// 另一区成员在全序中的占位与相对序保持不变：
+    /// 只把区内新序按原占位逐个填回。无实际变化时
+    /// 返回原序（调用方据此免写盘）。
+    static func applyingMove(
+        order: [String],
+        draggedID: String,
+        targetID: String,
+        sectionIDs: [String]
+    ) -> [String]? {
+        guard draggedID != targetID,
+              let from = sectionIDs.firstIndex(of: draggedID),
+              let to = sectionIDs.firstIndex(of: targetID)
+        else {
+            return draggedID == targetID
+                && sectionIDs.contains(draggedID) ? order : nil
+        }
+        var section = sectionIDs
+        section.remove(at: from)
+        section.insert(draggedID, at: min(to, section.count))
+        let sectionSet = Set(sectionIDs)
+        var iterator = section.makeIterator()
+        return order.map { id in
+            sectionSet.contains(id) ? (iterator.next() ?? id) : id
+        }
+    }
+
+    /// 无障碍前移 / 后移的目标位：区内相邻一位，
+    /// 已在区首 / 区尾或不在区内返回 nil（不跨区）。
+    static func adjacentTarget(
+        sectionIDs: [String],
+        id: String,
+        offset: Int
+    ) -> String? {
+        guard offset != 0,
+              let index = sectionIDs.firstIndex(of: id)
+        else { return nil }
+        let target = index + offset
+        guard sectionIDs.indices.contains(target) else { return nil }
+        return sectionIDs[target]
+    }
+
+    /// 卸载清理：移除该客人的残留序，其余相对序不动。
+    static func removing(_ order: [String], id: String) -> [String] {
+        order.filter { $0 != id }
+    }
+}
+
 /// 首页隐藏应用过滤与计数（纯逻辑，单测钉死）。
 ///
 /// 计数口径：底部计数只计当前可见/已解锁应用，未解锁
@@ -237,21 +350,64 @@ enum GuestLaunchURL {
 ///
 /// 分区口径（srv 2026-12-10）：隐藏应用显示出来时另起
 /// 一行专门显示，不混在未隐藏应用中，也不用任何标签——
-/// 普通应用在前、隐藏应用在后，各区内保持名称排序方向
-/// （升 / 降序只作用区内），搜索结果同样分区。视图按
-/// `sections` 切分断行，隐藏区从整行起始。
+/// 普通应用在前、隐藏应用在后，各区内保持当前排序
+/// 模式（名称升 / 降序或手动序，只作用区内），搜索
+/// 结果同样分区。视图按 `sections` 切分断行，隐藏区
+/// 从整行起始。
 enum HomeAppListFilter {
 
+    /// 既有签名（名称升 / 降序），既有单测与调用兼容。
     static func visibleApps(
         _ apps: [InstalledAppListItem],
         searchText: String,
         showHidden: Bool,
         sortAscending: Bool
     ) -> [InstalledAppListItem] {
-        let sorted = apps.sorted {
-            sortAscending
-                ? $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending
-                : $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedDescending
+        visibleApps(
+            apps,
+            searchText: searchText,
+            showHidden: showHidden,
+            sortMode: sortAscending ? .nameAscending : .nameDescending,
+            manualOrder: []
+        )
+    }
+
+    static func visibleApps(
+        _ apps: [InstalledAppListItem],
+        searchText: String,
+        showHidden: Bool,
+        sortMode: HomeSortMode,
+        manualOrder: [String]
+    ) -> [InstalledAppListItem] {
+        let sorted: [InstalledAppListItem]
+        switch sortMode {
+        case .nameAscending, .nameDescending:
+            let ascending = sortMode == .nameAscending
+            sorted = apps.sorted {
+                ascending
+                    ? $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending
+                    : $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedDescending
+            }
+        case .manual:
+            // 手动序：按序中位置排；不在序中的（新装
+            // 未对账）排在已排序之后、彼此名称升序，
+            // 与对账追加末尾口径一致，不跳到前面。
+            let rank = Dictionary(
+                uniqueKeysWithValues: HomeManualOrder
+                    .sanitized(manualOrder)
+                    .enumerated()
+                    .map { ($0.element, $0.offset) }
+            )
+            sorted = apps.sorted { lhs, rhs in
+                switch (rank[lhs.id], rank[rhs.id]) {
+                case let (left?, right?): return left < right
+                case (_?, nil): return true
+                case (nil, _?): return false
+                case (nil, nil):
+                    return lhs.name.localizedCaseInsensitiveCompare(rhs.name)
+                        == .orderedAscending
+                }
+            }
         }
         let shown = showHidden ? sorted : sorted.filter { !$0.isHidden }
         let matched = searchText.isEmpty ? shown : shown.filter {
@@ -261,6 +417,24 @@ enum HomeAppListFilter {
         // 分区：普通在前、隐藏在后，区内保持上面的排序。
         let parts = sections(matched)
         return parts.regular + parts.hidden
+    }
+
+    /// 全集当前显示序的 ID 序列（普通区 + 隐藏区，
+    /// 含未解锁隐藏应用）：名称模式下拖动 / 切手动
+    /// 时以此为种子，保证图标不跳位、隐藏区序一并
+    /// 种下（解锁后即为种子时的区内序）。
+    static func seedOrder(
+        _ apps: [InstalledAppListItem],
+        sortMode: HomeSortMode,
+        manualOrder: [String]
+    ) -> [String] {
+        visibleApps(
+            apps,
+            searchText: "",
+            showHidden: true,
+            sortMode: sortMode,
+            manualOrder: manualOrder
+        ).map(\.id)
     }
 
     /// 把已过滤 / 已排序的可见集切成普通区与隐藏区，

@@ -370,6 +370,12 @@ public final class Configuration: @unchecked Sendable {
         /// "large"）；默认中档（原有尺寸）。
         public static let homeIconSize = "homeIconSize"
         public static let homeSortAscending = "homeSortAscending"
+        /// 首页排序模式（"nameAscending" / "nameDescending" /
+        /// "manual"）；未设置时由旧 homeSortAscending 推导。
+        public static let homeSortMode = "homeSortMode"
+        /// 首页手动排序的客人 Bundle ID 顺序（字符串数组，
+        /// 普通 / 隐藏两区共用一条序，区内相对序即显示序）。
+        public static let homeManualOrder = "homeManualOrder"
         public static let homeHiddenAppsHintDismissed = "homeHiddenAppsHintDismissed"
         /// 首页证书到期横幅开关（Phase 8 P8-007 新增）；默认开。
         public static let showCertificateExpiryBanner = "showCertificateExpiryBanner"
@@ -954,6 +960,24 @@ public final class Configuration: @unchecked Sendable {
     public var homeSortAscending: Bool {
         get { bool(Keys.homeSortAscending, in: standard, default: true) }
         set { standard.set(newValue, forKey: Keys.homeSortAscending) }
+    }
+
+    /// 首页排序模式原始值；未设置（旧版本升级）为 nil，
+    /// 由调用方按 homeSortAscending 推导升 / 降序。
+    /// 选手动模式不改 homeSortAscending，升 / 降序选择
+    /// 同步回写旧键，两键口径始终一致。
+    public var homeSortMode: String? {
+        get { standard.string(forKey: Keys.homeSortMode) }
+        set { standard.set(newValue, forKey: Keys.homeSortMode) }
+    }
+
+    /// 首页手动排序顺序（客人 Bundle ID 数组，重启保留）。
+    /// 普通 / 隐藏两区共用一条序：区内显示序即其在数组
+    /// 中的相对序；新装客人追加末尾，卸载移除残留
+    /// （对账 / 清理口径见 HomeManualOrder）。未设置为空。
+    public var homeManualOrder: [String] {
+        get { standard.stringArray(forKey: Keys.homeManualOrder) ?? [] }
+        set { standard.set(newValue, forKey: Keys.homeManualOrder) }
     }
 
     /// 首页「三击显示隐藏应用」提示行是否已被关闭；默认未关闭。
