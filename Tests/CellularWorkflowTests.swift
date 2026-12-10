@@ -149,8 +149,14 @@ final class CellularWorkflowTests: XCTestCase {
         let begin = coordinator.begin()
         // 不调 Continue：按协议，Continue 会确认已宣布的开关请求，
         // 反复调用就不是超时场景了。等管线自己超时收尾后再看状态。
-        try? await Task.sleep(nanoseconds: 1_500_000_000)
-        let step = await coordinator.continueSession(continuation: begin.continuation)
+        // 模拟器高负载下管线收尾可能远超固定等待；不调
+        // Continue（会确认请求破坏超时场景），轮询会话
+        // 活动状态等管线自己超时收尾（上限 30 秒）。
+        for _ in 0..<60 where coordinator.hasActiveSession {
+            try? await Task.sleep(nanoseconds: 500_000_000)
+        }
+        let step = await coordinator.continueSession(
+            continuation: begin.continuation)
         XCTAssertTrue(step.finished)
     }
 

@@ -505,7 +505,7 @@ final class AccountSessionTests: XCTestCase {
 
         let now = Date(timeIntervalSince1970: 1_700_000_100)
         let age = PortalRequestDiagnostics.clientTimeAge(
-            clientTime: "2023-11-14T22:15:00Z", now: now
+            clientTime: "2023-11-14T22:13:20Z", now: now
         )
         XCTAssertNotNil(age)
         XCTAssertEqual(age ?? -1, 100, accuracy: 1)
