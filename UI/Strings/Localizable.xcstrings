@@ -6566,13 +6566,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Each refresh records its method, result and time here."
+            "value": "Each refresh records its method, result, time and expiry date here."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "每次刷新将在这里记录方法、结果与时间。"
+            "value": "每次刷新将在这里记录方法、结果、时间与到期时间。"
           }
         }
       }
@@ -6589,6 +6589,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "暂无刷新记录"
+          }
+        }
+      }
+    },
+    "history.entry.expiry": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Expires: %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "到期：%@"
           }
         }
       }
@@ -11009,118 +11025,6 @@
         }
       }
     },
-    "notification.renewal.line.success": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "✓ %@"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "✓ %@"
-          }
-        }
-      }
-    },
-    "notification.renewal.line.successDays": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "✓ %@ — %lld days left"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "✓ %@ — 剩余 %lld 天"
-          }
-        }
-      }
-    },
-    "notification.renewal.line.successRemaining": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "✓ %@ — %@ left (expires %@)"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "✓ %@ — 剩余 %@（到期 %@）"
-          }
-        }
-      }
-    },
-    "notification.renewal.line.failure": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "✗ %@ — %@"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "✗ %@ — %@"
-          }
-        }
-      }
-    },
-    "notification.renewal.line.failureNoReason": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "✗ %@"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "✗ %@"
-          }
-        }
-      }
-    },
-    "notification.renewal.moreApps": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "…and %lld more app(s). Open LiveStore for the refresh history"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "…另有 %lld 个应用，打开 LiveStore 查看刷新记录"
-          }
-        }
-      }
-    },
-    "notification.methodLine": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Method: %@"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "方式：%@"
-          }
-        }
-      }
-    },
     "notification.finishedLine": {
       "localizations": {
         "en": {
@@ -11133,70 +11037,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "完成时间：%@"
-          }
-        }
-      }
-    },
-    "notification.remaining.daysHours": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%lld d %lld h"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%lld 天 %lld 小时"
-          }
-        }
-      }
-    },
-    "notification.remaining.hoursMinutes": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%lld h %lld min"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%lld 小时 %lld 分钟"
-          }
-        }
-      }
-    },
-    "notification.remaining.minutes": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%lld min"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%lld 分钟"
-          }
-        }
-      }
-    },
-    "notification.remaining.expired": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Expired"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "已到期"
           }
         }
       }

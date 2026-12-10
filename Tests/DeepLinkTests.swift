@@ -62,6 +62,20 @@ private final class RecordingAutomationService: AutomationService, @unchecked Se
     func registerSchemeHandler(_ handler: any URLSchemeHandler) {}
 }
 
+/// 记录导航目的地的替身（线程安全）。
+private final class DestinationRecorder: @unchecked Sendable {
+    private let lock = NSLock()
+    private var _destinations: [AutomationDestination] = []
+
+    var destinations: [AutomationDestination] {
+        lock.withLock { _destinations }
+    }
+
+    func record(_ destination: AutomationDestination) {
+        lock.withLock { _destinations.append(destination) }
+    }
+}
+
 final class DeepLinkLaunchTests: XCTestCase {
 
     private func makeService(
@@ -117,6 +131,19 @@ final class DeepLinkLaunchTests: XCTestCase {
 
         XCTAssertFalse(handled)
         XCTAssertTrue(recorder.urls.isEmpty)
+    }
+
+    /// 续签完成通知点按深链 `livestore://history` 直达
+    /// 刷新记录页（AutomationDestination.history，路由层
+    /// 映射 Route.history → HistoryView）。
+    func testHistoryHostRoutesToHistoryDestination() async {
+        let service = LiveStoreAutomationService()
+        let recorder = DestinationRecorder()
+        service.setNavigator { recorder.record($0) }
+        let url = URL(string: RenewalNotificationService.historyDeepLink)!
+        let handled = await service.handleDeepLink(url)
+        XCTAssertTrue(handled)
+        XCTAssertEqual(recorder.destinations, [.history])
     }
 
     func testUnknownHostReturnsFalse() async {

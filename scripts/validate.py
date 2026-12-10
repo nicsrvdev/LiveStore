@@ -136,9 +136,14 @@ try:
     _installed = [e for e in _model_root.iter("entity")
                   if e.get("name") == "InstalledApp"]
     _attrs = {a.get("name") for e in _installed for a in e.iter("attribute")}
+    _attempt = [e for e in _model_root.iter("entity")
+                if e.get("name") == "RefreshAttempt"]
+    _attempt_attrs = {a.get("name") for e in _attempt
+                      for a in e.iter("attribute")}
     check("Core Data 当前模型含 isHidden/iconData",
-          _current_name == "LiveStore 3.xcdatamodel"
-          and {"isHidden", "iconData"} <= _attrs,
+          _current_name == "LiveStore 4.xcdatamodel"
+          and {"isHidden", "iconData"} <= _attrs
+          and "expirationDate" in _attempt_attrs,
           f"当前={_current_name}，属性={sorted(_attrs)}")
 except Exception as e:  # noqa: BLE001
     check("Core Data 当前模型含 isHidden/iconData", False, str(e))
@@ -1910,19 +1915,28 @@ check("远程 Anisette 头无缓存回放",
       and "PortalRequestDiagnostics" in _adapter
       and "otpFingerprint" in _adapter
       and "clearCache()" in _adapter)
-# 通知内容详细化防回潮（srv 2026-12-10）：续签完成通知
-# 标题概况 + 逐应用详情行（显示名/剩余时长/失败原因）+
-# 方式 + 时间；安装通知带版本；到期警告带确切到期时刻。
-# 不得回潮为只有成功数 / 首个失败原因的简版文案。
+# 续签通知精简 + 记录详情防回潮（srv 2026-12-10 19:42，
+# 覆盖同日早些的通知详细化口径）：完成通知标题状态 +
+# 正文单行概况（网络环境 + 成功/失败计数），不带逐应用
+# 详情与到期时间，点按直达刷新记录页；记录页详情齐
+# （应用 ID / 方式 / 到期时间落库模型 v4 并显示）；
+# 安装通知带版本、到期警告带确切到期时刻不变。
 _notif_detail = (ROOT / "Automation/RenewalNotifications.swift").read_text(
     encoding="utf-8")
 _refresh_svc = (ROOT / "Services/RefreshService.swift").read_text(
     encoding="utf-8")
 _install_impl = (ROOT / "Services/InstallationServiceImpl.swift").read_text(
     encoding="utf-8")
-check("通知内容详细化（2026-12-10）",
-      "detailLine(for:" in _notif_detail
-      and "maxDetailLines" in _notif_detail
+_db_refresh = (ROOT / "Core/Database/DatabaseStack+Refresh.swift").read_text(
+    encoding="utf-8")
+_history_text = (ROOT / "UI/Views/RefreshHistoryText.swift").read_text(
+    encoding="utf-8")
+_automation_svc = (ROOT / "App/LiveStoreAutomationService.swift").read_text(
+    encoding="utf-8")
+check("续签通知精简与记录详情（2026-12-10）",
+      "detailLine(for:" not in _notif_detail
+      and "maxDetailLines" not in _notif_detail
+      and "historyDeepLink" in _notif_detail
       and "methodLabel" in _notif_detail
       and "expiryContent" in _notif_detail
       and "notification.renewal.success.body" not in _notif_detail
@@ -1930,16 +1944,22 @@ check("通知内容详细化（2026-12-10）",
       and "var expirationDate" in _refresh_svc
       and "(@Sendable (String?, String?, String?) async -> Void)?"
       in _install_impl
+      and "attemptExpiration" in _db_refresh
+      and "func expirationLine" in _history_text
+      and 'case "history":' in _automation_svc
       and all(k in _xc for k in (
           "notification.renewal.allFailed.title",
+          "notification.renewal.count.success",
+          "notification.renewal.count.successFailure",
+          "notification.finishedLine",
+          "notification.install.reasonLine",
+          "notification.install.unknownApp",
+          "history.entry.expiry"))
+      and all(k not in _xc for k in (
           "notification.renewal.line.successRemaining",
           "notification.renewal.line.failure",
           "notification.renewal.moreApps",
-          "notification.methodLine",
-          "notification.finishedLine",
-          "notification.remaining.daysHours",
-          "notification.install.reasonLine",
-          "notification.install.unknownApp")))
+          "notification.remaining.daysHours")))
 
 # 整份日志导出防回潮（srv 2026-12-10）：默认整份原始
 # 条目（不去重不筛选、时间正序、文件头注明 24 h / 2000

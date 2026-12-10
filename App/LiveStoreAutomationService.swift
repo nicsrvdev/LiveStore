@@ -20,6 +20,7 @@
 //   - `refresh[?bundle-id=<id>]`：刷新全部应用，或刷新指定应用。
 //   - `source?url=<源链接>`：打开软件源页。
 //   - `apps[/<bundleID>]`：打开我的应用页。
+//   - `history`：打开刷新记录页（续签完成通知点按直达）。
 //   - `settings[?category=<分类>]`：打开设置页（或指定设置分类）。
 //   - 空 host（`livestore://`）：打开首页。
 //   - `livestore-launch?bundle-name=…[&container-folder-name=…]`：
@@ -328,6 +329,8 @@ public final class LiveStoreAutomationService: AutomationService, @unchecked Sen
                 return navigate(to: .openApp(bundleID: bundleID))
             }
             return navigate(to: .apps)
+        case "history":
+            return navigate(to: .history)
         case "settings":
             if let category = query["category"], !category.isEmpty {
                 return navigate(to: .categoryDetail(category))
