@@ -15,6 +15,11 @@ import SwiftUI
 // 不复制第二份；两处打开均触发一次真实检查（与原整页
 // 进页行为一致），结论经 ViewModel 写入 AppState，首页 /
 // ID 签页药丸同源。
+// 可操作三项整行可点跳转对应设置页（srv 2026-12-10）：
+// 回环端点（Ping）→ 高级 → 连接配置、JIT → JIT 设置、
+// 配对文件 → 高级 → 配对文件管理；其余项无对应设置页，
+// 不可点。整页在主导航栈内 push；半屏自带 NavigationStack，
+// push 后返回半屏状态页，半屏本身的关闭方式不变。
 //
 // Phase 7 Wave 2 接线：进页触发真实健康检查（四核 verdict，
 // ipsec 仅适用时计入，DDI/JIT 只展示）；横幅按 verdict 三变体
@@ -123,6 +128,33 @@ struct HealthStatusPill: View {
     }
 }
 
+// MARK: - 健康行跳转目标（纯映射，单测覆盖）
+
+/// 健康状态行可跳转的设置页。回环项是 Ping 行：它探的
+/// 正是连接配置里的回环端点（地址 / 端口 / 自动发现），
+/// 故跳高级 → 连接配置（不跳签名设置子菜单的回环连接
+/// 入口，该入口正在移除）；网络 / VPN / IPSec / DDI
+/// 无对应设置页，不跳转。
+enum HealthRowDestination: Equatable {
+    /// 高级 → 连接配置（LoopbackConfigView）。
+    case loopbackConnection
+    /// JIT 设置（CategoryDetailView .jit）。
+    case jitSettings
+    /// 高级 → 配对文件管理（PairingFileManagementView）。
+    case pairingFile
+
+    static func destination(
+        for item: HealthCheckItem
+    ) -> HealthRowDestination? {
+        switch item {
+        case .ping: return .loopbackConnection
+        case .jit: return .jitSettings
+        case .pairing: return .pairingFile
+        case .net, .vpn, .ipsec, .ddi: return nil
+        }
+    }
+}
+
 // MARK: - 健康状态详情（整页与半屏共用）
 
 /// 状态详情内容：健康横幅 + 四核行 + JIT 行 + 错误 / 上次
@@ -133,6 +165,33 @@ struct HealthDetailContent: View {
 
     /// 是否显示内容区「重新检查」行（整页 true，半屏 false）。
     var showsRecheckRow: Bool = true
+
+    /// 跳转目标页依赖：配置与设置子页 VM 由呈现方注入
+    /// 真实实例（与设置总览进同一批页面时同源）；未注入
+    /// 时按 CategoryDetailContentView 同款回落组装，动作
+    /// 仍走真实服务。回环页 VM 经根视图 environmentObject
+    /// 注入，push / 半屏内均继承，不在此另传。
+    private let configuration: Configuration
+    private let settingsViewModel: SettingsDetailViewModel
+
+    init(
+        showsRecheckRow: Bool = true,
+        configuration: Configuration = Configuration(),
+        settingsViewModel: SettingsDetailViewModel? = nil
+    ) {
+        self.showsRecheckRow = showsRecheckRow
+        self.configuration = configuration
+        self.settingsViewModel = settingsViewModel
+            ?? SettingsDetailViewModel(
+                configuration: configuration,
+                pairingFileStore: PairingFileStore(
+                    configuration: configuration
+                ),
+                loopbackProvider: MinimuxerLoopbackProvider(
+                    configuration: configuration
+                )
+            )
+    }
 
     /// 核心行顺序：四核恒显，ipsec 仅在检查结果适用时出现
     ///（远程配对 / 低版本系统不适用，不占行、不拉低结论）。
@@ -250,7 +309,26 @@ struct HealthDetailContent: View {
         return (.bad, result.detail ?? LS("health.status.bad"))
     }
 
+    /// 检查行：有跳转目标的三项（回环 / JIT / 配对文件）
+    /// 整行可点 push 对应设置页并带 chevron 提示；其余项
+    /// 纯展示。返回由目标页自带返回按钮 pop 回本页。
+    @ViewBuilder
     private func healthRow(item: HealthCheckItem) -> some View {
+        if let destination = HealthRowDestination.destination(for: item) {
+            NavigationLink {
+                destinationView(for: destination)
+            } label: {
+                healthRowContent(item: item, showsChevron: true)
+            }
+            .buttonStyle(.plain)
+        } else {
+            healthRowContent(item: item, showsChevron: false)
+        }
+    }
+
+    private func healthRowContent(
+        item: HealthCheckItem, showsChevron: Bool
+    ) -> some View {
         let rowStatus = status(for: item)
         return HStack(spacing: 10) {
             Text(title(for: item))
@@ -258,9 +336,39 @@ struct HealthDetailContent: View {
                 .foregroundStyle(AppColors.label)
             Spacer()
             AppHealthStatusText(status: rowStatus.0, text: rowStatus.1)
+            if showsChevron {
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(AppColors.tertiaryLabel)
+            }
         }
         .padding(.init(top: 9, leading: 14, bottom: 9, trailing: 14))
         .frame(minHeight: 44)
+        // 整行（含标题与状态间的空白）都是点按区。
+        .contentShape(Rectangle())
+    }
+
+    /// 跳转目标页：与设置内进入同一页的构造一致（高级 →
+    /// 连接配置 / 配对文件管理、JIT 分类详情）。JIT 页
+    /// 只读配置与设置子页 VM，不需证书 / 账户依赖。
+    @ViewBuilder
+    private func destinationView(
+        for destination: HealthRowDestination
+    ) -> some View {
+        switch destination {
+        case .loopbackConnection:
+            SettingsSubpageScaffold(title: LS("cat.advanced.connection")) {
+                LoopbackConfigView()
+            }
+        case .jitSettings:
+            CategoryDetailView(
+                kind: .jit,
+                configuration: configuration,
+                settingsViewModel: settingsViewModel
+            )
+        case .pairingFile:
+            PairingFileManagementView(viewModel: settingsViewModel)
+        }
     }
 }
 
@@ -269,6 +377,18 @@ struct HealthDetailContent: View {
 struct HealthView: View {
     @EnvironmentObject private var viewModel: RefreshCenterViewModel
     @Environment(\.dismiss) private var dismiss
+
+    /// 三行跳转目标页依赖，呈现方注入真实实例后转发。
+    private let configuration: Configuration
+    private let settingsViewModel: SettingsDetailViewModel?
+
+    init(
+        configuration: Configuration = Configuration(),
+        settingsViewModel: SettingsDetailViewModel? = nil
+    ) {
+        self.configuration = configuration
+        self.settingsViewModel = settingsViewModel
+    }
 
     var body: some View {
         ScrollView {
@@ -286,7 +406,11 @@ struct HealthView: View {
                     }
                 }
                 .padding(.bottom, 12)
-                HealthDetailContent(showsRecheckRow: true)
+                HealthDetailContent(
+                    showsRecheckRow: true,
+                    configuration: configuration,
+                    settingsViewModel: settingsViewModel
+                )
             }
             .padding(.init(top: 4, leading: 16, bottom: 28, trailing: 16))
         }
@@ -306,11 +430,36 @@ struct HealthView: View {
 /// interactiveDismissDisabled，下拉手势与点击上半屏（sheet
 /// 外区域）均由系统关闭。打开即触发一次真实检查，与整页
 /// 进页行为一致；检查中右上角转圈禁用、横幅副文案提示。
+/// 半屏自带 NavigationStack：回环 / JIT / 配对文件三行
+/// 在半屏内 push 对应设置页，目标页返回 pop 回本状态页；
+/// 栈根左上角返回仍是关闭半屏（dismiss 作用于 sheet）。
 struct HealthStatusSheet: View {
     @EnvironmentObject private var viewModel: RefreshCenterViewModel
     @Environment(\.dismiss) private var dismiss
 
+    /// 三行跳转目标页依赖，呈现方注入真实实例后转发。
+    private let configuration: Configuration
+    private let settingsViewModel: SettingsDetailViewModel?
+
+    init(
+        configuration: Configuration = Configuration(),
+        settingsViewModel: SettingsDetailViewModel? = nil
+    ) {
+        self.configuration = configuration
+        self.settingsViewModel = settingsViewModel
+    }
+
     var body: some View {
+        NavigationStack {
+            sheetContent
+                .toolbar(.hidden, for: .navigationBar)
+        }
+        .task {
+            await viewModel.runHealthCheck()
+        }
+    }
+
+    private var sheetContent: some View {
         VStack(spacing: 0) {
             ZStack {
                 HStack(spacing: 10) {
@@ -326,14 +475,15 @@ struct HealthStatusSheet: View {
             }
             .padding(.init(top: 14, leading: 16, bottom: 12, trailing: 16))
             ScrollView {
-                HealthDetailContent(showsRecheckRow: false)
+                HealthDetailContent(
+                    showsRecheckRow: false,
+                    configuration: configuration,
+                    settingsViewModel: settingsViewModel
+                )
                     .padding(.init(top: 0, leading: 16, bottom: 28, trailing: 16))
             }
         }
         .background(AppColors.pageBackground)
-        .task {
-            await viewModel.runHealthCheck()
-        }
     }
 
     /// 右上角重新检查：触发真检查；检查中转圈 + 禁用，

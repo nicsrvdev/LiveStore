@@ -259,7 +259,8 @@ public struct ContentRootView: View {
                 database: container.databaseStack,
                 installationService: container.installationService,
                 configuration: container.configuration,
-                accountViewModel: container.accountViewModel
+                accountViewModel: container.accountViewModel,
+                settingsViewModel: container.settingsDetailViewModel
             )
         case .settings:
             SettingsView(
@@ -283,7 +284,10 @@ public struct ContentRootView: View {
         case .about:
             AboutView()
         case .health:
-            HealthView()
+            HealthView(
+                configuration: container.configuration,
+                settingsViewModel: container.settingsDetailViewModel
+            )
         case .sources:
             SourcesView()
         case .install:
