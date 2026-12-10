@@ -259,24 +259,26 @@ final class UnifiedRenewalIntentTests: XCTestCase {
                 refreshService: nil, coordinator: nil,
                 installationService: nil, toggler: nil)
         }
-        let begin = try await BeginCellularRenewalIntent().perform()
-        XCTAssertTrue(begin.value.finished)
-        XCTAssertTrue(begin.value.cellularEnabled)
-        XCTAssertEqual(begin.value.failureCount, 1)
-        XCTAssertFalse(begin.value.errorMessage.isEmpty)
+        let beginResult = try await BeginCellularRenewalIntent().perform()
+        let begin = try XCTUnwrap(beginResult.value)
+        XCTAssertTrue(begin.finished)
+        XCTAssertTrue(begin.cellularEnabled)
+        XCTAssertEqual(begin.failureCount, 1)
+        XCTAssertFalse(begin.errorMessage.isEmpty)
 
         var continueIntent = ContinueCellularRenewalIntent()
         continueIntent.continuation = "cont-x"
-        let continued = try await continueIntent.perform()
-        XCTAssertTrue(continued.value.finished)
-        XCTAssertTrue(continued.value.cellularEnabled)
-        XCTAssertEqual(continued.value.failureCount, 1)
-        XCTAssertEqual(continued.value.continuation, "cont-x")
+        let continuedResult = try await continueIntent.perform()
+        let continued = try XCTUnwrap(continuedResult.value)
+        XCTAssertTrue(continued.finished)
+        XCTAssertTrue(continued.cellularEnabled)
+        XCTAssertEqual(continued.failureCount, 1)
+        XCTAssertEqual(continued.continuation, "cont-x")
 
         var finishIntent = FinishCellularRenewalIntent()
         finishIntent.continuation = "cont-x"
         let finished = try await finishIntent.perform()
-        XCTAssertFalse(finished.value)
+        XCTAssertEqual(finished.value, false)
     }
 
     // MARK: 实体与兼容
