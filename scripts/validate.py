@@ -1964,6 +1964,40 @@ check("整份日志导出（2026-12-10）",
           "settings.tech.log.export.header.title",
           "settings.tech.log.export.header.window")))
 
+# 多任务客人启动防回潮（srv 2026-12-10 单任务正常、多任务
+# 报 App bundle not found）：宿主解析绝对 bundle 路径经
+# 扩展请求传给 LiveProcess，bootstrap 原样使用并从路径
+# 推导共享根；共享客人也给书签；ObjC appGroupID 按
+# entitlements + LiveStore/Applications 客人根标记选择，
+# 不得回潮「第一个非 nil 容器 / Apps 标记」。失败判别
+# 日志须在（selected / tried / exists / appGroupID）。
+_app_scene = (ROOT / "Runtime/MultitaskSupport"
+              / "AppSceneViewController.m").read_text(encoding="utf-8")
+_bootstrap = (ROOT / "Runtime/LaunchCore"
+              / "LCBootstrap.m").read_text(encoding="utf-8")
+_shared_utils = (ROOT / "Runtime/LaunchCore"
+                 / "LCSharedUtils.m").read_text(encoding="utf-8")
+check("多任务启动绝对路径交接（2026-12-10）",
+      "selectedPath = bundle.bundlePath" in _app_scene
+      and '@"selected": selectedPath' in _app_scene
+      and "multitask handoff selected=" in _app_scene
+      and '[selectedApp hasPrefix:@"/"]' in _bootstrap
+      and "guest bundle not found selected=" in _bootstrap
+      and "selectAppGroupIDWithBase" in _shared_utils
+      and "LiveStore/Applications" in _shared_utils)
+# 客人长按菜单无隐藏项防回潮（srv 2026-12-10：隐藏开关
+# 只在客人设置页）；隐藏功能本身（设置开关 / 三击显示）
+# 不动，此处只钉菜单入口不回潮。
+_home_view = (ROOT / "UI/Views/HomeView.swift").read_text(encoding="utf-8")
+_menu_actions = (ROOT / "UI/Views/AppMenuActions.swift").read_text(
+    encoding="utf-8")
+check("客人长按菜单无隐藏项（2026-12-10）",
+      "showsHideToggle" not in _home_view
+      and "showsHideToggle" not in _menu_actions
+      and "case hide" not in _menu_actions
+      and "case unhide" not in _menu_actions
+      and "home.menu.hide" not in _home_view)
+
 # ---------------------------------------------------------------- 总结
 print(f"\n{len(PASS)} 通过，{len(FAIL)} 失败"
       + (f"，{len(SKIP)} 跳过" if SKIP else ""))

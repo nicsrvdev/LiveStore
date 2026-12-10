@@ -57,39 +57,60 @@
     
     NSExtensionItem *item = [NSExtensionItem new];
     NSMutableArray* bookmarks = [NSMutableArray array];
+    // Resolve the bundle in the host process, which can see
+    // both roots, and hand the LiveProcess appex the absolute
+    // bundle path. The old handoff passed only the bundle
+    // folder name and let the appex reconstruct
+    // <root>/Applications/<name>: for a shared guest that
+    // root comes from the appex's own app-group resolution,
+    // which after a sideload resign can select a different
+    // (empty) group container than the host's, so multitask
+    // launch reported "App bundle not found" while classic
+    // launch of the same guest worked. Bookmarks now cover
+    // shared guests too (bundle + container + tweaks), not
+    // just private ones, so the appex sandbox can read the
+    // resolved paths even when its group access differs.
+    bool isSharedApp = false;
+    NSBundle* bundle = [LCSharedUtils findBundleWithBundleId:bundleId isSharedAppOut:&isSharedApp];
+    NSString* selectedPath = bundle.bundlePath ?: _bundleId;
+    NSURL *docURL = [NSFileManager.defaultManager URLsForDirectory:NSDocumentDirectory inDomains:NSUserDomainMask].lastObject;
+    void (^addBookmark)(NSURL *) = ^(NSURL *url) {
+        if (!url) return;
+        NSData *bookmark = [url bookmarkDataWithOptions:(1<<11) includingResourceValuesForKeys:0 relativeToURL:0 error:0];
+        if (bookmark) {
+            [bookmarks addObject:bookmark];
+        }
+    };
+    if ([NSUserDefaults.standardUserDefaults boolForKey:@"LCSharePrivateDataWithLiveProcess"]) {
+        addBookmark(docURL);
+    }
+    if (bundle) {
+        addBookmark(bundle.bundleURL);
+        NSURL *rootURL = isSharedApp
+            ? [[LCSharedUtils appGroupPath] URLByAppendingPathComponent:@"LiveStore"]
+            : docURL;
+        if (dataUUID) {
+            addBookmark([rootURL URLByAppendingPathComponent:
+                [NSString stringWithFormat:@"Data/Application/%@", dataUUID]]);
+        }
+        addBookmark([rootURL URLByAppendingPathComponent:@"Tweaks"]);
+    }
+    NSLog(@"[AppSceneVC] multitask handoff selected=%@ container=%@ shared=%d bookmarks=%lu",
+          selectedPath, _dataUUID, isSharedApp, (unsigned long)bookmarks.count);
     NSMutableDictionary *userInfo = @{
         @"hostUrlScheme": NSUserDefaults.lcAppUrlScheme,
-        @"selected": _bundleId,
+        @"selected": selectedPath,
         @"selectedContainer": _dataUUID,
         @"bookmarks": bookmarks,
         @"lcHomePath": NSHomeDirectory(),
     }.mutableCopy;
-    
+
     NSString* launchAppUrlScheme = [NSUserDefaults.standardUserDefaults stringForKey:@"launchAppUrlScheme"];
     [NSUserDefaults.lcUserDefaults removeObjectForKey:@"launchAppUrlScheme"];
     if(launchAppUrlScheme) {
         [userInfo setValue:launchAppUrlScheme forKey:@"launchAppUrlScheme"];
     }
-    
-    NSURL *docURL = [NSFileManager.defaultManager URLsForDirectory:NSDocumentDirectory inDomains:NSUserDomainMask].lastObject;
-    if ([NSUserDefaults.standardUserDefaults boolForKey:@"LCSharePrivateDataWithLiveProcess"]) {
-        NSData* bookmarkData = [docURL bookmarkDataWithOptions:(1<<11) includingResourceValuesForKeys:0 relativeToURL:0 error:0];
-        [bookmarks addObject:bookmarkData];
-    } else {
-        bool isSharedApp = false;
-        NSBundle* bundle = [LCSharedUtils findBundleWithBundleId:bundleId isSharedAppOut:&isSharedApp];
-        // when mutlitask with private app, we can restrict its sandbox to only its own container
-        if (!isSharedApp) {
-            NSURL *dataURL = [docURL URLByAppendingPathComponent:[NSString stringWithFormat:@"Data/Application/%@", dataUUID]];
-            NSURL *tweaksURL = [docURL URLByAppendingPathComponent:@"Tweaks"];
-            [bookmarks addObject:[bundle.bundleURL bookmarkDataWithOptions:(1<<11) includingResourceValuesForKeys:0 relativeToURL:0 error:0]];
-            NSData* containerBookmark = [dataURL bookmarkDataWithOptions:(1<<11) includingResourceValuesForKeys:0 relativeToURL:0 error:0];
-            if(containerBookmark) {
-                [bookmarks addObject:containerBookmark];
-            }
-            [bookmarks addObject:[tweaksURL bookmarkDataWithOptions:(1<<11) includingResourceValuesForKeys:0 relativeToURL:0 error:0]];
-        }
-    }
+
     item.userInfo = userInfo;
     
     __weak typeof(self) weakSelf = self;

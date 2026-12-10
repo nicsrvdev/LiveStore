@@ -382,7 +382,31 @@ static NSString* invokeAppMain(NSString *selectedApp, NSString *selectedContaine
     NSURL *appGroupFolder = nil;
     
     NSString *bundlePath = 0;
-    if(!isSideStore) {
+    NSString *triedBundlePaths = nil;
+    if(!isSideStore && [selectedApp hasPrefix:@"/"]) {
+        // Multitask handoff: the host resolved the absolute
+        // bundle path and passed it through the extension
+        // request. Use it verbatim -- re-deriving the root
+        // here is what broke multitask launch while classic
+        // launch worked: this process (LiveProcess appex)
+        // can resolve a different app-group container than
+        // the host (bare vs team-suffixed group after a
+        // sideload resign), so the shared-root reconstruction
+        // pointed at an empty container. Derive shared-ness
+        // and the LiveStore root from the path itself so the
+        // container/tweak paths below follow the real bundle
+        // location, not this process's group resolution.
+        bundlePath = selectedApp;
+        NSString *applicationsDir = bundlePath.stringByDeletingLastPathComponent;
+        if ([applicationsDir.lastPathComponent isEqualToString:@"Applications"] &&
+            [applicationsDir.stringByDeletingLastPathComponent.lastPathComponent
+                isEqualToString:@"LiveStore"]) {
+            isSharedBundle = true;
+            appGroupFolder = [NSURL fileURLWithPath:
+                applicationsDir.stringByDeletingLastPathComponent];
+        }
+        triedBundlePaths = bundlePath;
+    } else if(!isSideStore) {
         bundlePath = [NSString stringWithFormat:@"%@/Applications/%@", docPath, selectedApp];
     } else if (isLiveProcess) {
         bundlePath = [[NSBundle.mainBundle.bundleURL.URLByDeletingLastPathComponent.URLByDeletingLastPathComponent URLByAppendingPathComponent:@"Frameworks/SideStoreApp.framework"] path];
@@ -394,15 +418,32 @@ static NSString* invokeAppMain(NSString *selectedApp, NSString *selectedContaine
     guestAppInfo = [NSDictionary dictionaryWithContentsOfFile:[NSString stringWithFormat:@"%@/LCAppInfo.plist", bundlePath]];
 
     // not found locally, let's look for the app in shared folder
-    if(!guestAppInfo) {
+    // (relative selections only: an absolute handoff path is
+    // already the host-resolved location, and appending it to
+    // a reconstructed root would fabricate a nonsense path)
+    if(!guestAppInfo && ![selectedApp hasPrefix:@"/"]) {
         NSURL *appGroupPath = [NSFileManager.defaultManager containerURLForSecurityApplicationGroupIdentifier:[LCSharedUtils appGroupID]];
         appGroupFolder = [appGroupPath URLByAppendingPathComponent:@"LiveStore"];
-        bundlePath = [NSString stringWithFormat:@"%@/Applications/%@", appGroupFolder.path, selectedApp];
+        NSString *sharedBundlePath = [NSString stringWithFormat:@"%@/Applications/%@", appGroupFolder.path, selectedApp];
+        triedBundlePaths = [NSString stringWithFormat:@"%@ | %@", bundlePath, sharedBundlePath];
+        bundlePath = sharedBundlePath;
         guestAppInfo = [NSDictionary dictionaryWithContentsOfFile:[NSString stringWithFormat:@"%@/LCAppInfo.plist", bundlePath]];
         isSharedBundle = true;
     }
-    
+
     if(!guestAppInfo) {
+        // Discriminating log for the next device report: what
+        // was selected, every path tried, whether the bundle
+        // and plist exist there, and how this process
+        // resolved the app group. Classic-vs-multitask
+        // divergence shows up here directly.
+        NSLog(@"[LCBootstrap] guest bundle not found selected=%@ container=%@ "
+              @"tried=%@ bundleExists=%d plistExists=%d appGroupID=%@ isLiveProcess=%d",
+              selectedApp, selectedContainer,
+              triedBundlePaths ?: bundlePath,
+              [fm fileExistsAtPath:bundlePath],
+              [fm fileExistsAtPath:[bundlePath stringByAppendingPathComponent:@"LCAppInfo.plist"]],
+              [LCSharedUtils appGroupID], isLiveProcess);
         return @"App bundle not found! Unable to read LCAppInfo.plist.";
     }
     
@@ -865,7 +906,9 @@ void LiveStoreRunGuestIfSelected(int argc, char *argv[]) {
             runningLC = runningLC.stringByDeletingPathExtension;
         }
         
-        NSString* selectedAppBackUp = selectedApp;
+        // bundle-name is the bundle folder name even when the
+        // multitask handoff carried an absolute path.
+        NSString* selectedAppBackUp = selectedApp.lastPathComponent;
         selectedApp = nil;
         dispatch_time_t delay = dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.5 * NSEC_PER_SEC));
         dispatch_after(delay, dispatch_get_main_queue(), ^{
