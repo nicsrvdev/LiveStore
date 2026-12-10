@@ -23,11 +23,16 @@
 // （不转跳、不直刷、诚实失败）与 `AutoRenewService`（不执行、
 // 不置蜂窝提醒，下次复查再判）。
 //
-// 判定只看接口存在性、不看 path.status：status /
-// usesInterfaceType 正是被隧道与冷启动快照污染的信号；wifi 接口
-// 在列即底层走 Wi-Fi（哪怕无互联网，本地回环仍可达，门户请求
-// 失败会由管线如实报错），cellular 接口在列即蜂窝数据开着
-// （与 verifyToggle 的既有口径一致）。status 只进日志供排查。
+// 判定对齐一体版 fork 已验证判据（minimuxer
+// isWifiSatisfied = status == .satisfied &&
+// usesInterfaceType(.wifi)），再以 availableInterfaces 兜
+// VPN 隧道遮蔽：status satisfied 且（路径用 Wi-Fi，或
+// Wi-Fi 接口在列且路径不用蜂窝）才判 Wi-Fi——Wi-Fi 接口
+// 在列但路径实际走蜂窝（Wi-Fi 已连无网 / 未关联）时判
+// 蜂窝，不再误走 Wi-Fi 直刷（srv 2026-12-11 蜂窝快捷
+// 指令 2 秒无记录判别）；status 非 satisfied（数据已关 /
+// 无网络）判 unknown 诚实拦截，不猜。status 缺失（测试
+// 替身）时退回纯接口存在性旧口径。
 
 import Foundation
 import Network
@@ -90,8 +95,12 @@ public struct NetworkEnvironmentProbeResult: Sendable, Equatable {
     public var interfaceKinds: Set<NetworkInterfaceKind>?
     /// 可用接口名（如 en0 / pdp_ip0 / utun3）；超时为空。
     public var interfaceNames: [String]
-    /// path.status 描述（只记日志，不参与判定）；超时为 nil。
+    /// path.status 描述（参与判定：非 satisfied 不判
+    /// Wi-Fi / 蜂窝）；超时 / 测试替身为 nil。
     public var pathStatus: String?
+    /// 路径实际使用的接口类型集合（usesInterfaceType）；
+    /// 超时 / 测试替身为 nil。
+    public var usesInterfaceKinds: Set<NetworkInterfaceKind>?
     /// 是否因等不到首个 path 更新而超时降级。
     public var timedOut: Bool
 
@@ -100,12 +109,14 @@ public struct NetworkEnvironmentProbeResult: Sendable, Equatable {
         interfaceKinds: Set<NetworkInterfaceKind>? = nil,
         interfaceNames: [String] = [],
         pathStatus: String? = nil,
+        usesInterfaceKinds: Set<NetworkInterfaceKind>? = nil,
         timedOut: Bool = false
     ) {
         self.kind = kind
         self.interfaceKinds = interfaceKinds
         self.interfaceNames = interfaceNames
         self.pathStatus = pathStatus
+        self.usesInterfaceKinds = usesInterfaceKinds
         self.timedOut = timedOut
     }
 
@@ -114,7 +125,8 @@ public struct NetworkEnvironmentProbeResult: Sendable, Equatable {
     public static func classify(
         interfaceKinds: Set<NetworkInterfaceKind>?,
         interfaceNames: [String] = [],
-        pathStatus: String? = nil
+        pathStatus: String? = nil,
+        usesInterfaceKinds: Set<NetworkInterfaceKind>? = nil
     ) -> NetworkEnvironmentProbeResult {
         guard let interfaceKinds else {
             return NetworkEnvironmentProbeResult(
@@ -126,9 +138,22 @@ public struct NetworkEnvironmentProbeResult: Sendable, Equatable {
             )
         }
         let kind: NetworkEnvironmentKind
-        if interfaceKinds.contains(.wifi) {
+        if let pathStatus, pathStatus != "satisfied" {
+            // 数据已关 / 无网络：接口在列不证明路径可用，
+            // 诚实 unknown（管线整批拦截写历史 + 通知），
+            // 不误判 Wi-Fi 直刷、也不误判蜂窝转跳。
+            kind = .unknown
+        } else if usesInterfaceKinds?.contains(.cellular) == true,
+                  usesInterfaceKinds?.contains(.wifi) != true {
+            // 路径实际走蜂窝（Wi-Fi 接口在列但已连无网 /
+            // 未关联时系统改走蜂窝）：判蜂窝走四步 / 转跳，
+            // 不因 en0 在列误判 Wi-Fi 直刷后注入失败。
+            kind = .cellular
+        } else if interfaceKinds.contains(.wifi) {
             // Wi-Fi 优先：Wi-Fi + 蜂窝接口同时在列是常态
-            // （蜂窝待命），底层实际走 Wi-Fi，不开关数据。
+            // （蜂窝待命），底层实际走 Wi-Fi，不开关数据；
+            // VPN 隧道遮蔽 usesInterfaceType(.wifi) 时靠
+            // 接口在列兜底（路径不用蜂窝已在上一分支排除）。
             kind = .wifi
         } else if interfaceKinds.contains(.cellular) {
             kind = .cellular
@@ -143,6 +168,7 @@ public struct NetworkEnvironmentProbeResult: Sendable, Equatable {
             interfaceKinds: interfaceKinds,
             interfaceNames: interfaceNames,
             pathStatus: pathStatus,
+            usesInterfaceKinds: usesInterfaceKinds,
             timedOut: false
         )
     }
@@ -180,6 +206,7 @@ public struct NWPathNetworkEnvironmentProbe: NetworkEnvironmentProbing {
     public func probeNetworkEnvironment(
         timeout: TimeInterval
     ) async -> NetworkEnvironmentProbeResult {
+        let probeStarted = Date()
         let monitor = NWPathMonitor()
         let path = await withCheckedContinuation {
             (continuation: CheckedContinuation<NWPath?, Never>) in
@@ -215,7 +242,18 @@ public struct NWPathNetworkEnvironmentProbe: NetworkEnvironmentProbing {
                 NetworkInterfaceKind($0.type)
             }),
             interfaceNames: path.availableInterfaces.map(\.name).sorted(),
-            pathStatus: String(describing: path.status)
+            pathStatus: String(describing: path.status),
+            usesInterfaceKinds: Set(
+                NetworkInterfaceKind.allCases.filter { kind in
+                    switch kind {
+                    case .wifi: return path.usesInterfaceType(.wifi)
+                    case .cellular: return path.usesInterfaceType(.cellular)
+                    case .wiredEthernet:
+                        return path.usesInterfaceType(.wiredEthernet)
+                    case .other: return path.usesInterfaceType(.other)
+                    }
+                }
+            )
         )
         if result.kind == .unknown {
             logger.warning(
@@ -229,7 +267,9 @@ public struct NWPathNetworkEnvironmentProbe: NetworkEnvironmentProbing {
                 "网络环境探测：\(result.kind.rawValue)"
                     + "（interfaces="
                     + "\(result.interfaceNames.joined(separator: ","))，"
-                    + "status=\(result.pathStatus ?? "?")）",
+                    + "uses=\((result.usesInterfaceKinds ?? []).map(\.rawValue).sorted().joined(separator: ","))，"
+                    + "status=\(result.pathStatus ?? "?")，"
+                    + "耗时 \(String(format: "%.2fs", Date().timeIntervalSince(probeStarted)))）",
                 category: .network
             )
         }

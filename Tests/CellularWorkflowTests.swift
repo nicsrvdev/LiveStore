@@ -993,8 +993,9 @@ final class CellularWorkflowTests: XCTestCase {
     }
 
     func testUnknownSegmentedDedupesWithinWindow() async {
-        // 18:14 双轮 unknown 历史：60 秒内重复 unknown 触发
-        // 返回上一轮终局，不起新批次（不重复写历史）。
+        // 18:14 双轮 unknown 历史：10 秒内重复 unknown 触发
+        // 返回上一轮终局，不起新批次（不重复写历史）；窗口
+        // 外手动复测如实新起（旧 60 秒窗整轮静默吞轮）。
         let coordinator = CellularWorkflowCoordinator(
             sessionFileURL: temporarySessionURL(),
             toggleConfirmationTimeout: 10,
@@ -1030,6 +1031,26 @@ final class CellularWorkflowTests: XCTestCase {
         _ = await coordinator.continueSession(
             continuation: wifi.continuation)
         XCTAssertEqual(pipelineRuns, 2)
+    }
+
+    func testStepForContinuationReadsLiveSessionOnly() async {
+        // App Intents 实体查询活查（fork 同款）：匹配标识
+        // 读回活会话纸条，不匹配返回 nil 不冒充。
+        let coordinator = CellularWorkflowCoordinator(
+            sessionFileURL: temporarySessionURL(),
+            toggleConfirmationTimeout: 10,
+            continuePollTimeout: 5
+        )
+        coordinator.setRefreshHandler {
+            RefreshAllResult(results: [], finishedAt: Date())
+        }
+        let first = coordinator.begin()
+        let lookedUp = coordinator.step(
+            forContinuation: first.continuation)
+        XCTAssertEqual(lookedUp?.continuation, first.continuation)
+        XCTAssertNil(coordinator.step(forContinuation: "stale-id"))
+        _ = await coordinator.continueSession(
+            continuation: first.continuation)
     }
 
     // MARK: 会话总时限看门狗（srv 2026-12-10 19:23/19:24 蜂窝空转）

@@ -118,10 +118,24 @@ public struct CellularRenewalStepEntity: AppEntity {
     }
 }
 
-/// Step 实体查询（纸条只由 Begin/Continue 产生，不做目录查询）。
+/// Step 实体查询：按接续标识读回活会话纸条（对齐一体版
+/// fork CellularRenewalWorkflowStepQuery）。快捷指令把
+/// Step 存变量后读属性 / 传 Continue 时系统可能按实体 id
+/// 回查，恒返回空集会让纸条无从解析、循环读不到已结束 /
+/// 接续标识而空转结束（无通知无记录）。协调员未接线 /
+/// 标识不匹配才返回空集，不编造纸条。
 public struct CellularRenewalStepQuery: EntityQuery {
     public init() {}
     public func entities(for identifiers: [String]) async throws -> [CellularRenewalStepEntity] {
+        guard let coordinator = AutomationIntentServices.coordinator else {
+            return []
+        }
+        return identifiers.compactMap {
+            coordinator.step(forContinuation: $0)
+                .map(CellularRenewalStepEntity.init(step:))
+        }
+    }
+    public func suggestedEntities() async throws -> [CellularRenewalStepEntity] {
         []
     }
 }

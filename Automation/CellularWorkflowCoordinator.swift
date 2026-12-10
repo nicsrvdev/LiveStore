@@ -266,6 +266,20 @@ public final class CellularWorkflowCoordinator: @unchecked Sendable {
         }
     }
 
+    /// 按接续标识读当前会话纸条（App Intents 实体查询用，
+    /// 对齐一体版 fork step(forContinuation:)）：快捷指令
+    /// 把 Step 存进变量后按实体 id 回查属性时，查询必须
+    /// 能读回活会话，旧实现恒返回空集会让纸条属性无从
+    /// 解析（循环条件 / 接续标识读不到，指令 2 秒空转
+    /// 结束且无记录）。标识不匹配返回 nil，不冒充。
+    public func step(forContinuation continuation: String) -> CellularRenewalStep? {
+        lock.withLock {
+            guard let current = snapshotLocked(),
+                  current.continuation == continuation else { return nil }
+            return makeStep(from: current)
+        }
+    }
+
     // MARK: - Begin / Continue / Finish
 
     /// 开始四步蜂窝续签：已有未结束会话时返回现有纸条不重复
@@ -301,19 +315,23 @@ public final class CellularWorkflowCoordinator: @unchecked Sendable {
             CellularRenewalStep, String?, Task<Void, Never>?
         ) = lock.withLock {
             // unknown 单轮去重（srv 2026-12-10 18:14 两轮
-            // unknown 历史 ×4 条）：60 秒内重复触发且网络
+            // unknown 历史 ×4 条）：10 秒内重复触发且网络
             // 仍不可知时返回上一轮终局纸条，不再起新批次
             // 重复写历史 / 发通知；网络恢复 Wi-Fi / 蜂窝
-            // 时照常新起。进行中会话的二次触发本就返回
-            // 现有纸条不重复点火（下方）。
+            // 时照常新起。窗口只兜自动化 + 手动近同时双
+            // 触发：旧 60 秒窗会把 srv 手动复测的一轮整轮
+            // 静默吞掉（2 秒完成、无通知、无记录，2026-12-11
+            // 蜂窝快捷指令证据同型），复测间隔通常 >10 秒
+            // 应如实新起一轮写历史 + 发通知。进行中会话的
+            // 二次触发本就返回现有纸条不重复点火（下方）。
             if purpose == "segmented", networkKind == .unknown,
                let existing = snapshotLocked(), existing.finished,
                existing.purpose == "segmented",
                existing.networkType
                    == NetworkEnvironmentKind.unknown.localizedName,
-               Date().timeIntervalSince(existing.updatedAt) < 60 {
+               Date().timeIntervalSince(existing.updatedAt) < 10 {
                 logger.info(
-                    "统一续签 unknown 去重：60 秒内重复触发，返回上一轮终局纸条，不重复写历史",
+                    "统一续签 unknown 去重：10 秒内重复触发，返回上一轮终局纸条，不重复写历史（本轮无新记录 / 通知属去重，非管线未跑）",
                     category: .automation
                 )
                 return (makeStep(from: existing), nil, nil)
@@ -518,17 +536,31 @@ public final class CellularWorkflowCoordinator: @unchecked Sendable {
             return Self.staleFallbackStep(continuation: continuation)
         }
         if let desired = confirmation.confirmedDesired {
-            let outcome = await verifyToggle(desired: desired)
-            lock.withLock {
-                if var current = snapshotLocked(),
-                   current.continuation == continuation, !current.finished {
-                    current.lastToggleVerification = outcome
-                    current.updatedAt = Date()
-                    session = current
-                    persistLocked()
+            // 核对只记日志、不阻塞管线（确认已在上方消费、
+            // 管线已解除挂起）：旧实现在 Continue 内 await
+            // 核对（等首个 path 更新，上限 2 秒）才进入短
+            // 轮询宣布下一请求 / 终局，快捷指令每轮白等、
+            // Wi-Fi 分段终局纸条也被拖慢（srv 2026-12-11
+            // 快捷指令完成但 App 卡几秒才通知）。改后台
+            // 核对，判据与落盘字段不变，结果回来再记日志。
+            Task.detached { [weak self] in
+                guard let self else { return }
+                let outcome = await self.verifyToggle(desired: desired)
+                self.lock.withLock {
+                    if var current = self.snapshotLocked(),
+                       current.continuation == continuation,
+                       !current.finished {
+                        current.lastToggleVerification = outcome
+                        current.updatedAt = Date()
+                        self.session = current
+                        self.persistLocked()
+                    }
                 }
+                self.logger.info(
+                    "蜂窝续签：开关核对（期望开=\(desired)）\(outcome)",
+                    category: .automation
+                )
             }
-            logger.info("蜂窝续签：开关核对（期望开=\(desired)）\(outcome)", category: .automation)
         }
 
         // 孤儿检查：会话未结束但本进程无管线 → interrupted 收尾。

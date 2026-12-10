@@ -365,13 +365,25 @@ public actor RefreshServiceImpl: RefreshService {
         records: [InstalledAppRecord],
         method: RefreshMethod
     ) async -> RefreshAllResult {
+        // 阶段耗时汇总（srv 2026-12-11 应用内 Wi-Fi 等
+        // 10 多秒判别）：探测 / 取描述文件（Anisette 现拉
+        // + 门户，逐应用串行）/ 关数据 / 回环探针+注入 /
+        // 恢复数据 / 完成回调（通知+到期重排+Widget）
+        // 分开记，批次结束一行汇总，不再靠猜慢在哪。
+        let batchStarted = Date()
+        var fetchSeconds: TimeInterval = 0
+        var toggleOffSeconds: TimeInterval = 0
+        var injectSeconds: TimeInterval = 0
+        var restoreSeconds: TimeInterval = 0
         let task = await taskManager.submit(type: .refresh)
         runningTaskID = task.id
         await taskManager.setStatus(id: task.id, status: .running)
         await taskManager.setProgress(id: task.id, progress: 0.05, stage: .preparing)
         await emitStage("preparing")
 
+        let probeStarted = Date()
         let environment = await toggler.environment()
+        let probeSeconds = Date().timeIntervalSince(probeStarted)
         let mode = RefreshModeDecision.decide(environment)
         // 步进卡跟随管线实际模式（双探测不一致时换序自愈，
         // Store 侧 StepProgress 已接线 mode: 事件）。
@@ -498,6 +510,7 @@ public actor RefreshServiceImpl: RefreshService {
                 let profiles = try await adapter.fetchProvisioningProfiles(
                     targets: targets
                 )
+                fetchSeconds += Date().timeIntervalSince(fetchStarted)
                 logger.info(
                     "取描述文件完成：\(record.bundleIdentifier)，\(profiles.count) 份，耗时 \(String(format: "%.2fs", Date().timeIntervalSince(fetchStarted)))",
                     category: .refresh
@@ -511,6 +524,7 @@ public actor RefreshServiceImpl: RefreshService {
                 // 尚未关闭（整批先取、后关数据注入），与
                 // 关数据后的回环注入无关；原文区分 Apple
                 // 拒绝 / 网络错误 / profile 解析失败。
+                fetchSeconds += Date().timeIntervalSince(fetchStarted)
                 logger.warning(
                     "取描述文件失败：\(record.bundleIdentifier)，阶段 fetchingProfiles，网络 \(environment.networkKind.rawValue)，模式 \(mode.rawValue)，耗时 \(String(format: "%.2fs", Date().timeIntervalSince(fetchStarted)))，原文 \(SigningErrorMapping.underlyingDetail(error))",
                     category: .refresh
@@ -534,6 +548,7 @@ public actor RefreshServiceImpl: RefreshService {
             await emitStage("togglingDataOff")
             let toggleOffStarted = Date()
             let turnedOff = await toggler.turnOffDataIfNeeded(mode: mode)
+            toggleOffSeconds = Date().timeIntervalSince(toggleOffStarted)
             // 关数据结论必须看（P8-038）：Wi-Fi 直刷不需要
             // 开关视为通过；开关模式未确认关（打开失败 /
             // 超时 / 取消 / 无会话）整批不注入。确认以
@@ -572,6 +587,10 @@ public actor RefreshServiceImpl: RefreshService {
                 }
             }
             if togglePassed {
+                let injectStageStarted = Date()
+                defer {
+                    injectSeconds = Date().timeIntervalSince(injectStageStarted)
+                }
                 do {
                     await taskManager.setProgress(
                         id: task.id, progress: 0.5, stage: TaskStage(rawValue: "injectingProfiles")
@@ -684,7 +703,9 @@ public actor RefreshServiceImpl: RefreshService {
                 "恢复数据阶段：模式 \(mode.rawValue)，关数据通过=\(togglePassed)，已出结果 \(resultsByBundleID.count)/\(ready.count)",
                 category: .refresh
             )
+            let restoreStarted = Date()
             await toggler.turnOnDataIfNeeded()
+            restoreSeconds = Date().timeIntervalSince(restoreStarted)
         }
 
         let results = records.compactMap { resultsByBundleID[$0.bundleIdentifier] }
@@ -704,6 +725,7 @@ public actor RefreshServiceImpl: RefreshService {
             "刷新批次完成：成功 \(summary.successCount)，失败 \(summary.failureCount)",
             category: .refresh
         )
+        let completionStarted = Date()
         if let completionHandler {
             await completionHandler(summary, historyMethod)
         } else {
@@ -712,6 +734,10 @@ public actor RefreshServiceImpl: RefreshService {
                 category: .refresh
             )
         }
+        logger.info(
+            "刷新批次阶段耗时：总 \(String(format: "%.2fs", Date().timeIntervalSince(batchStarted)))，探测 \(String(format: "%.2fs", probeSeconds))，取描述文件 \(String(format: "%.2fs", fetchSeconds))（\(records.count) 应用串行，含 Anisette 现拉+门户），关数据 \(String(format: "%.2fs", toggleOffSeconds))，探针+注入 \(String(format: "%.2fs", injectSeconds))，恢复数据 \(String(format: "%.2fs", restoreSeconds))，完成回调 \(String(format: "%.2fs", Date().timeIntervalSince(completionStarted)))（通知+到期重排+Widget）",
+            category: .refresh
+        )
         return summary
     }
 

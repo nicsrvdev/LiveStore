@@ -102,6 +102,55 @@ final class NetworkEnvironmentProbeTests: XCTestCase {
         XCTAssertNil(result.interfaceKinds)
     }
 
+    func testWiFiInterfaceButPathUsesCellularIsCellular() {
+        // Wi-Fi 接口在列但路径实际走蜂窝（Wi-Fi 已连无网 /
+        // 未关联）：对齐 fork isWifiSatisfied 判据判蜂窝，
+        // 不误走 Wi-Fi 直刷（蜂窝快捷指令空转判别）。
+        let result = NetworkEnvironmentProbeResult.classify(
+            interfaceKinds: [.wifi, .cellular, .other],
+            interfaceNames: ["en0", "pdp_ip0", "utun3"],
+            pathStatus: "satisfied",
+            usesInterfaceKinds: [.cellular, .other]
+        )
+        XCTAssertEqual(result.kind, .cellular)
+    }
+
+    func testUnsatisfiedPathIsUnknownEvenWithInterfaces() {
+        // 数据已关 / 无网络：接口在列不证明路径可用。
+        let result = NetworkEnvironmentProbeResult.classify(
+            interfaceKinds: [.cellular],
+            pathStatus: "unsatisfied",
+            usesInterfaceKinds: []
+        )
+        XCTAssertEqual(result.kind, .unknown)
+        let wifiDead = NetworkEnvironmentProbeResult.classify(
+            interfaceKinds: [.wifi],
+            pathStatus: "unsatisfied",
+            usesInterfaceKinds: []
+        )
+        XCTAssertEqual(wifiDead.kind, .unknown)
+    }
+
+    func testSatisfiedTunnelOverWiFiStillWiFi() {
+        // VPN 隧道遮蔽 usesInterfaceType(.wifi) 且路径不用
+        // 蜂窝：接口在列兜底仍判 Wi-Fi，不误开关数据。
+        let result = NetworkEnvironmentProbeResult.classify(
+            interfaceKinds: [.wifi, .other],
+            pathStatus: "satisfied",
+            usesInterfaceKinds: [.other]
+        )
+        XCTAssertEqual(result.kind, .wifi)
+    }
+
+    func testSatisfiedTunnelOverCellularIsCellular() {
+        let result = NetworkEnvironmentProbeResult.classify(
+            interfaceKinds: [.cellular, .other],
+            pathStatus: "satisfied",
+            usesInterfaceKinds: [.other]
+        )
+        XCTAssertEqual(result.kind, .cellular)
+    }
+
     // MARK: 模式判定 unknown 语义
 
     func testUnknownDecidesUnknownNetwork() {
