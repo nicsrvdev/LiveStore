@@ -252,6 +252,54 @@ public enum AppGroupProvisioningPlanner {
         )
     }
 
+    /// 规划的 adjusted groups 里 profile 未覆盖的那些
+    /// （大小写不敏感比对，保留规划顺序）。profile 的
+    /// application-groups 缺失（nil）与为空同等对待：
+    /// 全部 adjusted 都算未覆盖。内嵌 profile 快捷路径
+    /// 靠此判别「团队对、未过期，但 group 没分配」——
+    /// 那种 profile 签下去宿主 entitled 恒空，客人继承
+    /// 宿主进程权限必弹 GestaltX，且每次重签都复用同一
+    /// 份内嵌 profile、永远自愈不了。
+    public static func missingAdjustedGroups(
+        adjustedGroups: [String],
+        profileGroups: [String]?
+    ) -> [String] {
+        let present = Set(
+            (profileGroups ?? []).map { $0.lowercased() }
+        )
+        return adjustedGroups.filter {
+            !present.contains($0.lowercased())
+        }
+    }
+
+    /// 签名产物 entitled 判别：签名 entitlements 里的
+    /// application-groups 是否含预期 group。
+    public enum SignedEntitlementVerdict: Equatable, Sendable {
+        /// 签名里有预期 group（大小写不敏感）。
+        case entitled
+        /// 签名 entitlements 可读但不含预期 group
+        /// （含键缺失的空列表）：装下去宿主无 group。
+        case missing
+        /// 签名 entitlements 读不到（无 entitlements
+        /// blob / 解析失败）：无法判别，不冒充 missing
+        /// 拦截安装，只记日志。
+        case unreadable
+    }
+
+    /// - Parameters:
+    ///   - expectedGroup: 预期 group 的 adjusted 形。
+    ///   - signedGroups: 签名 entitlements 实读的
+    ///     application-groups；nil 表示读不到。
+    public static func signedEntitlementVerdict(
+        expectedGroup: String,
+        signedGroups: [String]?
+    ) -> SignedEntitlementVerdict {
+        guard let signedGroups else { return .unreadable }
+        return signedGroups.contains {
+            $0.lowercased() == expectedGroup.lowercased()
+        } ? .entitled : .missing
+    }
+
     /// 门户新建 App Group 的 name：只许字母、数字、空格。
     /// 口径对齐原版（`"SideStore " + identifier` 点换
     /// 空格），此处前缀 LiveStore，清洗复用 App ID name

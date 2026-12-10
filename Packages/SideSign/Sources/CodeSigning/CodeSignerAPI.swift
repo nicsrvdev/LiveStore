@@ -162,10 +162,22 @@ public struct AppBundleSigner: CodeSignerAPI, Sendable {
                     }
                 } else if key != "application-identifier"               &&
                           key != "com.apple.developer.team-identifier"  &&
-                          key != "get-task-allow" 
+                          key != "get-task-allow"                       &&
+                          key != "com.apple.security.application-groups"
                 {
                     filteredEntitlements.removeValue(forKey: key)
                 }
+                // application-groups is exempt from the
+                // declared-only filter above: the profile
+                // only carries groups assigned to this App
+                // ID on the portal (from the app's declared
+                // groups, or the host's ensured group), so
+                // keeping the profile value is authoritative.
+                // Stripping it whenever the bundle's declared
+                // entitlements could not be read from its
+                // existing signature silently produced a
+                // host with no app-group entitlement even
+                // though provisioning had assigned one.
             }
 
             verboseLog("[SideSign] Filtered entitlements for signing: \(filteredEntitlements)")

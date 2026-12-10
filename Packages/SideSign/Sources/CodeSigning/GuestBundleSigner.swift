@@ -1091,6 +1091,13 @@ public struct GuestSignatureStructure: Sendable, Equatable {
     /// `application-identifier` from the entitlements blob;
     /// nil when the signature carries no entitlements.
     public let entitlementsApplicationIdentifier: String?
+    /// `com.apple.security.application-groups` from the
+    /// entitlements blob; nil when there is no parseable
+    /// entitlements blob, empty when the blob carries no
+    /// such key. Lets the signing layer verify the host's
+    /// app group actually landed in the signature instead
+    /// of only in the provisioning profile.
+    public let entitlementsApplicationGroups: [String]?
     /// Whether a non-empty CMS blob is present.
     public let hasCMS: Bool
     /// CodeDirectory version (0x20400 for the guest shape).
@@ -1123,7 +1130,8 @@ public struct GuestSignatureStructure: Sendable, Equatable {
         hashType: UInt8 = 0,
         pageSizeShift: UInt8 = 0,
         cmsCertificates: [GuestCMSCertificateInfo] = [],
-        requirementsText: String? = nil
+        requirementsText: String? = nil,
+        entitlementsApplicationGroups: [String]? = nil
     ) {
         self.superBlobTypes = superBlobTypes
         self.identifier = identifier
@@ -1140,6 +1148,8 @@ public struct GuestSignatureStructure: Sendable, Equatable {
         self.pageSizeShift = pageSizeShift
         self.cmsCertificates = cmsCertificates
         self.requirementsText = requirementsText
+        self.entitlementsApplicationGroups =
+            entitlementsApplicationGroups
     }
 }
 
@@ -1344,12 +1354,19 @@ public enum GuestSignatureInspector {
         }
 
         var applicationIdentifier: String?
+        var applicationGroups: [String]?
         if let entitlements = blobs[5] {
             let xml = Data(bytes[(entitlements.start + 8)..<(entitlements.start + entitlements.length)])
             if let plist = try? PropertyListSerialization.propertyList(
                 from: xml, options: [], format: nil
             ) as? [String: Any] {
                 applicationIdentifier = plist["application-identifier"] as? String
+                // Key absent reads as empty (blob parsed,
+                // no group entitled); only an unparseable
+                // or absent blob stays nil.
+                applicationGroups =
+                    (plist["com.apple.security.application-groups"]
+                        as? [String]) ?? []
             }
         }
 
@@ -1372,7 +1389,8 @@ public enum GuestSignatureInspector {
             } ?? [],
             requirementsText: blobs[2].flatMap {
                 requirementsText(bytes: bytes, blob: $0)
-            }
+            },
+            entitlementsApplicationGroups: applicationGroups
         )
     }
 
