@@ -171,6 +171,7 @@ final class HomeViewModel: ObservableObject {
     private var reloadGate = ReloadGate()
 
     private var runningAppsObserver: NSObjectProtocol?
+    private var guestHiddenObserver: NSObjectProtocol?
     private let configuration: Configuration
     /// 设备主人认证器（P8-018，可注入供测试）。
     private let authenticator: any DeviceOwnerAuthenticating
@@ -201,11 +202,65 @@ final class HomeViewModel: ObservableObject {
         ) { [weak self] _ in
             Task { @MainActor in self?.refreshRunningContainers() }
         }
+        // 客人设置改隐藏后即时联动：就地更新列表行，
+        // 图标显隐与底部计数随 `apps` 派生同步，不等
+        // sheet 关闭重载 / 切后台回前台（1.0(20) 真机：
+        // 设置里打开隐藏返回首页图标不消失）。
+        guestHiddenObserver = NotificationCenter.default.addObserver(
+            forName: .guestAppHiddenDidChange,
+            object: nil,
+            queue: .main
+        ) { [weak self] notification in
+            guard let change = GuestAppHiddenChange.parse(notification)
+            else { return }
+            Task { @MainActor in
+                self?.applyGuestHiddenChange(
+                    bundleID: change.bundleID, hidden: change.hidden
+                )
+            }
+        }
     }
 
     deinit {
         if let runningAppsObserver {
             NotificationCenter.default.removeObserver(runningAppsObserver)
+        }
+        if let guestHiddenObserver {
+            NotificationCenter.default.removeObserver(guestHiddenObserver)
+        }
+    }
+
+    /// 把客人设置的隐藏变更就地应用到首页列表（纯逻辑，
+    /// 单测钉死）：只改目标行，其余行与顺序不动；
+    /// 目标不在列表时原样返回。
+    static func applyingGuestHiddenChange(
+        _ apps: [InstalledAppListItem],
+        bundleID: String,
+        hidden: Bool
+    ) -> [InstalledAppListItem] {
+        apps.map { app in
+            guard app.id == bundleID, app.isHidden != hidden else {
+                return app
+            }
+            var updated = app
+            updated.isHidden = hidden
+            return updated
+        }
+    }
+
+    /// 客人设置隐藏变更即时生效：更新 `apps` 后过滤
+    /// 列表与底部计数（均派生自 `apps`）同步刷新；
+    /// 无实际变化时不发布。最终真相仍由随后的重载
+    /// （数据库同步广播 / sheet 关闭）按 OR 合并校准。
+    @MainActor
+    func applyGuestHiddenChange(bundleID: String, hidden: Bool) {
+        guard apps.contains(where: {
+            $0.id == bundleID && $0.isHidden != hidden
+        }) else { return }
+        withAnimation(.easeInOut(duration: 0.2)) {
+            apps = Self.applyingGuestHiddenChange(
+                apps, bundleID: bundleID, hidden: hidden
+            )
         }
     }
 
@@ -927,12 +982,19 @@ struct HomeView: View {
                 .presentationDragIndicator(.visible)
         }
         // 长按菜单「设置」→ 客人设置 sheet（原版
-        // LCAppSettingsView 入口）。
-        .sheet(item: $viewModel.pendingSettingsApp) { app in
+        // LCAppSettingsView 入口）。关闭即重载（与安装
+        // sheet 同口径）：隐藏变更已由广播就地生效，
+        // 重载校准数据库 / plist OR 合并的最终真相，
+        // 并覆盖锁定等其余设置变更；ReloadGate 合并。
+        .sheet(
+            item: $viewModel.pendingSettingsApp,
+            onDismiss: { reloadApps() }
+        ) { app in
             GuestAppSettingsView(
                 app: app,
                 containerService: containerService,
-                runtimeService: runtimeService
+                runtimeService: runtimeService,
+                database: database
             )
             .presentationDetents([.medium, .large])
             .presentationDragIndicator(.visible)
