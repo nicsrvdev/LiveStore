@@ -34,12 +34,14 @@ public struct GuestAppSettingsView: View {
     public init(
         app: GuestAppRecord,
         containerService: (any ContainerService)?,
-        runtimeService: (any RuntimeService)?
+        runtimeService: (any RuntimeService)?,
+        database: DatabaseStack? = nil
     ) {
         _viewModel = StateObject(wrappedValue: GuestAppSettingsViewModel(
             app: app,
             containerService: containerService,
-            runtimeService: runtimeService
+            runtimeService: runtimeService,
+            database: database
         ))
     }
 

@@ -35,6 +35,40 @@ import UIKit
 //   私有 `_init(withSuiteName:container:)`；客人未运行时
 //   cfprefsd 不持有该域，落盘即生效口径与原版一致。
 
+extension Notification.Name {
+    /// 客人设置里改了某应用的隐藏状态（userInfo 带
+    /// bundleID / hidden，见 `GuestAppHiddenChange`）。
+    /// 首页收到后就地更新列表行，图标与底部计数即时
+    /// 联动，不等 sheet 关闭重载 / 切后台回前台。
+    static let guestAppHiddenDidChange = Notification.Name(
+        "LiveStore.guestAppHiddenDidChange"
+    )
+}
+
+/// 客人隐藏状态变更广播的载荷编解码（纯逻辑，单测钉死）。
+enum GuestAppHiddenChange {
+    static let bundleIDKey = "bundleID"
+    static let hiddenKey = "hidden"
+
+    static func post(bundleID: String, hidden: Bool) {
+        NotificationCenter.default.post(
+            name: .guestAppHiddenDidChange,
+            object: nil,
+            userInfo: [bundleIDKey: bundleID, hiddenKey: hidden]
+        )
+    }
+
+    static func parse(
+        _ notification: Notification
+    ) -> (bundleID: String, hidden: Bool)? {
+        guard let bundleID = notification.userInfo?[bundleIDKey] as? String,
+              !bundleID.isEmpty,
+              let hidden = notification.userInfo?[hiddenKey] as? Bool
+        else { return nil }
+        return (bundleID, hidden)
+    }
+}
+
 /// 32 位模拟器候选（带 LC32BitTranslationLayer 的客人应用）。
 struct GuestEmulatorCandidate: Identifiable, Equatable {
     let name: String
@@ -56,8 +90,17 @@ final class GuestAppSettingsViewModel: ObservableObject {
     let app: GuestAppRecord
     private let containerService: (any ContainerService)?
     private let runtimeService: (any RuntimeService)?
+    /// 数据库（隐藏状态同步用）：首页列表 isHidden 是
+    /// 数据库与客人 plist 的 OR 合并，只写 plist 时取消
+    /// 隐藏会被数据库旧值盖回，故隐藏开关须两处同写
+    /// （与原首页长按隐藏同口径）。nil 时只写 plist 并
+    /// 广播，首页就地更新仍即时生效。
+    private let database: DatabaseStack?
     private let paths: RuntimePaths
     private var appInfo: LCAppInfo?
+    /// 隐藏状态数据库同步串行链：快速来回切换时按序
+    /// 落盘，旧值不覆盖新值。
+    private var hiddenSyncTask: Task<Void, Never>?
 
     // MARK: 数据区
     @Published var remark: String = ""
@@ -127,11 +170,13 @@ final class GuestAppSettingsViewModel: ObservableObject {
         app: GuestAppRecord,
         containerService: (any ContainerService)?,
         runtimeService: (any RuntimeService)?,
+        database: DatabaseStack? = nil,
         paths: RuntimePaths = .standard
     ) {
         self.app = app
         self.containerService = containerService
         self.runtimeService = runtimeService
+        self.database = database
         self.paths = paths
         self.appInfo = LCAppInfo(bundlePath: app.bundlePath.path)
         self.appInfo?.isShared = app.isShared
@@ -378,10 +423,50 @@ final class GuestAppSettingsViewModel: ObservableObject {
         }
     }
 
+    /// 隐藏 / 取消隐藏：plist 落盘后立即广播，首页就地
+    /// 更新图标与计数（返回首页即已生效，不等切后台）；
+    /// 数据库 isHidden 串行同步（首页 OR 合并口径，见
+    /// `database` 说明），同步后广播重载兜底最终真相。
+    /// 数据库同步失败如实弹窗 / 记日志，首页重载按
+    /// OR 合并结果呈现，不假装已切换。
     func setHidden(_ value: Bool) {
         guard write({ $0.isHidden = value }) else { return }
         isHidden = value
         saved()
+        let bundleID = app.id
+        GuestAppHiddenChange.post(bundleID: bundleID, hidden: value)
+        let previous = hiddenSyncTask
+        let database = self.database
+        hiddenSyncTask = Task { [weak self] in
+            await previous?.value
+            var syncError: Error?
+            if let database {
+                do {
+                    _ = try await database.setAppHidden(
+                        bundleID: bundleID, hidden: value
+                    )
+                } catch {
+                    syncError = error
+                }
+            }
+            if let syncError {
+                // sheet 已关闭（self 已释放）时仍记日志，
+                // 不静默吞掉同步失败。
+                if let self {
+                    self.fail(
+                        syncError,
+                        context: "guest hidden database sync failed (\(bundleID))"
+                    )
+                } else {
+                    UnifiedLogger.shared.error(
+                        syncError,
+                        context: "guest hidden database sync failed (\(bundleID))",
+                        category: .database
+                    )
+                }
+            }
+            InstalledAppsReload.notifyChanged()
+        }
     }
 
     func setMultitask(_ value: AppMultitaskPreference) {
