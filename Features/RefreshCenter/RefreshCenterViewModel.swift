@@ -90,6 +90,13 @@ public final class RefreshCenterViewModel: ObservableObject {
 
     /// 刷新服务是否已接线（按钮门控）。
     public var canRefresh: Bool { store.canRefresh }
+    /// 待呈现的手动刷新提示（蜂窝转跳确认 / 总开关关 /
+    /// 网络不可知告知）；nil = 无提示。ID 签页呈现后经
+    /// `resolveManualPrompt(confirmed:)` 回报用户选择，
+    /// 取消不执行且不反复弹（同一次触发只弹一次）。
+    public var pendingManualPrompt: ManualRefreshPrompt? {
+        store.pendingManualPrompt
+    }
 
     private let store: RefreshCenterStoreImpl
     private let appState: AppState
@@ -215,14 +222,23 @@ public final class RefreshCenterViewModel: ObservableObject {
         try await store.clearHistory()
     }
 
-    /// 刷新单个应用（出步进卡，完成后历史头更新）。
+    /// 回报手动刷新提示的用户选择（确认转跳 true，取消 /
+    /// 告知确认 false）。幂等，见 Store 同名方法。
+    public func resolveManualPrompt(confirmed: Bool) {
+        store.resolveManualPrompt(confirmed: confirmed)
+    }
+
+    /// 刷新单个应用（出步进卡，完成后历史头更新）。蜂窝
+    /// 时先经手动提示门确认转跳；取消抛 `CancellationError`。
     public func refresh(bundleID: String) async throws -> RefreshResult {
         try await store.refresh(bundleID: bundleID)
     }
 
     /// 刷新全部应用（出步进卡，完成后历史头更新）。
-    /// `method` 默认应用内手动；自动续签蜂窝确认传
-    /// `.autoRefresh`（见 Store 同名方法）。
+    /// `method` 默认应用内手动（蜂窝时先弹转跳确认，取消
+    /// 抛 `CancellationError`）；自动续签蜂窝确认传
+    /// `.autoRefresh`，已在药丸确认过、不重复弹窗
+    /// （见 Store 同名方法）。
     public func refreshAll(
         method: RefreshMethod = .inAppManual
     ) async throws -> RefreshAllResult {

@@ -7,9 +7,33 @@
 // `beginDownloadCard()` / `finishDownloadCard(success:)` 出下载卡；
 // 卡 finish 后短暂保留终态再清除（空闲不常驻卡），新任务建卡
 // 作废旧的清除计时（单卡一任务）。
+//
+// 应用内手动刷新提示门（srv 2026-12-10 真机报告修复）：
+// ID 签页全部刷新 / 单应用刷新执行前先探测网络并按
+// `ManualRefreshPromptGate` 决策——蜂窝转跳先弹确认（确认
+// 才进管线转跳，取消不执行、同一次触发只弹一次），转跳
+// 总开关关 / 网络不可知诚实告知且不执行。自动续签确认
+// 通道（method = .autoRefresh，已在首页药丸确认过）不重复
+// 弹窗。弹窗由 UI 层呈现 `pendingManualPrompt`，用户选择
+// 经 `resolveManualPrompt(confirmed:)` 回到挂起的刷新调用；
+// 取消 / 告知确认后刷新调用抛 `CancellationError`，UI 静默
+// 回到空闲（不报刷新失败、不写刷新历史——未执行不是一次
+// 刷新尝试，与自动续签取消同口径）。
 
 import Combine
 import Foundation
+
+/// 待呈现的手动刷新提示（UI 层据 `decision` 选文案与按钮）。
+public struct ManualRefreshPrompt: Identifiable, Equatable, Sendable {
+    public let id: UUID
+    /// 提示决策（恒为需弹窗的三种之一）。
+    public let decision: ManualRefreshPromptDecision
+
+    public init(id: UUID = UUID(), decision: ManualRefreshPromptDecision) {
+        self.id = id
+        self.decision = decision
+    }
+}
 
 /// 刷新中心 Store 实现。
 @MainActor
@@ -22,6 +46,9 @@ public final class RefreshCenterStoreImpl: RefreshCenterStore {
     @Published public private(set) var stepCard: StepProgressState?
     /// 刷新历史列表（新到旧）。
     @Published public private(set) var history: [RefreshHistoryEntry] = []
+    /// 待呈现的手动刷新提示；nil = 无提示。UI 层呈现后经
+    /// `resolveManualPrompt(confirmed:)` 回报用户选择。
+    @Published public private(set) var pendingManualPrompt: ManualRefreshPrompt?
 
     /// 刷新服务是否已接线（UI 按钮门控用；未接线不做假刷新）。
     public var canRefresh: Bool { refreshService != nil }
@@ -33,6 +60,12 @@ public final class RefreshCenterStoreImpl: RefreshCenterStore {
     private let healthService: any HealthCheckService
     private let database: DatabaseStack?
     private let toggler: (any CellularDataToggling)?
+    /// 蜂窝转跳总开关读取（手动提示门判定用；与管线拦截
+    /// 同一 Configuration 口径）。
+    private let configuration: Configuration
+    /// 挂起等待用户选择的手动刷新调用（同一次触发只弹一次，
+    /// 提示期间的新触发直接按取消处理，不叠弹窗）。
+    private var promptContinuation: CheckedContinuation<Bool, Never>?
 
     /// 建卡代次：每次建卡递增，旧卡的延迟清除凭代次作废，
     /// 不得清掉新任务的卡。
@@ -43,17 +76,22 @@ public final class RefreshCenterStoreImpl: RefreshCenterStore {
         refreshService: (any RefreshService)?,
         healthService: any HealthCheckService,
         database: DatabaseStack?,
-        toggler: (any CellularDataToggling)? = nil
+        toggler: (any CellularDataToggling)? = nil,
+        configuration: Configuration = Configuration()
     ) {
         self.refreshService = refreshService
         self.healthService = healthService
         self.database = database
         self.toggler = toggler
+        self.configuration = configuration
     }
 
+    /// 刷新单个应用（ID 签页单刷入口，应用内手动）：蜂窝
+    /// 时执行前先弹转跳确认，见文件头提示门说明。
     public func refresh(bundleID: String) async throws -> RefreshResult {
         let service = try requireService()
-        await beginCard()
+        let environment = try await manualPromptGate(method: .inAppManual)
+        await beginCard(environment: environment)
         snapshot.isRefreshing = true
         defer { snapshot.isRefreshing = false }
         do {
@@ -75,7 +113,8 @@ public final class RefreshCenterStoreImpl: RefreshCenterStore {
         method: RefreshMethod = .inAppManual
     ) async throws -> RefreshAllResult {
         let service = try requireService()
-        await beginCard()
+        let environment = try await manualPromptGate(method: method)
+        await beginCard(environment: environment)
         snapshot.isRefreshing = true
         defer { snapshot.isRefreshing = false }
         do {
@@ -189,14 +228,69 @@ public final class RefreshCenterStoreImpl: RefreshCenterStore {
         return refreshService
     }
 
+    // MARK: - 手动刷新提示门
+
+    /// UI 层回报手动提示的用户选择：确认转跳传 true，取消 /
+    /// 告知类提示点「完成」传 false。幂等：无挂起提示时
+    /// 无操作（弹窗关闭绑定与按钮回调可能各报一次）。
+    public func resolveManualPrompt(confirmed: Bool) {
+        guard let continuation = promptContinuation else { return }
+        promptContinuation = nil
+        pendingManualPrompt = nil
+        continuation.resume(returning: confirmed)
+    }
+
+    /// 手动刷新执行前提示门。返回探测环境结论供建卡复用
+    /// （卡步序与提示判定同源，不二次探测出不一致结论；
+    /// 管线内仍按其自身探测执行，网络在确认期间变化时
+    /// 管线拦截照常生效）。非手动触发 / 无 toggler（未接线，
+    /// 生产恒有）直接放行且不探测。需弹窗时挂起等用户
+    /// 选择：确认放行，取消 / 告知类抛 `CancellationError`
+    /// （不执行、不建卡、不写历史）。提示已挂起时新触发
+    /// 同样抛 `CancellationError`——同一次触发只弹一次，
+    /// 不叠弹窗、不排队等第二个确认。
+    private func manualPromptGate(
+        method: RefreshMethod
+    ) async throws -> RefreshEnvironment? {
+        guard method == .inAppManual, let toggler else { return nil }
+        guard pendingManualPrompt == nil else {
+            throw CancellationError()
+        }
+        let environment = await toggler.environment()
+        let decision = ManualRefreshPromptGate.decide(
+            mode: RefreshModeDecision.decide(environment),
+            method: method,
+            isCellularJumpEnabled: configuration.isCellularRefreshEnabled
+        )
+        guard decision.requiresPrompt else { return environment }
+        // 探测期间另一触发已挂起提示：本触发按取消处理。
+        guard pendingManualPrompt == nil else {
+            throw CancellationError()
+        }
+        let confirmed = await withCheckedContinuation {
+            (continuation: CheckedContinuation<Bool, Never>) in
+            promptContinuation = continuation
+            pendingManualPrompt = ManualRefreshPrompt(decision: decision)
+        }
+        guard confirmed, decision == .confirmCellularJump else {
+            throw CancellationError()
+        }
+        return environment
+    }
+
     /// 按当前模式建卡（开关步只在真的会开关时出现）。
-    private func beginCard() async {
-        // 无 toggler（未接线）时按 Wi-Fi 4 步建卡；生产接线恒有
-        // toggler，蜂窝转跳走 6 步（srv 2026-12-08 决定）。
+    /// `environment` 为提示门已探测的结论（手动入口传入，
+    /// 与提示判定同源）；nil 时（自动续签确认通道等非手动
+    /// 入口）现探测。无 toggler（未接线）时按 Wi-Fi 4 步
+    /// 建卡；生产接线恒有 toggler，蜂窝转跳走 6 步
+    /// （srv 2026-12-08 决定）。
+    private func beginCard(environment: RefreshEnvironment? = nil) async {
         var kind = StepProgressKind.refreshWiFi
-        if let toggler {
-            let environment = await toggler.environment()
+        if let environment {
             kind = StepProgressKind(mode: RefreshModeDecision.decide(environment))
+        } else if let toggler {
+            let probed = await toggler.environment()
+            kind = StepProgressKind(mode: RefreshModeDecision.decide(probed))
         }
         cardGeneration += 1
         cardClearTask?.cancel()

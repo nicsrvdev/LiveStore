@@ -47,6 +47,10 @@ public enum AutoRenewOutcome: Sendable, Equatable {
     /// 网络环境不可知（探测超时 / 无可识别接口）：不执行、
     /// 不置蜂窝提醒（不冒充蜂窝），下次复查重新探测。
     case skippedNetworkUnknown
+    /// 蜂窝但转跳刷新总开关关：不置黄色提醒、不弹转跳
+    /// 确认（用户已明确关闭应用内蜂窝转跳，确认后管线
+    /// 也只会拦截失败）；切回 Wi-Fi 复查照常自动执行。
+    case skippedCellularJumpDisabled
     /// 确认转跳时已无待确认提醒（状态已变，不执行）。
     case notPending
     /// 续签成功。
@@ -186,6 +190,17 @@ public final class AutoRenewService: @unchecked Sendable {
             // Wi-Fi 且有剩余 < 设定：直接后台执行。
             return await executeRenewal(confirmed: false, roundKey: roundKey)
         case .shortcutJumps:
+            // 蜂窝转跳总开关关：不置黄色提醒、不弹确认——
+            // 用户已关闭应用内蜂窝转跳，药丸确认后管线也
+            // 只会按设置拦截；切回 Wi-Fi 复查照常执行。
+            guard configuration.isCellularRefreshEnabled else {
+                setReminderState(.none)
+                logger.info(
+                    "自动续签：蜂窝转跳刷新已关闭，不置提醒，等 Wi-Fi 复查",
+                    category: .automation
+                )
+                return .skippedCellularJumpDisabled
+            }
             // 蜂窝：不自动转跳、不整轮跳过，置黄色提醒等确认。
             let dismissed = configuration
                 .lcAutoRefreshPromptDismissedForExpiration == roundKey
@@ -233,6 +248,20 @@ public final class AutoRenewService: @unchecked Sendable {
             setReminderState(pending)
             logger.debug("自动续签确认：手动刷新在跑，让路", category: .automation)
             return .yieldedToManual
+        }
+        // 提醒置位后用户关掉转跳总开关、且当前仍为蜂窝：
+        // 不执行、不记失败退避（管线只会按设置拦截），
+        // 提醒已消费，等 Wi-Fi 复查照常自动执行。已切回
+        // Wi-Fi 时确认照常直刷，不受总开关影响。
+        if !configuration.isCellularRefreshEnabled {
+            let mode = RefreshModeDecision.decide(await toggler.environment())
+            if mode == .shortcutJumps {
+                logger.info(
+                    "自动续签确认：蜂窝转跳刷新已关闭，本轮不执行",
+                    category: .automation
+                )
+                return .skippedCellularJumpDisabled
+            }
         }
         return await executeRenewal(confirmed: true, roundKey: roundKey)
     }

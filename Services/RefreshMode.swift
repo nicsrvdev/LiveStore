@@ -117,6 +117,55 @@ public enum RefreshModeDecision {
     }
 }
 
+/// 应用内手动刷新执行前的提示决策（纯值，可单测）。
+///
+/// srv 2026-12-10 真机报告：应用内蜂窝刷新没有提示跳转快捷
+/// 指令关数据——此前确认弹窗只挂在自动续签黄色药丸上，
+/// ID 签页手动刷新（全部 / 单应用）直达管线，管线取完描述
+/// 文件后才静默打开 TurnOffData；取描述文件全失败时连转跳
+/// 都不会发生，用户只看到失败弹窗。据此手动入口执行前先按
+/// 本决策提示：蜂窝转跳必先确认（取消不执行），总开关关 /
+/// 网络不可知诚实告知且不执行（不转跳、不直刷）。
+public enum ManualRefreshPromptDecision: Sendable, Equatable {
+    /// 直接执行：Wi-Fi 直刷、四步工作流（快捷指令负责开关
+    /// 数据）、或非手动触发（自动续签已在药丸确认过，快捷
+    /// 指令 / 后台不经应用内入口；管线自身的拦截仍生效）。
+    case proceed
+    /// 蜂窝转跳：执行前弹确认，确认才转跳，取消不执行。
+    case confirmCellularJump
+    /// 蜂窝但转跳总开关关：诚实告知，不转跳、不直刷。
+    case blockedCellularJumpDisabled
+    /// 网络环境不可知：诚实告知，不转跳、不直刷。
+    case blockedUnknownNetwork
+
+    /// 是否需要向用户弹窗（确认或告知）。
+    public var requiresPrompt: Bool { self != .proceed }
+}
+
+/// 手动刷新提示判定（纯函数）。
+public enum ManualRefreshPromptGate {
+    /// 只拦应用内手动触发；其余触发来源的确认 / 拦截语义
+    /// 已在各自入口（药丸确认、四步工作流、管线拦截）定死，
+    /// 不在此重复弹窗。
+    public static func decide(
+        mode: RefreshMode,
+        method: RefreshMethod,
+        isCellularJumpEnabled: Bool
+    ) -> ManualRefreshPromptDecision {
+        guard method == .inAppManual else { return .proceed }
+        switch mode {
+        case .directWiFi, .workflowToggle:
+            return .proceed
+        case .shortcutJumps:
+            return isCellularJumpEnabled
+                ? .confirmCellularJump
+                : .blockedCellularJumpDisabled
+        case .unknownNetwork:
+            return .blockedUnknownNetwork
+        }
+    }
+}
+
 /// 蜂窝数据开关执行方（Phase 5 Wave 2 实现：快捷指令跳转 + 四步工作流
 /// 挂起确认 + 持久化镜像恢复）。刷新管线只依赖本协议，不直接碰
 /// Shortcuts URL 或工作流会话。
