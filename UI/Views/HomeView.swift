@@ -27,9 +27,12 @@ import UIKit
 //   解锁显示后计入、重新隐藏后不计（搜索不影响，不单独
 //   写隐藏数，srv 2026-12-10）；
 // - 布局 / 排序合并为顶栏单个菜单（srv UI 清单 5）：布局
-//   列表 / 卡片网格 / LC 式图标网格（清单 6）三选，排序为
-//   既有全部能力——按名称升序 / 降序（核实无其他排序维度）；
-//   选择持久化（Configuration 既有键，布局值新增 "icons"）；
+//   列表 / 卡片网格 / LC 式图标网格（清单 6）三选，排序
+//   名称升序 / 降序 / 手动三选（srv 2026-12-10 长按拖动
+//   排序：长按拖动区内重排并持久化，名称模式下拖动以
+//   当前显示序为种子自动切手动，升 / 降序不改写手动序
+//   存储；隐藏区只区内拖、搜索中禁用拖动）；选择持久化
+//   （Configuration 键，布局值含 "icons"）；
 // - 卡片点按启动客人应用，长按菜单对齐原版 fork
 //   （容器单选组 / 数据文件夹 / 三种启动模式 / 添加到
 //   主屏幕子菜单 / 设置 / 卸载两段确认，显隐见
@@ -107,7 +110,16 @@ final class HomeViewModel: ObservableObject {
     @Published var layout: AppCard.Layout
     /// 客人应用图标尺寸档位（大 / 中 / 小，布局菜单选择）。
     @Published var iconSize: AppCard.IconSize
-    @Published var sortAscending: Bool
+    /// 排序模式（名称升序 / 降序 / 手动，srv 2026-12-10
+    /// 长按拖动排序）：合并菜单排序 Picker 三选，
+    /// 持久化 homeSortMode（旧 homeSortAscending 推导 /
+    /// 回写兼容）。升 / 降序不改写手动序存储。
+    @Published var sortMode: HomeSortMode
+    /// 手动顺序（客人 Bundle ID 全序，普通 / 隐藏两区
+    /// 共用，区内相对序即显示序）：持久化
+    /// homeManualOrder，重启保留；新装追加末尾、
+    /// 卸载清理残留（加载对账 + 卸载即时移除）。
+    @Published var manualOrder: [String]
     @Published var isHintVisible: Bool
     /// 三击底部计数经设备主人验证后显示隐藏应用；再三击
     /// 隐藏（免验证）。不持久化，每次进首页默认隐藏；
@@ -196,7 +208,13 @@ final class HomeViewModel: ObservableObject {
         self.iconSize = AppCard.IconSize(
             storageValue: configuration.homeIconSize
         )
-        self.sortAscending = configuration.homeSortAscending
+        self.sortMode = HomeSortMode(
+            storageValue: configuration.homeSortMode,
+            legacyAscending: configuration.homeSortAscending
+        )
+        self.manualOrder = HomeManualOrder.sanitized(
+            configuration.homeManualOrder
+        )
         self.isHintVisible = !configuration.homeHiddenAppsHintDismissed
         refreshRunningContainers()
         runningAppsObserver = NotificationCenter.default.addObserver(
@@ -385,8 +403,23 @@ final class HomeViewModel: ObservableObject {
             apps,
             searchText: searchText,
             showHidden: showHiddenApps,
-            sortAscending: sortAscending
+            sortMode: sortMode,
+            manualOrder: manualOrder
         )
+    }
+
+    /// 名称升序口径（兼容既有读取）：手动模式下为
+    /// true 仅作旧口径占位，显示序以 sortMode 为准。
+    var sortAscending: Bool {
+        sortMode != .nameDescending
+    }
+
+    /// 当前是否可拖动排序：搜索中禁用（子集重排会
+    /// 产生歧义，视图给视觉 / 无障碍说明）；其余
+    /// 布局（列表 / 卡片网格 / 图标网格）与排序模式
+    /// 均可拖，名称模式下首次拖动自动切手动。
+    var canReorder: Bool {
+        searchText.isEmpty
     }
 
     /// 可见集的普通 / 隐藏分区（srv 2026-12-10）：隐藏
@@ -436,10 +469,128 @@ final class HomeViewModel: ObservableObject {
         configuration.homeIconSize = newSize.storageValue
     }
 
-    /// 设置名称排序方向并持久化（既有 homeSortAscending 键）。
+    /// 设置排序模式并持久化：升 / 降序同步回写旧
+    /// homeSortAscending 键；切手动不改旧键、更不
+    /// 改写已存手动序（升 / 降序只是显示口径，切回
+    /// 手动恢复原手动序）。手动序为空时切手动以当前
+    /// 全集显示序为种子落盘，图标不跳位。
+    func setSortMode(_ mode: HomeSortMode) {
+        if mode == .manual, manualOrder.isEmpty {
+            manualOrder = HomeAppListFilter.seedOrder(
+                apps, sortMode: sortMode, manualOrder: manualOrder
+            )
+            configuration.homeManualOrder = manualOrder
+        }
+        sortMode = mode
+        configuration.homeSortMode = mode.rawValue
+        switch mode {
+        case .nameAscending:
+            configuration.homeSortAscending = true
+        case .nameDescending:
+            configuration.homeSortAscending = false
+        case .manual:
+            break
+        }
+    }
+
+    /// 设置名称排序方向（既有入口兼容）：等价于切到
+    /// 对应名称模式，手动序存储不受影响。
     func setSortAscending(_ ascending: Bool) {
-        sortAscending = ascending
-        configuration.homeSortAscending = ascending
+        setSortMode(ascending ? .nameAscending : .nameDescending)
+    }
+
+    /// 长按拖动重排一步（悬停实时移动 / 落点确认共用）：
+    /// 只在同区（普通 / 隐藏）内移动，跨区返回 false
+    /// 不接受、视图回弹；搜索中一律不接受。名称模式
+    /// 下首次拖动以当前全集显示序为种子切到手动，
+    /// 再应用本次移动，图标不跳位。返回是否接受本次
+    /// 拖放（同区即接受，哪怕位置未变，防落点回弹
+    /// 误判）；顺序真变化才写盘。
+    @discardableResult
+    func moveApp(draggedID: String, toTargetID targetID: String) -> Bool {
+        guard canReorder,
+              let dragged = apps.first(where: { $0.id == draggedID }),
+              let target = apps.first(where: { $0.id == targetID }),
+              dragged.isHidden == target.isHidden
+        else { return false }
+        // 种子 / 对账先行：手动序须覆盖全集，区内
+        // 显示序才与全序占位对得上（新装未对账时
+        // 显示在区尾，种子 / 对账后同样在区尾）。
+        var order = manualOrder
+        if sortMode != .manual {
+            order = HomeAppListFilter.seedOrder(
+                apps, sortMode: sortMode, manualOrder: manualOrder
+            )
+        } else {
+            order = HomeManualOrder.reconciled(
+                stored: order,
+                installedIDs: apps
+                    .sorted {
+                        $0.name.localizedCaseInsensitiveCompare($1.name)
+                            == .orderedAscending
+                    }
+                    .map(\.id)
+            )
+        }
+        let sections = filteredSections
+        let sectionIDs = (dragged.isHidden
+            ? sections.hidden : sections.regular).map(\.id)
+        guard let moved = HomeManualOrder.applyingMove(
+            order: order,
+            draggedID: draggedID,
+            targetID: targetID,
+            sectionIDs: sectionIDs
+        ) else { return false }
+        if sortMode != .manual {
+            sortMode = .manual
+            configuration.homeSortMode = HomeSortMode.manual.rawValue
+        }
+        if moved != manualOrder {
+            manualOrder = moved
+            configuration.homeManualOrder = moved
+        }
+        return true
+    }
+
+    /// 无障碍前移 / 后移一位（区内相邻，不跨区、
+    /// 搜索中禁用）：与拖动共用 moveApp 口径。
+    @discardableResult
+    func moveAppByOffset(id: String, offset: Int) -> Bool {
+        guard canReorder,
+              let app = apps.first(where: { $0.id == id })
+        else { return false }
+        let sections = filteredSections
+        let sectionIDs = (app.isHidden
+            ? sections.hidden : sections.regular).map(\.id)
+        guard let targetID = HomeManualOrder.adjacentTarget(
+            sectionIDs: sectionIDs, id: id, offset: offset
+        ) else { return false }
+        return moveApp(draggedID: id, toTargetID: targetID)
+    }
+
+    /// 加载对账：新装客人追加手动序末尾、已卸载残留
+    /// 序清理，变化才写盘。已安装集为空时不清理
+    /// （数据库瞬时为空不该抹掉整条手动序；真卸载
+    /// 走 deleteGuest 即时移除）。手动序为空且从未
+    /// 拖过时不种序：名称模式显示不受影响，切手动
+    /// / 首次拖动时再以当时显示序为种子。
+    func reconcileManualOrder(installed: [InstalledAppListItem]) {
+        guard !installed.isEmpty, !manualOrder.isEmpty else { return }
+        let reconciled = HomeManualOrder.reconciled(
+            stored: manualOrder,
+            installedIDs: installed.map(\.id)
+        )
+        guard reconciled != manualOrder else { return }
+        manualOrder = reconciled
+        configuration.homeManualOrder = reconciled
+    }
+
+    /// 卸载即时清理残留序（deleteGuest 成功后调用）。
+    func removeFromManualOrder(id: String) {
+        let cleaned = HomeManualOrder.removing(manualOrder, id: id)
+        guard cleaned != manualOrder else { return }
+        manualOrder = cleaned
+        configuration.homeManualOrder = cleaned
     }
 
     func dismissHint() {
@@ -596,6 +747,9 @@ final class HomeViewModel: ObservableObject {
                 items[index].isLocked = bundleInfo.locked[items[index].id] ?? false
             }
             apps = items
+            // 手动序对账（items 为数据库名称升序取序）：
+            // 新装追加末尾、残留清理，重启后序仍对得上。
+            reconcileManualOrder(installed: items)
             appsLoadError = nil
         } catch {
             UnifiedLogger.shared.error(error, context: "首页应用列表加载失败", category: .database)
@@ -918,6 +1072,8 @@ final class HomeViewModel: ObservableObject {
         // 返回（重载随后校准全表）。
         apps.removeAll { $0.id == app.id }
         guestMenuInfo.removeValue(forKey: app.id)
+        // 手动序残留即时清理（重载对账为第二重保障）。
+        removeFromManualOrder(id: app.id)
         var dataError: Error? = nil
         if deleteData {
             if let containerService {
@@ -985,6 +1141,16 @@ struct HomeView: View {
     /// 不破坏现有调用点。
     /// 接线：ContentRootView 传 container.containerService。
     private let containerService: (any ContainerService)?
+    /// 重新排序模式（srv 2026-12-10）：合并菜单 /
+    /// 长按菜单「重新排序」进入，图标抖动、点按启动
+    /// 与长按菜单停用、关闭角标隐藏，长按拖动区内
+    /// 重排；「完成」退出。直接长按拖动（不经此模式）
+    /// 同样可用，手势优先级见 appCard。
+    @State private var isReordering = false
+    /// 正在拖动的客人 Bundle ID（拖动预览出现置位、
+    /// 消失复位）：原位半透明占位，拖动中全部关闭
+    /// 角标隐藏不响应，防第二指误触关闭。
+    @State private var draggingID: String? = nil
     /// 自动续签蜂窝确认动作（srv 2026-12-10）：黄色药丸点按
     /// 弹确认后，「执行转跳续签」/「取消」回调到状态机；
     /// 未注入时无操作（药丸仍按 AppState 提醒态呈现）。
@@ -1045,6 +1211,19 @@ struct HomeView: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 12) {
                         AppSearchBar(text: $viewModel.searchText, placeholder: LS("home.search.placeholder"))
+                        // 排序状态行：重新排序模式给拖动提示
+                        // 与「完成」；搜索中明示拖动禁用
+                        // （子集重排歧义），清空搜索恢复。
+                        if isReordering {
+                            reorderBar
+                        } else if !viewModel.searchText.isEmpty {
+                            Text(LS("home.reorder.search.disabled"))
+                                .font(.footnote)
+                                .foregroundStyle(AppColors.secondaryLabel)
+                                .accessibilityLabel(
+                                    LS("home.reorder.search.disabled")
+                                )
+                        }
                         // 下载细线：仅在有进行中的下载时出现（真实进度）。
                         AppDownloadLine(progress: downloadLineProgress)
                         switch viewModel.certBanner {
@@ -1064,6 +1243,16 @@ struct HomeView: View {
                             .animation(
                                 .easeInOut(duration: 0.2),
                                 value: viewModel.iconSize
+                            )
+                            // 拖动悬停实时重排 / 切排序模式时
+                            // 图标平滑让位，不瞬移。
+                            .animation(
+                                .easeInOut(duration: 0.2),
+                                value: viewModel.manualOrder
+                            )
+                            .animation(
+                                .easeInOut(duration: 0.2),
+                                value: viewModel.sortMode
                             )
                         // 底部计数：只计当前可见 / 已解锁
                         // 应用（未解锁隐藏不计）；三击显隐
@@ -1271,6 +1460,11 @@ struct HomeView: View {
         //（覆盖文件 / 源 / 链接 / 深链 / 快捷指令全部
         // 安装入口，见 InstalledAppsReload 文件头）。
         .onInstalledAppsMayHaveChanged { reloadApps() }
+        // 搜索开始即退出重新排序模式（搜索中拖动禁用，
+        // 不留抖动 / 完成按钮与搜索结果并存的歧义态）。
+        .onChange(of: viewModel.searchText) { _, text in
+            if !text.isEmpty { isReordering = false }
+        }
     }
 
     /// 两段确认落定后执行删除（deleteData 为第二段选择）。
@@ -1436,13 +1630,28 @@ struct HomeView: View {
             .pickerStyle(.inline)
             Picker(selection: sortBinding) {
                 Label(LS("home.arrange.sort.name.ascending"), systemImage: "arrow.up")
-                    .tag(true)
+                    .tag(HomeSortMode.nameAscending)
                 Label(LS("home.arrange.sort.name.descending"), systemImage: "arrow.down")
-                    .tag(false)
+                    .tag(HomeSortMode.nameDescending)
+                Label(LS("home.arrange.sort.manual"), systemImage: "hand.draw")
+                    .tag(HomeSortMode.manual)
             } label: {
                 Text(LS("home.arrange.sort"))
             }
             .pickerStyle(.inline)
+            Divider()
+            // 重新排序模式入口（与直接长按拖动并存：
+            // 长按菜单在场时拖动可能被菜单先行，此入口
+            // 保证可达）。搜索中禁用，原因见状态行。
+            Button {
+                isReordering = true
+            } label: {
+                Label(
+                    LS("home.reorder.enter"),
+                    systemImage: "arrow.up.and.down.and.arrow.left.and.right"
+                )
+            }
+            .disabled(!viewModel.canReorder || viewModel.apps.count < 2)
         } label: {
             glassIcon(arrangeMenuIcon, label: LS("home.topbar.arrange"))
         }
@@ -1473,11 +1682,27 @@ struct HomeView: View {
         )
     }
 
-    private var sortBinding: Binding<Bool> {
+    private var sortBinding: Binding<HomeSortMode> {
         Binding(
-            get: { viewModel.sortAscending },
-            set: { viewModel.setSortAscending($0) }
+            get: { viewModel.sortMode },
+            set: { viewModel.setSortMode($0) }
         )
+    }
+
+    /// 重新排序模式状态行：拖动提示 + 「完成」退出。
+    private var reorderBar: some View {
+        HStack(spacing: 12) {
+            Text(LS("home.reorder.hint"))
+                .font(.footnote)
+                .foregroundStyle(AppColors.secondaryLabel)
+            Spacer()
+            Button(LS("home.reorder.done")) {
+                isReordering = false
+            }
+            .font(.subheadline.weight(.semibold))
+            .accessibilityLabel(LS("home.reorder.done"))
+        }
+        .accessibilityElement(children: .contain)
     }
 
     private func glassIcon(_ systemImage: String, label: String) -> some View {
@@ -1598,8 +1823,123 @@ struct HomeView: View {
         }
     }
 
+    /// 客人卡手势优先级（srv 2026-12-10 长按拖动排序）：
+    /// - 点按：启动（重新排序模式下停用，只拖不动开）；
+    /// - 长按静止：长按菜单（重新排序模式下不挂菜单，
+    ///   长按只起拖；普通模式下长按拖动与菜单同为长按，
+    ///   系统决定先行者，菜单内「重新排序」为保底入口）；
+    /// - 长按后移动：拖动重排（draggable / dropDestination
+    ///   悬停实时区内让位，跨区不接受回弹，搜索中不挂
+    ///   拖放、只点按 / 菜单）；
+    /// - 关闭角标：Button 点按优先于卡片点按；拖动中 /
+    ///   重新排序模式下角标不渲染（不响应），防误触关闭。
+    @ViewBuilder
     private func appCard(_ app: InstalledAppListItem, layout: AppCard.Layout) -> some View {
+        if isReordering {
+            reorderableCard(app, layout: layout)
+                .modifier(ReorderJiggle(
+                    seed: app.id.hashValue,
+                    active: draggingID != app.id
+                ))
+        } else if viewModel.canReorder {
+            reorderableCard(app, layout: layout)
+                .contextMenu {
+                    guestContextMenu(app)
+                }
+        } else {
+            cardContent(app, layout: layout)
+                .onTapGesture {
+                    Task { await viewModel.launch(app, runtimeService: runtimeService) }
+                }
+                .contextMenu {
+                    guestContextMenu(app)
+                }
+        }
+    }
+
+    /// 可拖卡（普通模式与重新排序模式共用拖放接线）：
+    /// 点按启动只在非重新排序模式生效；拖动预览出现
+    /// 置 draggingID（原位半透明、角标隐藏），消失
+    /// 复位。悬停目标卡即实时区内移动（moveApp 跨区
+    /// / 搜索拒绝），落点再确认一次（同区接受不回弹）。
+    private func reorderableCard(
+        _ app: InstalledAppListItem,
+        layout: AppCard.Layout
+    ) -> some View {
+        cardContent(app, layout: layout)
+            .onTapGesture {
+                guard !isReordering else { return }
+                Task { await viewModel.launch(app, runtimeService: runtimeService) }
+            }
+            .draggable(app.id) {
+                dragPreview(app, layout: layout)
+                    .onAppear { draggingID = app.id }
+                    .onDisappear {
+                        if draggingID == app.id { draggingID = nil }
+                    }
+            }
+            .dropDestination(for: String.self) { items, _ in
+                guard let draggedID = items.first else { return false }
+                return viewModel.moveApp(
+                    draggedID: draggedID, toTargetID: app.id
+                )
+            } isTargeted: { targeted in
+                guard targeted, let draggingID, draggingID != app.id
+                else { return }
+                _ = viewModel.moveApp(
+                    draggedID: draggingID, toTargetID: app.id
+                )
+            }
+    }
+
+    /// 拖动预览：与原卡同形、带阴影，宽度按布局定
+    /// （图标网格卡本身占满格宽，预览给固定宽防拉伸）。
+    private func dragPreview(
+        _ app: InstalledAppListItem,
+        layout: AppCard.Layout
+    ) -> some View {
         AppCard(
+            name: app.name,
+            subtitle: app.subtitle,
+            daysRemaining: app.daysRemaining,
+            iconGradient: Self.iconGradient(
+                for: app.name, dynamicColors: configuration.dynamicColors
+            ),
+            iconData: app.iconData,
+            layout: layout,
+            iconSize: viewModel.iconSize,
+            isRunning: viewModel.isRunning(app)
+        )
+        .frame(width: dragPreviewWidth(layout: layout))
+        .shadow(color: Color.black.opacity(0.25), radius: 12, x: 0, y: 6)
+    }
+
+    private func dragPreviewWidth(layout: AppCard.Layout) -> CGFloat {
+        switch layout {
+        case .list: return 280
+        case .grid: return 160
+        case .icons: return viewModel.iconSize.fixedIconSide + 16
+        }
+    }
+
+    /// 卡本体 + 无障碍语义（三模式共用）：关闭角标只在
+    /// 非拖动、非重新排序时注入（拖动中不响应）；拖动
+    /// 原位半透明占位。无障碍：可拖时给前移 / 后移
+    /// 自定义动作（区内相邻，与拖动同口径），提示文案
+    /// 随搜索 / 重新排序状态切换。
+    private func cardContent(
+        _ app: InstalledAppListItem,
+        layout: AppCard.Layout
+    ) -> some View {
+        let badgeActive = !isReordering && draggingID == nil
+        let closeAction: (() -> Void)? = badgeActive ? {
+            Task {
+                await viewModel.closeRunningGuest(
+                    app, runtimeService: runtimeService
+                )
+            }
+        } : nil
+        return AppCard(
             name: app.name,
             subtitle: app.subtitle,
             daysRemaining: app.daysRemaining,
@@ -1613,30 +1953,45 @@ struct HomeView: View {
             // 左边缘、关闭角标在图标右上角（AppCard 内
             // 渲染，三布局 / 隐藏分区共用）；最小化后仍
             // 可见，点按卡片恢复窗口，点角标只关闭。
+            // 拖动中 / 重新排序时不注入关闭动作，角标
+            // 不渲染、不响应（呼吸灯照常）。
             isRunning: viewModel.isRunning(app),
             isClosingRunningApp: viewModel.closingGuestIDs
                 .contains(app.id),
-            onCloseRunningApp: {
-                Task {
-                    await viewModel.closeRunningGuest(
-                        app, runtimeService: runtimeService
-                    )
-                }
-            }
+            onCloseRunningApp: closeAction
         )
         .opacity(app.isHidden ? 0.55 : 1)
+        .opacity(draggingID == app.id ? 0.35 : 1)
         .contentShape(Rectangle())
-        .onTapGesture {
-            Task { await viewModel.launch(app, runtimeService: runtimeService) }
-        }
-        .contextMenu {
-            guestContextMenu(app)
-        }
         .accessibilityLabel(app.name)
         .accessibilityValue(
             viewModel.isRunning(app) ? String(localized: "Running") : ""
         )
-        .accessibilityHint(LS("home.card.launch.hint"))
+        .accessibilityHint(cardAccessibilityHint)
+        .accessibilityActions {
+            if viewModel.canReorder {
+                Button(LS("home.reorder.move.earlier")) {
+                    viewModel.moveAppByOffset(id: app.id, offset: -1)
+                }
+                Button(LS("home.reorder.move.later")) {
+                    viewModel.moveAppByOffset(id: app.id, offset: 1)
+                }
+            }
+        }
+    }
+
+    /// 卡无障碍提示随状态：重新排序只拖、搜索中拖动
+    /// 禁用、普通模式点按 / 长按 / 长按拖动三说清。
+    private var cardAccessibilityHint: String {
+        if isReordering {
+            return LS("home.reorder.hint")
+        }
+        if !viewModel.canReorder {
+            return LS("home.card.launch.hint") + " "
+                + LS("home.reorder.search.disabled")
+        }
+        return LS("home.card.launch.hint") + " "
+            + LS("home.card.reorder.hint")
     }
 
     /// 占位图标渐变：「应用列表动态颜色」开时按应用名稳定派生
@@ -1792,6 +2147,20 @@ struct HomeView: View {
                 Label(LS("settings.title"), systemImage: "gearshape")
             }
         }
+        // 重新排序入口（srv 2026-12-10）：长按菜单与
+        // 长按拖动同为长按、系统可能让菜单先行，此项
+        // 保证拖动排序可达；进入后菜单停用、只拖。
+        // 搜索中不出现（拖动禁用，见状态行说明）。
+        if viewModel.canReorder, viewModel.apps.count >= 2 {
+            Button(action: {
+                isReordering = true
+            }) {
+                Label(
+                    LS("home.reorder.enter"),
+                    systemImage: "arrow.up.and.down.and.arrow.left.and.right"
+                )
+            }
+        }
         if visibility.showsDelete {
             Button(role: .destructive, action: {
                 viewModel.pendingDelete = app
@@ -1819,6 +2188,42 @@ struct HomeView: View {
         )
     }
 
+}
+
+/// 重新排序模式的图标抖动（iOS 主屏幕同语义）：
+/// 小角度往复旋转，相位按客人 ID 错开；被拖卡
+/// （active == false）与系统「减弱动态效果」时静止。
+private struct ReorderJiggle: ViewModifier {
+    let seed: Int
+    let active: Bool
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var phase = false
+
+    func body(content: Content) -> some View {
+        content
+            .rotationEffect(.degrees(
+                active && !reduceMotion ? (phase ? 1.1 : -1.1) : 0
+            ))
+            .onAppear { restart() }
+            .onChange(of: active) { _, _ in restart() }
+            .onChange(of: reduceMotion) { _, _ in restart() }
+    }
+
+    private func restart() {
+        guard active, !reduceMotion else {
+            withAnimation(.easeOut(duration: 0.15)) { phase = false }
+            return
+        }
+        phase = seed % 2 == 0
+        withAnimation(
+            .easeInOut(duration: 0.16)
+                .repeatForever(autoreverses: true)
+                .delay(Double(abs(seed % 5)) * 0.03)
+        ) {
+            phase.toggle()
+        }
+    }
 }
 
 /// 首页居中「ID签」药丸（srv 2026-12-10）：整个药丸呼吸，
