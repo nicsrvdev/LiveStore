@@ -60,6 +60,13 @@ public final class CellularDataToggleManager: CellularDataToggling, @unchecked S
     private var batchToggleInFlight = false
     /// 回前台恢复重试是否已挂起。
     private var foregroundRestorePending = false
+    /// 本轮批次是否已用 TurnOffData 转跳关数据：只有这种
+    /// 应用内用户确认批次的恢复才允许转跳 TurnOnData；
+    /// 前台恢复 / intent 批次永不自动补转跳（srv
+    /// 2026-12-10 打开 App 跳快捷指令）。
+    private var batchUsedShortcutJump = false
+    /// 自动续签药丸确认的一次性转跳授权到期时刻。
+    private var shortcutJumpAuthorizationExpiry: Date?
     private var didBecomeActiveObserver: NSObjectProtocol?
 
     /// 关/开数据后的基础等待（秒，与 base 一致）。
@@ -111,7 +118,27 @@ public final class CellularDataToggleManager: CellularDataToggling, @unchecked S
     }
 
     public var hasActiveWorkflowSession: Bool {
-        coordinator.hasActiveSession
+        // 只认四步工作流会话：Wi-Fi / unknown 分段会话
+        // （intent 超时分段）不算，否则分段管线模式会被
+        // 误判 workflowToggle 去请求开关数据。
+        coordinator.hasActiveWorkflowSession
+    }
+
+    public func armShortcutJumpAuthorization() {
+        lock.withLock {
+            shortcutJumpAuthorizationExpiry = Date().addingTimeInterval(180)
+        }
+        logger.info("转跳授权已武装（自动续签药丸确认，一次性，180 秒内有效）", category: .refresh)
+    }
+
+    public func consumeShortcutJumpAuthorization() -> Bool {
+        lock.withLock {
+            guard let expiry = shortcutJumpAuthorizationExpiry else {
+                return false
+            }
+            shortcutJumpAuthorizationExpiry = nil
+            return Date() < expiry
+        }
     }
 
     /// 环境结论：共享异步探测等首个 path 更新判定（约 2 秒
@@ -122,7 +149,7 @@ public final class CellularDataToggleManager: CellularDataToggling, @unchecked S
         let result = await networkProbe.probeNetworkEnvironment()
         return RefreshEnvironment(
             networkKind: result.kind,
-            hasActiveWorkflowSession: coordinator.hasActiveSession
+            hasActiveWorkflowSession: coordinator.hasActiveWorkflowSession
         )
     }
 
@@ -234,6 +261,7 @@ public final class CellularDataToggleManager: CellularDataToggling, @unchecked S
                 return false
             }
         case .shortcutJumps:
+            lock.withLock { batchUsedShortcutJump = true }
             let success = await openShortcut(
                 name: configuration.turnOffDataShortcutName, fallback: "TurnOffData"
             )
@@ -274,7 +302,12 @@ public final class CellularDataToggleManager: CellularDataToggling, @unchecked S
     /// 守卫（完成后回前台恢复路径才允许运行）。成功、失败、
     /// 取消路径都必须调用；无欠恢复时无操作。
     public func turnOnDataIfNeeded() async {
-        defer { lock.withLock { batchToggleInFlight = false } }
+        defer {
+            lock.withLock {
+                batchToggleInFlight = false
+                batchUsedShortcutJump = false
+            }
+        }
         await performTurnOn()
     }
 
@@ -313,6 +346,32 @@ public final class CellularDataToggleManager: CellularDataToggling, @unchecked S
             case .cancelled, .noSession:
                 break
             }
+        }
+
+        // 打开 App / intent 批次不自动补转跳（srv
+        // 2026-12-10）：只有本轮已转跳关数据的应用内确认
+        // 批次才转跳 TurnOnData 恢复；其余（前台恢复、
+        // 工作流会话已消失、陈旧镜像）先探针核实——蜂窝
+        // 接口在列说明数据其实开着，清陈旧镜像不跳；真
+        // 关着 / 不可知保留镜像记日志，等下一次用户确认
+        // 路径（应用内转跳 / 快捷指令循环）恢复，绝不因
+        // 打开 App 自动跳快捷指令。
+        let mayJump = lock.withLock { batchUsedShortcutJump }
+        guard mayJump else {
+            switch await probeCellularPresence() {
+            case .present:
+                markDataRestored()
+                logger.info(
+                    "恢复核实：蜂窝接口在列，数据其实开着，清陈旧关数据镜像，不转跳",
+                    category: .refresh
+                )
+            case .absent, .unknown:
+                logger.warning(
+                    "恢复核实：蜂窝数据可能仍关着且无转跳授权，不自动跳快捷指令，镜像保留待下一次用户确认恢复",
+                    category: .refresh
+                )
+            }
+            return
         }
 
         let success = await openShortcut(

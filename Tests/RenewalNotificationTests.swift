@@ -402,4 +402,20 @@ final class RenewalNotificationTests: XCTestCase {
             RenewalNotificationService.installSuppressionReason(
                 enabled: true, mode: .all, isSuccess: true))
     }
+
+    func testBatchNotificationClaimedOnlyOncePerBatch() {
+        // 终局通知只发一次：同一批次（完成时刻 + 计数 +
+        // 应用集）第二次认领失败；不同批次不受影响。
+        let service = RenewalNotificationService(
+            configuration: Configuration())
+        let batch = summary(success: 2, failure: 0)
+        XCTAssertTrue(service.claimBatchNotification(summary: batch))
+        XCTAssertFalse(service.claimBatchNotification(summary: batch),
+                       "同一批次终局重复回调不得双响")
+        let other = RefreshAllResult(
+            results: batch.results,
+            finishedAt: batch.finishedAt.addingTimeInterval(60))
+        XCTAssertTrue(service.claimBatchNotification(summary: other),
+                      "不同批次照常发")
+    }
 }

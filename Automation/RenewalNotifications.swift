@@ -61,6 +61,11 @@ public final class RenewalNotificationService: NSObject, @unchecked Sendable {
     private let profileExpiryTargetsProvider:
         (@Sendable () async -> [ProfileExpiryWarningTarget])?
     private let lock = NSLock()
+    /// 最近已发完成通知的批次键（终局只发一次去重）：
+    /// 管线完成回调理论上每批只调一次，去重防回调重复
+    /// 接线 / 重入时双响；键含完成时刻 + 计数 + 应用集，
+    /// 不同批次不会误杀。
+    private var lastNotifiedBatchKey: String?
     /// 点按路由回调（DI 接线到 AppRouter）。
     private var tapHandler: (@Sendable (URL) -> Void)?
 
@@ -394,12 +399,43 @@ public final class RenewalNotificationService: NSObject, @unchecked Sendable {
             )
             return
         }
+        guard claimBatchNotification(summary: summary) else {
+            logger.info(
+                "续签完成通知被抑制：duplicateBatch（同一批次终局已发过，只发一次；成功 \(summary.successCount)，失败 \(summary.failureCount)）",
+                category: .automation
+            )
+            return
+        }
         let content = Self.completionContent(summary: summary, method: method)
-        await post(
+        let sent = await post(
             identifier: "\(Self.completionIdentifierPrefix).\(UUID().uuidString)",
             title: content.title,
             body: content.body
         )
+        // 发送结论必记日志（2026-12-10 蜂窝无通知判别）：
+        // 有「已发送」= 系统已收下，问题在展示 / 权限；
+        // 有抑制行 = 开关 / 方式 / 去重；两者皆无 = 管线
+        // 未跑到完成回调（进程被杀 / 未终局）。
+        logger.info(
+            "续签完成通知\(sent ? "已发送" : "未发送（见上一行原因）")：方式 \(method.rawValue)，成功 \(summary.successCount)，失败 \(summary.failureCount)",
+            category: .automation
+        )
+    }
+
+    /// 终局通知只发一次的认领（可单测）：同一批次键第二次
+    /// 返回 false。键 = 完成时刻 + 成功 / 失败数 + 应用集。
+    func claimBatchNotification(summary: RefreshAllResult) -> Bool {
+        let key = [
+            String(summary.finishedAt.timeIntervalSince1970),
+            String(summary.successCount),
+            String(summary.failureCount),
+            summary.results.map(\.bundleIdentifier).joined(separator: ","),
+        ].joined(separator: "|")
+        return lock.withLock {
+            if lastNotifiedBatchKey == key { return false }
+            lastNotifiedBatchKey = key
+            return true
+        }
     }
 
     // MARK: - 安装完成通知
@@ -711,13 +747,14 @@ public final class RenewalNotificationService: NSObject, @unchecked Sendable {
         }
     }
 
-    private func post(identifier: String, title: String, body: String) async {
+    @discardableResult
+    private func post(identifier: String, title: String, body: String) async -> Bool {
         // 未授权时完成通知同样必然失败，静默跳过不刷 warning
         // （与到期警告调度同口径，P8-023）。
         let settings = await center.notificationSettings()
         guard Self.isAuthorized(settings.authorizationStatus) else {
-            logger.debug("通知未授权，续签通知静默跳过", category: .automation)
-            return
+            logger.info("通知未授权（\(settings.authorizationStatus.rawValue)），续签通知未发送", category: .automation)
+            return false
         }
         let content = UNMutableNotificationContent()
         content.title = title
@@ -729,12 +766,14 @@ public final class RenewalNotificationService: NSObject, @unchecked Sendable {
         )
         do {
             try await center.add(request)
+            return true
         } catch {
             if Self.isNotAuthorizedError(error) {
-                logger.debug("通知未授权，续签通知静默跳过", category: .automation)
-                return
+                logger.info("通知未授权，续签通知未发送", category: .automation)
+                return false
             }
             logger.warning("续签通知发送失败：\(error.localizedDescription)", category: .automation)
+            return false
         }
     }
 }
