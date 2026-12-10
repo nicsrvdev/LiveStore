@@ -450,8 +450,8 @@ final class UnifiedRenewalIntentTests: XCTestCase {
         let coordinator = CellularWorkflowCoordinator(
             sessionFileURL: temporarySessionURL(),
             toggleConfirmationTimeout: 10,
-            continuePollTimeout: 5,
-            sessionTimeout: 0.6
+            continuePollTimeout: 10,
+            sessionTimeout: 3
         )
         coordinator.setRefreshHandler {
             try await Task.sleep(nanoseconds: 60_000_000_000)

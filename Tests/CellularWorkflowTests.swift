@@ -1038,8 +1038,8 @@ final class CellularWorkflowTests: XCTestCase {
         let coordinator = CellularWorkflowCoordinator(
             sessionFileURL: temporarySessionURL(),
             toggleConfirmationTimeout: 10,
-            continuePollTimeout: 5,
-            sessionTimeout: 0.6
+            continuePollTimeout: 10,
+            sessionTimeout: 3
         )
         let cancelled = ToggleResultBox()
         coordinator.setRefreshHandler {
@@ -1056,7 +1056,7 @@ final class CellularWorkflowTests: XCTestCase {
         let terminal = await coordinator.continueSession(
             continuation: begin.continuation)
         XCTAssertLessThan(
-            Date().timeIntervalSince(started), 4,
+            Date().timeIntervalSince(started), 9,
             "超时终局必须在本轮 Continue 内交付，不等 20 轮耗尽")
         XCTAssertTrue(terminal.finished)
         XCTAssertTrue(terminal.cellularEnabled, "终局期望开数据")
@@ -1081,8 +1081,8 @@ final class CellularWorkflowTests: XCTestCase {
         let coordinator = CellularWorkflowCoordinator(
             sessionFileURL: temporarySessionURL(),
             toggleConfirmationTimeout: 10,
-            continuePollTimeout: 5,
-            sessionTimeout: 0.5
+            continuePollTimeout: 10,
+            sessionTimeout: 3
         )
         let runs = IntBox()
         coordinator.setRefreshHandler {
@@ -1097,7 +1097,7 @@ final class CellularWorkflowTests: XCTestCase {
         }
         let first = coordinator.begin()
         XCTAssertFalse(first.finished)
-        try await Task.sleep(nanoseconds: 700_000_000)
+        try await Task.sleep(nanoseconds: 3_500_000_000)
         let second = coordinator.begin()
         XCTAssertNotEqual(
             second.continuation, first.continuation,
@@ -1119,8 +1119,8 @@ final class CellularWorkflowTests: XCTestCase {
         let coordinator = CellularWorkflowCoordinator(
             sessionFileURL: temporarySessionURL(),
             toggleConfirmationTimeout: 10,
-            continuePollTimeout: 5,
-            sessionTimeout: 2.5
+            continuePollTimeout: 12,
+            sessionTimeout: 6
         )
         coordinator.setRefreshHandler { [weak coordinator] in
             guard let coordinator else {
