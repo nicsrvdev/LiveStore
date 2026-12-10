@@ -1750,6 +1750,23 @@ struct JITLessDiagnoseView: View {
                     ),
                     showsDivider: true
                 )
+                // 宿主实际签名 entitlements 的 application-groups
+                // 列表（只读判别行）：缺失时明确显示「无」，与
+                // 上行容器可用性分开看——容器可用不等于签名带
+                // group。来源与启动日志同一诊断串。
+                AppListRow(
+                    title: LS("settings.jitless.appgroup.entitled"),
+                    style: .keyValue,
+                    trailing: .value(
+                        AppGroupEntitlementDiagnostic.displayText(
+                            fromDiagnostic: Configuration.appGroupDiagnostic,
+                            noneText: LS(
+                                "settings.jitless.appgroup.entitled.none"
+                            )
+                        )
+                    ),
+                    showsDivider: true
+                )
                 AppListRow(
                     title: LS("settings.jitless.password.item"),
                     style: .keyValue,

@@ -13185,6 +13185,38 @@
         }
       }
     },
+    "settings.jitless.appgroup.entitled": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "App Group Entitlements"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "App Group 授权"
+          }
+        }
+      }
+    },
+    "settings.jitless.appgroup.entitled.none": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "None"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无"
+          }
+        }
+      }
+    },
     "settings.jitless.available": {
       "localizations": {
         "en": {

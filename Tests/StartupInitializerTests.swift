@@ -58,6 +58,35 @@ final class StartupInitializerTests: XCTestCase {
         XCTAssertEqual(try runner.appliedVersions(), [1, 2])
     }
 
+    /// 启动即记一条 App Group 诊断 info（全文诊断串），
+    /// 不等数据库报错才出现；分类 .core。
+    func testStartupLogsAppGroupDiagnostic() async {
+        final class EntryRecorder: @unchecked Sendable {
+            private let lock = NSLock()
+            private(set) var entries: [LogEntry] = []
+            func record(_ entry: LogEntry) {
+                lock.withLock { entries.append(entry) }
+            }
+        }
+        let recorder = EntryRecorder()
+        let logger = UnifiedLogger(configuration: .fixed(.info)) { entry in
+            recorder.record(entry)
+        }
+        let initializer = StartupInitializer(
+            migrationRunner: nil, runtimePaths: paths, logger: logger
+        )
+        await initializer.run()
+        let diagnosticEntries = recorder.entries.filter {
+            $0.message.contains(Configuration.appGroupDiagnostic)
+        }
+        XCTAssertEqual(diagnosticEntries.count, 1)
+        XCTAssertEqual(diagnosticEntries.first?.level, .info)
+        XCTAssertEqual(diagnosticEntries.first?.category, .core)
+        XCTAssertTrue(
+            diagnosticEntries.first?.message.contains("entitled=[") ?? false
+        )
+    }
+
     func testStartupInitializationWithoutDatabaseStillCreatesDirectories() async {
         let initializer = StartupInitializer(migrationRunner: nil, runtimePaths: paths)
         let applied = await initializer.run()

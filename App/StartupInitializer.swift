@@ -31,6 +31,18 @@ public struct StartupInitializer: Sendable {
     /// 数据库不可用（`migrationRunner` 为 nil）时跳过版本步骤，只建目录。
     @discardableResult
     public func run() async -> [Int] {
+        // App Group 判别信息每次启动记一条 info：解析到的 group、
+        // 实际签名 entitlements 的 application-groups 列表、容器
+        // 路径与可写性（`Configuration.appGroupDiagnostic` 全文）。
+        // 此前该诊断串只附在 DatabaseStack 抛错后，数据库正常时
+        // 启动日志与诊断页都看不到，宿主签名到底有没有
+        // application-groups 无从判别（客人 GestaltX 弹窗排查）。
+        // 不含凭据；info 级别经 UnifiedLogger 以 notice 落盘，
+        // 错误日志页可读。
+        logger.info(
+            "App Group 诊断：\(Configuration.appGroupDiagnostic)",
+            category: .core
+        )
         var applied: [Int] = []
         if let migrationRunner {
             do {
