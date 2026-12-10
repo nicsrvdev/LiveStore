@@ -53,10 +53,64 @@ enum InteractivePopDecision {
     }
 }
 
+/// 页面自带左边缘右划返回的纯判定（单测钉死）：触点须
+/// 在左边缘带内、向右位移过阈值、且横向占优（纵向
+/// 滚动 / 向左划删单条都不触发）。
+enum EdgeSwipeBackDecision {
+    /// 左边缘带宽（pt）：与系统边缘手势同量级。
+    static let edgeWidth: CGFloat = 24
+    /// 触发返回的最小右移（pt）。
+    static let minTranslation: CGFloat = 64
+
+    static func shouldGoBack(
+        startX: CGFloat,
+        translation: CGSize
+    ) -> Bool {
+        startX <= edgeWidth
+            && translation.width >= minTranslation
+            && translation.width > abs(translation.height) * 1.5
+    }
+}
+
 extension View {
     /// 根页调用一次：为主导航栈安装边缘右划返回的放行判定。
     func interactivePopGestureInstalled() -> some View {
         background(InteractivePopProbe())
+    }
+
+    /// 页面自带左边缘右划返回（刷新记录页，srv
+    /// 2026-12-11）：系统 pop 识别器在 List 左划删除
+    /// pan 抢手势时仍可能不触发，故本页再挂一条只认
+    /// 左边缘向右划的 simultaneous 手势兜底——触点
+    /// 位置 + 方向双重区分，左划删单条（向左）与
+    /// 纵向滚动都不触发；触发即 dismiss（与返回按钮
+    /// 同路）。系统 pop 若同时触发，dismiss 幂等，
+    /// 只退一级。
+    func edgeSwipeBack(_ action: @escaping () -> Void) -> some View {
+        modifier(EdgeSwipeBackModifier(action: action))
+    }
+}
+
+private struct EdgeSwipeBackModifier: ViewModifier {
+    let action: () -> Void
+    /// 本次手势是否已触发（防 onChanged 多帧重复退栈）。
+    @State private var triggered = false
+
+    func body(content: Content) -> some View {
+        content.simultaneousGesture(
+            DragGesture(minimumDistance: 12)
+                .onChanged { value in
+                    guard !triggered,
+                          EdgeSwipeBackDecision.shouldGoBack(
+                              startX: value.startLocation.x,
+                              translation: value.translation
+                          )
+                    else { return }
+                    triggered = true
+                    action()
+                }
+                .onEnded { _ in triggered = false }
+        )
     }
 }
 

@@ -640,4 +640,31 @@ final class HomeDragReorderTests: XCTestCase {
             )
         )
     }
+
+    func testEdgeSwipeBackDecision() {
+        // 左边缘向右划过阈值：返回（刷新记录页兜底手势）。
+        XCTAssertTrue(EdgeSwipeBackDecision.shouldGoBack(
+            startX: 8,
+            translation: CGSize(width: 80, height: 10)
+        ))
+        // 触点不在左边缘：不返回（行内右划无动作）。
+        XCTAssertFalse(EdgeSwipeBackDecision.shouldGoBack(
+            startX: 120,
+            translation: CGSize(width: 80, height: 10)
+        ))
+        // 向左划（删单条方向）：不返回。
+        XCTAssertFalse(EdgeSwipeBackDecision.shouldGoBack(
+            startX: 8,
+            translation: CGSize(width: -80, height: 0)
+        ))
+        // 右移不足阈值 / 纵向占优（滚动）：不返回。
+        XCTAssertFalse(EdgeSwipeBackDecision.shouldGoBack(
+            startX: 8,
+            translation: CGSize(width: 40, height: 0)
+        ))
+        XCTAssertFalse(EdgeSwipeBackDecision.shouldGoBack(
+            startX: 8,
+            translation: CGSize(width: 80, height: 80)
+        ))
+    }
 }
