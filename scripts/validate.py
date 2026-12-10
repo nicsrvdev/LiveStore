@@ -2021,6 +2021,31 @@ check("首页底部计数排除未解锁隐藏应用（2026-12-10）",
       and "var totalCount" not in _home_count
       and "viewModel.totalCount" not in _home_count)
 
+
+# 本批防回潮（2026-12-10 15:11 真机报告）：签名失败保留
+# 底层原文不双重前缀；隐藏设置广播即时联动首页；续签
+# 通知首行网络+计数（无失败不写失败）；多任务共享客人
+# dlopen mmap 回退 hook 不得再排除共享客人。
+_sign_adapter = (ROOT / "Signing/SideSignAdapterImpl.swift").read_text(encoding="utf-8")
+check("签名失败保留底层原文（2026-12-10）",
+      "enum SigningErrorMapping" in _sign_adapter
+      and "signing.error.failedRetryDetail" in _sign_adapter
+      and '"signing.error.failedRetry"' not in _sign_adapter
+      and "signing.error.failedRetryDetail" in _xc)
+_guest_settings_vm = (ROOT / "UI/Views/GuestAppSettingsViewModel.swift").read_text(encoding="utf-8")
+check("隐藏设置即时联动首页（2026-12-10）",
+      "guestAppHiddenDidChange" in _guest_settings_vm
+      and "applyingGuestHiddenChange" in _home_view)
+_notif = (ROOT / "Automation/RenewalNotifications.swift").read_text(encoding="utf-8")
+check("续签通知首行网络与计数（2026-12-10）",
+      "func overviewLine" in _notif
+      and "notification.renewal.count.success" in _notif
+      and "notification.renewal.count.successFailure" in _notif)
+check("多任务共享客人 dlopen 回退（2026-12-10）",
+      "multitaskDlopenHookEnabledWithCertificate" in _bootstrap
+      and "multitaskDlopenHookEnabledWithCertificate" in _shared_utils
+      and "runtime.error.multitask.sandboxMmap" in _xc)
+
 # ---------------------------------------------------------------- 总结
 print(f"\n{len(PASS)} 通过，{len(FAIL)} 失败"
       + (f"，{len(SKIP)} 跳过" if SKIP else ""))

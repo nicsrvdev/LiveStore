@@ -11505,6 +11505,70 @@
         }
       }
     },
+    "runtime.error.multitask.bundleNotFound": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Guest app bundle not found. Next: make sure the guest was not moved or deleted, or re-import it and try again; if it still fails, tap Copy and send the original error to the developer."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未找到客人应用包。下一步：确认客人没有被移动或删除，或重新导入客人后再试；仍失败时点「复制」把错误原文发给开发者排查。"
+          }
+        }
+      }
+    },
+    "runtime.error.multitask.dlopenFailed": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The guest executable failed to load. Next: launch once in single-task mode, or re-sign the guest and try again; if it still fails, tap Copy and send the original error to the developer."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "客人可执行文件加载失败。下一步：先用单任务启动一次，或对客人重新签名后再试；仍失败时点「复制」把错误原文发给开发者排查。"
+          }
+        }
+      }
+    },
+    "runtime.error.multitask.generic": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Multitask guest launch failed. Next: try again, or launch in single-task mode first to confirm the guest works; if it still fails, tap Copy and send the original error to the developer."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "多任务客人启动失败。下一步：重试一次，或先用单任务启动确认客人正常；仍失败时点「复制」把错误原文发给开发者排查。"
+          }
+        }
+      }
+    },
+    "runtime.error.multitask.sandboxMmap": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Multitask launch was blocked by the system sandbox and the guest executable could not load. Next: launch once in single-task mode to confirm the guest itself works; if multitask still fails, tap Copy and send the original error to the developer."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "多任务启动被系统沙盒拦截，客人可执行文件未能加载。下一步：先用单任务启动一次确认客人本身正常；若多任务仍失败，点「复制」把错误原文发给开发者排查。"
+          }
+        }
+      }
+    },
     "runtime.error.signingBridgeNotWired": {
       "localizations": {
         "en": {
@@ -14737,18 +14801,18 @@
         }
       }
     },
-    "signing.error.failedRetry": {
+    "signing.error.failedRetryDetail": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Signing failed. Please try again."
+            "value": "Please try again.\nOriginal error: %1$@"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "签名失败，请重试。"
+            "value": "请重试。\n原文：%1$@"
           }
         }
       }
