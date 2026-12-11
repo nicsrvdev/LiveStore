@@ -335,24 +335,30 @@ struct InstallView: View {
         } else if index == 0 {
             // 「导入安装文件」：直接打开文件选择器，选 .ipa 后安装。
             // P8-044：整行可点（不只文字），中间与右边空白也触发。
+            // 根因：Button 的点按区由 label 自身的 contentShape 决定；
+            // b7a435e 把 `.contentShape(Rectangle())` 贴在 Button 外层，
+            // 不改变 label 内 Spacer 透明区的 hit test，真机未生效。
+            // contentShape 必须贴在 label 上（与 InstallTargetChoiceView /
+            // HealthView 同款行 Button 的做法一致）；label 的 HStack 含
+            // Spacer 已撑满卡片整宽，整行即落入点按区。
             Button(action: {
                 viewModel.showFileImporter = true
             }) {
                 installRowContent(entry: entry, showsChevron: false)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .contentShape(Rectangle())
         } else if index == 2 {
             // 「从网络链接安装」：直接弹出链接输入框。
-            // P8-044：整行可点（不只文字），中间与右边空白也触发。
+            // P8-044：同上，contentShape 贴在 label 上而非 Button 外层。
             Button(action: {
                 viewModel.urlInput = ""
                 viewModel.alertItem = .urlInput
             }) {
                 installRowContent(entry: entry, showsChevron: false)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .contentShape(Rectangle())
         }
     }
 
