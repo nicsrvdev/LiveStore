@@ -362,6 +362,20 @@ final class RenewalNotificationTests: XCTestCase {
         XCTAssertNil(
             RenewalNotificationService.installSuppressionReason(
                 enabled: true, mode: .all, isSuccess: true))
+        // P8-047：安装成功通知开关只管成功——关了成功被抑制，
+        // 失败不受影响；总开关关了仍优先抑制。
+        XCTAssertNotNil(
+            RenewalNotificationService.installSuppressionReason(
+                enabled: true, mode: .all, isSuccess: true,
+                installSuccessEnabled: false))
+        XCTAssertNil(
+            RenewalNotificationService.installSuppressionReason(
+                enabled: true, mode: .all, isSuccess: false,
+                installSuccessEnabled: false))
+        XCTAssertNotNil(
+            RenewalNotificationService.installSuppressionReason(
+                enabled: false, mode: .all, isSuccess: true,
+                installSuccessEnabled: false))
     }
 
     func testBatchNotificationClaimedOnlyOncePerBatch() {

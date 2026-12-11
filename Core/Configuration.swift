@@ -276,6 +276,7 @@ public final class Configuration: @unchecked Sendable {
         // MARK: - 标准 suite：续签通知 / 后台
         public static let isRenewalNotificationEnabled = "isRenewalNotificationEnabled"
         public static let renewalNotificationMode = "renewalNotificationMode"
+        public static let isInstallSuccessNotificationEnabled = "isInstallSuccessNotificationEnabled"
         public static let isBackgroundRefreshEnabled = "isBackgroundRefreshEnabled"
         public static let isBackgroundServiceEnabled = "isBackgroundServiceEnabled"
         public static let backgroundServiceMode = "backgroundServiceMode"
@@ -607,6 +608,13 @@ public final class Configuration: @unchecked Sendable {
     public var renewalNotificationMode: String {
         get { string(Keys.renewalNotificationMode, in: standard, default: "all") }
         set { standard.set(newValue, forKey: Keys.renewalNotificationMode) }
+    }
+
+    /// 安装成功通知开关，默认开（P8-047）。只管安装成功
+    /// 通知；安装失败通知不受它影响（仍走总开关与方式）。
+    public var isInstallSuccessNotificationEnabled: Bool {
+        get { bool(Keys.isInstallSuccessNotificationEnabled, in: standard, default: true) }
+        set { standard.set(newValue, forKey: Keys.isInstallSuccessNotificationEnabled) }
     }
 
     public var isBackgroundRefreshEnabled: Bool {

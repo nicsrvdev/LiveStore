@@ -333,6 +333,18 @@ final class CategoryDetailViewModel: ObservableObject {
         )
     }
 
+    /// 安装成功通知开关（P8-047）：只管安装成功通知，
+    /// 失败通知不受它影响。
+    var installSuccessNotificationBinding: Binding<Bool> {
+        Binding(
+            get: { self.configuration.isInstallSuccessNotificationEnabled },
+            set: {
+                self.configuration.isInstallSuccessNotificationEnabled = $0
+                self.revision += 1
+            }
+        )
+    }
+
     /// Beta 通道勾选（nightly / stable）。
     func selectBetaChannel(_ channel: String) {
         configuration.betaUdpatesTrack = channel
@@ -886,6 +898,12 @@ struct CategoryDetailContentView: View {
                         ],
                         viewModel.notificationModeBinding
                     ),
+                    showsDivider: true
+                )
+                AppListRow(
+                    title: LS("cat.renew.notification.installSuccess"),
+                    anchorKey: "cat.renew.notification.installSuccess",
+                    trailing: .toggle(viewModel.installSuccessNotificationBinding),
                     showsDivider: true
                 )
                 AppListRow(

@@ -261,6 +261,7 @@ public final class RenewalNotificationService: NSObject, @unchecked Sendable {
         case emptyBatch
         case failuresOnlyAllSucceeded
         case failuresOnlyInstallSucceeded
+        case installSuccessDisabled
     }
 
     /// 完成通知被抑制的原因（纯决策，可单测；nil =
@@ -288,13 +289,17 @@ public final class RenewalNotificationService: NSObject, @unchecked Sendable {
     public static func installSuppressionReason(
         enabled: Bool,
         mode: RenewalNotificationMode,
-        isSuccess: Bool
+        isSuccess: Bool,
+        installSuccessEnabled: Bool = true
     ) -> NotificationSuppressionReason? {
         if !enabled {
             return .disabled
         }
         if mode == .failuresOnly, isSuccess {
             return .failuresOnlyInstallSucceeded
+        }
+        if isSuccess, !installSuccessEnabled {
+            return .installSuccessDisabled
         }
         return nil
     }
@@ -436,7 +441,8 @@ public final class RenewalNotificationService: NSObject, @unchecked Sendable {
         if let reason = Self.installSuppressionReason(
             enabled: configuration.isRenewalNotificationEnabled,
             mode: mode,
-            isSuccess: errorMessage == nil
+            isSuccess: errorMessage == nil,
+            installSuccessEnabled: configuration.isInstallSuccessNotificationEnabled
         ) {
             logger.info(
                 "安装完成通知被抑制：\(reason.rawValue)（方式 \(mode.rawValue)，结果 \(errorMessage == nil ? "成功" : "失败")）",

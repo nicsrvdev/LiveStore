@@ -23648,6 +23648,22 @@
           }
         }
       }
+    },
+    "cat.renew.notification.installSuccess": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Install success notifications"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "安装成功通知"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

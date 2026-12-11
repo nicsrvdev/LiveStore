@@ -142,6 +142,7 @@ enum SettingsSearchCatalog {
                 "settings.shortcut.import.turnon",
                 "cat.renew.notification.enabled",
                 "cat.renew.notification.mode",
+                "cat.renew.notification.installSuccess",
                 "cat.renew.clear.notifications", "cat.advanced.history",
             ]),
             (.connection, [
