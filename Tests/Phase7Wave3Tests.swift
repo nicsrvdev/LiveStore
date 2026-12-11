@@ -113,38 +113,52 @@ final class Phase7Wave3Tests: XCTestCase {
     // MARK: D-11 判定矩阵
 
     func testInstallTargetPolicyMatrix() {
-        // 询问关：一律直达容器，计数无关。
-        XCTAssertEqual(
-            InstallTargetPolicy.decide(promptEnabled: false, activeSideloadedCount: 0),
-            .direct(.guest)
-        )
-        XCTAssertEqual(
-            InstallTargetPolicy.decide(promptEnabled: false, activeSideloadedCount: 5),
-            .direct(.guest)
-        )
-        XCTAssertEqual(
-            InstallTargetPolicy.decide(promptEnabled: false, activeSideloadedCount: nil),
-            .direct(.guest)
-        )
-        // 询问开且 <3：弹选择。
-        for count in [0, 1, 2] {
+        // 询问关：一律直达容器，计数与帐户类型无关。
+        for isFreeAccount in [true, false, nil] {
             XCTAssertEqual(
-                InstallTargetPolicy.decide(promptEnabled: true, activeSideloadedCount: count),
-                .needsChoice
+                InstallTargetPolicy.decide(promptEnabled: false, activeSideloadedCount: 0, isFreeAccount: isFreeAccount),
+                .direct(.guest)
             )
-        }
-        // 询问开且 ≥3：直达容器。
-        for count in [3, 4, 10] {
             XCTAssertEqual(
-                InstallTargetPolicy.decide(promptEnabled: true, activeSideloadedCount: count),
+                InstallTargetPolicy.decide(promptEnabled: false, activeSideloadedCount: 5, isFreeAccount: isFreeAccount),
+                .direct(.guest)
+            )
+            XCTAssertEqual(
+                InstallTargetPolicy.decide(promptEnabled: false, activeSideloadedCount: nil, isFreeAccount: isFreeAccount),
                 .direct(.guest)
             )
         }
-        // 计数未知：让用户选择，不静默决定。
-        XCTAssertEqual(
-            InstallTargetPolicy.decide(promptEnabled: true, activeSideloadedCount: nil),
-            .needsChoice
-        )
+        // 免费 / 未知（nil 保守按免费）：原矩阵不变。
+        for isFreeAccount in [true, nil] {
+            // 询问开且 <3：弹选择。
+            for count in [0, 1, 2] {
+                XCTAssertEqual(
+                    InstallTargetPolicy.decide(promptEnabled: true, activeSideloadedCount: count, isFreeAccount: isFreeAccount),
+                    .needsChoice
+                )
+            }
+            // 询问开且 ≥3：直达容器。
+            for count in [3, 4, 10] {
+                XCTAssertEqual(
+                    InstallTargetPolicy.decide(promptEnabled: true, activeSideloadedCount: count, isFreeAccount: isFreeAccount),
+                    .direct(.guest)
+                )
+            }
+            // 计数未知：让用户选择，不静默决定。
+            XCTAssertEqual(
+                InstallTargetPolicy.decide(promptEnabled: true, activeSideloadedCount: nil, isFreeAccount: isFreeAccount),
+                .needsChoice
+            )
+        }
+        // 付费（P8-046）：无 3 个上限，询问开时始终弹选择，
+        // 计数 <3、≥3 与未知都一样。
+        for count in [0, 1, 2, 3, 4, 10, nil] {
+            XCTAssertEqual(
+                InstallTargetPolicy.decide(promptEnabled: true, activeSideloadedCount: count, isFreeAccount: false),
+                .needsChoice,
+                "paid count=\(String(describing: count))"
+            )
+        }
     }
 
     func testInstallTargetResolverReadsSwitchAndCount() async throws {
@@ -182,6 +196,22 @@ final class Phase7Wave3Tests: XCTestCase {
         )
         decision = await resolver.decision()
         XCTAssertEqual(decision, .needsChoice)
+        // 付费帐户（P8-046）：3 个侧载也不直达容器，始终弹选择；
+        // 再改回免费恢复直达容器。
+        configuration.accountTeamIsFree = false
+        // 用新 bundle ID 补回第 3 个活动侧载（recordInstallation
+        // 按 bundle ID upsert，不改 isActive，同名重记带不回已停用的行）。
+        try await database.recordInstallation(InstallationRecord(
+            taskIdentifier: UUID().uuidString,
+            bundleIdentifier: "com.example.side.paid",
+            target: .sideloaded,
+            installedAt: Date()
+        ))
+        decision = await resolver.decision()
+        XCTAssertEqual(decision, .needsChoice)
+        configuration.accountTeamIsFree = true
+        decision = await resolver.decision()
+        XCTAssertEqual(decision, .direct(.guest))
     }
 
     /// srv 2026-12-10 入口分类：只有我的应用导入直达侧载，
@@ -191,28 +221,33 @@ final class Phase7Wave3Tests: XCTestCase {
         let counts: [Int?] = [nil, 0, 1, 2, 3, 10]
         for promptEnabled in [true, false] {
             for count in counts {
-                XCTAssertEqual(
-                    InstallTargetPolicy.decide(
-                        entry: .myAppsImport,
-                        promptEnabled: promptEnabled,
-                        activeSideloadedCount: count
-                    ),
-                    .direct(.sideloaded),
-                    "myAppsImport prompt=\(promptEnabled) count=\(String(describing: count))"
-                )
-                for entry in InstallEntry.allCases where entry != .myAppsImport {
+                for isFreeAccount in [true, false, nil] {
                     XCTAssertEqual(
                         InstallTargetPolicy.decide(
-                            entry: entry,
+                            entry: .myAppsImport,
                             promptEnabled: promptEnabled,
-                            activeSideloadedCount: count
+                            activeSideloadedCount: count,
+                            isFreeAccount: isFreeAccount
                         ),
-                        InstallTargetPolicy.decide(
-                            promptEnabled: promptEnabled,
-                            activeSideloadedCount: count
-                        ),
-                        "\(entry) prompt=\(promptEnabled) count=\(String(describing: count))"
+                        .direct(.sideloaded),
+                        "myAppsImport prompt=\(promptEnabled) count=\(String(describing: count)) isFree=\(String(describing: isFreeAccount))"
                     )
+                    for entry in InstallEntry.allCases where entry != .myAppsImport {
+                        XCTAssertEqual(
+                            InstallTargetPolicy.decide(
+                                entry: entry,
+                                promptEnabled: promptEnabled,
+                                activeSideloadedCount: count,
+                                isFreeAccount: isFreeAccount
+                            ),
+                            InstallTargetPolicy.decide(
+                                promptEnabled: promptEnabled,
+                                activeSideloadedCount: count,
+                                isFreeAccount: isFreeAccount
+                            ),
+                            "\(entry) prompt=\(promptEnabled) count=\(String(describing: count)) isFree=\(String(describing: isFreeAccount))"
+                        )
+                    }
                 }
             }
         }

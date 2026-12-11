@@ -314,6 +314,8 @@ public final class Configuration: @unchecked Sendable {
         public static let accountDisplayName = "accountDisplayName"
         public static let accountEmail = "accountEmail"
         public static let accountTeamID = "accountTeamID"
+        /// 当前选中团队是否免费（P8-046；nil = 未知）。
+        public static let accountTeamIsFree = "accountTeamIsFree"
 
         // MARK: - 标准 suite：Beta / 调试
         public static let isBetaUpdatesEnabled = "isBetaUpdatesEnabled"
@@ -778,6 +780,16 @@ public final class Configuration: @unchecked Sendable {
     public var accountTeamID: String? {
         get { standard.string(forKey: Keys.accountTeamID) }
         set { standard.set(newValue, forKey: Keys.accountTeamID) }
+    }
+
+    /// 当前选中团队是否免费（P8-046；非敏感元数据，源自登录时
+    /// 门户团队列表 `Team.type == .free`）。nil = 未知（未登录
+    /// 或无选中团队），判定层保守按免费处理。用
+    /// `object(forKey:) as? Bool` 取值以保留 nil——
+    /// `bool(forKey:)` 缺省返回 false，会把「未知」误读成「付费」。
+    public var accountTeamIsFree: Bool? {
+        get { standard.object(forKey: Keys.accountTeamIsFree) as? Bool }
+        set { standard.set(newValue, forKey: Keys.accountTeamIsFree) }
     }
 
     // MARK: - Beta / 调试（标准 suite）

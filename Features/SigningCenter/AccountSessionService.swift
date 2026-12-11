@@ -332,6 +332,7 @@ public final class AccountSessionService: ObservableObject, SigningCenterStore, 
         configuration.accountDisplayName = nil
         configuration.accountEmail = nil
         configuration.accountTeamID = nil
+        configuration.accountTeamIsFree = nil
         // lcCertificateTeamId 是证书元数据，不随登出清除。
         snapshot = Self.makeSnapshot(record: (try? storage.loadRecord()) ?? nil)
         if let firstError {
@@ -356,6 +357,7 @@ public final class AccountSessionService: ObservableObject, SigningCenterStore, 
         configuration.accountDisplayName = nil
         configuration.accountEmail = nil
         configuration.accountTeamID = nil
+        configuration.accountTeamIsFree = nil
         AnisetteDataManager.shared.clearCache()
         snapshot = Self.makeSnapshot(record: (try? storage.loadRecord()) ?? nil)
         if let firstError {
@@ -490,6 +492,14 @@ public final class AccountSessionService: ObservableObject, SigningCenterStore, 
         configuration.accountDisplayName = record.authSession.account.name
         configuration.accountEmail = record.authSession.account.appleID
         configuration.accountTeamID = record.selectedTeamID
+        // P8-046：选中团队是否免费（门户 Team.type）。无选中团队
+        // （团队列表为空或 ID 对不上）时写 nil = 未知，判定层
+        // 保守按免费处理；不以团队名或 Team ID 推断。
+        if let selected = record.teams.first(where: { $0.identifier == record.selectedTeamID }) {
+            configuration.accountTeamIsFree = selected.type == .free
+        } else {
+            configuration.accountTeamIsFree = nil
+        }
         configuration.lcCertificateTeamId = record.selectedTeamID
     }
 
