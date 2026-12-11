@@ -133,6 +133,11 @@ public final class SourceManagerStoreImpl: SourceManagerStore {
 
     @Published public private(set) var records: [SourceRecord] = []
     @Published public private(set) var updates: [SourceAppUpdate] = []
+    /// 最近一次重算时取到的已装版本列表（P8-061 行状态
+    /// 「打开」判定用；重算失败时清空，不留过期数据）。
+    /// `recomputeUpdates()` 已取到该列表，缓存下来避免
+    /// 每次行状态判定都重读数据库。
+    @Published public private(set) var cachedInstalledVersions: [InstalledAppVersion] = []
     /// 持久化/种子初始化失败的诚实错误（UI 展示，不藏）。
     @Published public private(set) var loadError: String?
 
@@ -350,9 +355,13 @@ public final class SourceManagerStoreImpl: SourceManagerStore {
 
     /// 按当前源缓存 + 已装版本 + Beta 通道设置重算更新列表。
     /// 已装版本读不到时 updates 置空并记 loadError，不伪造。
+    /// 取到的已装列表同时缓存进 `cachedInstalledVersions`，
+    /// 供行状态「打开」判定与 `installedVersion(for:)` 查询；
+    /// 失败时缓存一并清空。
     public func recomputeUpdates() async {
         do {
             let installed = try await installedVersionsProvider()
+            cachedInstalledVersions = installed
             updates = SourceUpdateDetector.updates(
                 installed: installed,
                 sources: records,
@@ -360,6 +369,7 @@ public final class SourceManagerStoreImpl: SourceManagerStore {
                 betaTrack: configuration.betaUdpatesTrack
             )
         } catch {
+            cachedInstalledVersions = []
             updates = []
             UnifiedLogger.shared.warning(
                 presentedMessage: error.localizedDescription,
@@ -371,6 +381,20 @@ public final class SourceManagerStoreImpl: SourceManagerStore {
                 error.localizedDescription
             )
         }
+    }
+
+    /// 某应用的已装记录（P8-061 行状态「打开」判定用）：
+    /// 从最近一次重算缓存的已装列表里按源原始 ID 匹配
+    /// （复用 `SourceBundleIDMatcher`，见
+    /// `SourceRowStateResolver.installedRecord`）；尚未重算
+    /// 或无匹配时为 nil。更新检测仍以 `updates` 为准，
+    /// 本查询不参与更新判定。
+    public func installedVersion(
+        forBundleIdentifier bundleIdentifier: String
+    ) -> InstalledAppVersion? {
+        SourceRowStateResolver.installedRecord(
+            for: bundleIdentifier, in: cachedInstalledVersions
+        )
     }
 
     /// 某应用的更新徽章数据（无更新为 nil）：已装记录 ID

@@ -648,8 +648,14 @@ public final class DependencyContainer: ObservableObject {
             installationService: installationService,
             downloadHelper: downloadHelper
         )
+        // 已装应用打开器（P8-061）：客人走多任务舞台，侧载
+        // 走 LSApplicationWorkspace 动态桥接；multitaskService
+        // 在上方运行时图里已建好。
+        let installedAppOpener: any InstalledAppOpener =
+            DefaultInstalledAppOpener(multitaskService: multitaskService)
         let sourceManagerViewModel = SourceManagerViewModel(
-            store: sourceManagerStore
+            store: sourceManagerStore,
+            appOpener: installedAppOpener
         )
         // 排队标签接线（P8-050）：安装服务排队集合变化时写回
         // 源管理 ViewModel，源行在「排队中」与「安装中」间切换。

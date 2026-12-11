@@ -19,6 +19,10 @@ public final class SourceManagerViewModel: ObservableObject {
 
     public let store: SourceManagerStoreImpl
     private let logger: UnifiedLogger
+    /// 已装应用打开器（P8-061）：客人走舞台、侧载走系统
+    /// workspace 桥接；nil 时打开动作诚实报错，不静默
+    /// 无事发生。生产由容器注入真实现，测试注入假 opener。
+    private let appOpener: (any InstalledAppOpener)?
     private var cancellables: Set<AnyCancellable> = []
 
     /// 进行中的动作标识（刷新/添加/安装），UI 禁用重复触发。
@@ -37,9 +41,14 @@ public final class SourceManagerViewModel: ObservableObject {
     /// 不认控制中心等 inactive 往返）。
     private var wasBackgrounded = false
 
-    public init(store: SourceManagerStoreImpl, logger: UnifiedLogger = .shared) {
+    public init(
+        store: SourceManagerStoreImpl,
+        logger: UnifiedLogger = .shared,
+        appOpener: (any InstalledAppOpener)? = nil
+    ) {
         self.store = store
         self.logger = logger
+        self.appOpener = appOpener
         store.objectWillChange
             .sink { [weak self] _ in self?.objectWillChange.send() }
             .store(in: &cancellables)
@@ -76,6 +85,82 @@ public final class SourceManagerViewModel: ObservableObject {
     /// 该应用是否正在安装（源行 / 详情页进度态共用判定）。
     public func isInstalling(bundleIdentifier: String) -> Bool {
         installingBundleIdentifiers.contains(bundleIdentifier)
+    }
+
+    /// 源行五态（P8-061，UI 按此选按钮：排队中 / 正在安装… /
+    /// 更新 / 打开 / 获取）。优先级：排队 > 安装中 > 更新 >
+    /// 已装 > 未装；已装与更新判定复用 Store 的更新检测与
+    /// 已装记录匹配，不另写判定。
+    public func rowState(forBundleIdentifier bundleIdentifier: String) -> SourceRowState {
+        SourceRowStateResolver.resolve(
+            installed: store.installedVersion(forBundleIdentifier: bundleIdentifier),
+            update: update(forBundleIdentifier: bundleIdentifier),
+            installing: isInstalling(bundleIdentifier: bundleIdentifier),
+            queued: queuedBundleIdentifiers.contains(bundleIdentifier)
+        )
+    }
+
+    /// 打开已装应用（P8-061，源行 / 详情页「打开」按钮共用）：
+    /// 按已装记录的 target 分流——客人走舞台，侧载走系统
+    /// workspace 桥接；打开一律用已装记录的 bundleIdentifier
+    /// （侧载为重签后的真实 ID），不用源里的原始 ID。
+    /// 失败走现有 `present(error)` → `errorMessage` 弹窗，
+    /// 诚实报错。未装 / opener 未接线时同样诚实报错，
+    /// 不静默无事发生。
+    public func openInstalledApp(bundleIdentifier: String) {
+        guard let record = store.installedVersion(forBundleIdentifier: bundleIdentifier) else {
+            logger.warning(
+                presentedMessage: LocalizedText.string(
+                    "sources.detail.open.failed", bundleIdentifier
+                ),
+                context: "打开已装应用失败：无已装记录",
+                category: .network
+            )
+            present(
+                AppError.runtime(
+                    reason: LocalizedText.string(
+                        "sources.detail.open.failed", bundleIdentifier
+                    )
+                )
+            )
+            return
+        }
+        guard let appOpener else {
+            logger.warning(
+                presentedMessage: LocalizedText.string(
+                    "sources.detail.open.failed", bundleIdentifier
+                ),
+                context: "打开已装应用失败：打开器未接线",
+                category: .network
+            )
+            present(
+                AppError.runtime(
+                    reason: LocalizedText.string(
+                        "sources.detail.open.failed", bundleIdentifier
+                    )
+                )
+            )
+            return
+        }
+        // 目标未知时按 ID 形态推断：已装 ID 与源原始 ID 精确
+        // 相等即客人版（重签 ID 恒带团队后缀，不相等），
+        // 否则按侧载版走系统打开。
+        let target = record.target ?? (
+            record.bundleIdentifier.lowercased()
+                == bundleIdentifier.lowercased()
+                ? .guest : .sideloaded
+        )
+        let installedBundleIdentifier = record.bundleIdentifier
+        Task {
+            do {
+                try await appOpener.openApp(
+                    bundleIdentifier: installedBundleIdentifier,
+                    target: target
+                )
+            } catch {
+                present(error)
+            }
+        }
     }
 
     /// 更新查询透传：首页客人卡传 `target: .guest` 只认
