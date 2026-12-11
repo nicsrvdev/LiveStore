@@ -284,6 +284,34 @@ struct AppCard: View {
         }
     }
 
+    /// 桌面图标加边框（P8-063，srv 2026-12-12）：
+    /// 外观设置开关 `lcFrameShortcutIcons` 开时首页
+    /// 图标描边，关时无边框。边框样式为纯逻辑，单测钉死；
+    /// 视图只按结果渲染，不另行判断开关。
+    enum IconBorder {
+        /// 线宽 1pt：与 AppDashedAddButton 的 1pt 实线
+        /// 描边、续签提醒药丸的 1pt 描边同口径。
+        static let lineWidth: CGFloat = 1
+        /// 描边颜色：系统分割线色（AppColors.separator），
+        /// 深浅模式自适应，不自造新色。
+        static var color: Color { AppColors.separator }
+
+        /// 开关关时无边框（nil）；开时描边圆角与图标
+        /// 圆角一致——固定图标（列表 / 卡片网格）用
+        /// fixedIconCornerRadius，图标网格用
+        /// flexibleIconCornerRadius，三档随图标缩放。
+        static func cornerRadius(
+            framed: Bool,
+            flexible: Bool,
+            iconSize: IconSize
+        ) -> CGFloat? {
+            guard framed else { return nil }
+            return flexible
+                ? iconSize.flexibleIconCornerRadius
+                : iconSize.fixedIconCornerRadius
+        }
+    }
+
     let name: String
     let subtitle: String
     /// 剩余天数（nil = 未知，不渲染徽章；0–1 天时徽章显示「即将到期」）。
@@ -314,6 +342,14 @@ struct AppCard: View {
     /// 更新箭头无障碍标签（调用方带目标版本组装）；
     /// nil 时按应用名回落。
     let updateAccessibilityLabel: String?
+    /// 桌面图标加边框（P8-063）：true 时图标描边，
+    /// false 时无边框。默认读外观设置开关
+    /// `Configuration.lcFrameShortcutIcons`（与调用方
+    /// 读 `homeIconSize` 后传档位同口径：配置在调用方
+    /// 或默认值处读，AppCard 只收 plain 值）；测试可
+    /// 显式注入。快照语义：开关切换后下次重建卡片时
+    /// 生效（回首页即重建，与图标档位一致）。
+    let showIconBorder: Bool
 
     init(
         name: String,
@@ -329,7 +365,8 @@ struct AppCard: View {
         onCloseRunningApp: (() -> Void)? = nil,
         updateState: SourceUpdateBadgeState? = nil,
         onUpdate: (() -> Void)? = nil,
-        updateAccessibilityLabel: String? = nil
+        updateAccessibilityLabel: String? = nil,
+        showIconBorder: Bool = Configuration().lcFrameShortcutIcons
     ) {
         self.name = name
         self.subtitle = subtitle
@@ -345,6 +382,7 @@ struct AppCard: View {
         self.updateState = updateState
         self.onUpdate = onUpdate
         self.updateAccessibilityLabel = updateAccessibilityLabel
+        self.showIconBorder = showIconBorder
     }
 
     var body: some View {
@@ -447,6 +485,26 @@ struct AppCard: View {
                 : iconSize.fixedIconCornerRadius,
             style: .continuous
         ))
+        // 桌面图标加边框（P8-063）：开关开时描边，圆角
+        // 与图标圆角一致；关时无边框。描边画在裁剪后、
+        // 角标之下：strokeBorder 收进图标内沿，不撑大
+        // 布局；关闭 / 更新角标仍骑在边框之上。
+        .overlay {
+            if let cornerRadius = IconBorder.cornerRadius(
+                framed: showIconBorder,
+                flexible: flexible,
+                iconSize: iconSize
+            ) {
+                RoundedRectangle(
+                    cornerRadius: cornerRadius,
+                    style: .continuous
+                )
+                .strokeBorder(
+                    IconBorder.color,
+                    lineWidth: IconBorder.lineWidth
+                )
+            }
+        }
         // 关闭角标挂图标本体（clip 之后不被图标圆角
         // 裁掉），骑右上角：overlay 对齐先把角标放进
         // 图标内侧，再偏移半个热区，使其中心正压角上。
