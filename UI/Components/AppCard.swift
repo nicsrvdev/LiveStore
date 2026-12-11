@@ -350,6 +350,9 @@ struct AppCard: View {
     /// 显式注入。快照语义：开关切换后下次重建卡片时
     /// 生效（回首页即重建，与图标档位一致）。
     let showIconBorder: Bool
+    /// 图标网格图标缩放（0.7–1.0，默认 1.0；仅图标网格
+    /// 布局生效，列表 / 卡片网格忽略，P8-063）。
+    let iconGridScale: CGFloat
 
     init(
         name: String,
@@ -366,7 +369,8 @@ struct AppCard: View {
         updateState: SourceUpdateBadgeState? = nil,
         onUpdate: (() -> Void)? = nil,
         updateAccessibilityLabel: String? = nil,
-        showIconBorder: Bool = Configuration().lcFrameShortcutIcons
+        showIconBorder: Bool = Configuration().lcFrameShortcutIcons,
+        iconGridScale: CGFloat = CGFloat(Configuration().homeIconGridScale)
     ) {
         self.name = name
         self.subtitle = subtitle
@@ -383,6 +387,7 @@ struct AppCard: View {
         self.onUpdate = onUpdate
         self.updateAccessibilityLabel = updateAccessibilityLabel
         self.showIconBorder = showIconBorder
+        self.iconGridScale = iconGridScale
     }
 
     var body: some View {
@@ -442,7 +447,11 @@ struct AppCard: View {
             .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         case .icons:
             VStack(spacing: 6) {
+                // 图标网格图标缩放（P8-063）：按滑块比例缩
+                // 放图标本体（含边框），布局占位不变、名
+                // 称位置不动；列表 / 卡片网格不用此值。
                 appIcon(flexible: true)
+                    .scaleEffect(iconGridScale)
                 Text(name)
                     .font(iconSize.iconsNameFont)
                     .foregroundStyle(AppColors.label)

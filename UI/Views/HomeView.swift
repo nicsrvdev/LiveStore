@@ -113,6 +113,9 @@ final class HomeViewModel: ObservableObject {
     /// 图标网格列数（3–7 列，布局菜单选择；默认 5 列，
     /// 与图标尺寸档位解耦，P8-063）。
     @Published var iconGridColumns: Int
+    /// 图标网格图标缩放（0.7–1.0，排列菜单滑块手动调；
+    /// 默认 1.0 即现尺寸，P8-063）。
+    @Published var iconGridScale: Double
     /// 排序模式（名称升序 / 降序 / 手动，srv 2026-12-10
     /// 长按拖动排序）：合并菜单排序 Picker 三选，
     /// 持久化 homeSortMode（旧 homeSortAscending 推导 /
@@ -215,6 +218,10 @@ final class HomeViewModel: ObservableObject {
         // 图标尺寸回退中档同口径，P8-063）。
         let columns = configuration.homeIconGridColumns
         self.iconGridColumns = (3...7).contains(columns) ? columns : 5
+        // 图标网格图标缩放：越界旧值回退默认 1.0（与列
+        // 数越界回退默认同口径，P8-063）。
+        let scale = configuration.homeIconGridScale
+        self.iconGridScale = (0.7...1.0).contains(scale) ? scale : 1.0
         self.sortMode = HomeSortMode(
             storageValue: configuration.homeSortMode,
             legacyAscending: configuration.homeSortAscending
@@ -502,6 +509,14 @@ final class HomeViewModel: ObservableObject {
         let clamped = min(max(columns, 3), 7)
         iconGridColumns = clamped
         configuration.homeIconGridColumns = clamped
+    }
+
+    /// 设置图标网格图标缩放并持久化（homeIconGridScale 键，
+    /// 0.7–1.0，越界钳制；默认 1.0，P8-063）。
+    func setIconGridScale(_ scale: Double) {
+        let clamped = min(max(scale, 0.7), 1.0)
+        iconGridScale = clamped
+        configuration.homeIconGridScale = clamped
     }
 
     /// 设置排序模式并持久化：升 / 降序同步回写旧
@@ -1743,6 +1758,23 @@ struct HomeView: View {
                     Text(LS("home.arrange.icon.grid.columns"))
                 }
                 .pickerStyle(.inline)
+                // 图标网格图标大小滑块（P8-063）：仅图标网格
+                // 布局时显示，在列数 Picker 下方；左右拖动
+                // 0.7–1.0，默认 1.0（现尺寸），步进 0.05。
+                HStack {
+                    Text(LS("home.arrange.icon.grid.scale"))
+                    Slider(
+                        value: iconGridScaleBinding,
+                        in: 0.7...1.0,
+                        step: 0.05
+                    )
+                    .accessibilityLabel(
+                        LS("home.arrange.icon.grid.scale")
+                    )
+                    Text("\(Int(viewModel.iconGridScale * 100))%")
+                        .monospacedDigit()
+                        .frame(minWidth: 40, alignment: .trailing)
+                }
             }
             Picker(selection: iconSizeBinding) {
                 Text(LS("home.arrange.icon.size.large"))
@@ -1813,6 +1845,13 @@ struct HomeView: View {
         Binding(
             get: { viewModel.iconGridColumns },
             set: { viewModel.setIconGridColumns($0) }
+        )
+    }
+
+    private var iconGridScaleBinding: Binding<Double> {
+        Binding(
+            get: { viewModel.iconGridScale },
+            set: { viewModel.setIconGridScale($0) }
         )
     }
 
@@ -2077,6 +2116,7 @@ struct HomeView: View {
             iconData: app.iconData,
             layout: layout,
             iconSize: viewModel.iconSize,
+            iconGridScale: viewModel.iconGridScale,
             isRunning: viewModel.isRunning(app)
         )
         .frame(width: dragPreviewWidth(layout: layout))
@@ -2145,6 +2185,7 @@ struct HomeView: View {
             iconData: app.iconData,
             layout: layout,
             iconSize: viewModel.iconSize,
+            iconGridScale: viewModel.iconGridScale,
             // 运行中角标（srv 2026-12-10，2026-12-11 去
             // 左侧呼吸灯）：仅关闭角标在图标右上角
             // （AppCard 内渲染，三布局 / 隐藏分区共用）；

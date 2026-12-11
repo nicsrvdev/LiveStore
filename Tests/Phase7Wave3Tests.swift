@@ -270,16 +270,19 @@ final class Phase7Wave3Tests: XCTestCase {
         let configuration = makeConfiguration()
         XCTAssertEqual(configuration.homeAppLayout, "list")
         XCTAssertEqual(configuration.homeIconGridColumns, 5)
+        XCTAssertEqual(configuration.homeIconGridScale, 1.0, accuracy: 0.001)
         XCTAssertTrue(configuration.homeSortAscending)
         XCTAssertFalse(configuration.homeHiddenAppsHintDismissed)
         XCTAssertTrue(configuration.showCertificateExpiryBanner)
         configuration.homeAppLayout = "grid"
         configuration.homeIconGridColumns = 6
+        configuration.homeIconGridScale = 0.9
         configuration.homeSortAscending = false
         configuration.homeHiddenAppsHintDismissed = true
         configuration.showCertificateExpiryBanner = false
         XCTAssertEqual(configuration.homeAppLayout, "grid")
         XCTAssertEqual(configuration.homeIconGridColumns, 6)
+        XCTAssertEqual(configuration.homeIconGridScale, 0.9, accuracy: 0.001)
         XCTAssertFalse(configuration.homeSortAscending)
         XCTAssertTrue(configuration.homeHiddenAppsHintDismissed)
         XCTAssertFalse(configuration.showCertificateExpiryBanner)
@@ -416,6 +419,42 @@ final class Phase7Wave3Tests: XCTestCase {
         XCTAssertEqual(viewModel.iconSize, .large)
         XCTAssertEqual(AppCard.IconSize.large.iconsColumnCount, 4)
         XCTAssertEqual(AppCard.IconSize.medium.iconsColumnCount, 5)
+    }
+
+    /// 图标网格图标大小滑块（P8-063）：默认 1.0（现尺寸），
+    /// 拖动 0.7–1.0 落盘、重进首页仍为所选比例；越界钳制
+    /// 到最近档、越界旧值读回退默认；与列数 / 档位互不影响。
+    func testHomeIconGridScaleDefaultPersistAndClamp() {
+        let configuration = makeConfiguration()
+        XCTAssertEqual(configuration.homeIconGridScale, 1.0, accuracy: 0.001)
+        var viewModel = HomeViewModel(configuration: configuration)
+        XCTAssertEqual(viewModel.iconGridScale, 1.0, accuracy: 0.001)
+        // 90% 落盘，重进首页仍为 90%。
+        viewModel.setIconGridScale(0.9)
+        XCTAssertEqual(configuration.homeIconGridScale, 0.9, accuracy: 0.001)
+        viewModel = HomeViewModel(configuration: configuration)
+        XCTAssertEqual(viewModel.iconGridScale, 0.9, accuracy: 0.001)
+        // 越界设置钳制到最近档，不崩。
+        viewModel.setIconGridScale(0.6)
+        XCTAssertEqual(viewModel.iconGridScale, 0.7, accuracy: 0.001)
+        XCTAssertEqual(configuration.homeIconGridScale, 0.7, accuracy: 0.001)
+        viewModel.setIconGridScale(1.2)
+        XCTAssertEqual(viewModel.iconGridScale, 1.0, accuracy: 0.001)
+        XCTAssertEqual(configuration.homeIconGridScale, 1.0, accuracy: 0.001)
+        // 越界旧值读回退默认 1.0，不崩。
+        configuration.homeIconGridScale = 0.5
+        XCTAssertEqual(
+            HomeViewModel(configuration: configuration).iconGridScale,
+            1.0,
+            accuracy: 0.001
+        )
+        // 缩放与列数 / 尺寸档位互不影响。
+        viewModel.setIconGridScale(0.85)
+        viewModel.setIconGridColumns(6)
+        viewModel.setIconSize(.small)
+        XCTAssertEqual(viewModel.iconGridScale, 0.85, accuracy: 0.001)
+        XCTAssertEqual(viewModel.iconGridColumns, 6)
+        XCTAssertEqual(viewModel.iconSize, .small)
     }
 
     // MARK: hidden 过滤与计数

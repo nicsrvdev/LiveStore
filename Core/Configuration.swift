@@ -371,6 +371,9 @@ public final class Configuration: @unchecked Sendable {
         /// 首页图标网格列数（3–7 的整数）；默认 5 列
         /// （P8-063：与图标尺寸档位解耦）。
         public static let homeIconGridColumns = "homeIconGridColumns"
+        /// 首页图标网格图标缩放（0.7–1.0 的小数）；默认 1.0
+        /// 即现尺寸（P8-063：排列菜单滑块手动调）。
+        public static let homeIconGridScale = "homeIconGridScale"
         public static let homeSortAscending = "homeSortAscending"
         /// 首页排序模式（"nameAscending" / "nameDescending" /
         /// "manual"）；未设置时由旧 homeSortAscending 推导。
@@ -984,6 +987,13 @@ public final class Configuration: @unchecked Sendable {
         set { standard.set(newValue, forKey: Keys.homeIconGridColumns) }
     }
 
+    /// 图标网格图标缩放（相对格宽的比例）；默认 1.0（现
+    /// 尺寸）。滑块 0.7–1.0，越界旧值由消费方回退默认 1.0。
+    public var homeIconGridScale: Double {
+        get { double(Keys.homeIconGridScale, in: standard, default: 1.0) }
+        set { standard.set(newValue, forKey: Keys.homeIconGridScale) }
+    }
+
     /// 首页按名称升序排序；默认升序。
     public var homeSortAscending: Bool {
         get { bool(Keys.homeSortAscending, in: standard, default: true) }
@@ -1214,6 +1224,10 @@ public final class Configuration: @unchecked Sendable {
 
     private func integer(_ key: String, in defaults: UserDefaults, default defaultValue: Int) -> Int {
         defaults.object(forKey: key) as? Int ?? defaultValue
+    }
+
+    private func double(_ key: String, in defaults: UserDefaults, default defaultValue: Double) -> Double {
+        defaults.object(forKey: key) as? Double ?? defaultValue
     }
 
     private func string(_ key: String, in defaults: UserDefaults, default defaultValue: String) -> String {
