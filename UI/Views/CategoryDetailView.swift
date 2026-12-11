@@ -878,8 +878,8 @@ struct CategoryDetailContentView: View {
             // 个人证书安装与快捷指令兼容说明（srv 2026-12-11）：
             // 签名后 application-identifier 可能变化，快捷指令
             // 认不出原先绑定的续签 App Intent 动作。搭建说明
-            // 已删，只留这条。
-            AppFootnote(LS("settings.shortcut.teamid.note"))
+            // 已删，只留这条。P8-049：长文案默认收起、点按展开。
+            TeamIDNoteDisclosure()
             AppFootnote(LS("settings.custom.autosaved"))
             AppGroupCard {
                 AppListRow(
@@ -1607,6 +1607,45 @@ struct CategoryDetailContentView: View {
                     ? LS("settings.diag.hidden.done") : nil
             )
             AppFootnote(LS("cat.diag.footnote"))
+        }
+    }
+}
+
+// MARK: - 个人证书兼容说明折叠行（P8-049）
+//
+// 续签 · 通知页的个人证书兼容说明是多段长文案，默认全文展开太占屏，
+// 故默认收起、点按展开。标题取自文案首行，正文为其余段落，拼接后与
+// 原文案（settings.shortcut.teamid.note，中英）一字不差——只改呈现
+// 方式，不动 xcstrings 条目。项目里尚无 DisclosureGroup 用法，用
+// 系统 DisclosureGroup（默认收起），不引新依赖；标题用设置正文字
+// 体，chevron 用三级文字色，与 AppListRow 的 chevron 一致。
+private struct TeamIDNoteDisclosure: View {
+    /// 文案首段（标题行）与剩余段落：按首个空行切分。
+    private var note: String { LS("settings.shortcut.teamid.note") }
+
+    private var title: String {
+        note.components(separatedBy: "\n\n").first ?? note
+    }
+
+    private var bodyText: String {
+        note.components(separatedBy: "\n\n").dropFirst().joined(separator: "\n\n")
+    }
+
+    var body: some View {
+        // 防御：文案若只剩一段（无空行），退回原先的全文脚注。
+        if bodyText.isEmpty {
+            AppFootnote(note)
+        } else {
+            DisclosureGroup {
+                AppFootnote(bodyText)
+            } label: {
+                Text(title)
+                    .font(AppFont.body())
+                    .foregroundStyle(AppColors.label)
+                    .multilineTextAlignment(.leading)
+            }
+            .tint(AppColors.tertiaryLabel)
+            .padding(.init(top: 8, leading: 4, bottom: 0, trailing: 4))
         }
     }
 }
