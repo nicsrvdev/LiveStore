@@ -65,7 +65,7 @@ public actor InstallationServiceImpl: InstallationService {
 
     /// 下载进度回调（Phase 7 Wave 2）：http(s) 下载期间按任务 id
     /// 报 0...1 真实进度，下载结束/失败报 nil 清除；DI 写进
-    /// AppState.downloadProgressByTask 供首页细线/圆圈读取。
+    /// AppState.downloadProgressByTask 供首页细线读取。
     private var downloadProgressHandler: (@Sendable (UUID, Double?) async -> Void)?
 
     /// 安装完成回调（批次 2 Widget 发布接线）：整条管线成功落盘
@@ -196,7 +196,7 @@ public actor InstallationServiceImpl: InstallationService {
         stageHandler = handler
     }
 
-    /// 设置下载进度回调（首页下载细线/圆圈用）。
+    /// 设置下载进度回调（首页下载细线用）。
     public func setDownloadProgressHandler(
         _ handler: (@Sendable (UUID, Double?) async -> Void)?
     ) {
@@ -233,7 +233,7 @@ public actor InstallationServiceImpl: InstallationService {
         await stageHandler?(stage)
     }
 
-    /// 取消一次进行中的安装（下载圆圈 ×）：下载中立即中断
+    /// 取消一次进行中的安装（下载细线 ×）：下载中立即中断
     /// 网络下载，其余阶段在下一个检查点中止且不落盘记录。
     /// 标识不匹配当前管线或任务已结束时无操作。
     public func cancelInstall(taskID: UUID) async {

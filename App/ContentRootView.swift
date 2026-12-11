@@ -202,7 +202,7 @@ public struct ContentRootView: View {
     }
 
     /// 执行一条已选定目标的深链安装（下载步进卡 + 真管线；
-    /// 用户经下载圆圈取消时静默，不弹窗）。
+    /// 用户经下载细线取消时静默，不弹窗）。
     @MainActor
     private func installPending(
         _ request: PendingInstallRequest,

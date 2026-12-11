@@ -110,6 +110,4 @@ enum AppFont {
     static func tiny() -> Font { .system(size: 11) }
     /// 步骤标签 10.5
     static func stepLabel() -> Font { .system(size: 10.5) }
-    /// 圆圈百分比 10.5 / 700（tabular-nums）
-    static func circlePercent() -> Font { .system(size: 10.5, weight: .bold) }
 }

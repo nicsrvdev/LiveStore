@@ -3,7 +3,7 @@
 // 覆盖：D-11 判定矩阵与解析器（开关 / 活动侧载计数）、
 // 待安装请求队列（暂存 / 顺序呈现 / 取消放弃）、hidden
 // 过滤与计数、数据库显隐 / 停用 / 删除记录与图标落盘、
-// 下载圆圈吸附几何与位置持久化、长按菜单动作可用性、
+// 长按菜单动作可用性、
 // 客人 bundle 图标 / plist 显隐同步 / 删除、安装真取消
 //（阶段检查点中止、任务记 cancelled、不落盘记录）。
 
@@ -617,76 +617,6 @@ final class Phase7Wave3Tests: XCTestCase {
             bundleID: "com.example.guest"
         )
         XCTAssertFalse(deletedAgain)
-    }
-
-    // MARK: 下载圆圈吸附几何与持久化
-
-    func testDownloadCircleSnapGeometry() {
-        let size = CGSize(width: 390, height: 844)
-        let insets = UIEdgeInsets(top: 47, left: 0, bottom: 34, right: 0)
-        // 左边缘吸附：圆心距左边缘 26。
-        var snapped = DownloadCircleState.snapTarget(
-            for: CGPoint(x: 40, y: 400), in: size, safeAreaInsets: insets
-        )
-        XCTAssertEqual(snapped.edge, "left")
-        XCTAssertEqual(snapped.center.x, 26, accuracy: 0.01)
-        // 右边缘吸附。
-        snapped = DownloadCircleState.snapTarget(
-            for: CGPoint(x: 360, y: 400), in: size, safeAreaInsets: insets
-        )
-        XCTAssertEqual(snapped.edge, "right")
-        XCTAssertEqual(snapped.center.x, 390 - 26, accuracy: 0.01)
-        // 中间停落点，不吸附。
-        snapped = DownloadCircleState.snapTarget(
-            for: CGPoint(x: 195, y: 400), in: size, safeAreaInsets: insets
-        )
-        XCTAssertEqual(snapped.edge, "")
-        XCTAssertEqual(snapped.center.x, 195, accuracy: 0.01)
-        // Y 夹在安全区内。
-        snapped = DownloadCircleState.snapTarget(
-            for: CGPoint(x: 195, y: 10), in: size, safeAreaInsets: insets
-        )
-        XCTAssertGreaterThanOrEqual(snapped.center.y, 47 + 44)
-        snapped = DownloadCircleState.snapTarget(
-            for: CGPoint(x: 195, y: 840), in: size, safeAreaInsets: insets
-        )
-        XCTAssertLessThanOrEqual(snapped.center.y, 844 - 34 - 49 - 44)
-        // 拖拽前 8pt 扣除。
-        XCTAssertEqual(
-            DownloadCircleState.dragOffset(for: CGSize(width: 4, height: 0)),
-            .zero
-        )
-        let offset = DownloadCircleState.dragOffset(
-            for: CGSize(width: 108, height: 0)
-        )
-        XCTAssertEqual(offset.width, 100, accuracy: 0.01)
-        // 吸附态 clamp 固定 X。
-        let state = DownloadCircleState(relX: 0.9, relY: 0.5, snappedEdge: "right")
-        let clamped = state.clamp(
-            CGPoint(x: 100, y: 400), in: size, safeAreaInsets: insets
-        )
-        XCTAssertEqual(clamped.x, 390 - 26, accuracy: 0.01)
-    }
-
-    func testDownloadCirclePositionPersistence() throws {
-        let name = "livestore-wave3-\(UUID().uuidString)"
-        suiteNames.append(name)
-        let defaults = UserDefaults(suiteName: name)!
-        // 未设置：默认右下。
-        var state = DownloadCircleState(defaults: defaults)
-        XCTAssertFalse(state.hasSavedPosition)
-        let size = CGSize(width: 390, height: 844)
-        let insets = UIEdgeInsets(top: 47, left: 0, bottom: 34, right: 0)
-        var center = state.center(in: size, safeAreaInsets: insets)
-        XCTAssertEqual(center.x, 390 - 48, accuracy: 0.01)
-        // 保存后恢复吸附位置。
-        state = DownloadCircleState(relX: 26.0 / 390.0, relY: 0.5, snappedEdge: "left")
-        state.save(to: defaults)
-        let restored = DownloadCircleState(defaults: defaults)
-        XCTAssertTrue(restored.hasSavedPosition)
-        XCTAssertEqual(restored.snappedEdge, "left")
-        center = restored.center(in: size, safeAreaInsets: insets)
-        XCTAssertEqual(center.x, 26, accuracy: 0.01)
     }
 
     // MARK: 长按菜单动作可用性

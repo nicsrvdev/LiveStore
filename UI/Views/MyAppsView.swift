@@ -271,7 +271,7 @@ final class MyAppsViewModel: ObservableObject {
     /// 导入一个 .ipa 文件并按入口分类判定目标（侧载）安装，
     /// 完成后重读列表。
     /// 进行中出下载步进卡（管线阶段推进），结束清卡；用户
-    /// 经下载圆圈取消时静默回到空闲，不弹窗报失败。
+    /// 经下载细线取消时静默回到空闲，不弹窗报失败。
     @MainActor
     func importIPA(
         fileURL: URL,

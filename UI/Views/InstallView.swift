@@ -88,7 +88,7 @@ final class InstallViewModel: ObservableObject {
     }
 
     /// 经安装管线按选定目标安装一个 IPA。进行中出下载
-    /// 步进卡（管线阶段推进），结束清卡；用户经下载圆圈
+    /// 步进卡（管线阶段推进），结束清卡；用户经下载细线
     /// 取消时回到空闲态，不显示失败。
     @MainActor
     func install(

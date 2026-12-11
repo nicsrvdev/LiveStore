@@ -5329,22 +5329,6 @@
         }
       }
     },
-    "download.circle.label": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Download progress"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "下载进度"
-          }
-        }
-      }
-    },
     "download.completedTitle": {
       "localizations": {
         "en": {
@@ -5357,38 +5341,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "下载完成"
-          }
-        }
-      }
-    },
-    "download.fetching": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Fetching"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "获取中"
-          }
-        }
-      }
-    },
-    "download.importing": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Importing"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "导入中"
           }
         }
       }

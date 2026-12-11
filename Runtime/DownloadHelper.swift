@@ -9,8 +9,6 @@
 //   退出后传输继续、重进后可重连。
 // - `InstallCancelAllNotification` 在本文件定义（base 在 Shared.swift）。
 // - 取消前的确认弹窗 `lcConfirmCancelDownload` 是 UI 行为，留 Phase 7。
-// - `pendingPhaseLabel` 的文案走标准 i18n（`LS("download.fetching")` /
-//   `LS("download.importing")`，xcstrings 双语）。
 // 行为逐字保留：单传输槽；暂停用 cancel(byProducingResumeData:) 停车
 // 待续；`cancel()` 取消全部并广播；`cancelCurrentJob()` 只取消当前任务；
 // 采用启动时未完成的任务（reattach）；进度节流写库（>1s）；HTTP 非 2xx
@@ -210,31 +208,6 @@ public final class DownloadHelper: NSObject, ObservableObject {
                 }
             }
         }
-    }
-
-    /// 未完成安装任务数（圆圈角标读这个）：等待数 + 正在跑的 1；
-    /// 无下载、无会话时为 0。
-    public var remainingTasks: Int {
-        guard isDownloading || isInstallSessionActive else { return 0 }
-        return queuedInstallCount + 1
-    }
-
-    /// 圆圈 / 胶囊在没有百分比时显示的中央文案——绝不是光秃秃的箭头：
-    /// - 下载中但尚无总量（"fetching"）
-    /// - 安装中但安装器尚未上报进度（"importing"）
-    /// - 会话在跑但既不在下载也不在安装（"fetching"）
-    /// 有百分比可显示时为 nil。
-    public var pendingPhaseLabel: String? {
-        if isDownloading {
-            return totalSize > 0 ? nil : LS("download.fetching")
-        }
-        if isInstallingPhase {
-            return installProgressPercentage > 0 ? nil : LS("download.importing")
-        }
-        if isInstallSessionActive {
-            return LS("download.fetching")
-        }
-        return nil
     }
 
     public func download(url: URL, to: URL, recordID: String? = nil) async throws {

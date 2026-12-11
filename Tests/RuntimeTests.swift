@@ -1966,27 +1966,6 @@ final class RuntimeTests: XCTestCase {
         XCTAssertTrue(helper.sourceInstallStates.isEmpty)
     }
 
-    func testHelperRemainingTasksAndPendingLabel() {
-        let (helper, _) = makeDownloadHelper()
-        XCTAssertEqual(helper.remainingTasks, 0)
-        XCTAssertNil(helper.pendingPhaseLabel)
-        helper.isDownloading = true
-        XCTAssertEqual(helper.remainingTasks, 1)
-        XCTAssertEqual(helper.pendingPhaseLabel, LS("download.fetching"))
-        helper.totalSize = 100
-        XCTAssertNil(helper.pendingPhaseLabel)
-        helper.isDownloading = false
-        helper.isInstallingPhase = true
-        XCTAssertEqual(helper.pendingPhaseLabel, LS("download.importing"))
-        helper.installProgressPercentage = 0.5
-        XCTAssertNil(helper.pendingPhaseLabel)
-        helper.isInstallingPhase = false
-        helper.isInstallSessionActive = true
-        helper.queuedInstallCount = 2
-        XCTAssertEqual(helper.remainingTasks, 3)
-        XCTAssertEqual(helper.pendingPhaseLabel, LS("download.fetching"))
-    }
-
     func testHelperCancelCurrentJobFlagAndConsume() {
         let (helper, _) = makeDownloadHelper()
         // 无活动下载时是 no-op。
@@ -2063,58 +2042,6 @@ final class RuntimeTests: XCTestCase {
         let clean = InstallCompletion.batch(done: 2, failed: 0, updates: 0, installs: 2)
         XCTAssertFalse(clean.persistent)
         XCTAssertEqual(clean.title, LS("download.batchCompletedTitle"))
-    }
-
-    // MARK: - Wave 5: DownloadCircleState
-
-    func testCircleSnapTargets() {
-        let size = CGSize(width: 390, height: 844)
-        let insets = UIEdgeInsets(top: 47, left: 0, bottom: 34, right: 0)
-        let left = DownloadCircleState.snapTarget(for: CGPoint(x: 30, y: 400), in: size, safeAreaInsets: insets)
-        XCTAssertEqual(left.edge, "left")
-        XCTAssertEqual(left.center.x, 26)
-        let right = DownloadCircleState.snapTarget(for: CGPoint(x: 370, y: 400), in: size, safeAreaInsets: insets)
-        XCTAssertEqual(right.edge, "right")
-        XCTAssertEqual(right.center.x, 364)
-        let middle = DownloadCircleState.snapTarget(for: CGPoint(x: 200, y: 400), in: size, safeAreaInsets: insets)
-        XCTAssertEqual(middle.edge, "")
-        XCTAssertEqual(middle.center.x, 200)
-        // Y 夹在状态栏之下、标签栏之上。
-        let top = DownloadCircleState.snapTarget(for: CGPoint(x: 200, y: 10), in: size, safeAreaInsets: insets)
-        XCTAssertEqual(top.center.y, 91)
-        let bottom = DownloadCircleState.snapTarget(for: CGPoint(x: 200, y: 900), in: size, safeAreaInsets: insets)
-        XCTAssertEqual(bottom.center.y, 844 - 34 - 49 - 44)
-    }
-
-    func testCircleDefaultCenterIsBottomRight() {
-        let state = DownloadCircleState()
-        let size = CGSize(width: 390, height: 844)
-        let insets = UIEdgeInsets(top: 47, left: 0, bottom: 34, right: 0)
-        let center = state.center(in: size, safeAreaInsets: insets)
-        XCTAssertEqual(center.x, 342)
-        XCTAssertEqual(center.y, 844 - 34 - 49 - 48)
-    }
-
-    func testCirclePersistenceRoundTrip() {
-        var state = DownloadCircleState(relX: 0.1, relY: 0.5, snappedEdge: "left")
-        state.save(to: testDefaults)
-        let restored = DownloadCircleState(defaults: testDefaults)
-        XCTAssertEqual(restored, state)
-        // 未设置过时 relX/relY 为 -1（不是 double(forKey:) 的 0）。
-        testDefaults.removePersistentDomain(forName: "LiveStoreRuntimeTests")
-        let fresh = DownloadCircleState(defaults: testDefaults)
-        XCTAssertEqual(fresh.relX, -1)
-        XCTAssertEqual(fresh.relY, -1)
-        XCTAssertFalse(fresh.hasSavedPosition)
-    }
-
-    func testCircleDragOffsetAndPillWidth() {
-        XCTAssertEqual(DownloadCircleState.dragOffset(for: CGSize(width: 5, height: 0)), .zero)
-        let offset = DownloadCircleState.dragOffset(for: CGSize(width: 28, height: 0))
-        XCTAssertEqual(offset.width, 20, accuracy: 0.001)
-        XCTAssertEqual(DownloadCircleState.pillWidth(in: CGSize(width: 390, height: 844)), 183)
-        XCTAssertEqual(DownloadCircleState.snappedCenterX(edge: "left", in: CGSize(width: 390, height: 844)), 26)
-        XCTAssertEqual(DownloadCircleState.snappedCenterX(edge: "right", in: CGSize(width: 390, height: 844)), 364)
     }
 
     // MARK: - Wave 6: CZFHostKeepAlive

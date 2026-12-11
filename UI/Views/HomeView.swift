@@ -7,7 +7,7 @@ import UIKit
 // 原型：SCREEN_INVENTORY Screen 1（home）。
 // 结构：顶部栏（＋ / 模块图标 / 居中「ID签」状态药丸 /
 // 布局与排序菜单 / 齿轮）、搜索框、下载细线、证书横幅、
-// 提示行、应用卡列表、底部计数、下载圆圈（无分区头字样）。
+// 提示行、应用卡列表、底部计数（无分区头字样）。
 // 导航：＋ → 安装底部 sheet（detents）；模块图标 → 模块
 // 管理半屏（ModuleSheetView，srv 2026-12-10）；居中
 // 「ID签」药丸 → ID 签页（MyAppsView，整个药丸呼吸、
@@ -37,8 +37,8 @@ import UIKit
 //   （容器单选组 / 数据文件夹 / 三种启动模式 / 添加到
 //   主屏幕子菜单 / 设置 / 卸载两段确认，显隐见
 //   `GuestMenuVisibility`）；
-// - 下载细线 / 圆圈：`AppState.downloadProgressByTask` 真实
-//   进度，圆圈可拖动吸附、位置持久化、× 真取消；
+// - 下载细线：`AppState.downloadProgressByTask` 真实
+//   进度，行尾 × 真取消（全部进行中的任务）；
 // - 真实扇形在 dock 内（`LCFanQuickSwitch`），首页不再有
 //   扇形占位 pill。
 
@@ -1231,10 +1231,18 @@ struct HomeView: View {
         _viewModel = StateObject(wrappedValue: HomeViewModel(configuration: configuration))
     }
 
-    /// 全部下载任务条目（圆圈多任务呈现）。
-    private var downloadEntries: [DownloadCircleEntry] {
-        appState.downloadProgressByTask.map {
-            DownloadCircleEntry(id: $0.key, progress: $0.value)
+    /// 取消全部进行中的下载（下载细线行尾 ×）：
+    /// 逐个走安装服务真取消（中断下载 / 阶段检查点
+    /// 中止）；进度条目立即清除，细线随之消失。
+    /// 管线单飞，正常只有一个任务；进度字典残留多条
+    /// 时一并取消，不留无入口的在途任务。
+    private func cancelAllDownloads() {
+        let taskIDs = Array(appState.downloadProgressByTask.keys)
+        for taskID in taskIDs {
+            appState.downloadProgressByTask.removeValue(forKey: taskID)
+            if let installationService {
+                Task { await installationService.cancelInstall(taskID: taskID) }
+            }
         }
     }
 
@@ -1265,8 +1273,9 @@ struct HomeView: View {
                                     LS("home.reorder.search.disabled")
                                 )
                         }
-                        // 下载细线：仅在有进行中的下载时出现（真实进度）。
-                        AppDownloadLine(progress: downloadLineProgress)
+                        // 下载细线：仅在有进行中的下载时出现（真实进度），
+                        // 行尾 × 取消全部进行中的下载。
+                        AppDownloadLine(progress: downloadLineProgress, onCancel: cancelAllDownloads)
                         switch viewModel.certBanner {
                         case .warning(let days):
                             AppCertBanner(daysRemaining: days)
@@ -1309,17 +1318,6 @@ struct HomeView: View {
                         .accessibilityLabel(LS("home.bottom.count.accessibility"))
                     }
                     .padding(.init(top: 4, leading: 16, bottom: 28, trailing: 16))
-                }
-            }
-            // 下载圆圈：可拖动吸附的浮层，仅有下载时出现。
-            if !downloadEntries.isEmpty {
-                AppDownloadCircle(entries: downloadEntries) { taskID in
-                    // 真取消：中断下载 / 阶段检查点中止；进度条目
-                    // 立即清除，细线与圆圈同步消失。
-                    appState.downloadProgressByTask.removeValue(forKey: taskID)
-                    if let installationService {
-                        Task { await installationService.cancelInstall(taskID: taskID) }
-                    }
                 }
             }
         }

@@ -25,7 +25,6 @@
 // - FEATURE_INVENTORY §5 Runtime · 32 位模拟器选择
 // - FEATURE_INVENTORY §5 Runtime · 实验性功能 / 开发者选项
 // - FEATURE_INVENTORY §5 Runtime · 下载（URL 下载、断点续传、暂停/恢复、后台会话）
-// - FEATURE_INVENTORY §5 Runtime · [FORK] 下载圆圈（固定 44pt 可拖动圆形进度，可吸附边缘、展开为胶囊，位置持久化）
 // - FEATURE_INVENTORY §5 Runtime · 下载记录管理 / 安装 URL 历史
 // - FEATURE_INVENTORY §5 Runtime · 源内安装状态跟踪（源安装进度 phases）
 // - FEATURE_INVENTORY §5 Runtime · 网页打开（内置 WebView）

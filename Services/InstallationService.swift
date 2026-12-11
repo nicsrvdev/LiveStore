@@ -195,7 +195,7 @@ public protocol InstallationService: AnyObject, Sendable {
     /// - Throws: 记录失败时抛出 Core 的 `AppError`。
     func record(bundleID: String) async throws -> InstallationRecord
 
-    /// 取消一次进行中的安装（下载圆圈 ×）。
+    /// 取消一次进行中的安装（下载细线 ×）。
     ///
     /// `taskID` 为进度上报用的任务标识（与 `AppState` 下载进度
     /// 字典的键一致）。下载中取消会中断网络下载；其余阶段在
