@@ -1,3 +1,4 @@
+import CoreLocation
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -237,6 +238,20 @@ final class CategoryDetailViewModel: ObservableObject {
         Binding(
             get: { self.configuration[keyPath: keyPath] },
             set: { self.configuration[keyPath: keyPath] = $0 }
+        )
+    }
+
+    /// 后台服务模式（"audio" / "location"，既有字符串设置）：
+    /// stringBinding 本身不推 revision，行内 Menu 选后行值与
+    /// 说明行不会刷新，故此处包一层并推 revision（同
+    /// pairingProtocolBinding 口径）。底层仍是同一字符串设置。
+    var backgroundServiceModeBinding: Binding<String> {
+        Binding(
+            get: { self.configuration.backgroundServiceMode },
+            set: {
+                self.configuration.backgroundServiceMode = $0
+                self.revision += 1
+            }
         )
     }
 
@@ -554,6 +569,10 @@ struct CategoryDetailContentView: View {
     @Environment(\.permissionCenter) private var permissionCenter
     @StateObject private var viewModel: CategoryDetailViewModel
     @State private var diagnosticsHidden = false
+    @Environment(\.scenePhase) private var scenePhase
+    /// 定位授权状态（CLLocationManager 静态 API 直读，不依赖保活运行类）：
+    /// 进页与回前台时刷新，供定位模式的授权提示使用。
+    @State private var locationAuthorizationStatus: CLAuthorizationStatus = .notDetermined
 
     private let certificateService: (any CertificateService)?
     private let accountViewModel: AccountViewModel?
@@ -1164,6 +1183,25 @@ struct CategoryDetailContentView: View {
         }
     }
 
+    /// 定位授权状态刷新（静态 API 直读）。
+    private func refreshLocationAuthorization() {
+        locationAuthorizationStatus = CLLocationManager.authorizationStatus()
+    }
+
+    /// 当前后台模式名（行值显示；非法值按音频处理）。
+    private var backgroundServiceModeName: String {
+        configuration.backgroundServiceMode == "location"
+            ? LS("settings.custom.background.mode.location")
+            : LS("settings.custom.background.mode.audio")
+    }
+
+    /// 当前后台模式一句话说明（只显示选中模式那一行）。
+    private var backgroundServiceModeNote: String {
+        configuration.backgroundServiceMode == "location"
+            ? LS("settings.custom.background.mode.note.location")
+            : LS("settings.custom.background.mode.note.audio")
+    }
+
     // MARK: 容器 › 后台保活（原多任务小节 + 原用户自定义两行合并）
 
     private var keepaliveContent: some View {
@@ -1211,14 +1249,40 @@ struct CategoryDetailContentView: View {
                     ),
                     showsDivider: true
                 )
-                AppListRow(
-                    title: LS("settings.custom.background.mode"),
-                    anchorKey: "settings.custom.background.mode",
-                    style: .keyValue,
-                    trailing: .value(LS("settings.custom.background.mode.audio"))
-                )
+                Menu {
+                    Picker(selection: viewModel.backgroundServiceModeBinding) {
+                        Text(LS("settings.custom.background.mode.audio"))
+                            .tag("audio")
+                        Text(LS("settings.custom.background.mode.location"))
+                            .tag("location")
+                    } label: {
+                        Text(LS("settings.custom.background.mode"))
+                    }
+                    .pickerStyle(.inline)
+                } label: {
+                    AppListRow(
+                        title: LS("settings.custom.background.mode"),
+                        anchorKey: "settings.custom.background.mode",
+                        trailing: .valuePicker(backgroundServiceModeName)
+                    )
+                }
             }
             .padding(.top, 12)
+            .onAppear { refreshLocationAuthorization() }
+            .onChange(of: scenePhase) { _, newPhase in
+                // 从系统设置回前台时刷新授权状态（改成“始终”后
+                // 回来即更新提示，不用重进页面）。
+                if newPhase == .active { refreshLocationAuthorization() }
+            }
+            AppFootnote(backgroundServiceModeNote)
+            if configuration.backgroundServiceMode == "location"
+                && locationAuthorizationStatus != .authorizedAlways {
+                // 定位模式缺“始终”权限只提示，不静默回退音频：
+                // 保活运行类自行决定行为，设置页不替用户改模式。
+                AppFootnote(
+                    LS("settings.custom.background.mode.location.permission")
+                )
+            }
             AppFootnote(LS("settings.custom.background.footnote"))
         }
     }

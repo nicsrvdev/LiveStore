@@ -12561,6 +12561,70 @@
         }
       }
     },
+    "settings.custom.background.mode.location": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Location"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "定位"
+          }
+        }
+      }
+    },
+    "settings.custom.background.mode.location.permission": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Location mode needs Always permission: in system Settings › LiveStore › Location, choose Always."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "定位模式需要“始终”权限：请前往系统设置 › LiveStore › 位置，改为“始终”。"
+          }
+        }
+      }
+    },
+    "settings.custom.background.mode.note.audio": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Silent loop, no system prompt, low battery use; calls or other audio can interrupt it, and the watchdog restores it."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "静音循环，无系统提示，耗电低；通话或其他音频可能打断，看门狗会恢复。"
+          }
+        }
+      }
+    },
+    "settings.custom.background.mode.note.location": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Continuous background location, needs Always permission, shows the location arrow while running, uses more battery; rarely interrupted."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "持续后台定位，需“始终”权限，运行时显示定位箭头，耗电更多；很少被打断。"
+          }
+        }
+      }
+    },
     "settings.custom.background.service": {
       "localizations": {
         "en": {
@@ -23526,13 +23590,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Background mode is audio keep-alive in this build."
+            "value": "The background service keeps apps running in the background: audio mode uses a silent loop, location mode uses continuous background location."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "当前构建后台模式为音频保活。"
+            "value": "后台服务让应用在后台保持运行；音频模式用静音循环，定位模式用持续后台定位。"
           }
         }
       }
