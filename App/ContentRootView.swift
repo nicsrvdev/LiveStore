@@ -248,6 +248,9 @@ public struct ContentRootView: View {
             certificateService: container.certificateService,
             installationService: container.installationService,
             runtimeService: container.runtimeService,
+            enableJITAction: { bundleID in
+                try await container.runtimeManagerStore.enableJIT(bundleID: bundleID, tool: .unspecified)
+            },
             database: container.databaseStack,
             configuration: container.configuration,
             accountViewModel: container.accountViewModel,
@@ -298,7 +301,10 @@ public struct ContentRootView: View {
                 installationService: container.installationService,
                 configuration: container.configuration,
                 accountViewModel: container.accountViewModel,
-                settingsViewModel: container.settingsDetailViewModel
+                settingsViewModel: container.settingsDetailViewModel,
+                enableJITAction: { bundleID in
+                    try await container.runtimeManagerStore.enableJIT(bundleID: bundleID, tool: .unspecified)
+                }
             )
         case .settings:
             SettingsView(

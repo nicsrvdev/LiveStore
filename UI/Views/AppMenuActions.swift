@@ -45,6 +45,19 @@ enum AppMenuAction: String, Equatable, CaseIterable {
     /// copyLaunchUrl 的 livestore://livestore-launch
     /// 深链（自动化服务真处理），写剪贴板。
     case copyLaunchURL
+    /// 启用 JIT（侧载专属，P8-053）：运行时管理服务的 enableJIT
+    /// 已接线，活动应用出现；工具传 .unspecified，由设置页的
+    /// 当前 JIT 方式决定（JITTool 文档）。非活动不出现
+    /// （官方同；JIT 只对正在运行的应用有意义）。
+    case enableJIT
+    /// 从源重新安装（侧载专属，P8-053）：源内有该应用的待更新
+    /// 时出现，走 SourceManagerViewModel.installUpdate（与更新
+    /// 区点按同一入口）；无待更新时不出现，不放假项（官方
+    /// From Source 只在 storeApp 存在时出现，同条件）。
+    case reinstallFromSource
+    /// 信息（侧载专属，P8-053）：恒出现，展示行内已有数据
+    /// （名称 / Bundle ID / 版本 / 到期日），无新后端。
+    case info
     case deactivate
     case activate
     case deleteGuest
@@ -65,6 +78,10 @@ enum AppMenuAvailability {
     ///     管理与打开数据文件夹；侧载无容器概念，恒不出现）。
     ///   - canCopyLaunchURL: 是否提供复制启动链接（客人；
     ///     只需客人记录扫描 + 剪贴板，无服务依赖）。
+    ///   - canEnableJIT: JIT 服务是否接线（仅侧载活动应用；
+    ///     客人恒无 JIT 项，传 true 也不出现）。
+    ///   - canReinstallFromSource: 源内是否有该应用的待更新
+    ///     （仅侧载；无待更新时不出现从源重新安装）。
     static func actions(
         target: InstallationTarget,
         isHidden: Bool,
@@ -73,7 +90,9 @@ enum AppMenuAvailability {
         canRefresh: Bool,
         canModify: Bool,
         canManageContainers: Bool = false,
-        canCopyLaunchURL: Bool = false
+        canCopyLaunchURL: Bool = false,
+        canEnableJIT: Bool = false,
+        canReinstallFromSource: Bool = false
     ) -> [AppMenuAction] {
         switch target {
         case .guest:
@@ -89,10 +108,21 @@ enum AppMenuAvailability {
             }
             return actions
         case .sideloaded:
+            // 顺序对齐官方 orderedActions：刷新 / 重新安装 /
+            // 启用 JIT / 信息 / 停用·启用 / 删除记录（官方
+            // 的打开 / 重新签名 / 描述文件 / 换图标 / 备份 /
+            // 删除应用在 LiveStore 无底层能力，不放假项）。
             var actions: [AppMenuAction] = []
             if canRefresh { actions.append(.refresh) }
+            if canReinstallFromSource { actions.append(.reinstallFromSource) }
+            if isActive {
+                if canEnableJIT { actions.append(.enableJIT) }
+            } else if canModify {
+                actions.append(.activate)
+            }
+            actions.append(.info)
             if canModify {
-                actions.append(isActive ? .deactivate : .activate)
+                if isActive { actions.append(.deactivate) }
                 actions.append(.deleteRecord)
             }
             return actions

@@ -1156,6 +1156,10 @@ struct HomeView: View {
     private let certificateService: (any CertificateService)?
     private let installationService: (any InstallationService)?
     private let runtimeService: (any RuntimeService)?
+    /// JIT 启用回调（P8-053：转交 ID 签页启用 JIT 菜单）；
+    /// 可选注入，未注入时该项不出现。UI 只持闭包，不直接
+    /// 引用 Features Store 类型（架构规则）。
+    private let enableJITAction: ((String) async throws -> Void)?
     private let database: DatabaseStack?
     private let configuration: Configuration
     private let accountViewModel: AccountViewModel?
@@ -1204,6 +1208,7 @@ struct HomeView: View {
         certificateService: (any CertificateService)? = nil,
         installationService: (any InstallationService)? = nil,
         runtimeService: (any RuntimeService)? = nil,
+        enableJITAction: (@escaping (String) async throws -> Void)? = nil,
         database: DatabaseStack? = nil,
         configuration: Configuration = Configuration(),
         accountViewModel: AccountViewModel? = nil,
@@ -1215,6 +1220,7 @@ struct HomeView: View {
         self.certificateService = certificateService
         self.installationService = installationService
         self.runtimeService = runtimeService
+        self.enableJITAction = enableJITAction
         self.database = database
         self.configuration = configuration
         self.accountViewModel = accountViewModel
@@ -1656,7 +1662,8 @@ struct HomeView: View {
                 installationService: installationService,
                 configuration: configuration,
                 accountViewModel: accountViewModel,
-                settingsViewModel: settingsViewModel
+                settingsViewModel: settingsViewModel,
+                enableJITAction: enableJITAction
             )
         }
         .appAlert(

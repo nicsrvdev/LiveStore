@@ -203,7 +203,7 @@ final class ContainerAndReloadTests: XCTestCase {
                 canLaunch: false, canRefresh: true, canModify: true,
                 canCopyLaunchURL: true
             ),
-            [.refresh, .deactivate, .deleteRecord]
+            [.refresh, .info, .deactivate, .deleteRecord]
         )
         XCTAssertEqual(
             AppMenuAvailability.actions(
@@ -211,7 +211,7 @@ final class ContainerAndReloadTests: XCTestCase {
                 canLaunch: false, canRefresh: true, canModify: true,
                 canManageContainers: true
             ),
-            [.refresh, .deactivate, .deleteRecord]
+            [.refresh, .info, .deactivate, .deleteRecord]
         )
     }
 

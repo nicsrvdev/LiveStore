@@ -726,13 +726,47 @@ final class Phase7Wave3Tests: XCTestCase {
             ),
             []
         )
-        // 侧载活动：刷新 / 停用 / 删除记录。
+        // 侧载活动：刷新 / 信息 / 停用 / 删除记录。
         XCTAssertEqual(
             AppMenuAvailability.actions(
                 target: .sideloaded, isHidden: false, isActive: true,
                 canLaunch: false, canRefresh: true, canModify: true
             ),
-            [.refresh, .deactivate, .deleteRecord]
+            [.refresh, .info, .deactivate, .deleteRecord]
+        )
+        // 侧载活动 + JIT 接线：启用 JIT 在信息前（官方 jit
+        // 在 info 前）；工具由设置页当前选择决定。
+        XCTAssertEqual(
+            AppMenuAvailability.actions(
+                target: .sideloaded, isHidden: false, isActive: true,
+                canLaunch: false, canRefresh: true, canModify: true,
+                canEnableJIT: true
+            ),
+            [.refresh, .enableJIT, .info, .deactivate, .deleteRecord]
+        )
+        // 侧载非活动：JIT 不出现（官方同）。
+        XCTAssertFalse(
+            AppMenuAvailability.actions(
+                target: .sideloaded, isHidden: false, isActive: false,
+                canLaunch: false, canRefresh: true, canModify: true,
+                canEnableJIT: true
+            ).contains(.enableJIT)
+        )
+        // 侧载活动 + 源内有待更新：从源重新安装在刷新后。
+        XCTAssertEqual(
+            AppMenuAvailability.actions(
+                target: .sideloaded, isHidden: false, isActive: true,
+                canLaunch: false, canRefresh: true, canModify: true,
+                canReinstallFromSource: true
+            ),
+            [.refresh, .reinstallFromSource, .info, .deactivate, .deleteRecord]
+        )
+        // 无待更新：不出现假的从源重新安装项。
+        XCTAssertFalse(
+            AppMenuAvailability.actions(
+                target: .sideloaded, isHidden: false, isActive: true,
+                canLaunch: false, canRefresh: true, canModify: true
+            ).contains(.reinstallFromSource)
         )
         // 侧载刷新保留（P8-019 只去客人刷新）。
         XCTAssertTrue(
@@ -748,8 +782,31 @@ final class Phase7Wave3Tests: XCTestCase {
                 target: .sideloaded, isHidden: false, isActive: false,
                 canLaunch: false, canRefresh: true, canModify: true
             ),
-            [.refresh, .activate, .deleteRecord]
+            [.refresh, .activate, .info, .deleteRecord]
         )
+    }
+
+    // MARK: 侧载信息文案（P8-053）
+
+    func testSideloadInfoMessage() {
+        let app = InstalledAppListItem(
+            id: "com.example.app", name: "Example", version: "1.2.3",
+            expirationDate: nil, isActive: true, target: "sideloaded"
+        )
+        XCTAssertEqual(
+            MyAppsViewModel.infoMessage(for: app),
+            "com.example.app\n"
+                + LS("myapps.info.version").replacingOccurrences(of: "%@", with: "1.2.3")
+                + "\n" + LS("cert.row.no.expiry")
+        )
+        let noVersion = InstalledAppListItem(
+            id: "com.example.app", name: "Example", version: "",
+            expirationDate: Date(timeIntervalSince1970: 0), isActive: true, target: "sideloaded"
+        )
+        let dated = MyAppsViewModel.infoMessage(for: noVersion)
+        XCTAssertTrue(dated.hasPrefix("com.example.app\n"))
+        XCTAssertFalse(dated.contains("1.2.3"))
+        XCTAssertTrue(dated.contains(LS("cert.row.expiry").replacingOccurrences(of: "%@", with: "")))
     }
 
     // MARK: 客人 bundle 图标 / plist 显隐 / 删除

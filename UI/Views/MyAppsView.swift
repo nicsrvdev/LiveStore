@@ -65,6 +65,8 @@ final class MyAppsViewModel: ObservableObject {
     @Published var showImporter: Bool = false
     /// 待确认删除记录的应用；nil 表示无确认框。
     @Published var pendingDeleteRecord: InstalledAppListItem? = nil
+    /// 待展示信息的应用（P8-053）；nil 表示无信息弹窗。
+    @Published var pendingInfoApp: InstalledAppListItem? = nil
     /// 菜单动作（停用 / 删除记录）失败说明；nil 表示未失败。
     @Published var actionError: String? = nil
     /// 是否展示菜单动作失败弹窗。
@@ -121,7 +123,9 @@ final class MyAppsViewModel: ObservableObject {
         isHidden: Bool,
         isActive: Bool,
         canRefresh: Bool,
-        canModify: Bool
+        canModify: Bool,
+        canEnableJIT: Bool = false,
+        canReinstallFromSource: Bool = false
     ) -> [AppMenuAction] {
         let actions = AppMenuAvailability.actions(
             target: .sideloaded,
@@ -129,7 +133,9 @@ final class MyAppsViewModel: ObservableObject {
             isActive: isActive,
             canLaunch: false,
             canRefresh: canRefresh,
-            canModify: canModify
+            canModify: canModify,
+            canEnableJIT: canEnableJIT,
+            canReinstallFromSource: canReinstallFromSource
         )
         guard isHost else { return actions }
         return actions.filter { $0 == .refresh }
@@ -319,6 +325,51 @@ final class MyAppsViewModel: ObservableObject {
         }
     }
 
+    /// 启用 JIT（侧载活动应用，P8-053）：经注入的 JIT 启用
+    /// 回调（App 层接运行时管理服务，工具传 .unspecified，
+    /// 由设置页当前 JIT 方式决定）；未注入或宿主自条目时
+    /// 不执行、不放假项。失败走 actionError 弹窗（与停用 /
+    /// 删除记录同）。
+    @MainActor
+    func enableJIT(
+        _ app: InstalledAppListItem,
+        enableJITAction: ((String) async throws -> Void)?
+    ) async {
+        guard let enableJITAction, !isHostApp(app) else { return }
+        do {
+            try await enableJITAction(app.id)
+        } catch {
+            UnifiedLogger.shared.error(error, context: "启用 JIT 失败（\(app.id)）", category: .runtime)
+            actionError = error.localizedDescription
+            showActionError = true
+        }
+    }
+
+    /// 信息弹窗文案（P8-053，纯函数）：Bundle ID / 版本 /
+    /// 到期日三行，均取行内已有数据；无版本时略过该行，
+    /// 无到期日时显示无到期日（复用 cert.row.no.expiry）。
+    static func infoMessage(for app: InstalledAppListItem) -> String {
+        var lines = [app.id]
+        if !app.version.isEmpty {
+            lines.append(
+                LS("myapps.info.version")
+                    .replacingOccurrences(of: "%@", with: app.version)
+            )
+        }
+        if let expirationDate = app.expirationDate {
+            lines.append(
+                LS("cert.row.expiry")
+                    .replacingOccurrences(
+                        of: "%@",
+                        with: expirationDate.formatted(date: .abbreviated, time: .shortened)
+                    )
+            )
+        } else {
+            lines.append(LS("cert.row.no.expiry"))
+        }
+        return lines.joined(separator: "\n")
+    }
+
     /// 删除侧载应用记录（应用本体仍在设备上，无卸载命令）。
     /// 宿主自条目不可删除（原版语义），直接拒绝。
     @MainActor
@@ -355,6 +406,11 @@ struct MyAppsView: View {
     /// 设置子页 VM：健康半屏三行跳转（连接配置 / JIT /
     /// 配对文件管理）目标页依赖；未注入时半屏内回落组装。
     private let settingsViewModel: SettingsDetailViewModel?
+    /// JIT 启用回调（P8-053 启用 JIT 菜单）：App 层注入，接
+    /// 运行时管理服务的 enableJIT（工具由设置页当前选择
+    /// 决定）；未注入时该项不出现，不放假项。UI 只持闭包，
+    /// 不直接引用 Features Store 类型（架构规则）。
+    private let enableJITAction: ((String) async throws -> Void)?
 
     /// 创建我的应用视图。刷新经刷新中心 ViewModel
     ///（environmentObject）；安装服务可选注入，未注入时对应按钮
@@ -365,13 +421,15 @@ struct MyAppsView: View {
         installationService: (any InstallationService)? = nil,
         configuration: Configuration = Configuration(),
         accountViewModel: AccountViewModel? = nil,
-        settingsViewModel: SettingsDetailViewModel? = nil
+        settingsViewModel: SettingsDetailViewModel? = nil,
+        enableJITAction: (@escaping (String) async throws -> Void)? = nil
     ) {
         self.database = database
         self.installationService = installationService
         self.configuration = configuration
         self.accountViewModel = accountViewModel
         self.settingsViewModel = settingsViewModel
+        self.enableJITAction = enableJITAction
     }
 
     private var targetResolver: InstallTargetResolver {
@@ -587,6 +645,14 @@ struct MyAppsView: View {
             message: viewModel.actionError
         )
         .appAlert(
+            title: viewModel.pendingInfoApp?.name ?? "",
+            isPresented: Binding(
+                get: { viewModel.pendingInfoApp != nil },
+                set: { if !$0 { viewModel.pendingInfoApp = nil } }
+            ),
+            message: viewModel.pendingInfoApp.map(MyAppsViewModel.infoMessage(for:))
+        )
+        .appAlert(
             title: LS("myapps.import.failed.title"),
             isPresented: $viewModel.showImportError,
             message: viewModel.importError
@@ -734,8 +800,19 @@ struct MyAppsView: View {
             isHidden: app.isHidden,
             isActive: app.isActive,
             canRefresh: refreshCenter.canRefresh && !viewModel.isRefreshing,
-            canModify: database != nil
+            canModify: database != nil,
+            canEnableJIT: enableJITAction != nil,
+            canReinstallFromSource: pendingSourceUpdate(for: app) != nil
         )
+    }
+
+    /// 该应用在源内的待更新（P8-053）：按已装记录 ID 匹配，
+    /// 无则按源内原始 ID 匹配；无待更新时从源重新安装项
+    /// 不出现（与更新区同一检测口径）。
+    private func pendingSourceUpdate(for app: InstalledAppListItem) -> SourceAppUpdate? {
+        sourceManager.sideloadedUpdates.first {
+            ($0.installedBundleIdentifier ?? $0.bundleIdentifier) == app.id
+        }
     }
 
     @ViewBuilder
@@ -766,6 +843,28 @@ struct MyAppsView: View {
                     LS(action == .activate ? "myapps.menu.activate" : "myapps.menu.deactivate"),
                     systemImage: action == .activate ? "checkmark.circle" : "pause.circle"
                 )
+            }
+        case .enableJIT:
+            Button(action: {
+                Task {
+                    await viewModel.enableJIT(app, enableJITAction: enableJITAction)
+                }
+            }) {
+                Label(LS("myapps.menu.enable.jit"), systemImage: "bolt")
+            }
+        case .reinstallFromSource:
+            Button(action: {
+                if let update = pendingSourceUpdate(for: app) {
+                    sourceManager.installUpdate(update)
+                }
+            }) {
+                Label(LS("myapps.menu.reinstall.from.source"), systemImage: "arrow.triangle.2.circlepath")
+            }
+        case .info:
+            Button(action: {
+                viewModel.pendingInfoApp = app
+            }) {
+                Label(LS("myapps.menu.info"), systemImage: "info.circle")
             }
         case .deleteRecord:
             Button(role: .destructive, action: {

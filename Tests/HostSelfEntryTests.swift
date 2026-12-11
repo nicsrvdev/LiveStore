@@ -409,7 +409,7 @@ final class HostSelfEntryTests: XCTestCase {
                 isHost: false, isHidden: false, isActive: true,
                 canRefresh: true, canModify: true
             ),
-            [.refresh, .deactivate, .deleteRecord]
+            [.refresh, .info, .deactivate, .deleteRecord]
         )
     }
 
