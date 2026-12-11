@@ -480,6 +480,18 @@ for p in files:
 check("Optional 闭包类型里无 @escaping", not bad_optional_escaping,
       "; ".join(bad_optional_escaping[:5]))
 
+# 字典类型不能用 [] 初始化（Build #213 回归：P8-060 的
+# `[UUID: DownloadProgressDelegate] = []` 在 CI 编译失败
+# "use [:] to get an empty dictionary literal"；[] 是数组字面量，
+# 字典空字面量必须是 [:]）。数组 / Set 的 `= []` 是合法的，不拦。
+bad_dict_literal = []
+for p in files:
+    for ln, line in enumerate(p.read_text().splitlines(), 1):
+        if re.search(r"\[[A-Za-z0-9_.]+:\s*[^\]]+\]\s*=\s*\[\]", line):
+            bad_dict_literal.append(f"{p.relative_to(ROOT)}:{ln}")
+check("字典类型不用 [] 初始化", not bad_dict_literal,
+      "; ".join(bad_dict_literal[:5]))
+
 # fatalError 只允许带 Phase 标注的占位
 bad_fatal = []
 for p in files:

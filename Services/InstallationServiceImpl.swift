@@ -111,7 +111,7 @@ public actor InstallationServiceImpl: InstallationService {
     private var activePipelineTaskIDs: Set<UUID> = []
     /// 各任务的下载 delegate（取消时中断对应任务的网络下载）；
     /// 非下载阶段或分步调用（无任务 id）时不在其中。
-    private var downloadDelegatesByTask: [UUID: DownloadProgressDelegate] = []
+    private var downloadDelegatesByTask: [UUID: DownloadProgressDelegate] = [:]
     /// 以下五项只作分步驱动/公开阶段方法的回退上下文
     /// （`receive` / `parse` / `record` / `verify` 被单独调用时用）；
     /// P8-060 起整条管线改用按任务传的局部状态，不再读写它们，
