@@ -8742,13 +8742,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "If LiveStore was installed with a personal certificate, the system appends the team ID to the Bundle ID and Shortcuts can no longer recognise the renewal extension. Fix it manually: re-import the shortcut above (team ID removed), or delete the broken renewal actions and add them again."
+            "value": "Personal certificate installs and Shortcuts compatibility\n\nIf LiveStore was installed with a personal certificate, the signed app identifier (application-identifier) may differ from the originally signed version, so Shortcuts may no longer recognise the renewal App Intent actions bound earlier.\n\nIf that happens, try one of these:\n\n1. Re-import a shortcut adapted to the current app identifier.\n2. Delete the broken renewal actions from the shortcut, then add them again from the currently installed LiveStore.\n\nNote: whether you need to re-import depends on whether the app identifier and the App Intents action definitions changed after signing."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "如果 LiveStore 是用个人证书安装的，系统会在 Bundle ID 后自动加上团队 ID，快捷指令会认不出续签扩展，需要手动处理：重新导入上面已去掉团队 ID 的快捷指令，或把失效的续签动作删掉重加。"
+            "value": "个人证书安装与快捷指令兼容说明\n\n如果 LiveStore 使用个人证书签名安装，签名后的应用标识（application-identifier）可能与原始签名版本不同，导致快捷指令无法正确识别原先绑定的续签 App Intent 动作。\n\n遇到这种情况，可以尝试以下处理方式：\n\n1. 重新导入已适配当前应用标识的快捷指令。\n2. 删除快捷指令中失效的续签动作，然后从当前安装的 LiveStore 中重新添加。\n\n注意：是否需要重新导入，取决于签名后应用标识及 App Intents 动作定义是否发生变化。"
           }
         }
       }

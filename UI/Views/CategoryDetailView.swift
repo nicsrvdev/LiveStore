@@ -863,9 +863,10 @@ struct CategoryDetailContentView: View {
                 }
             }
             .padding(.top, 12)
-            // ID 签名团队 ID 提醒（srv 2026-12-11）：个人证书
-            // 安装会在 Bundle ID 后加团队 ID，快捷指令认不
-            // 出续签扩展，须手动处理。搭建说明已删，只留这条。
+            // 个人证书安装与快捷指令兼容说明（srv 2026-12-11）：
+            // 签名后 application-identifier 可能变化，快捷指令
+            // 认不出原先绑定的续签 App Intent 动作。搭建说明
+            // 已删，只留这条。
             AppFootnote(LS("settings.shortcut.teamid.note"))
             AppFootnote(LS("settings.custom.autosaved"))
             AppGroupCard {
