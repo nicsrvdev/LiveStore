@@ -862,6 +862,15 @@ public actor InstallationServiceImpl: InstallationService {
         var appInfo = (NSDictionary(contentsOf: appInfoURL) as? [String: Any])
             ?? previousAppInfo
             ?? [:]
+        // P8-040：bundle 已被原子替换，新可执行文件是未 patch 的
+        // MH_EXECUTE；旧版带过来的 LCPatchRevision=7 会让启动时
+        // patchExecAndSignIfNeed 跳过 LCPatchExecSlice（该步才把
+        // MH_EXECUTE 改成 MH_DYLIB），dlopen 直接报
+        // "cannot dlopen a main executable"。丢弃 patch 衍生键，
+        // 下次启动重新 patch + 签名；容器指定 / 设置等其他键保留。
+        for key in ["LCPatchRevision", "LCTweakLoaderCantInject", "segCountMismatch"] {
+            appInfo.removeValue(forKey: key)
+        }
         // 新包自带配置但没带容器指定、旧版有：带旧版的容器指定
         // 过来，避免更新把应用打回无容器（数据还在旧容器里）。
         let hasContainers = (appInfo["LCContainers"] as? [[String: Any]])?

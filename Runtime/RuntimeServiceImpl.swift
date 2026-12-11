@@ -394,6 +394,11 @@ public final class RuntimeServiceImpl: RuntimeService, @unchecked Sendable {
                 throw AppError.runtime(reason: LocalizedText.string("common.error.operationFailed"))
             }
             _ = try await signingEngine.validateCertificate()
+            // P8-040：forceSign 本身不触发 patch（patch 只看
+            // LCPatchRevision），已更新坏掉的应用（如 MH_EXECUTE
+            // 未转 MH_DYLIB）重签完仍打不开。先清 patch 衍生键，
+            // 让 signGuest 的 patchExecAndSignIfNeed 重新 patch。
+            try clearPatchRevision(for: record)
             if let guestSigner {
                 try await guestSigner(record, true)
             } else {
@@ -539,6 +544,28 @@ public final class RuntimeServiceImpl: RuntimeService, @unchecked Sendable {
             : paths.tweakPath.appendingPathComponent(tweakFolder)
         try await TweakSigner.signTweaks(tweakFolderURL: guestTweakURL, force: force, fileSigner: bridgeFileSigner)
         try await TweakSigner.signTweaks(tweakFolderURL: paths.tweakPath, force: force, fileSigner: bridgeFileSigner)
+    }
+
+    /// 清掉客人 LCAppInfo.plist 里的 patch 衍生键（P8-040）。
+    /// 下次 patchExecAndSignIfNeed 见 LCPatchRevision 缺失即重新
+    /// patch 可执行文件（MH_EXECUTE → MH_DYLIB）再签名。
+    /// 其他键（容器指定 / 设置）原样保留。
+    private func clearPatchRevision(for record: GuestAppRecord) throws {
+        let appInfoURL = record.bundlePath.appendingPathComponent("LCAppInfo.plist")
+        guard var appInfo = NSDictionary(contentsOf: appInfoURL) as? [String: Any] else {
+            return
+        }
+        for key in ["LCPatchRevision", "LCTweakLoaderCantInject", "segCountMismatch"] {
+            appInfo.removeValue(forKey: key)
+        }
+        do {
+            let data = try PropertyListSerialization.data(
+                fromPropertyList: appInfo, format: .binary, options: 0
+            )
+            try data.write(to: appInfoURL, options: [.atomic])
+        } catch {
+            throw AppError.storage(reason: error.localizedDescription)
+        }
     }
 
     /// File signer for `TweakSigner`, over the `GuestSigningBridge`

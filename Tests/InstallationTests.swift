@@ -124,6 +124,42 @@ final class InstallationTests: XCTestCase {
         XCTAssertEqual(containerFolders, [folderName])
     }
 
+    // MARK: - P8-040：覆盖安装丢弃旧 patch 版本号
+
+    func testGuestReinstallDropsPatchRevisionSoNewExecutableIsRepatched() async throws {
+        let root = try makeTempDir()
+        let appsDir = root.appendingPathComponent("Applications", isDirectory: true)
+        let stagingRoot = root.appendingPathComponent("Staging", isDirectory: true)
+        let taskManager = PersistentTaskManager(directory: root.appendingPathComponent("Tasks", isDirectory: true))
+        let service = try makeService(appsDir: appsDir, stagingRoot: stagingRoot, taskManager: taskManager)
+
+        let ipaURL = try makeTestIPA(bundleID: "com.example.testguest")
+        _ = try await service.install(InstallationRequest(sourceURL: ipaURL, target: .guest))
+        let installedApp = appsDir.appendingPathComponent("com.example.testguest.app", isDirectory: true)
+        // 旧版已 patch：LCAppInfo 带 LCPatchRevision=7 与衍生键。
+        var firstAppInfo = try readPlist(at: installedApp.appendingPathComponent("LCAppInfo.plist"))
+        firstAppInfo["LCPatchRevision"] = 7
+        firstAppInfo["LCTweakLoaderCantInject"] = true
+        firstAppInfo["segCountMismatch"] = true
+        firstAppInfo["isHidden"] = true
+        let firstData = try PropertyListSerialization.data(
+            fromPropertyList: firstAppInfo, format: .binary, options: 0
+        )
+        try firstData.write(to: installedApp.appendingPathComponent("LCAppInfo.plist"), options: [.atomic])
+
+        // 覆盖安装新包：容器与隐藏保留，但 patch 版本号必须丢弃，
+        // 否则启动时 patchExecAndSignIfNeed 跳过 patch，新可执行
+        // 文件仍是 MH_EXECUTE，dlopen 报 cannot dlopen a main executable。
+        _ = try await service.install(InstallationRequest(sourceURL: ipaURL, target: .guest))
+        let secondAppInfo = try readPlist(at: installedApp.appendingPathComponent("LCAppInfo.plist"))
+        XCTAssertNil(secondAppInfo["LCPatchRevision"])
+        XCTAssertNil(secondAppInfo["LCTweakLoaderCantInject"])
+        XCTAssertNil(secondAppInfo["segCountMismatch"])
+        XCTAssertEqual(secondAppInfo["isHidden"] as? Bool, true)
+        let secondEntries = try XCTUnwrap(secondAppInfo["LCContainers"] as? [[String: Any]])
+        XCTAssertEqual(secondEntries.count, 1)
+    }
+
     // MARK: - 覆盖隐藏 / 锁定应用验证门（P8-018 缺口）
 
     /// 先装一版并标记隐藏，再以给定验证结果覆盖安装；
