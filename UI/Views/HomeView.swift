@@ -1246,9 +1246,19 @@ struct HomeView: View {
         }
     }
 
-    /// 下载细线进度（取进度最大的一个任务；无下载时为 nil）。
+    /// 下载细线进度：全部任务按字节加权的总进度（已写字节之和 /
+    /// 总字节之和）；总长未知的任务不计入；无已知总长的任务时
+    /// 为 nil（细线隐藏）。单任务时与该任务自身进度相同。
     private var downloadLineProgress: Double? {
-        appState.downloadProgressByTask.values.max()
+        var writtenBytes: Int64 = 0
+        var totalBytes: Int64 = 0
+        for progress in appState.downloadProgressByTask.values {
+            guard let taskTotal = progress.totalBytes, taskTotal > 0 else { continue }
+            writtenBytes += progress.writtenBytes
+            totalBytes += taskTotal
+        }
+        guard totalBytes > 0 else { return nil }
+        return min(1, max(0, Double(writtenBytes) / Double(totalBytes)))
     }
 
     var body: some View {

@@ -64,9 +64,10 @@ public actor InstallationServiceImpl: InstallationService {
     private var stageHandler: (@Sendable (String) async -> Void)?
 
     /// 下载进度回调（Phase 7 Wave 2）：http(s) 下载期间按任务 id
-    /// 报 0...1 真实进度，下载结束/失败报 nil 清除；DI 写进
+    /// 报真实字节进度（已写字节、总字节；总长未知时总字节为
+    /// nil），下载结束/失败报 nil 清除；DI 写进
     /// AppState.downloadProgressByTask 供首页细线读取。
-    private var downloadProgressHandler: (@Sendable (UUID, Double?) async -> Void)?
+    private var downloadProgressHandler: (@Sendable (UUID, DownloadTaskProgress?) async -> Void)?
 
     /// 安装完成回调（批次 2 Widget 发布接线）：整条管线成功落盘
     /// 记录后调用一次，DI 接到小组件数据发布；失败 / 取消不调用。
@@ -198,7 +199,7 @@ public actor InstallationServiceImpl: InstallationService {
 
     /// 设置下载进度回调（首页下载细线用）。
     public func setDownloadProgressHandler(
-        _ handler: (@Sendable (UUID, Double?) async -> Void)?
+        _ handler: (@Sendable (UUID, DownloadTaskProgress?) async -> Void)?
     ) {
         downloadProgressHandler = handler
     }
@@ -1385,11 +1386,22 @@ public actor InstallationServiceImpl: InstallationService {
     ) async throws -> (URL, URLResponse) {
         let handler = downloadProgressHandler
         if let progressTaskID {
-            await handler?(progressTaskID, 0)
+            await handler?(
+                progressTaskID,
+                DownloadTaskProgress(writtenBytes: 0, totalBytes: nil)
+            )
         }
-        let delegate = DownloadProgressDelegate { fraction in
+        let delegate = DownloadProgressDelegate { written, expected in
             guard let progressTaskID else { return }
-            Task { await handler?(progressTaskID, fraction) }
+            Task {
+                await handler?(
+                    progressTaskID,
+                    DownloadTaskProgress(
+                        writtenBytes: written,
+                        totalBytes: expected > 0 ? expected : nil
+                    )
+                )
+            }
         }
         let session = URLSession(
             configuration: .ephemeral,
@@ -1405,18 +1417,19 @@ public actor InstallationServiceImpl: InstallationService {
 }
 
 /// URLSession 下载 delegate：把回调桥成 async，进度按
-/// totalBytesWritten / totalBytesExpectedToWrite 上报（总长未知
-/// 即 -1 时不报，避免假进度）。continuation 只 resume 一次：
+/// totalBytesWritten / totalBytesExpectedToWrite 上报已写字节与
+/// 总字节（总长未知即 -1 时只报已写字节、总长记 nil，不报假
+/// 进度）。continuation 只 resume 一次：
 /// didFinishDownloadingTo 与 didCompleteWithError 都会到，先到者胜。
 private final class DownloadProgressDelegate: NSObject, URLSessionDownloadDelegate, @unchecked Sendable {
 
-    private let onProgress: @Sendable (Double) -> Void
+    private let onProgress: @Sendable (Int64, Int64) -> Void
     private let lock = NSLock()
     private var continuation: CheckedContinuation<(URL, URLResponse), Error>?
     private var finishedFileURL: URL?
     private var finishedResponse: URLResponse?
 
-    init(onProgress: @escaping @Sendable (Double) -> Void) {
+    init(onProgress: @escaping @Sendable (Int64, Int64) -> Void) {
         self.onProgress = onProgress
     }
 
@@ -1447,9 +1460,9 @@ private final class DownloadProgressDelegate: NSObject, URLSessionDownloadDelega
         totalBytesWritten: Int64,
         totalBytesExpectedToWrite: Int64
     ) {
-        guard totalBytesExpectedToWrite > 0 else { return }
-        let fraction = min(1, max(0, Double(totalBytesWritten) / Double(totalBytesExpectedToWrite)))
-        onProgress(fraction)
+        // 总长未知（-1）也上报已写字节，由调用方记为总长未知、
+        // 不计入总进度；不报假进度。
+        onProgress(totalBytesWritten, totalBytesExpectedToWrite)
     }
 
     func urlSession(

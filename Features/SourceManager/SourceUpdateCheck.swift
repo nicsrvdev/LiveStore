@@ -75,17 +75,16 @@ public enum SourceUpdateBadge {
     ///   - isUpdating: 该应用的更新是否进行中（源层安装
     ///     管线占用中）。
     ///   - downloadProgressByTask: 现有下载进度（按任务
-    ///     索引）；仅单任务时归属明确，取其进度并夹到
-    ///     0...1，非有限值按不定进度处理。
+    ///     索引，存已写字节与总长）；仅单任务时归属明确，
+    ///     取其字节进度（总长未知时不定进度），夹到 0...1。
     public static func state(
         isUpdating: Bool,
-        downloadProgressByTask: [UUID: Double]
+        downloadProgressByTask: [UUID: DownloadTaskProgress]
     ) -> SourceUpdateBadgeState {
         guard isUpdating else { return .available }
         guard downloadProgressByTask.count == 1,
-              let progress = downloadProgressByTask.values.first,
-              progress.isFinite
+              let progress = downloadProgressByTask.values.first?.fraction
         else { return .updating(progress: nil) }
-        return .updating(progress: min(max(progress, 0), 1))
+        return .updating(progress: progress)
     }
 }

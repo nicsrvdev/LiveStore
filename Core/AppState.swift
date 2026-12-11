@@ -48,6 +48,25 @@ public enum RefreshState: String, Sendable {
     case failed
 }
 
+/// 单个下载任务的字节进度（按字节加权算总进度用）。
+public struct DownloadTaskProgress: Equatable, Sendable {
+    /// 已写字节。
+    public var writtenBytes: Int64
+    /// 总字节；服务端未给总长时为 nil，该任务不计入总进度。
+    public var totalBytes: Int64?
+
+    public init(writtenBytes: Int64, totalBytes: Int64?) {
+        self.writtenBytes = writtenBytes
+        self.totalBytes = totalBytes
+    }
+
+    /// 该任务自身的进度（0...1）；总长未知或非正时为 nil。
+    public var fraction: Double? {
+        guard let totalBytes, totalBytes > 0 else { return nil }
+        return min(1, max(0, Double(writtenBytes) / Double(totalBytes)))
+    }
+}
+
 /// 全局 UI 状态：`@MainActor` 隔离的 `ObservableObject`。
 ///
 /// 只放状态字段与发布，不放任何业务调用——探测、刷新、下载、签名等行为
@@ -74,8 +93,8 @@ public final class AppState: ObservableObject {
     /// 当前签名证书的 Team ID；未导入证书时为 nil。
     @Published public var certificateTeamID: String?
 
-    /// 各下载任务的进度（0...1），按任务 id 索引。
-    @Published public var downloadProgressByTask: [UUID: Double] = [:]
+    /// 各下载任务的字节进度，按任务 id 索引。
+    @Published public var downloadProgressByTask: [UUID: DownloadTaskProgress] = [:]
 
     /// 当前刷新状态。
     @Published public var refreshState: RefreshState = .idle

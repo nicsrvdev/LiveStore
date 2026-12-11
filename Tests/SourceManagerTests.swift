@@ -1255,7 +1255,9 @@ final class SourceManagerTests: XCTestCase {
         XCTAssertEqual(
             SourceUpdateBadge.state(
                 isUpdating: false,
-                downloadProgressByTask: [UUID(): 0.5]
+                downloadProgressByTask: [
+                    UUID(): DownloadTaskProgress(writtenBytes: 500, totalBytes: 1000)
+                ]
             ),
             .available
         )
@@ -1263,7 +1265,9 @@ final class SourceManagerTests: XCTestCase {
         XCTAssertEqual(
             SourceUpdateBadge.state(
                 isUpdating: true,
-                downloadProgressByTask: [UUID(): 0.42]
+                downloadProgressByTask: [
+                    UUID(): DownloadTaskProgress(writtenBytes: 420, totalBytes: 1000)
+                ]
             ),
             .updating(progress: 0.42)
         )
@@ -1271,14 +1275,18 @@ final class SourceManagerTests: XCTestCase {
         XCTAssertEqual(
             SourceUpdateBadge.state(
                 isUpdating: true,
-                downloadProgressByTask: [UUID(): 1.7]
+                downloadProgressByTask: [
+                    UUID(): DownloadTaskProgress(writtenBytes: 1700, totalBytes: 1000)
+                ]
             ),
             .updating(progress: 1)
         )
         XCTAssertEqual(
             SourceUpdateBadge.state(
                 isUpdating: true,
-                downloadProgressByTask: [UUID(): -0.2]
+                downloadProgressByTask: [
+                    UUID(): DownloadTaskProgress(writtenBytes: -200, totalBytes: 1000)
+                ]
             ),
             .updating(progress: 0)
         )
@@ -1293,15 +1301,30 @@ final class SourceManagerTests: XCTestCase {
         XCTAssertEqual(
             SourceUpdateBadge.state(
                 isUpdating: true,
-                downloadProgressByTask: [UUID(): 0.3, UUID(): 0.8]
+                downloadProgressByTask: [
+                    UUID(): DownloadTaskProgress(writtenBytes: 300, totalBytes: 1000),
+                    UUID(): DownloadTaskProgress(writtenBytes: 800, totalBytes: 1000),
+                ]
             ),
             .updating(progress: nil)
         )
-        // 非有限进度按不定进度处理。
+        // 总长未知（服务端未给 Content-Length）按不定进度处理。
         XCTAssertEqual(
             SourceUpdateBadge.state(
                 isUpdating: true,
-                downloadProgressByTask: [UUID(): .nan]
+                downloadProgressByTask: [
+                    UUID(): DownloadTaskProgress(writtenBytes: 300, totalBytes: nil)
+                ]
+            ),
+            .updating(progress: nil)
+        )
+        // 总长为 0 同样不定（不除零、不造假）。
+        XCTAssertEqual(
+            SourceUpdateBadge.state(
+                isUpdating: true,
+                downloadProgressByTask: [
+                    UUID(): DownloadTaskProgress(writtenBytes: 0, totalBytes: 0)
+                ]
             ),
             .updating(progress: nil)
         )
