@@ -467,6 +467,19 @@ for p in files:
 check("无行首 ?. 可选链", not bad_optional_chain,
       "; ".join(bad_optional_chain[:5]))
 
+# @escaping 不能写在 Optional 闭包类型里（Build #211 回归：P8-053 的
+# `enableJITAction: (@escaping (String) async throws -> Void)?` 在 CI
+# 编译失败 "closure is already escaping in optional type argument"；
+# Optional 闭包本身已是 escaping，去掉 @escaping 即可）。`((@escaping ...`
+# 这种内层闭包参数里的 @escaping 是合法的，不拦。
+bad_optional_escaping = []
+for p in files:
+    for ln, line in enumerate(p.read_text().splitlines(), 1):
+        if re.search(r"(?<!\()\(@escaping", line) and ")?" in line:
+            bad_optional_escaping.append(f"{p.relative_to(ROOT)}:{ln}")
+check("Optional 闭包类型里无 @escaping", not bad_optional_escaping,
+      "; ".join(bad_optional_escaping[:5]))
+
 # fatalError 只允许带 Phase 标注的占位
 bad_fatal = []
 for p in files:

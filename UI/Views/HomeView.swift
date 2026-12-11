@@ -1208,7 +1208,7 @@ struct HomeView: View {
         certificateService: (any CertificateService)? = nil,
         installationService: (any InstallationService)? = nil,
         runtimeService: (any RuntimeService)? = nil,
-        enableJITAction: (@escaping (String) async throws -> Void)? = nil,
+        enableJITAction: ((String) async throws -> Void)? = nil,
         database: DatabaseStack? = nil,
         configuration: Configuration = Configuration(),
         accountViewModel: AccountViewModel? = nil,

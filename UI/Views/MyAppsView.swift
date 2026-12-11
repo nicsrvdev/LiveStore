@@ -422,7 +422,7 @@ struct MyAppsView: View {
         configuration: Configuration = Configuration(),
         accountViewModel: AccountViewModel? = nil,
         settingsViewModel: SettingsDetailViewModel? = nil,
-        enableJITAction: (@escaping (String) async throws -> Void)? = nil
+        enableJITAction: ((String) async throws -> Void)? = nil
     ) {
         self.database = database
         self.installationService = installationService
