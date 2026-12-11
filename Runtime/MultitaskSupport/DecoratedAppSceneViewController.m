@@ -365,7 +365,15 @@ static const CGFloat LCResizeHandleSize = 44;
         // is what unregisters the container, and skipping it left
         // a stale registry entry (home badge stuck on, dock icon
         // removed) after closing a dead guest.
+        // P8-041: cleanup is one-shot — if the guest already died
+        // on its own (e.g. dlopen failure), cleanup ran when the
+        // termination screen appeared, so this call is a no-op and
+        // the window never closes. Drive the exit path directly:
+        // with _isAppTerminationRequested set it takes the manual
+        // branch and removes the window. Repeating it is harmless
+        // (view already removed / dock entry already gone).
         [_appSceneVC appTerminationCleanUp];
+        [self appSceneVCAppDidExit:_appSceneVC];
     }
 }
 
