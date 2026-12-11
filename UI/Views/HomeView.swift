@@ -1165,8 +1165,9 @@ struct HomeView: View {
     /// 不破坏现有调用点。
     /// 接线：ContentRootView 传 container.containerService。
     private let containerService: (any ContainerService)?
-    /// 重新排序模式（srv 2026-12-10）：合并菜单 /
-    /// 长按菜单「重新排序」进入，图标抖动、点按启动
+    /// 重新排序模式（srv 2026-12-10）：合并菜单入口进入，
+    /// 图标抖动、点按启动；长按菜单入口已按 srv 2026-12-11
+    /// 要求隐藏（P8-045），只留合并菜单入口与直接长按拖动。
     /// 与长按菜单停用、关闭角标隐藏，长按拖动区内
     /// 重排；「完成」退出。直接长按拖动（不经此模式）
     /// 同样可用，手势优先级见 appCard。
@@ -1904,7 +1905,7 @@ struct HomeView: View {
     /// - 点按：启动（重新排序模式下停用，只拖不动开）；
     /// - 长按静止：长按菜单（重新排序模式下不挂菜单，
     ///   长按只起拖；普通模式下长按拖动与菜单同为长按，
-    ///   系统决定先行者，菜单内「重新排序」为保底入口）；
+    ///   系统决定先行者）；
     /// - 长按后移动：拖动重排（draggable / dropDestination
     ///   悬停实时区内让位，跨区不接受回弹，搜索中不挂
     ///   拖放、只点按 / 菜单）；
@@ -2305,20 +2306,6 @@ struct HomeView: View {
                 viewModel.openGuestSettings(app)
             }) {
                 Label(LS("settings.title"), systemImage: "gearshape")
-            }
-        }
-        // 重新排序入口（srv 2026-12-10）：长按菜单与
-        // 长按拖动同为长按、系统可能让菜单先行，此项
-        // 保证拖动排序可达；进入后菜单停用、只拖。
-        // 搜索中不出现（拖动禁用，见状态行说明）。
-        if viewModel.canReorder, viewModel.apps.count >= 2 {
-            Button(action: {
-                isReordering = true
-            }) {
-                Label(
-                    LS("home.reorder.enter"),
-                    systemImage: "arrow.up.and.down.and.arrow.left.and.right"
-                )
             }
         }
         if visibility.showsDelete {
