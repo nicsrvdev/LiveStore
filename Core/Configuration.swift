@@ -884,8 +884,15 @@ public final class Configuration: @unchecked Sendable {
     // MARK: - JIT / 保活 / 多任务（App Group suite）
 
     /// JIT 方式（Int，见 base `LCJITEnablerType`）；默认 `.SideJITServer`（0）。
+    /// 已取消的 `.sideStore`（4，新架构无内置 SideStore 应用可跳转，D-10 衍生）：
+    /// 读到时一次性迁移为默认值并写回；设置页不再提供该选项。
     public var lcJITEnablerType: Int {
-        get { integer(Keys.lcJITEnablerType, in: appGroup, default: 0) }
+        get {
+            let stored = integer(Keys.lcJITEnablerType, in: appGroup, default: 0)
+            guard stored == 4 else { return stored }
+            appGroup.set(0, forKey: Keys.lcJITEnablerType)
+            return 0
+        }
         set { appGroup.set(newValue, forKey: Keys.lcJITEnablerType) }
     }
 

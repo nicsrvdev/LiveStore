@@ -1652,6 +1652,22 @@ final class RuntimeTests: XCTestCase {
         XCTAssertNil(JITEnabler(rawValue: 99))
     }
 
+    func testStoredSideStoreEnablerMigratesToDefault() {
+        // 已取消的 `.sideStore`（4）存量：读到即迁移为默认 0 并写回。
+        let configuration = Configuration(standard: testDefaults, appGroup: testDefaults)
+        configuration.lcJITEnablerType = 4
+        XCTAssertEqual(configuration.lcJITEnablerType, 0)
+        XCTAssertEqual(testDefaults.integer(forKey: "LCJITEnablerType"), 0)
+    }
+
+    func testStoredSideStoreEnablerMigratesForJITStatus() async throws {
+        // 迁移后 jitStatus 不再按 `.sideStore`（tool 为 .unspecified）走，
+        // 而是按默认 SideJITServer（.remoteServer）走。
+        let service = makeJITService(enabler: 4)
+        let status = try await service.jitStatus(bundleID: "com.example.guest")
+        XCTAssertEqual(status.tool, .remoteServer)
+    }
+
     func testEnableJITSideJITServerMissingAddressThrows() async throws {
         let service = makeJITService()
         do {

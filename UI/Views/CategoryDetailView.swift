@@ -351,9 +351,9 @@ final class CategoryDetailViewModel: ObservableObject {
         revision += 1
     }
 
-    /// JIT 工具勾选（LCJITEnablerType rawValue 与勾选表同序）。
-    func selectJITTool(_ index: Int) {
-        configuration.lcJITEnablerType = index
+    /// JIT 工具勾选（按 `JITEnabler` rawValue；已取消的 `.sideStore` 不可再选）。
+    func selectJITTool(_ rawValue: Int) {
+        configuration.lcJITEnablerType = rawValue
         revision += 1
     }
 
@@ -1056,12 +1056,8 @@ struct CategoryDetailContentView: View {
                     title: LS("cat.jit.tool"),
                     anchorKey: "cat.jit.tool",
                     trailing: .value(
-                        jitToolNames[
-                            min(
-                                max(configuration.lcJITEnablerType, 0),
-                                jitToolNames.count - 1
-                            )
-                        ]
+                        jitToolOptions.first { $0.rawValue == configuration.lcJITEnablerType }?.name
+                            ?? jitToolOptions.first?.name ?? ""
                     )
                 )
             }
@@ -1069,13 +1065,13 @@ struct CategoryDetailContentView: View {
             AppSectionTitle(LS("cat.jit.available.tools"), centered: true)
                 .settingsSearchAnchor("cat.jit.available.tools")
             AppGroupCard {
-                ForEach(Array(jitToolNames.enumerated()), id: \.offset) { index, name in
+                ForEach(jitToolOptions, id: \.rawValue) { option in
                     AppListRow(
-                        title: name,
-                        trailing: .check(configuration.lcJITEnablerType == index),
-                        showsDivider: index < jitToolNames.count - 1
+                        title: option.name,
+                        trailing: .check(configuration.lcJITEnablerType == option.rawValue),
+                        showsDivider: option.rawValue != jitToolOptions.last?.rawValue
                     ) {
-                        viewModel.selectJITTool(index)
+                        viewModel.selectJITTool(option.rawValue)
                     }
                 }
             }
@@ -1115,16 +1111,12 @@ struct CategoryDetailContentView: View {
     }
 
     /// JIT 工具名（rawValue 顺序与 JITEnabler 一致，专有名称不本地化）。
-    private var jitToolNames: [String] {
-        [
-            "SideJITServer/JITStreamer 2.0",
-            "StikDebug",
-            "JitStreamer-EB (Relaunch)",
-            "StikDebug (Another LiveStore/Multitask)",
-            "LiveStore",
-            "StosDebug",
-            "StosDebug (Another LiveStore/Multitask)",
-        ]
+    /// 可选的 JIT 方式（rawValue 与显示名）；已取消的 `.sideStore` 不在其中，
+    /// 故勾选按 rawValue 而非数组下标写回（旧表按下标写回会错位）。
+    private var jitToolOptions: [(rawValue: Int, name: String)] {
+        JITEnabler.allCases
+            .filter { $0 != .sideStore }
+            .map { ($0.rawValue, $0.displayName) }
     }
 
     // MARK: 容器 › 外观
