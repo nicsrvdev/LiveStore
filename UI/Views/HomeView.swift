@@ -1292,8 +1292,8 @@ struct HomeView: View {
                         // 行尾 × 取消全部进行中的下载。
                         AppDownloadLine(progress: downloadLineProgress, onCancel: cancelAllDownloads)
                         switch viewModel.certBanner {
-                        case .warning(let days):
-                            AppCertBanner(daysRemaining: days)
+                        case .warning:
+                            AppCertBanner(variant: .expiring)
                         case .expired:
                             AppCertBanner(variant: .expired)
                         case .hidden:

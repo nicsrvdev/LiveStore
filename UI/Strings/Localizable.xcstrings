@@ -3638,13 +3638,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Certificate expires in %lld days. Please renew it soon."
+            "value": "Certificate expires soon. Please renew it."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "证书将于 %lld 天后过期，请及时续签"
+            "value": "证书即将过期，请及时续签"
           }
         }
       }

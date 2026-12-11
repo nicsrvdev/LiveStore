@@ -5,8 +5,10 @@ import SwiftUI
 // 原型：COMPONENT_GUIDELINES §2.9，类名 `.certbanner`。
 // 圆角 12pt，13.5/600，警告三角图标 16pt，gap 8pt。仅首页。
 // 变体：
-//  - expiring(daysRemaining)：橙底 rgba(255,149,0,.16)，
-//    字 #b25f00（深色 #ffb340），剩余 ≤3 天时显示（原型原样）。
+//  - expiring：橙底 rgba(255,149,0,.16)，
+//    字 #b25f00（深色 #ffb340），剩余 ≤3 天时显示（原型原样）；
+//    横幅只提示即将过期，不显示剩余天数（P8-005 决定，
+//    与证书横幅数据源问题一并收敛）。
 //  - expired：红底 rgba(255,59,48,.14)，字 #c81e1e，证书已过期
 //    时显示（原型未定义，Phase 7 Wave 2 按危险色补齐）。
 // 无证书数据、或剩余 >3 天时隐藏（阈值口径与原版一致：原版
@@ -45,15 +47,13 @@ enum CertBannerState: Equatable {
 
 struct AppCertBanner: View {
     enum Variant: Equatable {
-        case expiring(daysRemaining: Int)
+        /// 即将过期（剩余 ≤3 天，见 CertBannerState 的阈值判定）：
+        /// 只提示续签，不显示剩余天数。
+        case expiring
         case expired
     }
 
     let variant: Variant
-
-    init(daysRemaining: Int) {
-        self.variant = .expiring(daysRemaining: daysRemaining)
-    }
 
     init(variant: Variant) {
         self.variant = variant
@@ -61,9 +61,8 @@ struct AppCertBanner: View {
 
     private var text: String {
         switch variant {
-        case .expiring(let days):
+        case .expiring:
             return LS("cert.banner.warning")
-                .replacingOccurrences(of: "%lld", with: "\(days)")
         case .expired:
             return LS("cert.banner.expired")
         }
