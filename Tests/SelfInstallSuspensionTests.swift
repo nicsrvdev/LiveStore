@@ -493,8 +493,8 @@ final class SelfInstallSuspensionTests: XCTestCase {
                 "Staging", isDirectory: true
             ),
             selfInstallSuspender: suspender,
-            hostBundleIdentifierProvider: { hostBundleID },
-            cellularDataToggler: cellularDataToggler
+            cellularDataToggler: cellularDataToggler,
+            hostBundleIdentifierProvider: { hostBundleID }
         )
     }
 
