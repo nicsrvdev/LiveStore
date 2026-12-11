@@ -334,14 +334,17 @@ struct InstallView: View {
             .buttonStyle(.plain)
         } else if index == 0 {
             // 「导入安装文件」：直接打开文件选择器，选 .ipa 后安装。
+            // P8-044：整行可点（不只文字），中间与右边空白也触发。
             Button(action: {
                 viewModel.showFileImporter = true
             }) {
                 installRowContent(entry: entry, showsChevron: false)
             }
             .buttonStyle(.plain)
+            .contentShape(Rectangle())
         } else if index == 2 {
             // 「从网络链接安装」：直接弹出链接输入框。
+            // P8-044：整行可点（不只文字），中间与右边空白也触发。
             Button(action: {
                 viewModel.urlInput = ""
                 viewModel.alertItem = .urlInput
@@ -349,6 +352,7 @@ struct InstallView: View {
                 installRowContent(entry: entry, showsChevron: false)
             }
             .buttonStyle(.plain)
+            .contentShape(Rectangle())
         }
     }
 
