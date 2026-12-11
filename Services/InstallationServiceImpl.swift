@@ -90,8 +90,20 @@ public actor InstallationServiceImpl: InstallationService {
     private let ensureCertificateHandler:
         (@Sendable () async -> String?)?
 
-    /// 是否已有一次安装正在进行中（`install(_:)` 单飞守卫，见 `install(_:)`）。
+    /// 是否已有一次安装正在进行中。P8-057：安装排队后它不再是
+    /// 「拒绝第二次调用」的守卫，而是队列的所有权标志——为 true
+    /// 时新调用进等待队列；管线结束时所有权传给下一个等待者，
+    /// 队列空时才清掉（见 `drainNextInstallWaiter`）。
     private var installInFlight = false
+    /// 等待进管线的安装（FIFO，先来后到）。每项的 continuation
+    /// 由 `install(_:)` 在排队时挂起，轮到时由上一次管线的
+    /// defer 恢复；等待中被取消或被 `cancelAllInstalls` 清掉时
+    /// 以 `CancellationError` 恢复。数组的增删与恢复都在
+    /// actor 内完成，一项只会被恢复一次。
+    private var installWaiters: [(id: UUID, continuation: CheckedContinuation<Void, Error>)] = []
+
+    /// 队列里等待中的安装数（测试与后续 UI 用；进行中的那次不算）。
+    public var queuedInstallCount: Int { installWaiters.count }
     /// 当前管线（`install(_:)` 或分步驱动）的任务标识。
     private var activeTaskID: UUID?
     /// 当前管线（`install(_:)` 或分步驱动）的安装请求。
@@ -245,6 +257,21 @@ public actor InstallationServiceImpl: InstallationService {
         await downloadProgressHandler?(taskID, nil)
     }
 
+    /// 取消全部安装：进行中的那次（同 `cancelInstall`）加上
+    /// 队列里所有等待中的安装（P8-057；下载细线 × 的
+    /// 语义是「取消全部进行中任务」，排队中的也算）。
+    /// 等待中的 `install(_:)` 调用抛 `CancellationError`。
+    public func cancelAllInstalls() async {
+        if let activeTaskID {
+            await cancelInstall(taskID: activeTaskID)
+        }
+        let waiters = installWaiters
+        installWaiters.removeAll()
+        for waiter in waiters {
+            waiter.continuation.resume(throwing: CancellationError())
+        }
+    }
+
     /// 阶段检查点：当前管线已被取消时抛 `CancellationError`。
     private func checkNotCancelled() throws {
         if let activeTaskID, cancelledTaskIDs.contains(activeTaskID) {
@@ -255,17 +282,61 @@ public actor InstallationServiceImpl: InstallationService {
     // MARK: - 整条管线
 
     public func install(_ request: InstallationRequest) async throws -> InstallationRecord {
-        // 单飞守卫：标志位在第一次 await 之前同步置位，杜绝两个 install
-        // 在 submit 的挂起点交错通过检查。
-        guard !installInFlight else {
-            let error = AppError.runtime(reason: LocalizedText.string("install.error.alreadyInProgress"))
-            logger.warning(
-                presentedMessage: error.message,
-                context: "安装失败",
-                category: .core
-            )
-            throw error
+        // P8-057：安装排队（FIFO）。已有管线进行中时挂起等待，
+        // 不抛错；轮到时上一次管线的 defer 恢复本调用。
+        if installInFlight {
+            let ticket = UUID()
+            do {
+                try await withTaskCancellationHandler {
+                    try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+                        installWaiters.append((id: ticket, continuation: continuation))
+                    }
+                } onCancel: {
+                    Task { await self.cancelInstallWaiter(id: ticket) }
+                }
+            } catch {
+                // 等待中被取消（或被 cancelAllInstalls 清掉）：
+                // 从未拥有管线所有权，无需传给下一位。
+                throw error
+            }
+            // 已轮到：所有权已传给本调用（installInFlight 仍为
+            // true）。恢复与启动之间的窗口被取消时，把所有权
+            // 传给下一位再抛错，否则队列会被永远卡住。
+            do {
+                try Task.checkCancellation()
+            } catch {
+                drainNextInstallWaiter()
+                throw error
+            }
         }
+        return try await runInstall(request)
+    }
+
+    /// 排队里取消一项：只在仍在队列时移除并以取消恢复；
+    /// 已轮到（已移除）时无操作。移除与恢复在 actor 内
+    /// 原子完成，一项只会被恢复一次。
+    private func cancelInstallWaiter(id: UUID) {
+        guard let index = installWaiters.firstIndex(where: { $0.id == id }) else { return }
+        let waiter = installWaiters.remove(at: index)
+        waiter.continuation.resume(throwing: CancellationError())
+    }
+
+    /// 把管线所有权传给下一个等待者；队列空时清掉
+    /// installInFlight。调用方须已清掉本次管线的活动状态。
+    private func drainNextInstallWaiter() {
+        if let next = installWaiters.first {
+            installWaiters.removeFirst()
+            // installInFlight 保持 true：所有权传给被恢复的等待者，
+            // 它的 runInstall 会接管；不要先清掉，否则新调用会插队。
+            next.continuation.resume()
+        } else {
+            installInFlight = false
+        }
+    }
+
+    /// 整条管线（排队后的实际执行）。调用方保证同一时刻只有
+    /// 一次 runInstall 在跑（install(_:) 的排队保证）。
+    private func runInstall(_ request: InstallationRequest) async throws -> InstallationRecord {
         installInFlight = true
         // 禁用空闲超时（真开关）：安装管线期间阻止自动休眠。
         let idleBegan = await IdleTimeoutGuard.shared.begin(configuration: configuration)
@@ -273,7 +344,6 @@ public actor InstallationServiceImpl: InstallationService {
             Task { @MainActor in IdleTimeoutGuard.shared.end(began: idleBegan) }
         }
         defer {
-            installInFlight = false
             if let activeTaskID {
                 cancelledTaskIDs.remove(activeTaskID)
             }
@@ -282,6 +352,7 @@ public actor InstallationServiceImpl: InstallationService {
             activeMetadata = nil
             activeProfileExpirationDate = nil
             activeDownloadDelegate = nil
+            drainNextInstallWaiter()
         }
         let task = await taskManager.submit(type: .install)
         activeTaskID = task.id

@@ -457,6 +457,109 @@ final class InstallationTests: XCTestCase {
         XCTAssertEqual(days, 7)
     }
 
+    // MARK: - 安装排队（P8-057）
+
+    private func makeQueueService(
+        signingEngine: StubSigningEngine,
+        root: URL
+    ) throws -> InstallationServiceImpl {
+        let appsDir = root.appendingPathComponent("Applications", isDirectory: true)
+        let stagingRoot = root.appendingPathComponent("Staging", isDirectory: true)
+        let taskManager = PersistentTaskManager(directory: root.appendingPathComponent("Tasks", isDirectory: true))
+        let database = try DatabaseStack(inMemory: true)
+        return InstallationServiceImpl(
+            ipaService: StubIPAService(),
+            signingEngine: signingEngine,
+            certificateService: StubCertificateService(certificates: [validTestCertificate()]),
+            database: database,
+            taskManager: taskManager,
+            networkProvider: StubNetworkProvider(),
+            appsDirectory: appsDir,
+            stagingRoot: stagingRoot
+        )
+    }
+
+    /// 第二次安装不再抛「已有一次安装正在进行中」，而是排队等
+    /// 第一次装完再装；两次签名没有重叠（先来后到）。
+    func testSecondInstallQueuesBehindFirstInsteadOfFailing() async throws {
+        let signingEngine = StubSigningEngine()
+        signingEngine.signDelayNanoseconds = 1_000_000_000
+        let service = try makeQueueService(signingEngine: signingEngine, root: try makeTempDir())
+        let ipaA = try makeTestIPA(bundleID: "com.example.queue-a")
+        let ipaB = try makeTestIPA(bundleID: "com.example.queue-b")
+        let taskA = Task {
+            try await service.install(InstallationRequest(
+                sourceURL: ipaA, target: .sideloaded, signingOptions: SigningOptions()
+            ))
+        }
+        // 等第一次安装确实进了签名（1 秒拖慢），第二次调用
+        // 才确定落在进行中；固定 sleep 会掩盖时序问题。
+        let deadline = Date().addingTimeInterval(5)
+        while signingEngine.signStartedCount == 0 {
+            if Date() > deadline { XCTFail("第一次安装未进签名"); return }
+            try await Task.sleep(nanoseconds: 10_000_000)
+        }
+        let recordB = try await service.install(InstallationRequest(
+            sourceURL: ipaB, target: .sideloaded, signingOptions: SigningOptions()
+        ))
+        let recordA = try await taskA.value
+        XCTAssertEqual(recordA.bundleIdentifier, "com.example.queue-a")
+        XCTAssertEqual(recordB.bundleIdentifier, "com.example.queue-b")
+        XCTAssertEqual(signingEngine.signWindows.count, 2)
+        // 第二次签名在第一次签名结束之后才开始：没有并行。
+        XCTAssertTrue(signingEngine.signWindows[1].start >= signingEngine.signWindows[0].end)
+    }
+
+    /// 取消全部：进行中的那次与排队中等的那次都抛取消；之后
+    /// 再装一次能正常走完，队列没有被卡住。
+    func testCancelAllInstallsDropsQueuedInstall() async throws {
+        let signingEngine = StubSigningEngine()
+        signingEngine.signDelayNanoseconds = 1_000_000_000
+        let service = try makeQueueService(signingEngine: signingEngine, root: try makeTempDir())
+        let ipaA = try makeTestIPA(bundleID: "com.example.queue-a")
+        let ipaB = try makeTestIPA(bundleID: "com.example.queue-b")
+        let ipaC = try makeTestIPA(bundleID: "com.example.queue-c")
+        let taskA = Task {
+            try await service.install(InstallationRequest(
+                sourceURL: ipaA, target: .sideloaded, signingOptions: SigningOptions()
+            ))
+        }
+        let deadline = Date().addingTimeInterval(5)
+        while signingEngine.signStartedCount == 0 {
+            if Date() > deadline { XCTFail("第一次安装未进签名"); return }
+            try await Task.sleep(nanoseconds: 10_000_000)
+        }
+        let taskB = Task {
+            try await service.install(InstallationRequest(
+                sourceURL: ipaB, target: .sideloaded, signingOptions: SigningOptions()
+            ))
+        }
+        // 等 B 确实排进队列再取消，否则取消会错过它。
+        while await service.queuedInstallCount == 0 {
+            if Date() > deadline { XCTFail("第二次安装未进队列"); return }
+            try await Task.sleep(nanoseconds: 10_000_000)
+        }
+        await service.cancelAllInstalls()
+        do {
+            _ = try await taskB.value
+            XCTFail("排队中的安装应被取消")
+        } catch is CancellationError {
+            // 预期：排队中的安装被取消。
+        }
+        do {
+            _ = try await taskA.value
+            XCTFail("进行中的安装应被取消")
+        } catch is CancellationError {
+            // 预期：进行中的安装在下一个检查点取消。
+        }
+        // 队列没有卡住：关掉拖慢后再装一次能走完。
+        signingEngine.signDelayNanoseconds = 0
+        let recordC = try await service.install(InstallationRequest(
+            sourceURL: ipaC, target: .sideloaded, signingOptions: SigningOptions()
+        ))
+        XCTAssertEqual(recordC.bundleIdentifier, "com.example.queue-c")
+    }
+
     /// 存量行修正判定：已知免费团队时，误存的证书到期日
     /// （上次刷新 + 364 天）修正为上次刷新 + 7 天；
     /// 已是 profile 口径（+7 天）、付费团队、团队类型
@@ -1065,9 +1168,21 @@ private final class StubIPAService: IPAService, @unchecked Sendable {
 private final class StubSigningEngine: SigningEngine, @unchecked Sendable {
 
     var receivedOptions: [SigningOptions] = []
+    /// 测试用签名耗时（纳秒）：排队测试用它把第一次安装拖慢，
+    /// 让第二次调用确定落在第一次进行中。默认 0 不拖慢。
+    var signDelayNanoseconds: UInt64 = 0
+    /// 已开始的签名次数：排队测试用它确认第一次安装已进签名。
+    private(set) var signStartedCount = 0
+    /// 每次签名的起止时间：排队测试用它证明两次签名没有重叠。
+    private(set) var signWindows: [(start: Date, end: Date)] = []
 
     func signIPA(input: URL, options: SigningOptions) async throws -> URL {
         receivedOptions.append(options)
+        signStartedCount += 1
+        let start = Date()
+        if signDelayNanoseconds > 0 {
+            try await Task.sleep(nanoseconds: signDelayNanoseconds)
+        }
         let signedURL = input.deletingLastPathComponent()
             .appendingPathComponent(input.deletingPathExtension().lastPathComponent + "-signed")
             .appendingPathExtension("ipa")
@@ -1077,6 +1192,7 @@ private final class StubSigningEngine: SigningEngine, @unchecked Sendable {
         } catch {
             throw AppError.signing(reason: "测试桩复制 IPA 失败：\(error.localizedDescription)")
         }
+        signWindows.append((start: start, end: Date()))
         return signedURL
     }
 

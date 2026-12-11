@@ -74,6 +74,7 @@ final class SourceManagerTests: XCTestCase {
             )
         }
         func cancelInstall(taskID: UUID) async {}
+        func cancelAllInstalls() async {}
     }
 
     private func makeConfiguration() -> Configuration {

@@ -1244,6 +1244,11 @@ struct HomeView: View {
                 Task { await installationService.cancelInstall(taskID: taskID) }
             }
         }
+        // 排队中的安装没有任务 id，不在上面循环里；一并清掉
+        //（P8-057），否则「取消全部」后它们还会依次装下去。
+        if let installationService {
+            Task { await installationService.cancelAllInstalls() }
+        }
     }
 
     /// 下载细线进度：全部任务按字节加权的总进度（已写字节之和 /

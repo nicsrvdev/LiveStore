@@ -137,6 +137,11 @@ public struct InstallationRecord: Sendable, Equatable {
 public protocol InstallationService: AnyObject, Sendable {
     /// 执行一次完整安装（整条管线）。
     ///
+    /// 安装按先来后到排队：已有安装进行中时，本次调用等待轮到
+    /// 自己再进管线，不抛错（P8-057；此前单飞守卫直接抛
+    /// `install.error.alreadyInProgress`）。等待中的安装被取消
+    /// 时抛 `CancellationError`。
+    ///
     /// - Parameter request: 安装请求。
     /// - Returns: 落盘后的安装记录。
     /// - Throws: 任一阶段失败时抛出 Core 的 `AppError`；调用方可通过任务状态查询失败阶段。
@@ -203,4 +208,10 @@ public protocol InstallationService: AnyObject, Sendable {
     /// 不匹配时无操作。被取消的 `install(_:)` 抛
     /// `CancellationError`，任务状态记为 cancelled 而非 failed。
     func cancelInstall(taskID: UUID) async
+
+    /// 取消全部安装：进行中的那次（同 `cancelInstall`）加上
+    /// 队列里所有等待中的安装（P8-057；下载细线 × 的语义是
+    /// 「取消全部进行中任务」，排队中的也算）。等待中的
+    /// `install(_:)` 调用抛 `CancellationError`。
+    func cancelAllInstalls() async
 }
