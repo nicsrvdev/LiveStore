@@ -1,6 +1,8 @@
 // InstalledAppOpener.swift — LiveStore P8-061
 //
-// 已装应用打开入口：客人版走多任务舞台，侧载版走系统
+// 已装应用打开入口：客人版走 RuntimeService.launchGuest
+// （与首页点客人同一条路，含虚拟模式带前台、经典模式、
+// 证书门与 JIT 按需启用），侧载版走系统
 // `LSApplicationWorkspace` 动态桥接。
 //
 // 侧载桥接说明：`openApplicationWithBundleID:` 是私有 API，
@@ -26,25 +28,25 @@ public protocol InstalledAppOpener: Sendable {
 /// 真实 workspace。
 public typealias ApplicationWorkspaceOpener = @Sendable (String) -> Bool
 
-/// 默认打开器：客人走 `MultitaskService.openAppOnStage`，
-/// 侧载走 `LSApplicationWorkspace` 动态桥接。
+/// 默认打开器：客人走 `RuntimeService.launchGuest`，侧载走
+/// `LSApplicationWorkspace` 动态桥接。
 public final class DefaultInstalledAppOpener: InstalledAppOpener, Sendable {
 
-    private let multitaskService: any MultitaskService
+    private let runtimeService: any RuntimeService
     private let workspaceOpener: ApplicationWorkspaceOpener
 
     public init(
-        multitaskService: any MultitaskService,
+        runtimeService: any RuntimeService,
         workspaceOpener: ApplicationWorkspaceOpener? = nil
     ) {
-        self.multitaskService = multitaskService
+        self.runtimeService = runtimeService
         self.workspaceOpener = workspaceOpener ?? Self.defaultWorkspaceOpener
     }
 
     public func openApp(bundleIdentifier: String, target: InstallationTarget) async throws {
         switch target {
         case .guest:
-            try await multitaskService.openAppOnStage(bundleID: bundleIdentifier)
+            try await runtimeService.launchGuest(bundleID: bundleIdentifier)
         case .sideloaded:
             guard workspaceOpener(bundleIdentifier) else {
                 throw AppError.runtime(

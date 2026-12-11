@@ -28,14 +28,23 @@ final class SourceRowStateTests: XCTestCase {
 
     // MARK: - 桩
 
-    private final class FakeMultitaskService: MultitaskService, @unchecked Sendable {
-        var opened: [String] = []
-        var windowMode: MultitaskWindowMode { .virtual }
-        func setWindowMode(_ mode: MultitaskWindowMode) async throws {}
-        func isMultitasking() async -> Bool { false }
-        func shouldLaunchInMultitaskMode(bundleID: String) async -> Bool { false }
-        func openAppOnStage(bundleID: String) async throws { opened.append(bundleID) }
-        func closeAppOnStage(bundleID: String) async throws {}
+    private final class FakeRuntimeService: RuntimeService, @unchecked Sendable {
+        private(set) var launchedBundleIDs: [String] = []
+        private(set) var launchedModes: [GuestLaunchMode] = []
+
+        func launchGuest(bundleID: String) async throws {
+            launchedBundleIDs.append(bundleID)
+        }
+
+        func launchGuest(bundleID: String, mode: GuestLaunchMode) async throws {
+            launchedBundleIDs.append(bundleID)
+            launchedModes.append(mode)
+        }
+
+        func forceResignGuest(bundleID: String) async throws {}
+        func terminateGuest(bundleID: String) async throws {}
+        func guestState(bundleID: String) async throws -> ContainerState { .notRunning }
+        func listGuests() async throws -> [GuestApp] { [] }
     }
 
     private final class FakeOpener: InstalledAppOpener, @unchecked Sendable {
@@ -233,37 +242,37 @@ final class SourceRowStateTests: XCTestCase {
 
     // MARK: - 打开器分流
 
-    func testOpenerOpensGuestViaMultitaskService() async throws {
-        let multitask = FakeMultitaskService()
+    func testOpenerOpensGuestViaLaunchGuest() async throws {
+        let runtime = FakeRuntimeService()
         var bridged: [String] = []
         let opener = DefaultInstalledAppOpener(
-            multitaskService: multitask,
+            runtimeService: runtime,
             workspaceOpener: { bundleID in bridged.append(bundleID); return true }
         )
         try await opener.openApp(bundleIdentifier: "com.example.app", target: .guest)
-        XCTAssertEqual(multitask.opened, ["com.example.app"])
+        XCTAssertEqual(runtime.launchedBundleIDs, ["com.example.app"])
         XCTAssertTrue(bridged.isEmpty)
     }
 
     func testOpenerOpensSideloadedViaWorkspaceWithResignedID() async throws {
-        let multitask = FakeMultitaskService()
+        let runtime = FakeRuntimeService()
         var bridged: [String] = []
         let opener = DefaultInstalledAppOpener(
-            multitaskService: multitask,
+            runtimeService: runtime,
             workspaceOpener: { bundleID in bridged.append(bundleID); return true }
         )
         try await opener.openApp(
             bundleIdentifier: "com.example.app.ABCDEFGHIJ",
             target: .sideloaded
         )
-        XCTAssertTrue(multitask.opened.isEmpty)
+        XCTAssertTrue(runtime.launchedBundleIDs.isEmpty)
         // 侧载打开用的是重签后的真实 ID，不是源原始 ID。
         XCTAssertEqual(bridged, ["com.example.app.ABCDEFGHIJ"])
     }
 
     func testOpenerThrowsWhenWorkspaceReturnsFalse() async throws {
         let opener = DefaultInstalledAppOpener(
-            multitaskService: FakeMultitaskService(),
+            runtimeService: FakeRuntimeService(),
             workspaceOpener: { _ in false }
         )
         do {

@@ -648,11 +648,11 @@ public final class DependencyContainer: ObservableObject {
             installationService: installationService,
             downloadHelper: downloadHelper
         )
-        // 已装应用打开器（P8-061）：客人走多任务舞台，侧载
-        // 走 LSApplicationWorkspace 动态桥接；multitaskService
-        // 在上方运行时图里已建好。
+        // 已装应用打开器（P8-061）：客人走 RuntimeService.launchGuest
+        // （与首页点客人同一条路），侧载走 LSApplicationWorkspace
+        // 动态桥接；runtimeService 在上方运行时图里已建好。
         let installedAppOpener: any InstalledAppOpener =
-            DefaultInstalledAppOpener(multitaskService: multitaskService)
+            DefaultInstalledAppOpener(runtimeService: runtimeService)
         let sourceManagerViewModel = SourceManagerViewModel(
             store: sourceManagerStore,
             appOpener: installedAppOpener
