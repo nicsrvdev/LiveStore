@@ -733,6 +733,21 @@ struct CategoryDetailContentView: View {
 
     // MARK: 侧载 › 续签 · 刷新（续签通知 + 自动刷新合并，通知只留一份）
 
+    /// 随包带的快捷指令文件（Resources/，文件系统同步组自动
+    /// 打包）：点按经 ShareLink 分享到快捷指令 App 导入。
+    /// 任一文件缺失时对应行不显示，绝不给一个打不开的入口。
+    private var autoRenewShortcutURL: URL? {
+        Bundle.main.url(forResource: "LiveStoreAutoRenew", withExtension: "shortcut")
+    }
+
+    private var turnOffDataShortcutURL: URL? {
+        Bundle.main.url(forResource: "TurnOffData", withExtension: "shortcut")
+    }
+
+    private var turnOnDataShortcutURL: URL? {
+        Bundle.main.url(forResource: "TurnOnData", withExtension: "shortcut")
+    }
+
     private var renewContent: some View {
         Group {
             AppGroupCard {
@@ -801,7 +816,55 @@ struct CategoryDetailContentView: View {
                 )
             }
             .padding(.top, 12)
-            // 统一续签快捷指令搭建说明（原用户自定义页同文案）。
+            // 导入快捷指令（srv 2026-12-11）：点按分享到快捷
+            // 指令 App 导入——自动续签（已去团队名 ID）与
+            // 两个数据开关。文件缺失时对应行不显示。
+            AppSectionTitle(
+                LS("settings.shortcut.import.title"),
+                centered: true
+            )
+            .settingsSearchAnchor("settings.shortcut.import.title")
+            AppGroupCard {
+                if let autoRenewShortcutURL {
+                    ShareLink(item: autoRenewShortcutURL) {
+                        AppListRow(
+                            title: LS("settings.shortcut.import.auto"),
+                            anchorKey: "settings.shortcut.import.auto",
+                            style: .link,
+                            trailing: .chevron,
+                            showsDivider: true
+                        )
+                    }
+                    .buttonStyle(.plain)
+                }
+                if let turnOffDataShortcutURL {
+                    ShareLink(item: turnOffDataShortcutURL) {
+                        AppListRow(
+                            title: LS("settings.shortcut.import.turnoff"),
+                            anchorKey: "settings.shortcut.import.turnoff",
+                            style: .link,
+                            trailing: .chevron,
+                            showsDivider: true
+                        )
+                    }
+                    .buttonStyle(.plain)
+                }
+                if let turnOnDataShortcutURL {
+                    ShareLink(item: turnOnDataShortcutURL) {
+                        AppListRow(
+                            title: LS("settings.shortcut.import.turnon"),
+                            anchorKey: "settings.shortcut.import.turnon",
+                            style: .link,
+                            trailing: .chevron,
+                            showsDivider: false
+                        )
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(.top, 12)
+            // 统一续签快捷指令搭建说明（按现行简版流程重写，
+            // 旧「续签全部应用」文案已废弃）。
             AppSectionTitle(
                 LS("settings.custom.shortcut.guide.title"),
                 centered: true

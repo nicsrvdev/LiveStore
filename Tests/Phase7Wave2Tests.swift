@@ -614,6 +614,16 @@ final class Phase7Wave2Tests: XCTestCase {
                 $0.titleKey == "cat.renew.notification.enabled"
             }.count, 1
         )
+        // 快捷指令导入四项全在侧载 › 续签 · 刷新。
+        for key in ["settings.shortcut.import.title",
+                    "settings.shortcut.import.auto",
+                    "settings.shortcut.import.turnoff",
+                    "settings.shortcut.import.turnon"] {
+            XCTAssertEqual(
+                entries.first { $0.titleKey == key }?.destination,
+                .category(.renew), key
+            )
+        }
         // 权限三项 + 关于。
         XCTAssertEqual(
             entries.filter { $0.destination == .permission }.count, 3

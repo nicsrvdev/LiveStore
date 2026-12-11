@@ -2278,13 +2278,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Refresh actions are available in Shortcuts; add them from the Shortcuts app."
+            "value": "Refresh actions are available in Shortcuts; you can also tap Import Shortcuts above to import the auto-renewal and data-toggle shortcuts directly."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "刷新动作已在快捷指令中提供，可在快捷指令 App 中添加。"
+            "value": "刷新动作已在快捷指令中提供，也可点上面「导入快捷指令」直接导入自动续签与数据开关快捷指令。"
           }
         }
       }
@@ -8662,13 +8662,77 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "One shortcut covers both Wi-Fi and cellular: 1. Run Refresh All Apps and save the result to a variable named Step. 2. Repeat 20 times. 3. If Step's Finished is No: turn cellular data on or off as Step's Cellular Enabled says, run Continue Renewal with Step's Continuation, and save the result back to Step. 4. End Repeat. On Wi-Fi the first step already finishes, so the loop idles harmlessly. Afterwards, check Succeeded, Failed and Error Message for the result."
+            "value": "Tap above to import — no need to build it yourself. The auto-renewal shortcut first reads the Wi-Fi name: on Wi-Fi it runs Begin Wi-Fi Renewal and polls until finished; without Wi-Fi it runs Begin Cellular Renewal, then repeats 20 times — each time turning cellular data on or off as the step's Cellular Enabled says, then running Continue Cellular Renewal with the step's Continuation and saving the result back; when the loop ends it turns data back on and runs Finish Cellular Renewal. For cellular renewal, keep Cellular Jump Refresh on in the app, import the two data-toggle shortcuts above as well, and make sure their names match the Turn Off / Turn On Data Shortcut Name fields. Afterwards, check Succeeded, Failed and Error Message for the result."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "一个快捷指令通吃 Wi-Fi 与蜂窝：1. 运行「续签全部应用」，结果存入变量「步骤」；2. 重复 20 次；3. 如果「步骤」的「已结束」是「否」：按「步骤」的「开启蜂窝」打开或关闭蜂窝数据，运行「继续续签」（接续标识取「步骤」的「接续标识」），结果存回「步骤」；4. 结束重复。Wi-Fi 时第一步即已结束，循环空转无害；结束后可用「成功数」「失败数」「错误信息」判断结果。"
+            "value": "上面点按即可导入，不用自己搭：自动续签快捷指令先取 Wi-Fi 名称，有 Wi-Fi 走「开始 Wi-Fi 续签」并重复轮询到已结束；无 Wi-Fi 走蜂窝，先「开始蜂窝续签」，再重复 20 次——每次按纸条的「开启蜂窝」打开或关闭蜂窝数据，然后运行「继续蜂窝续签」（接续标识取纸条的「接续标识」），结果存回纸条；循环结束打开蜂窝数据，再「结束蜂窝续签」。蜂窝续签时应用内「蜂窝转跳刷新」须开着，并把上面两个数据开关快捷指令也导入，名字要和「关闭数据快捷指令名」「开启数据快捷指令名」里填的一致。结束后可用「成功数」「失败数」「错误信息」判断结果。"
+          }
+        }
+      }
+    },
+    "settings.shortcut.import.title": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Import Shortcuts"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "导入快捷指令"
+          }
+        }
+      }
+    },
+    "settings.shortcut.import.auto": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Import Auto-Renewal Shortcut"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "导入自动刷新快捷指令"
+          }
+        }
+      }
+    },
+    "settings.shortcut.import.turnoff": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Import Turn-Off-Data Shortcut"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "导入关闭数据快捷指令"
+          }
+        }
+      }
+    },
+    "settings.shortcut.import.turnon": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Import Turn-On-Data Shortcut"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "导入开启数据快捷指令"
           }
         }
       }
