@@ -287,6 +287,147 @@ final class SelfInstallSuspensionTests: XCTestCase {
         XCTAssertEqual(suspender.armCount, 0)
     }
 
+    // MARK: - P8-048：侧载安装管线包蜂窝数据开关
+    //
+    // 只依赖已定契约：`InstallationServiceImpl` 两 init 的可选参数
+    // `cellularDataToggler`、`CellularDataToggling` 协议与公开入口
+    // `installSignedIPA`。假 toggler 记录调用顺序，与
+    // RecordingProvider 的设备命令共用同一 EventLog 断言先后。
+    // 断言只看开关 / 设备事件的相对顺序，`environment` / `arm` /
+    // `disarm` 等辅助事件不过滤进顺序断言（调用次数不作要求）。
+
+    func testCellularInstallTogglesDataAroundDeviceRequest() async throws {
+        let (service, events, toggler) = try makeCellularService(
+            environmentKind: .cellular
+        )
+        let ipaURL = try makeDummyIPA()
+        let bundleID = try await service.installSignedIPA(
+            ipaURL, target: .sideloaded
+        )
+        XCTAssertEqual(bundleID, "dev.reloc.ios.ABCDE12345")
+        // 蜂窝：先关数据，再发设备请求，成功后恢复数据。
+        XCTAssertEqual(
+            deviceAndToggleEvents(events),
+            ["turnOff", "installIpa", "turnOn"]
+        )
+        XCTAssertEqual(toggler.turnOffCallCount, 1)
+        XCTAssertEqual(toggler.turnOnCallCount, 1)
+    }
+
+    func testWiFiInstallNeverTogglesData() async throws {
+        let (service, events, toggler) = try makeCellularService(
+            environmentKind: .wifi
+        )
+        let ipaURL = try makeDummyIPA()
+        _ = try await service.installSignedIPA(
+            ipaURL, target: .sideloaded
+        )
+        // Wi-Fi：安装全程一次都不开关数据。
+        XCTAssertEqual(deviceAndToggleEvents(events), ["installIpa"])
+        XCTAssertEqual(toggler.turnOffCallCount, 0)
+        XCTAssertEqual(toggler.turnOnCallCount, 0)
+    }
+
+    func testCellularInstallDeviceFailureStillTurnsDataBackOn() async throws {
+        let (service, events, toggler) = try makeCellularService(
+            environmentKind: .cellular,
+            failingCommands: ["installIpa"]
+        )
+        let ipaURL = try makeDummyIPA()
+        do {
+            _ = try await service.installSignedIPA(
+                ipaURL, target: .sideloaded
+            )
+            XCTFail("设备请求失败时安装应抛错")
+        } catch {
+            // 期望抛错，失败不吞。
+        }
+        // 设备请求失败，恢复数据仍必须调用。
+        XCTAssertEqual(
+            deviceAndToggleEvents(events),
+            ["turnOff", "installIpa", "turnOn"]
+        )
+        XCTAssertEqual(toggler.turnOffCallCount, 1)
+        XCTAssertEqual(toggler.turnOnCallCount, 1)
+    }
+
+    func testCellularTurnOffFailureThrowsWithoutDeviceRequest() async throws {
+        let (service, events, toggler) = try makeCellularService(
+            environmentKind: .cellular,
+            turnOffResult: false
+        )
+        let ipaURL = try makeDummyIPA()
+        do {
+            _ = try await service.installSignedIPA(
+                ipaURL, target: .sideloaded
+            )
+            XCTFail("关数据未确认时安装应诚实失败，不得静默装上")
+        } catch {
+            // 期望抛错。
+        }
+        // 关数据返回 false：不发任何设备请求，但仍恢复数据。
+        XCTAssertEqual(
+            deviceAndToggleEvents(events),
+            ["turnOff", "turnOn"]
+        )
+        XCTAssertEqual(toggler.turnOffCallCount, 1)
+        XCTAssertEqual(toggler.turnOnCallCount, 1)
+    }
+
+    func testNilTogglerInstallsAsBefore() async throws {
+        // toggler 为 nil：不开关，按未包开关前的行为安装。
+        let events = EventLog()
+        let suspender = FakeSuspender(events: events)
+        let provider = RecordingProvider(events: events)
+        let service = try makeService(
+            targetBundleID: "dev.reloc.ios.ABCDE12345",
+            hostBundleID: "com.livestore.app.ABCDE12345",
+            suspender: suspender,
+            provider: provider
+        )
+        let ipaURL = try makeDummyIPA()
+        let bundleID = try await service.installSignedIPA(
+            ipaURL, target: .sideloaded
+        )
+        XCTAssertEqual(bundleID, "dev.reloc.ios.ABCDE12345")
+        XCTAssertEqual(events.all, ["installIpa"])
+    }
+
+    func testUnknownEnvironmentNeverTogglesData() async throws {
+        let (service, events, toggler) = try makeCellularService(
+            environmentKind: .unknown
+        )
+        let ipaURL = try makeDummyIPA()
+        let bundleID = try await service.installSignedIPA(
+            ipaURL, target: .sideloaded
+        )
+        // 环境不可知：不开关，按现状继续安装。
+        XCTAssertEqual(bundleID, "dev.reloc.ios.ABCDE12345")
+        XCTAssertEqual(deviceAndToggleEvents(events), ["installIpa"])
+        XCTAssertEqual(toggler.turnOffCallCount, 0)
+        XCTAssertEqual(toggler.turnOnCallCount, 0)
+    }
+
+    func testCellularSelfInstallTogglesDataAroundUploadAndInstall() async throws {
+        // 自装分支同样被包：关数据在上传之前，恢复在安装请求之后。
+        let (service, events, toggler) = try makeCellularService(
+            environmentKind: .cellular,
+            targetBundleID: "com.livestore.app.ABCDE12345",
+            hostBundleID: "com.livestore.app.ABCDE12345"
+        )
+        let ipaURL = try makeDummyIPA()
+        let bundleID = try await service.installSignedIPA(
+            ipaURL, target: .sideloaded
+        )
+        XCTAssertEqual(bundleID, "com.livestore.app.ABCDE12345")
+        XCTAssertEqual(
+            deviceAndToggleEvents(events),
+            ["turnOff", "sendIpaAfc", "installUploadedIpa", "turnOn"]
+        )
+        XCTAssertEqual(toggler.turnOffCallCount, 1)
+        XCTAssertEqual(toggler.turnOnCallCount, 1)
+    }
+
     // MARK: - 步进卡兜底文案模型
 
     func testStepProgressFallbackNote() {
@@ -334,7 +475,8 @@ final class SelfInstallSuspensionTests: XCTestCase {
         targetBundleID: String,
         hostBundleID: String,
         suspender: FakeSuspender,
-        provider: RecordingProvider
+        provider: RecordingProvider,
+        cellularDataToggler: (any CellularDataToggling)? = nil
     ) throws -> InstallationServiceImpl {
         let root = try makeTempDir()
         return InstallationServiceImpl(
@@ -351,8 +493,50 @@ final class SelfInstallSuspensionTests: XCTestCase {
                 "Staging", isDirectory: true
             ),
             selfInstallSuspender: suspender,
-            hostBundleIdentifierProvider: { hostBundleID }
+            hostBundleIdentifierProvider: { hostBundleID },
+            cellularDataToggler: cellularDataToggler
         )
+    }
+
+    /// P8-048 辅助：配好假 toggler 的普通侧载服务（默认非自装目标）。
+    private func makeCellularService(
+        environmentKind: NetworkEnvironmentKind,
+        turnOffResult: Bool = true,
+        failingCommands: Set<String> = [],
+        targetBundleID: String = "dev.reloc.ios.ABCDE12345",
+        hostBundleID: String = "com.livestore.app.ABCDE12345"
+    ) throws -> (
+        service: InstallationServiceImpl,
+        events: EventLog,
+        toggler: FakeCellularDataToggler
+    ) {
+        let events = EventLog()
+        let toggler = FakeCellularDataToggler(
+            events: events,
+            environmentKind: environmentKind,
+            turnOffResult: turnOffResult
+        )
+        let suspender = FakeSuspender(events: events)
+        let provider = RecordingProvider(
+            events: events,
+            failingCommands: failingCommands
+        )
+        let service = try makeService(
+            targetBundleID: targetBundleID,
+            hostBundleID: hostBundleID,
+            suspender: suspender,
+            provider: provider,
+            cellularDataToggler: toggler
+        )
+        return (service, events, toggler)
+    }
+
+    /// 只留开关与设备命令，忽略 environment/arm/disarm 等辅助事件。
+    private func deviceAndToggleEvents(_ events: EventLog) -> [String] {
+        events.all.filter {
+            ["turnOff", "turnOn", "installIpa", "sendIpaAfc", "installUploadedIpa"]
+                .contains($0)
+        }
     }
 }
 
@@ -367,6 +551,54 @@ private final class EventLog: @unchecked Sendable {
 
     var all: [String] {
         lock.withLock { storage }
+    }
+}
+
+/// 假蜂窝数据开关（P8-048）：环境与 turnOff 结果可配，记录调用
+/// 顺序与次数；不触真实 Shortcuts 跳转。
+private final class FakeCellularDataToggler: CellularDataToggling, @unchecked Sendable {
+    var hasActiveWorkflowSession: Bool = false
+    private let events: EventLog
+    private let environmentKind: NetworkEnvironmentKind
+    private let turnOffResult: Bool
+    private let lock = NSLock()
+    private var turnOffCalls = 0
+    private var turnOnCalls = 0
+
+    init(
+        events: EventLog,
+        environmentKind: NetworkEnvironmentKind,
+        turnOffResult: Bool = true
+    ) {
+        self.events = events
+        self.environmentKind = environmentKind
+        self.turnOffResult = turnOffResult
+    }
+
+    var turnOffCallCount: Int { lock.withLock { turnOffCalls } }
+    var turnOnCallCount: Int { lock.withLock { turnOnCalls } }
+
+    func environment() async -> RefreshEnvironment {
+        events.append("environment")
+        return RefreshEnvironment(
+            networkKind: environmentKind,
+            hasActiveWorkflowSession: hasActiveWorkflowSession
+        )
+    }
+
+    func turnOffDataIfNeeded(mode: RefreshMode) async -> Bool {
+        lock.withLock { turnOffCalls += 1 }
+        events.append("turnOff")
+        return turnOffResult
+    }
+
+    func turnOnDataIfNeeded() async {
+        lock.withLock { turnOnCalls += 1 }
+        events.append("turnOn")
+    }
+
+    func restoreDataIfLeftOff() async {
+        events.append("restoreDataIfLeftOff")
     }
 }
 
