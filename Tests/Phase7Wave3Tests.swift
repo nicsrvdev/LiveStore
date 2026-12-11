@@ -269,14 +269,17 @@ final class Phase7Wave3Tests: XCTestCase {
     func testHomePreferencesPersist() {
         let configuration = makeConfiguration()
         XCTAssertEqual(configuration.homeAppLayout, "list")
+        XCTAssertEqual(configuration.homeIconGridColumns, 5)
         XCTAssertTrue(configuration.homeSortAscending)
         XCTAssertFalse(configuration.homeHiddenAppsHintDismissed)
         XCTAssertTrue(configuration.showCertificateExpiryBanner)
         configuration.homeAppLayout = "grid"
+        configuration.homeIconGridColumns = 6
         configuration.homeSortAscending = false
         configuration.homeHiddenAppsHintDismissed = true
         configuration.showCertificateExpiryBanner = false
         XCTAssertEqual(configuration.homeAppLayout, "grid")
+        XCTAssertEqual(configuration.homeIconGridColumns, 6)
         XCTAssertFalse(configuration.homeSortAscending)
         XCTAssertTrue(configuration.homeHiddenAppsHintDismissed)
         XCTAssertFalse(configuration.showCertificateExpiryBanner)
@@ -367,6 +370,52 @@ final class Phase7Wave3Tests: XCTestCase {
                 AppCard.IconSize(storageValue: tier.storageValue), tier
             )
         }
+    }
+
+    /// P8-063：图标网格列数默认 5 列、经布局菜单设置后
+    /// 持久化（3–7，越界钳制）；列数与图标尺寸档位解耦，
+    /// 档位派生列数（中档 5）保留不变；两个图标网格都读
+    /// viewModel.iconGridColumns（普通 / 隐藏区各一）。
+    func testHomeIconGridColumnsDefaultPersistAndClamp() {
+        let configuration = makeConfiguration()
+        XCTAssertEqual(configuration.homeIconGridColumns, 5)
+        var viewModel = HomeViewModel(configuration: configuration)
+        XCTAssertEqual(viewModel.iconGridColumns, 5)
+        // 3 列 / 7 列选择落盘，重进首页仍为所选列数。
+        viewModel.setIconGridColumns(3)
+        XCTAssertEqual(configuration.homeIconGridColumns, 3)
+        viewModel = HomeViewModel(configuration: configuration)
+        XCTAssertEqual(viewModel.iconGridColumns, 3)
+        viewModel.setIconGridColumns(7)
+        XCTAssertEqual(configuration.homeIconGridColumns, 7)
+        XCTAssertEqual(
+            HomeViewModel(configuration: configuration).iconGridColumns, 7
+        )
+        // 越界设置钳制到最近档，不崩。
+        viewModel.setIconGridColumns(2)
+        XCTAssertEqual(viewModel.iconGridColumns, 3)
+        XCTAssertEqual(configuration.homeIconGridColumns, 3)
+        viewModel.setIconGridColumns(9)
+        XCTAssertEqual(viewModel.iconGridColumns, 7)
+        XCTAssertEqual(configuration.homeIconGridColumns, 7)
+        // 越界旧值读回退默认 5 列（与未知图标尺寸回退
+        // 中档同口径），不崩。
+        configuration.homeIconGridColumns = 0
+        XCTAssertEqual(
+            HomeViewModel(configuration: configuration).iconGridColumns, 5
+        )
+        configuration.homeIconGridColumns = 9
+        XCTAssertEqual(
+            HomeViewModel(configuration: configuration).iconGridColumns, 5
+        )
+        // 列数与尺寸档位互不影响：改列数不改档位派生值，
+        // 改档位不改列数。
+        viewModel.setIconGridColumns(4)
+        viewModel.setIconSize(.large)
+        XCTAssertEqual(viewModel.iconGridColumns, 4)
+        XCTAssertEqual(viewModel.iconSize, .large)
+        XCTAssertEqual(AppCard.IconSize.large.iconsColumnCount, 4)
+        XCTAssertEqual(AppCard.IconSize.medium.iconsColumnCount, 5)
     }
 
     // MARK: hidden 过滤与计数

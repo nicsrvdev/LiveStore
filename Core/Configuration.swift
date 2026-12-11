@@ -368,6 +368,9 @@ public final class Configuration: @unchecked Sendable {
         /// 首页客人应用图标尺寸档位（"small" / "medium" /
         /// "large"）；默认中档（原有尺寸）。
         public static let homeIconSize = "homeIconSize"
+        /// 首页图标网格列数（3–7 的整数）；默认 5 列
+        /// （P8-063：与图标尺寸档位解耦）。
+        public static let homeIconGridColumns = "homeIconGridColumns"
         public static let homeSortAscending = "homeSortAscending"
         /// 首页排序模式（"nameAscending" / "nameDescending" /
         /// "manual"）；未设置时由旧 homeSortAscending 推导。
@@ -970,6 +973,15 @@ public final class Configuration: @unchecked Sendable {
     public var homeIconSize: String {
         get { string(Keys.homeIconSize, in: standard, default: "medium") }
         set { standard.set(newValue, forKey: Keys.homeIconSize) }
+    }
+
+    /// 首页图标网格列数（3–7）；默认 5 列。列数与图标
+    /// 尺寸档位解耦（P8-063）：图标网格列数由本键决定，
+    /// 档位只管图标 / 字号 / 间距；越界旧值由消费方
+    /// 回退默认 5 列。
+    public var homeIconGridColumns: Int {
+        get { integer(Keys.homeIconGridColumns, in: standard, default: 5) }
+        set { standard.set(newValue, forKey: Keys.homeIconGridColumns) }
     }
 
     /// 首页按名称升序排序；默认升序。

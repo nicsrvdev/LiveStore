@@ -21905,6 +21905,38 @@
         }
       }
     },
+    "home.arrange.icon.grid.columns": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Columns"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "列数"
+          }
+        }
+      }
+    },
+    "home.arrange.icon.grid.columns.count": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d Columns"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d 列"
+          }
+        }
+      }
+    },
     "home.arrange.icon.size": {
       "localizations": {
         "en": {

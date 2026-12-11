@@ -110,6 +110,9 @@ final class HomeViewModel: ObservableObject {
     @Published var layout: AppCard.Layout
     /// 客人应用图标尺寸档位（大 / 中 / 小，布局菜单选择）。
     @Published var iconSize: AppCard.IconSize
+    /// 图标网格列数（3–7 列，布局菜单选择；默认 5 列，
+    /// 与图标尺寸档位解耦，P8-063）。
+    @Published var iconGridColumns: Int
     /// 排序模式（名称升序 / 降序 / 手动，srv 2026-12-10
     /// 长按拖动排序）：合并菜单排序 Picker 三选，
     /// 持久化 homeSortMode（旧 homeSortAscending 推导 /
@@ -208,6 +211,10 @@ final class HomeViewModel: ObservableObject {
         self.iconSize = AppCard.IconSize(
             storageValue: configuration.homeIconSize
         )
+        // 图标网格列数：越界旧值回退默认 5 列（与未知
+        // 图标尺寸回退中档同口径，P8-063）。
+        let columns = configuration.homeIconGridColumns
+        self.iconGridColumns = (3...7).contains(columns) ? columns : 5
         self.sortMode = HomeSortMode(
             storageValue: configuration.homeSortMode,
             legacyAscending: configuration.homeSortAscending
@@ -487,6 +494,14 @@ final class HomeViewModel: ObservableObject {
     func setIconSize(_ newSize: AppCard.IconSize) {
         iconSize = newSize
         configuration.homeIconSize = newSize.storageValue
+    }
+
+    /// 设置图标网格列数并持久化（homeIconGridColumns 键，
+    /// 3–7，越界钳制到最近档；默认 5 列，P8-063）。
+    func setIconGridColumns(_ columns: Int) {
+        let clamped = min(max(columns, 3), 7)
+        iconGridColumns = clamped
+        configuration.homeIconGridColumns = clamped
     }
 
     /// 设置排序模式并持久化：升 / 降序同步回写旧
@@ -1693,10 +1708,12 @@ struct HomeView: View {
 
     /// 布局与排序合并菜单（srv UI 清单 5）：顶栏只留一个
     /// 图标（随当前布局变化），菜单内布局三选（列表 /
-    /// 卡片网格 / 图标网格，清单 6）、客人应用图标尺寸
-    /// 三选（大 / 中 / 小，srv 2026-12-10）与排序二选
-    /// （名称升序 / 降序——核实既有排序能力仅此维度，
-    /// 全部保留），当前项带勾选，选择即持久化。
+    /// 卡片网格 / 图标网格，清单 6）、图标网格列数
+    /// 3–7 选（仅图标网格布局时显示，在布局 Picker
+    /// 下方，P8-063）、客人应用图标尺寸三选（大 / 中 /
+    /// 小，srv 2026-12-10）与排序二选（名称升序 /
+    /// 降序——核实既有排序能力仅此维度，全部保留），
+    /// 当前项带勾选，选择即持久化。
     private var arrangeMenu: some View {
         Menu {
             Picker(selection: layoutBinding) {
@@ -1710,6 +1727,23 @@ struct HomeView: View {
                 Text(LS("home.arrange.layout"))
             }
             .pickerStyle(.inline)
+            // 图标网格列数（P8-063）：仅图标网格布局时显示，
+            // 在布局 Picker 下方，3–7 列，默认 5 列；列数
+            // 与图标尺寸档位解耦。
+            if viewModel.layout == .icons {
+                Picker(selection: iconGridColumnsBinding) {
+                    ForEach(3...7, id: \.self) { columns in
+                        Text(String(
+                            format: LS("home.arrange.icon.grid.columns.count"),
+                            columns
+                        ))
+                        .tag(columns)
+                    }
+                } label: {
+                    Text(LS("home.arrange.icon.grid.columns"))
+                }
+                .pickerStyle(.inline)
+            }
             Picker(selection: iconSizeBinding) {
                 Text(LS("home.arrange.icon.size.large"))
                     .tag(AppCard.IconSize.large)
@@ -1772,6 +1806,13 @@ struct HomeView: View {
         Binding(
             get: { viewModel.iconSize },
             set: { viewModel.setIconSize($0) }
+        )
+    }
+
+    private var iconGridColumnsBinding: Binding<Int> {
+        Binding(
+            get: { viewModel.iconGridColumns },
+            set: { viewModel.setIconGridColumns($0) }
         )
     }
 
@@ -1872,9 +1913,9 @@ struct HomeView: View {
                 }
             }
         } else {
-            // LC 式图标网格（清单 6）：中档五列、列距 16、
-            // 行距 12，与 LC 默认网格观感一致；大档四列、
-            // 小档六列，列 / 行距随档位缩放（度量见
+            // LC 式图标网格（清单 6）：列数由布局菜单的列数
+            // 选择决定（3–7 列，默认 5 列，P8-063），列距 /
+            // 行距仍随图标尺寸档位缩放（度量见
             // AppCard.IconSize）。点按启动 / 长按菜单 /
             // 隐藏半透明与列表、卡片网格共用 appCard 外层。
             // 普通与隐藏各一个网格上下排列，隐藏从整行
@@ -1887,7 +1928,7 @@ struct HomeView: View {
                                 .flexible(),
                                 spacing: viewModel.iconSize.iconsColumnSpacing
                             ),
-                            count: viewModel.iconSize.iconsColumnCount
+                            count: viewModel.iconGridColumns
                         ),
                         spacing: viewModel.iconSize.iconsRowSpacing
                     ) {
@@ -1903,7 +1944,7 @@ struct HomeView: View {
                                 .flexible(),
                                 spacing: viewModel.iconSize.iconsColumnSpacing
                             ),
-                            count: viewModel.iconSize.iconsColumnCount
+                            count: viewModel.iconGridColumns
                         ),
                         spacing: viewModel.iconSize.iconsRowSpacing
                     ) {
