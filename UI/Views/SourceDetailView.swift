@@ -9,6 +9,9 @@ import SwiftUI
 // （侧载门控）；已有更新时走 installUpdate 直达原安装
 // 目标覆盖，不弹选择安装位置（与应用详情页同口径）。
 // 批次 3 P10：应用行主体点按进 SourceAppDetailView。
+// P8-061：行按钮与详情页大按钮共用 SourceAppActionButton
+// 五态（排队中 / 正在安装… / 更新 / 打开 / 获取）；已装无
+// 更新时显示「打开」走 openInstalledApp，不再显示「获取」重装。
 
 struct SourceDetailView: View {
     let sourceID: String
@@ -164,7 +167,6 @@ struct SourceDetailView: View {
     private func appRow(_ app: SourceApp, sourceID: String, showsDivider: Bool) -> some View {
         let update = viewModel.update(forBundleIdentifier: app.bundleIdentifier)
         let latest = app.versions.first
-        let installing = viewModel.installingBundleIdentifiers.contains(app.bundleIdentifier)
         return HStack(spacing: 10) {
             // 行主体点按进应用详情；安装按钮独立于链接之外，
             // 避免嵌套按钮与导航手势互相吞没。
@@ -208,34 +210,17 @@ struct SourceDetailView: View {
                     .font(AppFont.small())
                     .foregroundStyle(AppColors.tertiaryLabel)
             } else {
-                // 首次安装才受侧载门控（健康红 / 免费帐户满 3 个
-                // 时变灰 + 说明）；更新直达原目标覆盖，不受限。
-                // 排队中（等装机槽）的行显示「排队中」，不冒充安装中。
-                let gateLocked = update == nil && sideloadGate?.allowed == false
-                let queued = viewModel.queuedBundleIdentifiers.contains(app.bundleIdentifier)
-                AppPillButton(
-                    title: queued ? LS("sources.detail.queued")
-                        : installing ? LS("sources.detail.installing")
-                        : (update != nil
-                            ? LS("sources.detail.update.action")
-                            : LS("sources.detail.install.action")),
-                    isEnabled: !installing && !gateLocked,
-                    gateNote: queued ? LS("sources.detail.queued.note")
-                        : installing ? LS("sources.detail.installing.note")
-                        : gateLocked ? (sideloadGate?.reason == .healthRed
-                            ? LS("sources.detail.get.gate.health.note")
-                            : LS("sources.detail.get.gate.limit.note"))
-                        : nil
-                ) {
-                    // 更新直达原目标覆盖（客人→容器、
-                    // 侧载→侧载），不弹选择位置；首次
-                    // 安装恒直达侧载。
-                    if let update {
-                        viewModel.installUpdate(update)
-                    } else {
-                        viewModel.install(app: app, sourceID: sourceID)
-                    }
-                }
+                // 五态按钮（P8-061）：标题 / 禁用 / 门控说明
+                // 全部由共用组件按 SourceRowState 决出；本处
+                // 只 resolve 状态与传回调。首次安装恒直达侧载，
+                // 更新直达原目标覆盖，已装无更新时打开应用。
+                SourceAppActionButton(
+                    state: viewModel.rowState(forBundleIdentifier: app.bundleIdentifier),
+                    sideloadGate: sideloadGate,
+                    onOpen: { viewModel.openInstalledApp(bundleIdentifier: app.bundleIdentifier) },
+                    onInstall: { viewModel.install(app: app, sourceID: sourceID) },
+                    onUpdate: { update in viewModel.installUpdate(update) }
+                )
             }
         }
         .padding(.init(top: 9, leading: 14, bottom: 9, trailing: 14))
@@ -330,5 +315,102 @@ struct SourceDetailView: View {
             get: { viewModel.errorMessage != nil },
             set: { if !$0 { viewModel.errorMessage = nil } }
         )
+    }
+}
+
+// MARK: - SourceAppActionButton（源行 + 应用详情共用的五态操作按钮）
+//
+// P8-061：源详情行与应用详情大按钮此前是同一套四态逻辑
+// （排队中 / 正在安装… / 更新 / 获取），已装无更新的应用
+// 仍显示「获取」，点按会重装；现按 SourceRowState 分五态，
+// 已装无更新时显示「打开」。两处视图只负责 resolve 状态与
+// 传回调，标题、禁用与门控说明全部收敛在这里，一次改动两边
+// 生效。官方源与第三方源不做区分：两处视图本来就是同一套
+// 代码渲染所有源。
+//
+// 五态：
+// - .queued → 「排队中」，禁用，说明 sources.detail.queued.note
+// - .installing → 「正在安装…」，禁用，说明 sources.detail.installing.note
+// - .updateAvailable → 「更新」，可点，走 onUpdate（直达原目标
+//   覆盖，不受侧载门控限制）
+// - .installed → 「打开」，可点，走 onOpen（不受侧载门控限制）
+// - .notInstalled → 「获取」，走 onInstall；只有这一态受侧载
+//   门控（健康红 / 免费帐户满 3 个时变灰 + 门控说明）
+struct SourceAppActionButton: View {
+    let state: SourceRowState
+    let sideloadGate: SideloadGate?
+    let onOpen: () -> Void
+    let onInstall: () -> Void
+    let onUpdate: (SourceAppUpdate) -> Void
+
+    /// 侧载门控只在首次安装态生效。
+    private var gateLocked: Bool {
+        if case .notInstalled = state {
+            return sideloadGate?.allowed == false
+        }
+        return false
+    }
+
+    private var title: String {
+        switch state {
+        case .queued:
+            return LS("sources.detail.queued")
+        case .installing:
+            return LS("sources.detail.installing")
+        case .updateAvailable:
+            return LS("sources.detail.update.action")
+        case .installed:
+            return LS("sources.detail.open.action")
+        case .notInstalled:
+            return LS("sources.detail.install.action")
+        }
+    }
+
+    private var isEnabled: Bool {
+        switch state {
+        case .queued, .installing:
+            return false
+        case .updateAvailable, .installed:
+            return true
+        case .notInstalled:
+            return !gateLocked
+        }
+    }
+
+    private var gateNote: String? {
+        switch state {
+        case .queued:
+            return LS("sources.detail.queued.note")
+        case .installing:
+            return LS("sources.detail.installing.note")
+        case .notInstalled:
+            if gateLocked {
+                return sideloadGate?.reason == .healthRed
+                    ? LS("sources.detail.get.gate.health.note")
+                    : LS("sources.detail.get.gate.limit.note")
+            }
+            return nil
+        case .updateAvailable, .installed:
+            return nil
+        }
+    }
+
+    var body: some View {
+        AppPillButton(
+            title: title,
+            isEnabled: isEnabled,
+            gateNote: gateNote
+        ) {
+            switch state {
+            case .queued, .installing:
+                break
+            case .updateAvailable(let update):
+                onUpdate(update)
+            case .installed:
+                onOpen()
+            case .notInstalled:
+                onInstall()
+            }
+        }
     }
 }

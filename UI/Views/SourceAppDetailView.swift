@@ -9,7 +9,9 @@ import SwiftUI
 // 后本页随之更新；应用已不在源内时诚实空态，不展示过期快照。
 // 安装/更新与源行同一管线：有更新走 installUpdate，无更新走
 // install（恒直达侧载，P8-050 固定分流），健康红或免费帐户
-// 满 3 个时获取按钮变灰锁住（侧载门控）。
+// 满 3 个时获取按钮变灰锁住（侧载门控）。P8-061：大按钮与
+// 源行共用 SourceAppActionButton 五态，已装无更新时显示
+// 「打开」走 openInstalledApp，不再显示「获取」重装。
 //
 // 权限/隐私：AltSource 的 appPermissions / privacy 字段当前
 // 模型与解析器均未保留（SourceApp 无对应字段），本页只做
@@ -100,7 +102,6 @@ struct SourceAppDetailView: View {
     private func hero(_ app: SourceApp) -> some View {
         let update = viewModel.update(forBundleIdentifier: app.bundleIdentifier)
         let latest = app.versions.first
-        let installing = viewModel.isInstalling(bundleIdentifier: app.bundleIdentifier)
         return HStack(spacing: 14) {
             appIcon(app, size: 64)
             VStack(alignment: .leading, spacing: 3) {
@@ -130,31 +131,16 @@ struct SourceAppDetailView: View {
                         .foregroundStyle(AppColors.tertiaryLabel)
                         .padding(.top, 4)
                 } else {
-                    // 首次安装才受侧载门控（健康红 / 免费帐户满
-                    // 3 个时变灰 + 说明）；更新直达原目标覆盖，不受限。
-                    // 排队中（等装机槽）的行显示「排队中」，不冒充安装中。
-                    let gateLocked = update == nil && sideloadGate?.allowed == false
-                    let queued = viewModel.queuedBundleIdentifiers.contains(app.bundleIdentifier)
-                    AppPillButton(
-                        title: queued ? LS("sources.detail.queued")
-                            : installing ? LS("sources.detail.installing")
-                            : (update != nil
-                                ? LS("sources.detail.update.action")
-                                : LS("sources.detail.install.action")),
-                        isEnabled: !installing && !gateLocked,
-                        gateNote: queued ? LS("sources.detail.queued.note")
-                            : installing ? LS("sources.detail.installing.note")
-                            : gateLocked ? (sideloadGate?.reason == .healthRed
-                                ? LS("sources.detail.get.gate.health.note")
-                                : LS("sources.detail.get.gate.limit.note"))
-                            : nil
-                    ) {
-                        if let update {
-                            viewModel.installUpdate(update)
-                        } else {
-                            viewModel.install(app: app, sourceID: sourceID)
-                        }
-                    }
+                    // 五态按钮（P8-061）：与源详情行共用
+                    // SourceAppActionButton，本处只 resolve
+                    // 状态与传回调。
+                    SourceAppActionButton(
+                        state: viewModel.rowState(forBundleIdentifier: app.bundleIdentifier),
+                        sideloadGate: sideloadGate,
+                        onOpen: { viewModel.openInstalledApp(bundleIdentifier: app.bundleIdentifier) },
+                        onInstall: { viewModel.install(app: app, sourceID: sourceID) },
+                        onUpdate: { update in viewModel.installUpdate(update) }
+                    )
                     .padding(.top, 4)
                 }
             }
