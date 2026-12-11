@@ -21857,6 +21857,54 @@
         }
       }
     },
+    "myapps.anisette.latency.measuring": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Measuring…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "测速中…"
+          }
+        }
+      }
+    },
+    "myapps.anisette.server": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Anisette: %@ · %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Anisette：%@ · %@"
+          }
+        }
+      }
+    },
+    "myapps.anisette.server.name.only": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Anisette: %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Anisette：%@"
+          }
+        }
+      }
+    },
     "home.arrange.icon.size": {
       "localizations": {
         "en": {

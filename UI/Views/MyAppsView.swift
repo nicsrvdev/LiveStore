@@ -399,6 +399,9 @@ struct MyAppsView: View {
     @State private var showSources: Bool = false
     /// 侧载门控（健康 + 免费帐户 3 上限）；nil = 尚未加载完成。
     @State private var sideloadGate: SideloadGate? = nil
+    /// P8-062：侧载页 Anisette 服务器行是否已测过延迟
+    ///（进页一次，不轮询；从设置页返回时 .task 重跑也靠此标记跳过）。
+    @State private var didPrepareAnisetteServerRow = false
 
     private let database: DatabaseStack?
     private let installationService: (any InstallationService)?
@@ -443,6 +446,39 @@ struct MyAppsView: View {
         RefreshHistoryText.header(entry: refreshCenter.historyHeader)
     }
 
+    /// P8-062：侧载页 Anisette 服务器行（「侧载安装」标题下一行
+    /// 小字 caption，不做卡片、不抢导入按钮视觉）。有
+    /// settingsViewModel 时订阅其服务器列表与延迟，随测速结果
+    /// 刷新；未注入时只按 Configuration 解析名称，不带延迟段、
+    /// 不触发测量。完整 URL 永不显示（自建地址含路径令牌）。
+    private var anisetteServerRow: some View {
+        Group {
+            if let settingsViewModel {
+                AnisetteServerRow(
+                    settingsViewModel: settingsViewModel,
+                    configuration: configuration
+                )
+            } else {
+                Text(anisetteServerRowText(
+                    AnisetteServerDisplay.resolve(
+                        mode: AnisetteEffectiveMode.resolve(
+                            configuration: configuration
+                        ),
+                        servers: [],
+                        latencies: [:],
+                        defaultRemoteURL: AccountSessionService
+                            .defaultRemoteAnisetteURL()
+                    ),
+                    includeLatency: false
+                ))
+                .font(.caption)
+                .foregroundStyle(AppColors.secondaryLabel)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.leading, 4)
+            }
+        }
+    }
+
     /// 更新分区（Wave 4b）：仅侧载应用的真更新行 + 一键
     /// 更新；无侧载更新空态（客人更新不在此显示）。
     /// 安装目标选择 sheet 由根视图单点呈现。
@@ -484,6 +520,7 @@ struct MyAppsView: View {
                 refreshHeader
                 stepCardSection
                 AppSectionTitle(LS("myapps.section.signed"), isFirst: false)
+                anisetteServerRow
                 signedAppsSection
                 importSection
                 AppSectionTitle(LS("myapps.section.updates"))
@@ -497,6 +534,14 @@ struct MyAppsView: View {
         .task {
             await accountViewModel?
                 .ensureCertificateIfNeeded(trigger: .myApps)
+        }
+        // P8-062：进侧载页测一次 Anisette 服务器延迟（与设置页
+        // Anisette 页 didPrepareServers 同款做法；本页生命周期内
+        // 不重复，不轮询；未注入 settingsViewModel 时不测）。
+        .task {
+            guard !didPrepareAnisetteServerRow else { return }
+            didPrepareAnisetteServerRow = true
+            await settingsViewModel?.prepareAnisetteServers()
         }
         .navigationBarBackButtonHidden(true)
         // P8-042：自定义返回按钮隐藏了系统返回键，系统边缘
@@ -920,5 +965,92 @@ struct MyAppsView: View {
         .navigationDestination(isPresented: $showSources) {
             SourcesView()
         }
+    }
+}
+
+// MARK: - P8-062 Anisette 服务器行
+//
+// 侧载页「侧载安装」标题下的 Anisette 服务器小字行：当前生效模式 +
+// 服务器名 + 延迟。名称与延迟经 AnisetteServerDisplay.resolve 解析；
+// 完整 URL 永不显示（自建服务器地址可能含路径令牌）。
+
+/// P8-062：Anisette 服务器行文案（纯函数）。
+/// custom / defaultRemote：`Anisette：<名称> · <延迟段>`；
+/// onDevice / offline：只显示模式名，不带延迟段。
+/// `includeLatency` 为 false（未注入 settingsViewModel）时不带延迟段。
+private func anisetteServerRowText(
+    _ state: AnisetteServerDisplayState,
+    includeLatency: Bool
+) -> String {
+    switch state.mode {
+    case .onDevice:
+        return LS("settings.anisette.mode.ondevice")
+    case .offline:
+        return LS("settings.anisette.mode.offline")
+    case .custom, .defaultRemote:
+        // resolve 在 custom / defaultRemote 下恒返回名称
+        //（列表命中取服务器名，未命中取 host）；回落仅防万一。
+        let name = state.name ?? LS("settings.anisette.mode.default")
+        guard includeLatency else {
+            return String(
+                format: LS("myapps.anisette.server.name.only"),
+                name
+            )
+        }
+        return String(
+            format: LS("myapps.anisette.server"),
+            name,
+            anisetteServerLatencyText(state.latency)
+        )
+    }
+}
+
+/// P8-062：延迟段文案。nil / 测量中 →「测速中…」；
+/// 毫秒 → `123ms`；超时 / 不可达 →「不可达」。
+private func anisetteServerLatencyText(
+    _ latency: AnisetteServerLatency?
+) -> String {
+    switch latency {
+    case .milliseconds(let value):
+        return "\(value)ms"
+    case .timeout, .unreachable:
+        return LS("settings.anisette.latency.unreachable")
+    case .measuring, nil:
+        return LS("myapps.anisette.latency.measuring")
+    }
+}
+
+/// P8-062：侧载页 Anisette 服务器行（订阅 settingsViewModel 的
+/// 服务器列表与延迟，随测速结果刷新；只显示名称 + 毫秒数，
+/// 永不显示完整 URL）。
+private struct AnisetteServerRow: View {
+    @ObservedObject var settingsViewModel: SettingsDetailViewModel
+    private let configuration: Configuration
+
+    init(
+        settingsViewModel: SettingsDetailViewModel,
+        configuration: Configuration
+    ) {
+        self.settingsViewModel = settingsViewModel
+        self.configuration = configuration
+    }
+
+    var body: some View {
+        Text(anisetteServerRowText(
+            AnisetteServerDisplay.resolve(
+                mode: AnisetteEffectiveMode.resolve(
+                    configuration: configuration
+                ),
+                servers: settingsViewModel.anisetteServers,
+                latencies: settingsViewModel.anisetteLatencies,
+                defaultRemoteURL: AccountSessionService
+                    .defaultRemoteAnisetteURL()
+            ),
+            includeLatency: true
+        ))
+        .font(.caption)
+        .foregroundStyle(AppColors.secondaryLabel)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.leading, 4)
     }
 }
