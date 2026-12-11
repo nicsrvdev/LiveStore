@@ -863,8 +863,10 @@ struct CategoryDetailContentView: View {
                 }
             }
             .padding(.top, 12)
-            // 快捷指令搭建说明已删（srv 2026-12-11）：
-            // 续签·通知页不再放说明文字，只留导入行与通知设置。
+            // ID 签名团队 ID 提醒（srv 2026-12-11）：个人证书
+            // 安装会在 Bundle ID 后加团队 ID，快捷指令认不
+            // 出续签扩展，须手动处理。搭建说明已删，只留这条。
+            AppFootnote(LS("settings.shortcut.teamid.note"))
             AppFootnote(LS("settings.custom.autosaved"))
             AppGroupCard {
                 AppListRow(

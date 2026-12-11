@@ -8737,6 +8737,22 @@
         }
       }
     },
+    "settings.shortcut.teamid.note": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "If LiveStore was installed with a personal certificate (ID signing), the system appends the team ID to the Bundle ID and Shortcuts can no longer recognise the renewal extension. Fix it manually: re-import the shortcut above (team ID removed), or delete the broken renewal actions and add them again."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "如果 LiveStore 是用个人证书（ID 签名）安装的，系统会在 Bundle ID 后自动加上团队 ID，快捷指令会认不出续签扩展，需要手动处理：重新导入上面已去掉团队 ID 的快捷指令，或把失效的续签动作删掉重加。"
+          }
+        }
+      }
+    },
     "refresh.message.networkEnvironmentUnknown": {
       "localizations": {
         "en": {
