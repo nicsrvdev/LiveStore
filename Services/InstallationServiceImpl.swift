@@ -43,6 +43,10 @@ public actor InstallationServiceImpl: InstallationService {
     /// DI 注入带保活停 / 恢复闭包的真机实现；nil 时首次
     /// 自装现造无保活接线的真机实现（不静默跳过挂起）。
     private var selfInstallSuspender: (any SelfInstallSuspending)?
+    /// 蜂窝数据开关执行方（P8-048）：侧载设备请求前后经
+    /// TurnOffData / TurnOnData 转跳开关数据。DI 注入真机
+    /// 实现；nil 时不开关、保持现状（不现造）。
+    private let cellularDataToggler: (any CellularDataToggling)?
     /// 宿主 bundle ID 提供者（自装判定用；可注入供测试，
     /// 生产读 Bundle.main）。
     private let hostBundleIdentifierProvider:
@@ -125,6 +129,7 @@ public actor InstallationServiceImpl: InstallationService {
         authenticator: any DeviceOwnerAuthenticating = LiveDeviceOwnerAuthenticator(),
         ensureCertificateHandler: (@Sendable () async -> String?)? = nil,
         selfInstallSuspender: (any SelfInstallSuspending)? = nil,
+        cellularDataToggler: (any CellularDataToggling)? = nil,
         hostBundleIdentifierProvider: @escaping @Sendable () -> String? = {
             Bundle.main.bundleIdentifier
         },
@@ -140,6 +145,7 @@ public actor InstallationServiceImpl: InstallationService {
         self.authenticator = authenticator
         self.ensureCertificateHandler = ensureCertificateHandler
         self.selfInstallSuspender = selfInstallSuspender
+        self.cellularDataToggler = cellularDataToggler
         self.hostBundleIdentifierProvider = hostBundleIdentifierProvider
         self.logger = logger
         self.appsDirectoryOverride = nil
@@ -160,6 +166,7 @@ public actor InstallationServiceImpl: InstallationService {
         authenticator: any DeviceOwnerAuthenticating = LiveDeviceOwnerAuthenticator(),
         ensureCertificateHandler: (@Sendable () async -> String?)? = nil,
         selfInstallSuspender: (any SelfInstallSuspending)? = nil,
+        cellularDataToggler: (any CellularDataToggling)? = nil,
         hostBundleIdentifierProvider: @escaping @Sendable () -> String? = {
             Bundle.main.bundleIdentifier
         },
@@ -175,6 +182,7 @@ public actor InstallationServiceImpl: InstallationService {
         self.authenticator = authenticator
         self.ensureCertificateHandler = ensureCertificateHandler
         self.selfInstallSuspender = selfInstallSuspender
+        self.cellularDataToggler = cellularDataToggler
         self.hostBundleIdentifierProvider = hostBundleIdentifierProvider
         self.logger = logger
         self.appsDirectoryOverride = appsDirectory
@@ -951,22 +959,81 @@ public actor InstallationServiceImpl: InstallationService {
             category: .core
         )
         guard isSelfInstall else {
-            let request = DeviceRequest(
-                command: "installIpa",
-                parameters: ["bundleID": bundleID, "ipaPath": stagedURL.path],
-                timeoutSeconds: 300
-            )
-            let response = try await executeDevice(provider, request: request)
-            guard response.isSuccess else {
-                throw AppError.network(reason: LocalizedText.string("install.error.deviceInstallFailed", response.errorDescription ?? LocalizedText.string("install.error.deviceNoErrorDescription")))
+            return try await withInstallCellularToggleIfNeeded {
+                let request = DeviceRequest(
+                    command: "installIpa",
+                    parameters: ["bundleID": bundleID, "ipaPath": stagedURL.path],
+                    timeoutSeconds: 300
+                )
+                let response = try await executeDevice(provider, request: request)
+                guard response.isSuccess else {
+                    throw AppError.network(reason: LocalizedText.string("install.error.deviceInstallFailed", response.errorDescription ?? LocalizedText.string("install.error.deviceNoErrorDescription")))
+                }
+                return bundleID
             }
-            return bundleID
         }
-        return try await installSelfUpdate(
-            provider: provider,
-            stagedURL: stagedURL,
-            bundleID: bundleID
-        )
+        return try await withInstallCellularToggleIfNeeded {
+            try await installSelfUpdate(
+                provider: provider,
+                stagedURL: stagedURL,
+                bundleID: bundleID
+            )
+        }
+    }
+
+    /// 蜂窝数据开关包住侧载设备请求（P8-048）。
+    ///
+    /// 只在蜂窝且无进行中快捷指令蜂窝会话时开关：Wi-Fi 与
+    /// unknown 一律不开关、按现状继续（unknown 不猜，回环
+    /// 探活真失败再如实报）；会话进行中时数据由快捷指令
+    /// 会话负责（只限管线内判定，不动续签“App 不判网络”
+    /// 的决定）。toggler 为 nil 时不开关、保持现状。
+    /// 关数据未确认时不发设备请求（P8-038：不得丢弃返回
+    /// 值无条件继续），仍调一次 turnOnDataIfNeeded 清
+    /// turnOff 置起的 in-flight 守卫，否则后续回前台恢复
+    /// 会被一直延后。成功 / 失败 / 取消路径都调
+    /// turnOnDataIfNeeded 再返回 / 抛错（defer 里不能
+    /// await，不用 defer 做 turnOn）。
+    private func withInstallCellularToggleIfNeeded<T>(
+        operation: () async throws -> T
+    ) async throws -> T {
+        guard let toggler = cellularDataToggler else {
+            return try await operation()
+        }
+        let environment = await toggler.environment()
+        guard environment.networkKind == .cellular else {
+            return try await operation()
+        }
+        if environment.hasActiveWorkflowSession {
+            logger.info(
+                "安装管线：蜂窝续签会话进行中，数据由快捷指令会话负责，不开关。",
+                category: .core
+            )
+            return try await operation()
+        }
+        logger.info("安装管线：蜂窝网络，关数据后发设备请求。", category: .core)
+        let turnedOff = await toggler.turnOffDataIfNeeded(mode: .shortcutJumps)
+        guard turnedOff else {
+            await toggler.turnOnDataIfNeeded()
+            logger.warning(
+                "安装管线：关闭蜂窝数据未确认，不发设备请求。",
+                category: .core
+            )
+            throw AppError.network(
+                reason: LocalizedText.string(
+                    "install.error.deviceInstallFailed",
+                    LocalizedText.string("refresh.message.dataTurnOffFailed")
+                )
+            )
+        }
+        do {
+            let result = try await operation()
+            await toggler.turnOnDataIfNeeded()
+            return result
+        } catch {
+            await toggler.turnOnDataIfNeeded()
+            throw error
+        }
     }
 
     /// 自装安装：上传（前台）→ 武装挂起 → 发安装请求（后台

@@ -312,6 +312,17 @@ public final class DependencyContainer: ObservableObject {
             },
             logger: logger
         )
+        // 刷新图（Phase 5）先行：工作流协调员与数据开关管理器
+        // 须在安装服务之前创建——安装管线（P8-048）经它在蜂窝
+        // 下开关数据；刷新服务本身仍在下方创建并接线。协调员
+        // 点火管线、管线在开关点挂起等协调员确认，两者经闭包 /
+        // 协议互指，不成环持有。
+        let workflowCoordinator = CellularWorkflowCoordinator()
+        let cellularToggleManager = CellularDataToggleManager(
+            configuration: configuration,
+            provider: loopbackProvider,
+            coordinator: workflowCoordinator
+        )
         let installationServiceImpl: InstallationServiceImpl? = databaseStack.map { stack in
             InstallationServiceImpl(
                 ipaService: ipaService,
@@ -329,7 +340,10 @@ public final class DependencyContainer: ObservableObject {
                         .ensureCertificateIfNeeded(trigger: .beforeInstall)
                         .failureMessage
                 },
-                selfInstallSuspender: selfInstallSuspender
+                selfInstallSuspender: selfInstallSuspender,
+                // 蜂窝数据开关（P8-048）：侧载设备请求前后
+                // 经 TurnOffData / TurnOnData 转跳开关数据。
+                cellularDataToggler: cellularToggleManager
             )
         }
         let installationService: (any InstallationService)? = installationServiceImpl
@@ -376,15 +390,10 @@ public final class DependencyContainer: ObservableObject {
             appState: appState
         )
 
-        // 刷新图（Phase 5）：工作流协调员 → 数据开关管理器 → 统一
-        // 刷新管线 → 续签通知。协调员点火管线、管线在开关点挂起等
-        // 协调员确认，两者经闭包/协议互指，不成环持有。
-        let workflowCoordinator = CellularWorkflowCoordinator()
-        let cellularToggleManager = CellularDataToggleManager(
-            configuration: configuration,
-            provider: loopbackProvider,
-            coordinator: workflowCoordinator
-        )
+        // 刷新管线接线（Phase 5）：工作流协调员与数据开关管理器
+        // 已在上方创建（安装服务需先用），此处只接刷新服务与
+        // 续签通知。协调员点火管线、管线在开关点挂起等协调员
+        // 确认，两者经闭包/协议互指，不成环持有。
         let expiryDatabase = databaseStack
         let renewalNotifications = RenewalNotificationService(
             configuration: configuration,
