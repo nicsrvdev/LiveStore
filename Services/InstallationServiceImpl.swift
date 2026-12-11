@@ -1022,7 +1022,7 @@ public actor InstallationServiceImpl: InstallationService {
             throw AppError.network(
                 reason: LocalizedText.string(
                     "install.error.deviceInstallFailed",
-                    LocalizedText.string("refresh.message.dataTurnOffFailed")
+                    LocalizedText.string("install.error.dataTurnOffFailed")
                 )
             )
         }

@@ -23664,6 +23664,22 @@
           }
         }
       }
+    },
+    "install.error.dataTurnOffFailed": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could not turn off cellular data (turning it off was not confirmed), so this install did not proceed. Restoring cellular data was attempted. Check the TurnOffData/TurnOnData shortcut setup, then try again."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "关闭蜂窝数据失败（未确认数据已关），本次未安装，已尝试恢复蜂窝数据。请检查 TurnOffData/TurnOnData 快捷指令设置后重试。"
+          }
+        }
+      }
     }
   },
   "version": "1.0"
