@@ -879,14 +879,18 @@ struct MyAppsView: View {
         }
     }
 
-    // MARK: - 导入 pill（服务不可用时禁用 + 门控说明）
+    // MARK: - 导入 pill（服务不可用时禁用 + 门控说明；
+    // P8-056：健康红锁导入——红了安装不了，没必要让导入）
 
     private var importSection: some View {
-        AppPillButton(
+        let healthLocked = appState.healthVerdict == .red
+        return AppPillButton(
             title: LS("myapps.import.title"),
             systemImage: "plus",
-            isEnabled: installationService != nil,
-            gateNote: installationService == nil ? LS("myapps.import.gate.note") : nil
+            isEnabled: installationService != nil && !healthLocked,
+            gateNote: installationService == nil
+                ? LS("myapps.import.gate.note")
+                : healthLocked ? LS("myapps.import.gate.health.note") : nil
         ) {
             viewModel.showImporter = true
         }

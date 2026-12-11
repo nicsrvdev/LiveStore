@@ -10289,6 +10289,22 @@
         }
       }
     },
+    "myapps.import.gate.health.note": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Health check failed, so import is unavailable."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "健康检测未通过，暂时无法导入。"
+          }
+        }
+      }
+    },
     "myapps.import.running": {
       "localizations": {
         "en": {
