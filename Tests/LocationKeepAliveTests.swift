@@ -278,12 +278,15 @@ final class LocationKeepAliveTests: XCTestCase {
         let configuration = makeConfiguration(mode: "audio")
         let audio = FakeKeeper()
         let fake = FakeLocationManager()
-        let (modeSwitch, _) = makeSwitch(configuration: configuration, audio: audio, fake: fake)
+        let (modeSwitch, location) = makeSwitch(configuration: configuration, audio: audio, fake: fake)
         modeSwitch.refresh()
         XCTAssertEqual(audio.refreshCount, 1)
         XCTAssertEqual(audio.suspendCount, 0)
         XCTAssertEqual(fake.startCount, 0)
-        XCTAssertEqual(fake.stopCount, 1)
+        // stop() 是幂等的（2ce4651）：从未起过更新的 keeper 不调
+        // 系统停接口；位置停的实际保证是 isUpdating 为 false。
+        XCTAssertEqual(fake.stopCount, 0)
+        XCTAssertFalse(location.isUpdating)
     }
 
     func testSwitchLocationModeSuspendsAudioStartsLocation() {
@@ -331,7 +334,9 @@ final class LocationKeepAliveTests: XCTestCase {
         audio.refreshCount = 0
         modeSwitch.refresh()
         XCTAssertEqual(audio.refreshCount, 1)
-        XCTAssertEqual(fake.stopCount, 2)
+        // 这次音频模式 refresh 的位置 stop 是对已停 keeper 的
+        // 重复调用，幂等不计；只计关总开关那次真停。
+        XCTAssertEqual(fake.stopCount, 1)
     }
 
     func testSwitchModeChangeMidRunSwapsKeepers() {
@@ -359,7 +364,9 @@ final class LocationKeepAliveTests: XCTestCase {
         modeSwitch.refresh()
         XCTAssertEqual(audio.resumeCount, 1)
         XCTAssertEqual(audio.refreshCount, 2)
-        XCTAssertEqual(fake.stopCount, 2)
+        // 第一次音频模式 refresh 的 stop 是对未起更新 keeper 的
+        // 空操作，不计；只计这次切回的真停。
+        XCTAssertEqual(fake.stopCount, 1)
         XCTAssertFalse(location.isUpdating)
     }
 
@@ -398,10 +405,13 @@ final class LocationKeepAliveTests: XCTestCase {
         let configuration = makeConfiguration(mode: "audio")
         let audio = FakeKeeper()
         let fake = FakeLocationManager()
-        let (modeSwitch, _) = makeSwitch(configuration: configuration, audio: audio, fake: fake)
+        let (modeSwitch, location) = makeSwitch(configuration: configuration, audio: audio, fake: fake)
         modeSwitch.suspendForSelfInstall()
         XCTAssertEqual(audio.suspendCount, 1)
-        XCTAssertEqual(fake.stopCount, 1)
+        // 音频模式下位置 keeper 从未起过更新，stop() 幂等
+        // 不调系统接口；音频闩锁才是这次武装的实际效果。
+        XCTAssertEqual(fake.stopCount, 0)
+        XCTAssertFalse(location.isUpdating)
         // 重复武装无操作。
         modeSwitch.suspendForSelfInstall()
         XCTAssertEqual(audio.suspendCount, 1)
