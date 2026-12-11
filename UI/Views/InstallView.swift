@@ -328,8 +328,12 @@ struct InstallView: View {
     ) -> some View {
         if index == 1 {
             // 「从源内安装」是唯一跳转行 → 源屏。
+            // P8-058：与 P8-044 同根因——NavigationLink 的点按区同样由
+            // label 自身的 contentShape 决定，Spacer 透明区不触发；
+            // contentShape 须贴在 label 上。
             NavigationLink(destination: SourcesView()) {
                 installRowContent(entry: entry, showsChevron: true)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
         } else if index == 0 {
