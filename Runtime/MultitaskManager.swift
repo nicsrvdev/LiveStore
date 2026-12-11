@@ -26,9 +26,9 @@
 //   fan (device report 2026-12-11). A registered container with no
 //   host window anywhere returns false and stays registered, so
 //   callers report the failure instead of hiding the badge.
-// - `postRunningAppsChangedNotification` does NOT call
-//   `CZFHostKeepAlive.shared.refresh()` yet — the keeper lands in Wave 6,
-//   which restores that line.
+// - `postRunningAppsChangedNotification` routes the keep-alive refresh
+//   through `KeepAliveModeSwitch` (Wave 6 restores the call, split by
+//   `backgroundServiceMode` between the audio and location keepers).
 // - Notification names come from base `Shared.swift:315-316`.
 
 import Foundation
@@ -72,8 +72,9 @@ public extension NSNotification {
         // main-queue GCD dispatch; see scripts/validate.py).
         Task { @MainActor in
             NotificationCenter.default.post(name: NSNotification.MultitaskRunningAppsChanged, object: nil)
-            // 保活：运行中应用集合变了，重算该不该播（Wave 6 恢复）。
-            CZFHostKeepAlive.shared.refresh()
+            // 保活：运行中应用集合变了，按当前后台服务模式重算
+            //（Wave 6 恢复；经模式开关分流到音频 / 位置保活器）。
+            KeepAliveModeSwitch.shared.refresh()
         }
     }
 

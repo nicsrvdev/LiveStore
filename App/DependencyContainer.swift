@@ -83,6 +83,14 @@ public final class DependencyContainer: ObservableObject {
     /// `MultitaskManager` 调用的同一实例）。
     public let keepAlive: CZFHostKeepAlive
 
+    /// 位置保活（持续定位 + 后台模式；单例，与音频保活互斥，
+    /// 见 `KeepAliveModeSwitch`）。
+    public let locationKeepAlive: LocationKeepAlive
+
+    /// 后台服务模式开关（音频 / 位置二选一；自装挂起与运行中
+    /// 应用变化都经它分流，音频闩锁的唯一持有者）。
+    public let keepAliveSwitch: KeepAliveModeSwitch
+
     /// 运行时管理 Store（快照 + 动作委托 + 启动入口分支）。
     public let runtimeManagerStore: any RuntimeManagerStore
 
@@ -292,18 +300,25 @@ public final class DependencyContainer: ObservableObject {
         let ipaService: any IPAService = IPAServiceImpl()
         // 保活单例提前取（运行时图亦用同一实例，见下方）。
         let keepAlive = CZFHostKeepAlive.shared
-        // 自装挂起器（P8-036）：停 / 恢复保活经闭包接到
-        // CZFHostKeepAlive，Services 层不硬引用 Runtime 类型；
-        // 保活方法须主队列调用（UIApplication / Timer）。
+        let locationKeepAlive = LocationKeepAlive.shared
+        // 模式开关：音频 / 位置二选一的唯一分流点，音频闩锁的
+        // 唯一持有者；装一次（位置保活器的前后台观察者 + 设置
+        // 变化观察者，模式 / 总开关翻转即时生效）。音频保活
+        // 仍由 LiveStoreApp 装（`container.keepAlive.install()`）。
+        let keepAliveSwitch = KeepAliveModeSwitch.shared
+        keepAliveSwitch.install()
+        // 自装挂起器（P8-036）：停 / 恢复保活经闭包接到模式开关，
+        // 由它分流到两保活器并合成音频闩锁；Services 层不硬引用
+        // Runtime 类型；保活方法须主队列调用（UIApplication / Timer）。
         let selfInstallSuspender = LiveSelfInstallSuspender(
             stopKeepAlive: {
                 await MainActor.run {
-                    keepAlive.suspendForSelfInstall()
+                    keepAliveSwitch.suspendForSelfInstall()
                 }
             },
             resumeKeepAlive: {
                 await MainActor.run {
-                    keepAlive.resumeAfterSelfInstall()
+                    keepAliveSwitch.resumeAfterSelfInstall()
                 }
             },
             logger: logger
@@ -661,6 +676,8 @@ public final class DependencyContainer: ObservableObject {
             downloadStore: downloadStore,
             downloadHelper: downloadHelper,
             keepAlive: keepAlive,
+            locationKeepAlive: locationKeepAlive,
+            keepAliveSwitch: keepAliveSwitch,
             runtimeManagerStore: runtimeManagerStore,
             loopbackProvider: loopbackProvider,
             pairingFileStore: pairingFileStore,
@@ -709,6 +726,8 @@ public final class DependencyContainer: ObservableObject {
         downloadStore: LCDownloadStore,
         downloadHelper: DownloadHelper,
         keepAlive: CZFHostKeepAlive,
+        locationKeepAlive: LocationKeepAlive,
+        keepAliveSwitch: KeepAliveModeSwitch,
         runtimeManagerStore: any RuntimeManagerStore,
         loopbackProvider: MinimuxerLoopbackProvider,
         pairingFileStore: PairingFileStore,
@@ -754,6 +773,8 @@ public final class DependencyContainer: ObservableObject {
         self.downloadStore = downloadStore
         self.downloadHelper = downloadHelper
         self.keepAlive = keepAlive
+        self.locationKeepAlive = locationKeepAlive
+        self.keepAliveSwitch = keepAliveSwitch
         self.runtimeManagerStore = runtimeManagerStore
         self.loopbackProvider = loopbackProvider
         self.pairingFileStore = pairingFileStore
