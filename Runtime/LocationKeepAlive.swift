@@ -308,7 +308,11 @@ public final class LocationKeepAlive: NSObject, @unchecked Sendable, CLLocationM
         isUpdating = false
         limitTimer?.invalidate()
         limitTimer = nil
-        manager.stopUpdatingLocation()
+        // 未在定位时重复调用无操作：不重复调 manager 的停接口，
+        // 否则挂起期间的 refresh 会多记一次 stop。
+        if wasUpdating {
+            manager.stopUpdatingLocation()
+        }
     }
 
     // MARK: - 上限定时器
