@@ -439,6 +439,12 @@ struct MyAppsView: View {
                 .ensureCertificateIfNeeded(trigger: .myApps)
         }
         .navigationBarBackButtonHidden(true)
+        // P8-042：自定义返回按钮隐藏了系统返回键，系统边缘
+        // 右划手势随之失效——与刷新记录页同款：重申 pop
+        // 安装 + 自带边缘手势兜底，触发即 dismiss（与左上
+        // 返回按钮同路）。
+        .interactivePopGestureInstalled()
+        .edgeSwipeBack { dismiss() }
         .toolbar {
             ToolbarItem(placement: .navigationBarLeading) {
                 AppTextBack(parentTitle: LS("nav.parent.apps")) {
