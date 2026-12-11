@@ -883,7 +883,7 @@ struct MyAppsView: View {
     // P8-056：健康红锁导入——红了安装不了，没必要让导入）
 
     private var importSection: some View {
-        let healthLocked = appState.healthVerdict == .red
+        let healthLocked = appState.healthVerdict == .unhealthy
         return AppPillButton(
             title: LS("myapps.import.title"),
             systemImage: "plus",

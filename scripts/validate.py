@@ -492,6 +492,22 @@ for p in files:
 check("字典类型不用 [] 初始化", not bad_dict_literal,
       "; ".join(bad_dict_literal[:5]))
 
+# healthVerdict 比较只用合法 case（Build #214 回归：P8-056 的
+# `healthVerdict == .red` 在 CI 编译失败 "cannot convert value of
+# type 'HealthVerdict' to expected argument type 'Color'"；HealthVerdict
+# 没有 .red，健康红对应 .unhealthy，.red 被编译器当成 Color.red）。
+# 合法 case：unknown / healthy / degraded / unhealthy。
+_valid_health_cases = {"unknown", "healthy", "degraded", "unhealthy"}
+bad_health_case = []
+for p in files:
+    for ln, line in enumerate(p.read_text().splitlines(), 1):
+        for _m in re.finditer(r"healthVerdict\s*==\s*\.(\w+)", line):
+            if _m.group(1) not in _valid_health_cases:
+                bad_health_case.append(
+                    f"{p.relative_to(ROOT)}:{ln} .{_m.group(1)}")
+check("healthVerdict 只用合法 case", not bad_health_case,
+      "; ".join(bad_health_case[:5]))
+
 # fatalError 只允许带 Phase 标注的占位
 bad_fatal = []
 for p in files:
