@@ -3,7 +3,7 @@ import SwiftUI
 // MARK: - HistoryView（刷新记录）
 //
 // 原型：SCREEN_INVENTORY Screen 9（history）。
-// 结构：圆形返回按钮 + 标题「记录」+ 左上「清除全部」按钮；
+// 结构：圆形返回按钮 + 居中标题「记录」+ 右侧「清除全部」按钮；
 // 逐条记录列表（成功/失败行）。
 // 导航（NAVIGATION_MAP #7/#26/#33）：我的应用刷新头、
 // 高级 → 查看刷新记录均可进入；返回按真实导航栈回哪去。
@@ -14,7 +14,7 @@ import SwiftUI
 // 时间；通知只报成败计数，详情在此页）。
 //
 // srv 2026-12-10：左划删除单条记录（删记录本身，不影响
-// 应用），左上按钮清除全部记录且需二次确认。行粒度因此为
+// 应用），右侧按钮清除全部记录且需二次确认。行粒度因此为
 // 单条记录（不再按「方式 + 分钟」批次合并行）：左划删的
 // 正是该行那一条，不会连带删掉同批其它应用的记录。
 // 无记录时真实空态，清除按钮随之隐藏。删除/清除失败如实
@@ -106,39 +106,41 @@ struct HistoryView: View {
         )
     }
 
-    // MARK: - 头部（返回 + 标题 + 左上清除全部）
+    // MARK: - 头部（返回 + 居中标题 + 右侧清除全部）
 
     private var header: some View {
-        HStack(spacing: 10) {
-            AppGlassRoundButton(systemImage: "chevron.left", accessibilityLabel: LS("common.back")) {
-                dismiss()
-            }
+        ZStack {
             Text(LS("history.title"))
                 .font(AppFont.title2())
                 .foregroundStyle(AppColors.label)
-            if !entries.isEmpty {
-                Button {
-                    showClearConfirmation = true
-                } label: {
-                    HStack(spacing: 4) {
-                        if isClearing {
-                            ProgressView()
-                                .controlSize(.small)
-                        } else {
-                            Image(systemName: "trash")
-                        }
-                        Text(LS("Clear All"))
-                    }
-                    .font(AppFont.smallSemibold())
-                    .foregroundStyle(AppColors.danger)
-                    .padding(.init(top: 6, leading: 10, bottom: 6, trailing: 10))
-                    .background(AppColors.groupBackground, in: Capsule())
+            HStack(spacing: 10) {
+                AppGlassRoundButton(systemImage: "chevron.left", accessibilityLabel: LS("common.back")) {
+                    dismiss()
                 }
-                .buttonStyle(.plain)
-                .disabled(isClearing || !deletingIDs.isEmpty)
-                .accessibilityLabel(LS("Clear All"))
+                Spacer()
+                if !entries.isEmpty {
+                    Button {
+                        showClearConfirmation = true
+                    } label: {
+                        HStack(spacing: 4) {
+                            if isClearing {
+                                ProgressView()
+                                    .controlSize(.small)
+                            } else {
+                                Image(systemName: "trash")
+                            }
+                            Text(LS("Clear All"))
+                        }
+                        .font(AppFont.smallSemibold())
+                        .foregroundStyle(AppColors.danger)
+                        .padding(.init(top: 6, leading: 10, bottom: 6, trailing: 10))
+                        .background(AppColors.groupBackground, in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(isClearing || !deletingIDs.isEmpty)
+                    .accessibilityLabel(LS("Clear All"))
+                }
             }
-            Spacer()
         }
         .padding(.init(top: 4, leading: 16, bottom: 4, trailing: 16))
     }
