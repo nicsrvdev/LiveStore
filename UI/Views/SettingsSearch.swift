@@ -105,7 +105,7 @@ enum SettingsSearchCatalog {
             ]),
             (.storage, [
                 "cat.storage.manage", "cat.storage.data.manage",
-                "cat.storage.emulator",
+                "cat.storage.emulator", "cat.tech.error.log",
             ]),
             (.dev, [
                 "cat.dev.load.module", "cat.dev.load.tweaks.self",
@@ -146,8 +146,7 @@ enum SettingsSearchCatalog {
                 "cat.advanced.pairing", "cat.advanced.anisette",
                 "settings.custom.local.vpn",
                 "settings.custom.pairing.protocol",
-                "settings.custom.backend", "cat.tech.health",
-                "cat.tech.error.log",
+                "settings.custom.backend",
             ]),
             (.cache, [
                 "cat.tech.storage.browser", "cat.tech.clear.cache",

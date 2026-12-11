@@ -179,7 +179,6 @@ final class CategoryDetailViewModel: ObservableObject {
     /// 统一权限服务（视图经环境注入；续签通知开关打开时
     /// 经它请求，与首启引导 / 设置「权限」区同一服务）。
     var permissionCenter: PermissionCenter?
-    @Published var showHealth = false
     @Published var showHistory = false
     @Published var accountTeamID: String?
     @Published var accountCertCount: Int?
@@ -577,12 +576,6 @@ struct CategoryDetailContentView: View {
 
     var body: some View {
         content
-            .navigationDestination(isPresented: $viewModel.showHealth) {
-                HealthView(
-                    configuration: configuration,
-                    settingsViewModel: settingsViewModel
-                )
-            }
             .navigationDestination(isPresented: $viewModel.showHistory) {
                 HistoryView()
             }
@@ -1193,6 +1186,12 @@ struct CategoryDetailContentView: View {
                 }
                 .buttonStyle(.plain)
             }
+            AppGroupCard {
+                navRow(LS("cat.tech.error.log"), anchorKey: "cat.tech.error.log", showsDivider: false) {
+                    ErrorLogView(viewModel: settingsViewModel)
+                }
+            }
+            .padding(.top, 12)
             AppFootnote(LS("cat.storage.footnote"))
         }
     }
@@ -1420,20 +1419,6 @@ struct CategoryDetailContentView: View {
                         viewModel.gatewayBackendBinding
                     )
                 )
-            }
-            .padding(.top, 12)
-            AppGroupCard {
-                AppListRow(
-                    title: LS("cat.tech.health"),
-                    anchorKey: "cat.tech.health",
-                    trailing: .chevron,
-                    showsDivider: true
-                ) {
-                    viewModel.showHealth = true
-                }
-                navRow(LS("cat.tech.error.log"), anchorKey: "cat.tech.error.log", showsDivider: false) {
-                    ErrorLogView(viewModel: settingsViewModel)
-                }
             }
             .padding(.top, 12)
         }
