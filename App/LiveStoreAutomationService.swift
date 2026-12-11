@@ -14,9 +14,8 @@
 // `LCShowSwitchAppConfirmation` 亦改写 scheme 跳另一宿主），故三者
 // 同等处理；未知 scheme 返回 false，不静默成功。
 // 深链形态（`livestore://`，host 语义沿用旧应用）：
-//   - `install?url=<ipa 链接>` / `.ipa` 文件 URL：经 D-11
-//     判定安装——询问关或活动侧载 ≥3 直达容器；开且 <3
-//     暂存待安装请求，前台呈现目标选择 sheet（取消放弃）。
+//   - `install?url=<ipa 链接>` / `.ipa` 文件 URL：恒直达容器
+//     （P8-050 固定分流，后台无 UI 可弹选择）。
 //   - `refresh[?bundle-id=<id>]`：刷新全部应用，或刷新指定应用。
 //   - `source?url=<源链接>`：打开软件源页。
 //   - `apps[/<bundleID>]`：打开我的应用页。
@@ -117,11 +116,6 @@ public final class LiveStoreAutomationService: AutomationService, @unchecked Sen
     /// 配对文件导入钩子（DI 接回环 Provider 的导入路径）；为 nil 时
     /// pairing 深链 / .plist 文件返回 false 并记日志，不假装已导入。
     private let pairingImportHandler: (@Sendable (URL) async throws -> Void)?
-    /// D-11 判定配置（询问开关）；为 nil 时按默认配置判定。
-    private let configuration: Configuration?
-    /// 待安装请求队列（深链需要选择时暂存）；为 nil 时
-    /// 需要选择的深链返回 false 并记日志，不静默选目标。
-    private let pendingInstallCenter: PendingInstallCenter?
     /// 保护 `schemeHandlers` / `navigator` 的锁。
     private let stateLock = NSLock()
 
@@ -152,8 +146,6 @@ public final class LiveStoreAutomationService: AutomationService, @unchecked Sen
         authenticator: any DeviceOwnerAuthenticating = LiveDeviceOwnerAuthenticator(),
         guestProtectionLookup: (@Sendable (String) async -> Bool)? = nil,
         pairingImportHandler: (@Sendable (URL) async throws -> Void)? = nil,
-        configuration: Configuration? = nil,
-        pendingInstallCenter: PendingInstallCenter? = nil,
         logger: UnifiedLogger = .shared
     ) {
         self.refreshService = refreshService
@@ -171,8 +163,6 @@ public final class LiveStoreAutomationService: AutomationService, @unchecked Sen
             await Self.isProtectedGuest(bundleName: bundleName, database: database)
         }
         self.pairingImportHandler = pairingImportHandler
-        self.configuration = configuration
-        self.pendingInstallCenter = pendingInstallCenter
         self.logger = logger
     }
 
@@ -469,41 +459,23 @@ public final class LiveStoreAutomationService: AutomationService, @unchecked Sen
         }
     }
 
-    /// 深链安装：先经 D-11 判定（与文件 / 链接入口同一套
-    /// 判断）。直达目标时立即经安装管线安装；需要选择时
-    /// 暂存待安装请求，由前台根视图呈现选择 sheet，用户
-    /// 取消即放弃——深链本身已受理，返回 true。
+    /// 深链安装（P8-050 固定分流）：深链 / 快捷指令「安装 IPA」
+    /// 恒直达容器（.guest），后台无 UI 可弹选择；失败记日志
+    /// 返回 false（深链本身已受理的语义不变）。
     private func installIPA(from sourceURL: URL) async -> Bool {
         guard let installationService else {
             logger.debug("安装服务尚未接线，无法处理安装深链：\(sourceURL.absoluteString)", category: .automation)
             return false
         }
-        let resolver = InstallTargetResolver(
-            configuration: configuration ?? Configuration(),
-            database: database
-        )
-        switch await resolver.decision() {
-        case .needsChoice:
-            guard let pendingInstallCenter else {
-                logger.debug("待安装队列尚未接线，无法暂存深链安装：\(sourceURL.absoluteString)", category: .automation)
-                return false
-            }
-            await MainActor.run {
-                pendingInstallCenter.enqueue(sourceURL: sourceURL)
-            }
-            logger.debug("深链安装已暂存，等待用户选择目标：\(sourceURL.absoluteString)", category: .automation)
+        do {
+            let record = try await installationService.install(
+                InstallationRequest(sourceURL: sourceURL, target: .guest)
+            )
+            logger.debug("深链安装完成：\(record.bundleIdentifier)", category: .automation)
             return true
-        case .direct(let target):
-            do {
-                let record = try await installationService.install(
-                    InstallationRequest(sourceURL: sourceURL, target: target)
-                )
-                logger.debug("深链安装完成：\(record.bundleIdentifier)", category: .automation)
-                return true
-            } catch {
-                logger.error(error, context: "深链安装失败", category: .automation)
-                return false
-            }
+        } catch {
+            logger.error(error, context: "深链安装失败", category: .automation)
+            return false
         }
     }
 

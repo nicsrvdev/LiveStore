@@ -1,8 +1,7 @@
 // Phase7Wave3Tests.swift — LiveStore Phase 7 Wave 3 测试
 //
-// 覆盖：D-11 判定矩阵与解析器（开关 / 活动侧载计数）、
-// 待安装请求队列（暂存 / 顺序呈现 / 取消放弃）、hidden
-// 过滤与计数、数据库显隐 / 停用 / 删除记录与图标落盘、
+// 覆盖：P8-050 侧载门控（健康红 / 免费帐户 3 上限 / 付费不限）、
+// hidden 过滤与计数、数据库显隐 / 停用 / 删除记录与图标落盘、
 // 长按菜单动作可用性、
 // 客人 bundle 图标 / plist 显隐同步 / 删除、安装真取消
 //（阶段检查点中止、任务记 cancelled、不落盘记录）。
@@ -110,192 +109,161 @@ final class Phase7Wave3Tests: XCTestCase {
         }
     }
 
-    // MARK: D-11 判定矩阵
+    // MARK: P8-050 侧载门控
 
-    func testInstallTargetPolicyMatrix() {
-        // 询问关：一律直达容器，计数与帐户类型无关。
-        for isFreeAccount in [true, false, nil] {
-            XCTAssertEqual(
-                InstallTargetPolicy.decide(promptEnabled: false, activeSideloadedCount: 0, isFreeAccount: isFreeAccount),
-                .direct(.guest)
-            )
-            XCTAssertEqual(
-                InstallTargetPolicy.decide(promptEnabled: false, activeSideloadedCount: 5, isFreeAccount: isFreeAccount),
-                .direct(.guest)
-            )
-            XCTAssertEqual(
-                InstallTargetPolicy.decide(promptEnabled: false, activeSideloadedCount: nil, isFreeAccount: isFreeAccount),
-                .direct(.guest)
-            )
+    /// 门控矩阵：健康红一律锁住；健康非红时免费/未知帐户
+    /// <3 放行、≥3 锁住（上限）；付费帐户不限；计数未知
+    /// （无数据库）时放行，只剩健康检查兜底。
+    func testSideloadGateMatrix() async throws {
+        // 健康红：无论帐户类型与计数都锁住。
+        for isFree in [true, false, nil] {
+            for count in [0, 3] {
+                let configuration = makeConfiguration()
+                configuration.accountTeamIsFree = isFree
+                let database = try DatabaseStack(inMemory: true)
+                try await seedSideloaded(database, count: count)
+                let resolver = InstallTargetResolver(
+                    configuration: configuration, database: database
+                )
+                let gate = await resolver.sideloadGate(healthVerdict: .unhealthy)
+                XCTAssertEqual(
+                    gate,
+                    SideloadGate(allowed: false, reason: .healthRed),
+                    "isFree=\(String(describing: isFree)) count=\(count)"
+                )
+            }
         }
-        // 免费 / 未知（nil 保守按免费）：原矩阵不变。
-        for isFreeAccount in [true, nil] {
-            // 询问开且 <3：弹选择。
+        // 健康非红 + 免费 / 未知（nil 保守按免费）：
+        // <3 放行，≥3 锁住。
+        for isFree in [true, nil] {
             for count in [0, 1, 2] {
-                XCTAssertEqual(
-                    InstallTargetPolicy.decide(promptEnabled: true, activeSideloadedCount: count, isFreeAccount: isFreeAccount),
-                    .needsChoice
+                let configuration = makeConfiguration()
+                configuration.accountTeamIsFree = isFree
+                let database = try DatabaseStack(inMemory: true)
+                try await seedSideloaded(database, count: count)
+                let resolver = InstallTargetResolver(
+                    configuration: configuration, database: database
                 )
+                for verdict in [HealthVerdict.healthy, .degraded, .unknown] {
+                    let gate = await resolver.sideloadGate(healthVerdict: verdict)
+                    XCTAssertEqual(
+                        gate,
+                        SideloadGate(allowed: true),
+                        "isFree=\(String(describing: isFree)) count=\(count) verdict=\(verdict)"
+                    )
+                }
             }
-            // 询问开且 ≥3：直达容器。
             for count in [3, 4, 10] {
+                let configuration = makeConfiguration()
+                configuration.accountTeamIsFree = isFree
+                let database = try DatabaseStack(inMemory: true)
+                try await seedSideloaded(database, count: count)
+                let resolver = InstallTargetResolver(
+                    configuration: configuration, database: database
+                )
+                let gate = await resolver.sideloadGate(healthVerdict: .healthy)
                 XCTAssertEqual(
-                    InstallTargetPolicy.decide(promptEnabled: true, activeSideloadedCount: count, isFreeAccount: isFreeAccount),
-                    .direct(.guest)
+                    gate,
+                    SideloadGate(allowed: false, reason: .limitReached),
+                    "isFree=\(String(describing: isFree)) count=\(count)"
                 )
             }
-            // 计数未知：让用户选择，不静默决定。
+        }
+        // 付费（P8-046）：无 3 个上限，健康非红时始终放行。
+        for count in [0, 3, 10] {
+            let configuration = makeConfiguration()
+            configuration.accountTeamIsFree = false
+            let database = try DatabaseStack(inMemory: true)
+            try await seedSideloaded(database, count: count)
+            let resolver = InstallTargetResolver(
+                configuration: configuration, database: database
+            )
+            let gate = await resolver.sideloadGate(healthVerdict: .healthy)
             XCTAssertEqual(
-                InstallTargetPolicy.decide(promptEnabled: true, activeSideloadedCount: nil, isFreeAccount: isFreeAccount),
-                .needsChoice
+                gate,
+                SideloadGate(allowed: true),
+                "paid count=\(count)"
             )
         }
-        // 付费（P8-046）：无 3 个上限，询问开时始终弹选择，
-        // 计数 <3、≥3 与未知都一样。
-        for count in [0, 1, 2, 3, 4, 10, nil] {
-            XCTAssertEqual(
-                InstallTargetPolicy.decide(promptEnabled: true, activeSideloadedCount: count, isFreeAccount: false),
-                .needsChoice,
-                "paid count=\(String(describing: count))"
-            )
-        }
+        // 计数未知（无数据库）：放行，只剩健康检查兜底。
+        let configuration = makeConfiguration()
+        let noDatabaseResolver = InstallTargetResolver(
+            configuration: configuration, database: nil
+        )
+        var gate = await noDatabaseResolver.sideloadGate(healthVerdict: .healthy)
+        XCTAssertEqual(
+            gate,
+            SideloadGate(allowed: true)
+        )
+        gate = await noDatabaseResolver.sideloadGate(healthVerdict: .unhealthy)
+        XCTAssertEqual(
+            gate,
+            SideloadGate(allowed: false, reason: .healthRed)
+        )
     }
 
-    func testInstallTargetResolverReadsSwitchAndCount() async throws {
+    /// 门控跟随计数与帐户类型实时变化：2 个放行，补到 3 个
+    /// 锁住；停用一个回到 <3 恢复放行；付费帐户 3 个也不锁，
+    /// 改回免费重新锁住。
+    func testSideloadGateFollowsCountChanges() async throws {
         let configuration = makeConfiguration()
         let database = try DatabaseStack(inMemory: true)
         let resolver = InstallTargetResolver(
             configuration: configuration, database: database
         )
-        // 默认开 + 0 个侧载 → 需要选择。
-        XCTAssertTrue(configuration.promptInstallTarget)
-        var decision = await resolver.decision()
-        XCTAssertEqual(decision, .needsChoice)
-        // 2 个仍弹选择，3 个直达容器。
+        // 默认未知帐户 + 0 个侧载 → 放行。
+        XCTAssertNil(configuration.accountTeamIsFree)
+        var gate = await resolver.sideloadGate(healthVerdict: .healthy)
+        XCTAssertEqual(
+            gate,
+            SideloadGate(allowed: true)
+        )
+        // 2 个仍放行，3 个锁住（上限）。
         try await seedSideloaded(database, count: 2)
-        decision = await resolver.decision()
-        XCTAssertEqual(decision, .needsChoice)
-        try await seedSideloaded(database, count: 1)
-        // seed 用同名 bundleID 会 upsert，补一个不同 ID 到 3。
+        gate = await resolver.sideloadGate(healthVerdict: .healthy)
+        XCTAssertEqual(
+            gate,
+            SideloadGate(allowed: true)
+        )
         try await database.recordInstallation(InstallationRecord(
             taskIdentifier: UUID().uuidString,
             bundleIdentifier: "com.example.side.extra",
             target: .sideloaded,
             installedAt: Date()
         ))
-        decision = await resolver.decision()
-        XCTAssertEqual(decision, .direct(.guest))
-        // 关开关：直达容器。
-        configuration.promptInstallTarget = false
-        decision = await resolver.decision()
-        XCTAssertEqual(decision, .direct(.guest))
-        // 停用一个后回到 <3（开关开时再弹选择）。
-        configuration.promptInstallTarget = true
+        gate = await resolver.sideloadGate(healthVerdict: .healthy)
+        XCTAssertEqual(
+            gate,
+            SideloadGate(allowed: false, reason: .limitReached)
+        )
+        // 停用一个后回到 <3 恢复放行。
         _ = try await database.setAppActive(
             bundleID: "com.example.side.extra", active: false
         )
-        decision = await resolver.decision()
-        XCTAssertEqual(decision, .needsChoice)
-        // 付费帐户（P8-046）：3 个侧载也不直达容器，始终弹选择；
-        // 再改回免费恢复直达容器。
+        gate = await resolver.sideloadGate(healthVerdict: .healthy)
+        XCTAssertEqual(
+            gate,
+            SideloadGate(allowed: true)
+        )
+        // 付费帐户（P8-046）：3 个侧载也不锁；改回免费重新锁住。
         configuration.accountTeamIsFree = false
-        // 用新 bundle ID 补回第 3 个活动侧载（recordInstallation
-        // 按 bundle ID upsert，不改 isActive，同名重记带不回已停用的行）。
         try await database.recordInstallation(InstallationRecord(
             taskIdentifier: UUID().uuidString,
             bundleIdentifier: "com.example.side.paid",
             target: .sideloaded,
             installedAt: Date()
         ))
-        decision = await resolver.decision()
-        XCTAssertEqual(decision, .needsChoice)
-        configuration.accountTeamIsFree = true
-        decision = await resolver.decision()
-        XCTAssertEqual(decision, .direct(.guest))
-    }
-
-    /// srv 2026-12-10 入口分类：只有我的应用导入直达侧载，
-    /// 且不受询问开关与活动侧载计数影响；源内 / 文件 / 链接 /
-    /// 深链等其他入口与原 D-11 矩阵逐格一致（开关语义不变）。
-    func testInstallEntryClassification() {
-        let counts: [Int?] = [nil, 0, 1, 2, 3, 10]
-        for promptEnabled in [true, false] {
-            for count in counts {
-                for isFreeAccount in [true, false, nil] {
-                    XCTAssertEqual(
-                        InstallTargetPolicy.decide(
-                            entry: .myAppsImport,
-                            promptEnabled: promptEnabled,
-                            activeSideloadedCount: count,
-                            isFreeAccount: isFreeAccount
-                        ),
-                        .direct(.sideloaded),
-                        "myAppsImport prompt=\(promptEnabled) count=\(String(describing: count)) isFree=\(String(describing: isFreeAccount))"
-                    )
-                    for entry in InstallEntry.allCases where entry != .myAppsImport {
-                        XCTAssertEqual(
-                            InstallTargetPolicy.decide(
-                                entry: entry,
-                                promptEnabled: promptEnabled,
-                                activeSideloadedCount: count,
-                                isFreeAccount: isFreeAccount
-                            ),
-                            InstallTargetPolicy.decide(
-                                promptEnabled: promptEnabled,
-                                activeSideloadedCount: count,
-                                isFreeAccount: isFreeAccount
-                            ),
-                            "\(entry) prompt=\(promptEnabled) count=\(String(describing: count)) isFree=\(String(describing: isFreeAccount))"
-                        )
-                    }
-                }
-            }
-        }
-        // 分类完备性：新增入口必须显式归类，不能漏进直达侧载。
+        gate = await resolver.sideloadGate(healthVerdict: .healthy)
         XCTAssertEqual(
-            Set(InstallEntry.allCases),
-            [.myAppsImport, .installFile, .installLink, .sourceInstall, .deepLink]
+            gate,
+            SideloadGate(allowed: true)
         )
-    }
-
-    /// 解析器按入口分类：我的应用导入在开关开/关、计数
-    /// 未知（无数据库）/已满时都直达侧载；其他入口仍走
-    /// 原判定（开关开 + 0 侧载弹选择，关开关直达容器）。
-    func testInstallTargetResolverEntryClassification() async throws {
-        let configuration = makeConfiguration()
-        let database = try DatabaseStack(inMemory: true)
-        let resolver = InstallTargetResolver(
-            configuration: configuration, database: database
+        configuration.accountTeamIsFree = true
+        gate = await resolver.sideloadGate(healthVerdict: .healthy)
+        XCTAssertEqual(
+            gate,
+            SideloadGate(allowed: false, reason: .limitReached)
         )
-        let noDatabaseResolver = InstallTargetResolver(
-            configuration: configuration, database: nil
-        )
-        // 默认开关开 + 0 侧载：我的应用直达侧载，其他入口弹选择。
-        XCTAssertTrue(configuration.promptInstallTarget)
-        var decision = await resolver.decision(for: .myAppsImport)
-        XCTAssertEqual(decision, .direct(.sideloaded))
-        decision = await noDatabaseResolver.decision(for: .myAppsImport)
-        XCTAssertEqual(decision, .direct(.sideloaded))
-        for entry in InstallEntry.allCases where entry != .myAppsImport {
-            decision = await resolver.decision(for: entry)
-            XCTAssertEqual(decision, .needsChoice, "\(entry)")
-        }
-        // 侧载已满（≥3）：我的应用仍直达侧载，其他入口直达容器。
-        try await seedSideloaded(database, count: 3)
-        decision = await resolver.decision(for: .myAppsImport)
-        XCTAssertEqual(decision, .direct(.sideloaded))
-        for entry in InstallEntry.allCases where entry != .myAppsImport {
-            decision = await resolver.decision(for: entry)
-            XCTAssertEqual(decision, .direct(.guest), "\(entry)")
-        }
-        // 开关关：我的应用仍直达侧载，其他入口直达容器。
-        configuration.promptInstallTarget = false
-        decision = await resolver.decision(for: .myAppsImport)
-        XCTAssertEqual(decision, .direct(.sideloaded))
-        for entry in InstallEntry.allCases where entry != .myAppsImport {
-            decision = await resolver.decision(for: entry)
-            XCTAssertEqual(decision, .direct(.guest), "\(entry)")
-        }
     }
 
     func testHomePreferencesPersist() {
@@ -399,32 +367,6 @@ final class Phase7Wave3Tests: XCTestCase {
                 AppCard.IconSize(storageValue: tier.storageValue), tier
             )
         }
-    }
-
-    // MARK: 待安装请求队列
-
-    @MainActor
-    func testPendingInstallQueueOrderDedupeAndCancel() {
-        let center = PendingInstallCenter()
-        let first = URL(string: "https://example.com/a.ipa")!
-        let second = URL(fileURLWithPath: "/tmp/b.ipa")
-        XCTAssertNil(center.presented)
-        let enqueued = center.enqueue(sourceURL: first)
-        center.enqueue(sourceURL: second)
-        // 同来源重复入队只保留一条。
-        let again = center.enqueue(sourceURL: first)
-        XCTAssertEqual(again.id, enqueued.id)
-        XCTAssertEqual(center.pending.count, 2)
-        XCTAssertEqual(center.presented?.sourceURL, first)
-        // 取消队首 → 放弃该请求，下一条呈现。
-        center.cancel(id: enqueued.id)
-        XCTAssertEqual(center.presented?.sourceURL, second)
-        // 选定后出队，队列空。
-        center.resolve(id: center.presented!.id)
-        XCTAssertNil(center.presented)
-        // 未知 id 无操作不崩。
-        center.cancel(id: UUID())
-        XCTAssertTrue(center.pending.isEmpty)
     }
 
     // MARK: hidden 过滤与计数

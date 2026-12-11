@@ -8,8 +8,8 @@ import SwiftUI
 // ViewModel 按 sourceID + bundleIdentifier 实时取行，源刷新
 // 后本页随之更新；应用已不在源内时诚实空态，不展示过期快照。
 // 安装/更新与源行同一管线：有更新走 installUpdate，无更新走
-// install（内含 store.beginInstall 的 D-11 判定），needsChoice
-// 时本页呈现 pendingInstallChoice 选择 sheet。
+// install（恒直达侧载，P8-050 固定分流），健康红或免费帐户
+// 满 3 个时获取按钮变灰锁住（侧载门控）。
 //
 // 权限/隐私：AltSource 的 appPermissions / privacy 字段当前
 // 模型与解析器均未保留（SourceApp 无对应字段），本页只做
@@ -21,6 +21,10 @@ struct SourceAppDetailView: View {
 
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject private var viewModel: SourceManagerViewModel
+    @EnvironmentObject private var appState: AppState
+
+    /// 侧载门控（健康 + 免费帐户 3 上限）；nil = 尚未加载完成。
+    @State private var sideloadGate: SideloadGate? = nil
 
     private var record: SourceRecord? {
         viewModel.record(sourceID: sourceID)
@@ -53,13 +57,17 @@ struct SourceAppDetailView: View {
         }
         .background(AppColors.pageBackground)
         .toolbar(.hidden, for: .navigationBar)
-        .sheet(item: pendingChoiceBinding) { pending in
-            InstallTargetChoiceView(
-                sourceDescription: "\(pending.appName) \(pending.version)",
-                onChoose: { viewModel.resolveInstallChoice(target: $0) },
-                onCancel: { viewModel.cancelInstallChoice() }
+        // 侧载门控随健康结论与安装进行态刷新（安装完成计数
+        // 变化时重算；门控未加载完成时放行，管线诚实报错兜底）。
+        .task(id: appState.healthVerdict) {
+            sideloadGate = await viewModel.sideloadGate(
+                healthVerdict: appState.healthVerdict
             )
-            .presentationDetents([.medium])
+        }
+        .task(id: viewModel.installingBundleIdentifiers) {
+            sideloadGate = await viewModel.sideloadGate(
+                healthVerdict: appState.healthVerdict
+            )
         }
         .alert(
             LS("sources.error.title"),
@@ -122,14 +130,21 @@ struct SourceAppDetailView: View {
                         .foregroundStyle(AppColors.tertiaryLabel)
                         .padding(.top, 4)
                 } else {
+                    // 首次安装才受侧载门控（健康红 / 免费帐户满
+                    // 3 个时变灰 + 说明）；更新直达原目标覆盖，不受限。
+                    let gateLocked = update == nil && sideloadGate?.allowed == false
                     AppPillButton(
                         title: installing
                             ? LS("sources.detail.installing")
                             : (update != nil
                                 ? LS("sources.detail.update.action")
                                 : LS("sources.detail.install.action")),
-                        isEnabled: !installing,
-                        gateNote: installing ? LS("sources.detail.installing.note") : nil
+                        isEnabled: !installing && !gateLocked,
+                        gateNote: installing ? LS("sources.detail.installing.note")
+                            : gateLocked ? (sideloadGate?.reason == .healthRed
+                                ? LS("sources.detail.get.gate.health.note")
+                                : LS("sources.detail.get.gate.limit.note"))
+                            : nil
                     ) {
                         if let update {
                             viewModel.installUpdate(update)
@@ -429,14 +444,7 @@ struct SourceAppDetailView: View {
         }
     }
 
-    // MARK: - 选择 sheet / 错误（与 SourceDetailView 同一状态）
-
-    private var pendingChoiceBinding: Binding<PendingSourceInstall?> {
-        Binding(
-            get: { viewModel.pendingInstallChoice },
-            set: { if $0 == nil { viewModel.cancelInstallChoice() } }
-        )
-    }
+    // MARK: - 错误（与 SourceDetailView 同一状态）
 
     private var errorBinding: Binding<Bool> {
         Binding(

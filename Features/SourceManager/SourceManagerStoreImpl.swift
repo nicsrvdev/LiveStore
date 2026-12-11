@@ -2,7 +2,7 @@
 //
 // 源管理实现：持久化、官方源种子、添加（fetch+parse+校验+
 // 去重）、删除（官方源不可删）、刷新、更新检测、外来 feed
-// 清理（P2-9 白名单免疫）、源内安装衔接（D-11 判定 +
+// 清理（P2-9 白名单免疫）、源内安装衔接（P8-050 固定分流 +
 // InstallationService 双目标管线）。
 //
 // 持久化说明：Core Data 模型有 Source/StoreApp 实体，但
@@ -156,8 +156,8 @@ public final class SourceManagerStoreImpl: SourceManagerStore {
     /// - Parameters:
     ///   - persistence: 源 JSON 存储（默认 Application Support）。
     ///   - fetcher: 抓取 seam（默认 URLSession）。
-    ///   - configuration: Beta 通道键 + D-11 询问开关来源。
-    ///   - database: 已装版本与 D-11 活动侧载计数来源；
+    ///   - configuration: Beta 通道键来源。
+    ///   - database: 已装版本与侧载门控计数来源；
     ///     nil 时更新检测按无已装应用处理（不伪造更新）。
     ///   - installationService: 源内安装管线；nil 时安装动作
     ///     明确抛未接线，不做假安装。
@@ -379,8 +379,7 @@ public final class SourceManagerStoreImpl: SourceManagerStore {
     /// 不敏感。`target` 非 nil 时只认该安装目标的条目：
     /// 首页客人卡传 `.guest`，箭头只代表容器内更新——
     /// 客人已最新而侧载版有更新（或目标未知条目）时不
-    /// 在客人卡上显箭头，更不会点按后回退 D-11 弹选择
-    /// 安装位置或装到侧载目标。
+    /// 在客人卡上显箭头，更不会点按后装到侧载目标。
     public func update(
         forBundleIdentifier bundleIdentifier: String,
         target: InstallationTarget? = nil
@@ -432,22 +431,27 @@ public final class SourceManagerStoreImpl: SourceManagerStore {
         }
     }
 
-    // MARK: - 源内安装（D-11 衔接）
+    // MARK: - 源内安装（P8-050 固定分流）
 
-    /// 源内安装入口：先经 D-11 判定助手（InstallTargetResolver，
-    /// 与文件/链接/深链同一套判断）。
+    /// 源内安装入口：首次安装恒直达侧载，更新直达原安装目标覆盖。
     ///
-    /// - Returns: 判定为直达时完成安装并返回 nil；判定为需要
-    ///   选择时返回 `PendingSourceInstall`，由 UI 呈现选择
-    ///   sheet，用户选定后调 `install(_:target:)`、取消调
-    ///   `cancelPendingInstall(_:)`（取消即放弃，不安装）。
+    /// 侧载门控（P8-050）：供源页获取按钮读——健康红或
+    /// 免费帐户活动侧载 ≥ 3 时锁住首次安装（更新不受限）。
+    public func sideloadGate(healthVerdict: HealthVerdict) async -> SideloadGate {
+        await InstallTargetResolver(configuration: configuration, database: database)
+            .sideloadGate(healthVerdict: healthVerdict)
+    }
+
+    /// 源内安装（P8-050 固定分流）：更新直达原安装目标覆盖；
+    /// 首次安装恒直达侧载，不弹选择。侧载门控（健康红 / 免费
+    /// 帐户满 3 个）在获取按钮上，调本方法前已锁住。
     /// - Throws: 安装服务未接线、应用无可用版本、下载/安装
     ///   失败时抛 `AppError`（诚实报错）。
     public func beginInstall(
         app: SourceApp,
         sourceID: String,
         forcedTarget: InstallationTarget? = nil
-    ) async throws -> PendingSourceInstall? {
+    ) async throws {
         guard let version = app.latestVersion(
             betaUpdatesEnabled: configuration.isBetaUpdatesEnabled,
             betaTrack: configuration.betaUdpatesTrack
@@ -462,24 +466,11 @@ public final class SourceManagerStoreImpl: SourceManagerStore {
             sourceID: sourceID
         )
         // 更新已装应用（srv 2026-12-11）：直达其原安装目标
-        // 覆盖，不弹选择位置；新装才走 D-11 判定。
-        if let forcedTarget {
-            try await install(pending, target: forcedTarget)
-            return nil
-        }
-        let resolver = InstallTargetResolver(
-            configuration: configuration, database: database
-        )
-        switch await resolver.decision() {
-        case .direct(let target):
-            try await install(pending, target: target)
-            return nil
-        case .needsChoice:
-            return pending
-        }
+        // 覆盖，不弹选择位置；首次安装恒直达侧载。
+        try await install(pending, target: forcedTarget ?? .sideloaded)
     }
 
-    /// 用户选定目标后执行安装：下载 IPA → 安装管线双目标
+    /// 执行安装：下载 IPA → 安装管线双目标
     /// （管线 receive 阶段负责远端下载落盘）。源行状态经
     /// DownloadHelper 记录（queued → installing → 清除），
     /// 与 base 源行进度环语义一致；失败清状态并抛错。
@@ -503,10 +494,5 @@ public final class SourceManagerStoreImpl: SourceManagerStore {
         downloadHelper?.setSourceInstallState(pending.bundleIdentifier, .installing)
         _ = try await installationService.install(request)
         await recomputeUpdates()
-    }
-
-    /// 用户在选择 sheet 取消：放弃，不安装（无副作用）。
-    public func cancelPendingInstall(_ pending: PendingSourceInstall) {
-        downloadHelper?.clearSourceInstallState(pending.bundleIdentifier)
     }
 }

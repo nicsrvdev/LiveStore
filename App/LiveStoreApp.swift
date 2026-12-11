@@ -31,7 +31,6 @@ public struct LiveStoreApp: App {
                 .environmentObject(container)
                 .environmentObject(container.appState)
                 .environmentObject(container.router)
-                .environmentObject(container.pendingInstallCenter)
                 // 原生窗口宿主（Wave 5a）：捕获真实 openWindow
                 // action + 维护 mainWindowOpened；只挂 Main 根内容。
                 .multitaskWindowActionRegistrar()

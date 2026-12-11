@@ -28,10 +28,12 @@ import UniformTypeIdentifiers
 //   快捷指令开关数据，取消不执行、不反复弹；转跳总开关关 /
 //   网络不可知诚实告知且不执行。
 // - 导入：文件选择器选 .ipa，该入口必定是侧载（srv
-//   2026-12-10），不弹容器/侧载二选一、不受询问开关与活动
-//   侧载计数影响，直接经安装管线侧载安装；进行中出下载
-//   步进卡，失败弹窗显示真实错误说明。D-11 二选一仅适用于
-//   源内（含本页更新区）/ 文件 / 链接 / 深链等其他入口。
+//   2026-12-10），不弹容器/侧载二选一，直接经安装管线侧载
+//   安装；健康红或免费帐户满 3 个时导入按钮变灰锁住
+//   （P8-050 侧载门控），进行中出下载步进卡，失败弹窗
+//   显示真实错误说明。其他入口同样固定分流，不弹选择：
+//   首页 + 安装恒直达容器，源内首次安装恒直达侧载，
+//   深链恒直达容器。
 // - 长按行菜单：刷新 / 停用·启用 / 删除记录（无设备卸载
 //   命令，只删记录，确认文案如实说明）。
 // - 更新区（Wave 4b）：源管理更新检测真数据（已装版本 vs 源
@@ -247,22 +249,18 @@ final class MyAppsViewModel: ObservableObject {
         refreshingBundleIDs.remove(bundleID)
     }
 
-    /// 导入入口汇合点：我的应用入口必定侧载，经入口分类
-    /// 判定恒直达侧载（不弹二选一，见 `InstallEntry`）。
+    /// 导入入口汇合点：P8-050 固定分流——侧载页导入恒直达侧载。
+    /// 门控在导入按钮上（健康红 / 免费帐户满 3 个时锁住），
+    /// 此处不再判定目标。
     @MainActor
     func requestImport(
         fileURL: URL,
         installationService: (any InstallationService)?,
         refreshCenter: RefreshCenterViewModel,
-        database: DatabaseStack?,
-        resolver: InstallTargetResolver
+        database: DatabaseStack?
     ) async {
-        guard case .direct(let target) = await resolver.decision(for: .myAppsImport) else {
-            // 入口分类保证直达；needsChoice 不应发生，不静默改目标。
-            return
-        }
         await importIPA(
-            fileURL: fileURL, target: target,
+            fileURL: fileURL, target: .sideloaded,
             installationService: installationService,
             refreshCenter: refreshCenter, database: database
         )
@@ -306,7 +304,7 @@ final class MyAppsViewModel: ObservableObject {
         }
     }
 
-    /// 停用 / 启用一个侧载应用（影响刷新与 D-11 计数）。
+    /// 停用 / 启用一个侧载应用（影响刷新与侧载门控计数）。
     /// 宿主自条目不可停用（原版语义），直接拒绝。
     @MainActor
     func setActive(
@@ -397,6 +395,10 @@ struct MyAppsView: View {
     @Environment(\.dismiss) private var dismiss
     /// 是否展示健康状态半屏（顶部药丸点击下拉）。
     @State private var showHealthSheet: Bool = false
+    /// 是否展示软件源列表（导入 pill 右侧「源」按钮）。
+    @State private var showSources: Bool = false
+    /// 侧载门控（健康 + 免费帐户 3 上限）；nil = 尚未加载完成。
+    @State private var sideloadGate: SideloadGate? = nil
 
     private let database: DatabaseStack?
     private let installationService: (any InstallationService)?
@@ -567,7 +569,15 @@ struct MyAppsView: View {
             Task {
                 await refreshCenter.reloadHistory()
                 await viewModel.loadApps(database: database)
+                sideloadGate = await targetResolver.sideloadGate(
+                    healthVerdict: appState.healthVerdict
+                )
             }
+        }
+        .task(id: appState.healthVerdict) {
+            sideloadGate = await targetResolver.sideloadGate(
+                healthVerdict: appState.healthVerdict
+            )
         }
         .fileImporter(
             isPresented: $viewModel.showImporter,
@@ -582,8 +592,7 @@ struct MyAppsView: View {
                         fileURL: url,
                         installationService: installationService,
                         refreshCenter: refreshCenter,
-                        database: database,
-                        resolver: targetResolver
+                        database: database
                     )
                 }
             case .failure(let error):
@@ -879,21 +888,37 @@ struct MyAppsView: View {
         }
     }
 
-    // MARK: - 导入 pill（服务不可用时禁用 + 门控说明；
-    // P8-056：健康红锁导入——红了安装不了，没必要让导入）
+    // MARK: - 导入 pill + 源按钮（服务不可用时禁用 + 门控说明；
+    // P8-056：健康红锁导入——红了安装不了，没必要让导入；
+    // P8-050：免费帐户侧载满 3 个同样锁导入。右侧「源」按钮
+    // 与导入 pill 平行对称，进软件源列表。）
 
     private var importSection: some View {
         let healthLocked = appState.healthVerdict == .unhealthy
-        return AppPillButton(
-            title: LS("myapps.import.title"),
-            systemImage: "plus",
-            isEnabled: installationService != nil && !healthLocked,
-            gateNote: installationService == nil
-                ? LS("myapps.import.gate.note")
-                : healthLocked ? LS("myapps.import.gate.health.note") : nil
-        ) {
-            viewModel.showImporter = true
+        let limitLocked = sideloadGate?.reason == .limitReached
+        return HStack {
+            AppPillButton(
+                title: LS("myapps.import.title"),
+                systemImage: "plus",
+                isEnabled: installationService != nil && !healthLocked && !limitLocked,
+                gateNote: installationService == nil
+                    ? LS("myapps.import.gate.note")
+                    : healthLocked ? LS("myapps.import.gate.health.note")
+                    : limitLocked ? LS("myapps.import.gate.limit.note") : nil
+            ) {
+                viewModel.showImporter = true
+            }
+            Spacer()
+            AppPillButton(
+                title: LS("myapps.sources.button"),
+                systemImage: "globe"
+            ) {
+                showSources = true
+            }
         }
         .padding(.top, 4)
+        .navigationDestination(isPresented: $showSources) {
+            SourcesView()
+        }
     }
 }

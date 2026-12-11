@@ -723,12 +723,6 @@ struct CategoryDetailContentView: View {
                     showsDivider: true
                 )
                 AppListRow(
-                    title: LS("cat.account.prompt.install.target"),
-                    anchorKey: "cat.account.prompt.install.target",
-                    trailing: .toggle(viewModel.boolBinding(\.promptInstallTarget)),
-                    showsDivider: true
-                )
-                AppListRow(
                     title: LS("cat.account.cert.banner"),
                     anchorKey: "cat.account.cert.banner",
                     trailing: .toggle(
@@ -738,7 +732,6 @@ struct CategoryDetailContentView: View {
             }
             .padding(.top, 12)
             AppFootnote(LS("cat.cert.footnote"))
-            AppFootnote(LS("cat.account.prompt.install.target.footnote"))
             AppFootnote(LS("cat.account.cert.banner.footnote"))
         }
     }

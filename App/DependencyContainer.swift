@@ -134,16 +134,12 @@ public final class DependencyContainer: ObservableObject {
     /// My Apps 经 environmentObject 读取，不直接引用 Store。
     public let refreshCenterViewModel: RefreshCenterViewModel
 
-    /// 待安装请求队列（D-11，Phase 7 Wave 3）：深链判定为
-    /// 需要选择时暂存，根视图前台呈现目标选择 sheet。
-    public let pendingInstallCenter: PendingInstallCenter
-
     /// 设置子页 ViewModel（Wave 4a：配对 / Anisette / 描述文件 /
     /// 门户 / 备份 / 存储等子页共用同一实例）。
     public let settingsDetailViewModel: SettingsDetailViewModel
 
     /// 源管理 Store（Wave 4b：官方源种子 / 添加源 / 更新检测 /
-    /// 源内安装 D-11 衔接）。
+    /// 源内安装固定分流衔接）。
     public let sourceManagerStore: SourceManagerStoreImpl
 
     /// 源管理 ViewModel（源页 / 源详情 / My Apps 更新分区共用）。
@@ -594,7 +590,6 @@ public final class DependencyContainer: ObservableObject {
         }
 
         // 自动化：真实分发（深链 + 快捷指令动作 + 四步工作流委托）。
-        let pendingInstallCenter = PendingInstallCenter()
         let automation = LiveStoreAutomationService(
             refreshService: refreshService,
             installationService: installationService,
@@ -606,8 +601,6 @@ public final class DependencyContainer: ObservableObject {
             pairingImportHandler: { url in
                 try await loopbackProvider.importPairingFile(from: url)
             },
-            configuration: configuration,
-            pendingInstallCenter: pendingInstallCenter,
             logger: logger
         )
         let router = AppRouter(automationService: automation)
@@ -684,7 +677,6 @@ public final class DependencyContainer: ObservableObject {
             backgroundTaskService: backgroundTaskService,
             refreshCenterStore: refreshCenterStore,
             refreshCenterViewModel: refreshCenterViewModel,
-            pendingInstallCenter: pendingInstallCenter,
             settingsDetailViewModel: settingsDetailViewModel,
             sourceManagerStore: sourceManagerStore,
             sourceManagerViewModel: sourceManagerViewModel,
@@ -733,7 +725,6 @@ public final class DependencyContainer: ObservableObject {
         backgroundTaskService: BackgroundTaskServiceImpl,
         refreshCenterStore: RefreshCenterStoreImpl,
         refreshCenterViewModel: RefreshCenterViewModel,
-        pendingInstallCenter: PendingInstallCenter,
         settingsDetailViewModel: SettingsDetailViewModel,
         sourceManagerStore: SourceManagerStoreImpl,
         sourceManagerViewModel: SourceManagerViewModel,
@@ -779,7 +770,6 @@ public final class DependencyContainer: ObservableObject {
         self.backgroundTaskService = backgroundTaskService
         self.refreshCenterStore = refreshCenterStore
         self.refreshCenterViewModel = refreshCenterViewModel
-        self.pendingInstallCenter = pendingInstallCenter
         self.settingsDetailViewModel = settingsDetailViewModel
         self.sourceManagerStore = sourceManagerStore
         self.sourceManagerViewModel = sourceManagerViewModel

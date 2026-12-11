@@ -4,10 +4,9 @@ import SwiftUI
 //
 // Phase 7 Wave 4b（P1）新增：源信息头（名称/副标题/地址/
 // 上次刷新/失败诚实展示）、应用列表（版本、更新徽章、
-// 源内安装按钮）、新闻条目。首次安装经 ViewModel 走
-// D-11 判定，needsChoice 时本页呈现选择 sheet（与
-// SourcesView 同一 pendingInstallChoice 状态，任一页
-// 呈现即可）；已有更新时走 installUpdate 直达原安装
+// 源内安装按钮）、新闻条目。首次安装恒直达侧载（P8-050
+// 固定分流），健康红或免费帐户满 3 个时获取按钮变灰锁住
+// （侧载门控）；已有更新时走 installUpdate 直达原安装
 // 目标覆盖，不弹选择安装位置（与应用详情页同口径）。
 // 批次 3 P10：应用行主体点按进 SourceAppDetailView。
 
@@ -16,8 +15,11 @@ struct SourceDetailView: View {
 
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject private var viewModel: SourceManagerViewModel
+    @EnvironmentObject private var appState: AppState
 
     @State private var searchText = ""
+    /// 侧载门控（健康 + 免费帐户 3 上限）；nil = 尚未加载完成。
+    @State private var sideloadGate: SideloadGate? = nil
 
     private var record: SourceRecord? {
         viewModel.record(sourceID: sourceID)
@@ -43,13 +45,17 @@ struct SourceDetailView: View {
         }
         .background(AppColors.pageBackground)
         .toolbar(.hidden, for: .navigationBar)
-        .sheet(item: pendingChoiceBinding) { pending in
-            InstallTargetChoiceView(
-                sourceDescription: "\(pending.appName) \(pending.version)",
-                onChoose: { viewModel.resolveInstallChoice(target: $0) },
-                onCancel: { viewModel.cancelInstallChoice() }
+        // 侧载门控随健康结论与安装进行态刷新（安装完成计数
+        // 变化时重算；门控未加载完成时放行，管线诚实报错兜底）。
+        .task(id: appState.healthVerdict) {
+            sideloadGate = await viewModel.sideloadGate(
+                healthVerdict: appState.healthVerdict
             )
-            .presentationDetents([.medium])
+        }
+        .task(id: viewModel.installingBundleIdentifiers) {
+            sideloadGate = await viewModel.sideloadGate(
+                healthVerdict: appState.healthVerdict
+            )
         }
         .alert(
             LS("sources.error.title"),
@@ -202,18 +208,25 @@ struct SourceDetailView: View {
                     .font(AppFont.small())
                     .foregroundStyle(AppColors.tertiaryLabel)
             } else {
+                // 首次安装才受侧载门控（健康红 / 免费帐户满 3 个
+                // 时变灰 + 说明）；更新直达原目标覆盖，不受限。
+                let gateLocked = update == nil && sideloadGate?.allowed == false
                 AppPillButton(
                     title: installing
                         ? LS("sources.detail.installing")
                         : (update != nil
                             ? LS("sources.detail.update.action")
                             : LS("sources.detail.install.action")),
-                    isEnabled: !installing,
-                    gateNote: installing ? LS("sources.detail.installing.note") : nil
+                    isEnabled: !installing && !gateLocked,
+                    gateNote: installing ? LS("sources.detail.installing.note")
+                        : gateLocked ? (sideloadGate?.reason == .healthRed
+                            ? LS("sources.detail.get.gate.health.note")
+                            : LS("sources.detail.get.gate.limit.note"))
+                        : nil
                 ) {
                     // 更新直达原目标覆盖（客人→容器、
                     // 侧载→侧载），不弹选择位置；首次
-                    // 安装才走 D-11 二选一判定。
+                    // 安装恒直达侧载。
                     if let update {
                         viewModel.installUpdate(update)
                     } else {
@@ -307,13 +320,6 @@ struct SourceDetailView: View {
                 }
             }
         }
-    }
-
-    private var pendingChoiceBinding: Binding<PendingSourceInstall?> {
-        Binding(
-            get: { viewModel.pendingInstallChoice },
-            set: { if $0 == nil { viewModel.cancelInstallChoice() } }
-        )
     }
 
     private var errorBinding: Binding<Bool> {

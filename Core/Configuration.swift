@@ -363,10 +363,6 @@ public final class Configuration: @unchecked Sendable {
         // MARK: - App Group suite：其他
         public static let lcInstallURLHistory = "LCInstallURLHistory"
 
-        // MARK: - 标准 suite：安装目标选择（D-11，Phase 7 Wave 3 新增）
-        /// 安装时是否询问目标（侧载 / 容器）；默认开。关时一律装进容器。
-        public static let promptInstallTarget = "promptInstallTarget"
-
         // MARK: - 标准 suite：首页偏好（Phase 7 Wave 3 新增）
         public static let homeAppLayout = "homeAppLayout"
         /// 首页客人应用图标尺寸档位（"small" / "medium" /
@@ -959,16 +955,6 @@ public final class Configuration: @unchecked Sendable {
     public var lcCertificateUpdateDate: Date? {
         get { appGroup.object(forKey: Keys.lcCertificateUpdateDate) as? Date }
         set { appGroup.set(newValue, forKey: Keys.lcCertificateUpdateDate) }
-    }
-
-    // MARK: - 安装目标选择（D-11，标准 suite）
-
-    /// 安装时是否询问目标（ID 签名侧载 / 装进容器）；默认开。
-    /// 关时文件 / 链接 / 源内 / 深链安装一律直达容器，不弹选择；
-    /// 开且活动侧载应用已达 3 个时同样直达容器（见判定助手）。
-    public var promptInstallTarget: Bool {
-        get { bool(Keys.promptInstallTarget, in: standard, default: true) }
-        set { standard.set(newValue, forKey: Keys.promptInstallTarget) }
     }
 
     // MARK: - 首页偏好（标准 suite）

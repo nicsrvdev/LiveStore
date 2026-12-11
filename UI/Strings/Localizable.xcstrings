@@ -1761,38 +1761,6 @@
         }
       }
     },
-    "cat.account.prompt.install.target": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ask where to install"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "安装时询问目标"
-          }
-        }
-      }
-    },
-    "cat.account.prompt.install.target.footnote": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "When on, file, link and deep-link installs ask whether to sideload or install in the container, unless 3 sideloaded apps are already active. When off, installs always go to the container."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "开启时，文件、链接与深链安装会询问侧载还是装进容器（已有 3 个活动侧载应用时直接装进容器）。关闭时一律装进容器。"
-          }
-        }
-      }
-    },
     "cat.account.signin": {
       "localizations": {
         "en": {
@@ -8257,86 +8225,6 @@
         }
       }
     },
-    "install.target.guest.detail": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Runs inside the container. Uses no sideload slot and needs no refresh."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "在容器内运行。不占用侧载名额，无需续签。"
-          }
-        }
-      }
-    },
-    "install.target.guest.title": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Install in container"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "安装到容器"
-          }
-        }
-      }
-    },
-    "install.target.sideloaded.detail": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Signed with your Apple ID and installed as a regular app. Uses a sideload slot and needs periodic refresh."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "用你的 Apple 账号签名后作为普通应用安装。占用侧载名额，需要定期续签。"
-          }
-        }
-      }
-    },
-    "install.target.sideloaded.title": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Sideload install"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "侧载安装"
-          }
-        }
-      }
-    },
-    "install.target.title": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Install to"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "安装到"
-          }
-        }
-      }
-    },
     "install.title": {
       "localizations": {
         "en": {
@@ -10289,6 +10177,22 @@
         }
       }
     },
+    "myapps.import.gate.limit.note": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sideload slots are full (3 apps). Remove one to import another."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "侧载应用已满 3 个，无法再导入侧载。"
+          }
+        }
+      }
+    },
     "myapps.import.running": {
       "localizations": {
         "en": {
@@ -10669,6 +10573,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "暂无侧载应用"
+          }
+        }
+      }
+    },
+    "myapps.sources.button": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sources"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "源"
           }
         }
       }
@@ -15613,6 +15533,38 @@
           "stringUnit": {
             "state": "translated",
             "value": "暂无应用"
+          }
+        }
+      }
+    },
+    "sources.detail.get.gate.health.note": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Health check failed, so installing to sideload is unavailable."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "健康检测未通过，暂时无法安装到侧载。"
+          }
+        }
+      }
+    },
+    "sources.detail.get.gate.limit.note": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sideload slots are full (3 apps), so installing to sideload is unavailable."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "侧载应用已满 3 个，暂时无法安装到侧载。"
           }
         }
       }

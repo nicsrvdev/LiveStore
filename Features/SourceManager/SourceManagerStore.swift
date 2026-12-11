@@ -751,8 +751,8 @@ public enum SourceUpdateDetector {
     }
 }
 
-/// 源内安装待用户选择目标的请求（D-11 判定为 needsChoice 时
-/// 由 ViewModel 暴露，UI 呈现选择 sheet 后回调 resolve/cancel）。
+/// 源内安装请求（P8-050 固定分流）：首次安装恒直达侧载，更新
+/// 直达原安装目标覆盖；由 store.beginInstall 内建，不经 UI 选择。
 public struct PendingSourceInstall: Sendable, Equatable, Identifiable {
     public var id: UUID
     public var appName: String

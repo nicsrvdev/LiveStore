@@ -20,7 +20,7 @@ extension DatabaseStack {
         }
     }
 
-    /// 设置应用活动状态（停用后不参与刷新与 D-11 侧载计数）。
+    /// 设置应用活动状态（停用后不参与刷新与侧载门控计数）。
     /// 无记录时返回 false。
     @discardableResult
     public func setAppActive(bundleID: String, active: Bool) async throws -> Bool {

@@ -9,15 +9,13 @@ import UniformTypeIdentifiers
 // 导航（NAVIGATION_MAP #1–#2/#30–#31）：首页 ＋ 按钮与「模块 ›」进入；
 // 「从源内安装」→ 源屏；返回按真实导航栈回哪去。
 //
-// 真实接线（Wave 6 + Phase 7 Wave 3 D-11）：
-// - 导入安装文件 / 从网络链接安装：先经 D-11 判定
-//   （`InstallTargetResolver`）——询问关或活动侧载 ≥3 直达
-//   容器，开且 <3 弹目标选择 sheet，再经安装管线安装；
-// - 从源内安装：跳转源屏（源内安装本身待源服务接线）。
+// 真实接线（Wave 6 + P8-050 固定分流）：
+// - 导入安装文件 / 从网络链接安装：恒直达容器（.guest），
+//   不弹选择；
+// - 从源内安装：跳转源屏（源内首次安装恒直达侧载，带侧载门控）。
 // 「ID 签名安装」「导入模块」入口已按 srv 2026-12-10 要求从本
-// sheet 移除，只删入口：ID 签名安装仍经上方 D-11 目标选择到达，
-// 证书导入在「设置 → 签名设置」，模块（.dylib）导入在开发者
-// 设置，底层服务均保留。
+// sheet 移除，只删入口：证书导入在「设置 → 签名设置」，模块
+// （.dylib）导入在开发者设置，底层服务均保留。
 // 安装进行中显示真实进度态，成功显示真实安装记录，失败显示真实
 // 错误说明。服务经 init 注入（可选，默认为 nil）；Wave 7 在
 // ContentRootView 接线依赖注入容器的真实服务。
@@ -56,27 +54,19 @@ final class InstallViewModel: ObservableObject {
     @Published var urlInput: String = ""
     /// 是否展示文件选择器（导入 .ipa）。
     @Published var showFileImporter: Bool = false
-    /// 待用户选择安装目标的来源（D-11）；nil 表示无选择 sheet。
-    @Published var pendingChoice: PendingTargetChoice? = nil
 
-    /// 文件 / 链接入口汇合点：D-11 判定后直达安装或弹选择。
+    /// 文件 / 链接入口汇合点：P8-050 固定分流——首页 + 安装恒直达容器，不弹选择。
     @MainActor
     func requestInstall(
         from sourceURL: URL,
         installationService: (any InstallationService)?,
-        refreshCenter: RefreshCenterViewModel,
-        resolver: InstallTargetResolver
+        refreshCenter: RefreshCenterViewModel
     ) async {
-        switch await resolver.decision() {
-        case .direct(let target):
-            await install(
-                from: sourceURL, target: target,
-                installationService: installationService,
-                refreshCenter: refreshCenter
-            )
-        case .needsChoice:
-            pendingChoice = PendingTargetChoice(sourceURL: sourceURL)
-        }
+        await install(
+            from: sourceURL, target: .guest,
+            installationService: installationService,
+            refreshCenter: refreshCenter
+        )
     }
 
     /// 当前弹窗的标题（由弹窗类型派生）。
@@ -131,28 +121,17 @@ struct InstallView: View {
     @Environment(\.dismiss) private var dismiss
 
     private let installationService: (any InstallationService)?
-    private let database: DatabaseStack?
-    private let configuration: Configuration
 
     /// 创建安装视图。服务均为可选注入；未注入时对应入口不
-    /// 执行真实安装。`database` + `configuration` 供 D-11
-    /// 判定（询问开关 + 活动侧载计数）。
+    /// 执行真实安装。
     /// `certificateService` 本 sheet 已不再使用（证书导入入口
     /// 随「ID 签名安装」行移除，导入在「设置 → 签名设置」），
     /// 参数暂留以兼容现有调用点，后续可连同调用点一并删除。
     init(
         installationService: (any InstallationService)? = nil,
-        certificateService: (any CertificateService)? = nil,
-        database: DatabaseStack? = nil,
-        configuration: Configuration = Configuration()
+        certificateService: (any CertificateService)? = nil
     ) {
         self.installationService = installationService
-        self.database = database
-        self.configuration = configuration
-    }
-
-    private var targetResolver: InstallTargetResolver {
-        InstallTargetResolver(configuration: configuration, database: database)
     }
 
     /// 3 个安装入口（图标色按 UI_SPECIFICATION §3.5 行顺序）。
@@ -214,32 +193,13 @@ struct InstallView: View {
                     await viewModel.requestInstall(
                         from: url,
                         installationService: installationService,
-                        refreshCenter: refreshCenter,
-                        resolver: targetResolver
+                        refreshCenter: refreshCenter
                     )
                 }
             case .failure(let error):
                 UnifiedLogger.shared.error(error, context: "安装文件选择失败", category: .core)
                 viewModel.phase = .failed(error.localizedDescription)
             }
-        }
-        .sheet(item: $viewModel.pendingChoice) { choice in
-            InstallTargetChoiceView(
-                sourceDescription: choice.sourceDescription,
-                onChoose: { target in
-                    viewModel.pendingChoice = nil
-                    Task {
-                        await viewModel.install(
-                            from: choice.sourceURL, target: target,
-                            installationService: installationService,
-                            refreshCenter: refreshCenter
-                        )
-                    }
-                },
-                onCancel: { viewModel.pendingChoice = nil }
-            )
-            .presentationDetents([.medium])
-            .presentationDragIndicator(.visible)
         }
         .alert(
             viewModel.alertTitle,
@@ -271,8 +231,7 @@ struct InstallView: View {
                         await viewModel.requestInstall(
                             from: url,
                             installationService: installationService,
-                            refreshCenter: refreshCenter,
-                            resolver: targetResolver
+                            refreshCenter: refreshCenter
                         )
                     }
                 }
@@ -342,8 +301,8 @@ struct InstallView: View {
             // 根因：Button 的点按区由 label 自身的 contentShape 决定；
             // b7a435e 把 `.contentShape(Rectangle())` 贴在 Button 外层，
             // 不改变 label 内 Spacer 透明区的 hit test，真机未生效。
-            // contentShape 必须贴在 label 上（与 InstallTargetChoiceView /
-            // HealthView 同款行 Button 的做法一致）；label 的 HStack 含
+            // contentShape 必须贴在 label 上（与 HealthView
+            // 同款行 Button 的做法一致）；label 的 HStack 含
             // Spacer 已撑满卡片整宽，整行即落入点按区。
             Button(action: {
                 viewModel.showFileImporter = true

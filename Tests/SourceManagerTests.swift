@@ -477,66 +477,56 @@ final class SourceManagerTests: XCTestCase {
         )
     }
 
-    func testInstallDirectToGuestWhenPromptDisabled() async throws {
+    func testInstallDirectToSideload() async throws {
+        // P8-050 固定分流：源内首次安装恒直达侧载，不弹选择。
         let configuration = makeConfiguration()
-        configuration.promptInstallTarget = false
         let installer = StubInstallationService()
         let store = makeStore(
             configuration: configuration, installationService: installer
         )
-        let pending = try await store.beginInstall(
+        try await store.beginInstall(
             app: exampleApp(), sourceID: "example.com/apps.json"
         )
-        XCTAssertNil(pending)
         XCTAssertEqual(installer.requests.count, 1)
-        XCTAssertEqual(installer.requests.first?.target, .guest)
+        XCTAssertEqual(installer.requests.first?.target, .sideloaded)
         XCTAssertEqual(
             installer.requests.first?.sourceURL.absoluteString,
             "https://example.com/app-2.0.ipa"
         )
     }
 
-    func testInstallNeedsChoiceWhenPromptEnabled() async throws {
+    func testInstallDirectToSideloadWithoutDatabase() async throws {
+        // 数据库为 nil → 计数未知，仍恒直达侧载（P8-050）；
+        // 门控在获取按钮上，不在本方法内二次判定。
         let configuration = makeConfiguration()
-        configuration.promptInstallTarget = true
         let installer = StubInstallationService()
-        // database 为 nil → 计数未知 → needsChoice（D-11 语义）。
         let store = makeStore(
             configuration: configuration, installationService: installer
         )
-        let pending = try await store.beginInstall(
+        try await store.beginInstall(
             app: exampleApp(), sourceID: "example.com/apps.json"
         )
-        let choice = try XCTUnwrap(pending)
-        XCTAssertTrue(installer.requests.isEmpty)
-        // 取消：不安装。
-        store.cancelPendingInstall(choice)
-        XCTAssertTrue(installer.requests.isEmpty)
-        // 选定侧载：按所选目标走管线。
-        try await store.install(choice, target: .sideloaded)
+        XCTAssertEqual(installer.requests.count, 1)
         XCTAssertEqual(installer.requests.first?.target, .sideloaded)
     }
 
     func testUpdateForcedTargetSkipsChoicePrompt() async throws {
-        // 更新已装应用直达原目标覆盖，即使选择提示开着
-        // 也不弹选择（srv 2026-12-11）。
+        // 更新已装应用直达原目标覆盖，不弹选择（srv 2026-12-11；
+        // P8-050 后首次安装同样直达，不再有选择流程）。
         let configuration = makeConfiguration()
-        configuration.promptInstallTarget = true
         let installer = StubInstallationService()
         let store = makeStore(
             configuration: configuration, installationService: installer
         )
-        let guestPending = try await store.beginInstall(
+        try await store.beginInstall(
             app: exampleApp(), sourceID: "example.com/apps.json",
             forcedTarget: .guest
         )
-        XCTAssertNil(guestPending)
         XCTAssertEqual(installer.requests.last?.target, .guest)
-        let sideloadPending = try await store.beginInstall(
+        try await store.beginInstall(
             app: exampleApp(), sourceID: "example.com/apps.json",
             forcedTarget: .sideloaded
         )
-        XCTAssertNil(sideloadPending)
         XCTAssertEqual(installer.requests.last?.target, .sideloaded)
         XCTAssertEqual(installer.requests.count, 2)
     }
@@ -581,12 +571,10 @@ final class SourceManagerTests: XCTestCase {
 
     func testInstallUpdateDirectToInstalledTargetWithoutChoice() async throws {
         // 更新入口（首页箭头 / 更新区 / 源详情共用
-        // installUpdate）：选择提示开着也不弹选择，
-        // 客人直达容器、侧载原地覆盖；pending 选择
-        // 始终为空。首次安装 D-11 由
-        // testInstallNeedsChoiceWhenPromptEnabled 钉死。
+        // installUpdate）：不弹选择，客人直达容器、侧载原地
+        // 覆盖。首次安装恒直达侧载，由
+        // testInstallDirectToSideload 钉死。
         let configuration = makeConfiguration()
-        configuration.promptInstallTarget = true
         let installer = StubInstallationService()
         let url = URL(string: "https://example.com/apps.json")!
         let store = makeStore(
@@ -618,7 +606,6 @@ final class SourceManagerTests: XCTestCase {
             try await Task.sleep(nanoseconds: 5_000_000)
         }
         XCTAssertEqual(installer.requests.last?.target, .guest)
-        XCTAssertNil(viewModel.pendingInstallChoice)
 
         for _ in 0..<100 where viewModel.isInstalling(
             bundleIdentifier: "com.example.app"
@@ -634,12 +621,10 @@ final class SourceManagerTests: XCTestCase {
         }
         XCTAssertEqual(installer.requests.count, 2)
         XCTAssertEqual(installer.requests.last?.target, .sideloaded)
-        XCTAssertNil(viewModel.pendingInstallChoice)
     }
 
     func testInstallWithoutServiceThrowsHonestly() async {
         let configuration = makeConfiguration()
-        configuration.promptInstallTarget = false
         let store = makeStore(configuration: configuration)
         do {
             _ = try await store.beginInstall(

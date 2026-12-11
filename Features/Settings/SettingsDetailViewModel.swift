@@ -985,7 +985,6 @@ public final class SettingsDetailViewModel: ObservableObject {
         ("remoteServerIp", { .string($0.remoteServerIp) }, { c, v in if case .string(let s) = v { c.remoteServerIp = s } }),
         ("tunnelOverridePeerIp", { .string($0.tunnelOverridePeerIp) }, { c, v in if case .string(let s) = v { c.tunnelOverridePeerIp = s } }),
         ("excludedPeerIPs", { .stringArray($0.excludedPeerIPs) }, { c, v in if case .stringArray(let a) = v { c.excludedPeerIPs = a } }),
-        ("promptInstallTarget", { .bool($0.promptInstallTarget) }, { c, v in if case .bool(let b) = v { c.promptInstallTarget = b } }),
         ("showCertificateExpiryBanner", { .bool($0.showCertificateExpiryBanner) }, { c, v in if case .bool(let b) = v { c.showCertificateExpiryBanner = b } }),
         ("disableIdleTimeoutDuringRefresh", { .bool($0.disableIdleTimeoutDuringRefresh) }, { c, v in if case .bool(let b) = v { c.disableIdleTimeoutDuringRefresh = b } }),
         ("lcAutoRefreshEnabled", { .bool($0.lcAutoRefreshEnabled) }, { c, v in if case .bool(let b) = v { c.lcAutoRefreshEnabled = b } }),

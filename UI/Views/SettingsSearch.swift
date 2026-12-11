@@ -127,7 +127,6 @@ enum SettingsSearchCatalog {
                 "cat.account.certificates.reload", "cat.dev.export.cert",
                 "cat.advanced.profiles", "cat.advanced.devportal",
                 "cat.cert.no.sign.new",
-                "cat.account.prompt.install.target",
                 "cat.account.cert.banner",
             ]),
             (.renew, [

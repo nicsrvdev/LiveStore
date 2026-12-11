@@ -8,10 +8,8 @@
 //
 // 更新区（MyApps / 源页底部）只读 `sideloadedUpdates`，
 // 客人更新只经首页箭头 / 源详情徽章呈现。
-// 选择需求暴露：源内安装判定为 needsChoice 时
-// `pendingInstallChoice` 非空，UI 呈现 InstallTargetChoiceView，
-// 选定调 `resolveInstallChoice(target:)`、取消调
-// `cancelInstallChoice()`。错误一律进 `errorMessage` 诚实展示。
+// 源内安装固定分流（P8-050）：首次安装恒直达侧载，更新直达
+// 原安装目标覆盖，不弹选择。错误一律进 `errorMessage` 诚实展示。
 
 import Combine
 import Foundation
@@ -27,8 +25,6 @@ public final class SourceManagerViewModel: ObservableObject {
     @Published public private(set) var busyAction: String?
     /// 最近一次动作的诚实错误文案（UI 弹窗展示后清空）。
     @Published public var errorMessage: String?
-    /// 待用户选择安装目标的源内安装（D-11 needsChoice）。
-    @Published public private(set) var pendingInstallChoice: PendingSourceInstall?
     /// 正在安装的应用 Bundle ID 集合（源行进度态）。
     @Published public private(set) var installingBundleIdentifiers: Set<String> = []
     /// 启动自动检查是否已触发（每进程一次）。
@@ -194,8 +190,14 @@ public final class SourceManagerViewModel: ObservableObject {
         }
     }
 
-    /// 源内安装：D-11 直达则直接装；需要选择则置
-    /// pendingInstallChoice 等 UI sheet 回调。
+    /// 侧载门控（P8-050）：源页获取按钮用——健康红或免费
+    /// 帐户活动侧载满 3 个时锁住首次安装（更新不受限）。
+    public func sideloadGate(healthVerdict: HealthVerdict) async -> SideloadGate {
+        await store.sideloadGate(healthVerdict: healthVerdict)
+    }
+
+    /// 源内安装（P8-050 固定分流）：首次安装恒直达侧载，
+    /// 更新直达原安装目标覆盖；侧载门控在获取按钮上。
     public func install(
         app: SourceApp,
         sourceID: String,
@@ -206,12 +208,10 @@ public final class SourceManagerViewModel: ObservableObject {
         Task {
             defer { installingBundleIdentifiers.remove(app.bundleIdentifier) }
             do {
-                if let pending = try await store.beginInstall(
+                try await store.beginInstall(
                     app: app, sourceID: sourceID,
                     forcedTarget: forcedTarget
-                ) {
-                    pendingInstallChoice = pending
-                }
+                )
             } catch {
                 present(error)
             }
@@ -220,8 +220,8 @@ public final class SourceManagerViewModel: ObservableObject {
 
     /// 更新行一键更新（侧载页 / 源页 / 首页箭头共用）：
     /// 直达已装目标覆盖（客人→容器、侧载→侧载），
-    /// 不弹选择安装位置（srv 2026-12-11）；目标未知才
-    /// 回退 D-11 判定。
+    /// 不弹选择安装位置（srv 2026-12-11）；目标未知时
+    /// 按首次安装走（恒直达侧载）。
     public func installUpdate(_ update: SourceAppUpdate) {
         guard let record = record(sourceID: update.sourceID),
               let app = record.apps.first(where: {
@@ -241,28 +241,6 @@ public final class SourceManagerViewModel: ObservableObject {
             app: app, sourceID: update.sourceID,
             forcedTarget: update.installedTarget
         )
-    }
-
-    /// 选择 sheet 选定目标。
-    public func resolveInstallChoice(target: InstallationTarget) {
-        guard let pending = pendingInstallChoice else { return }
-        pendingInstallChoice = nil
-        installingBundleIdentifiers.insert(pending.bundleIdentifier)
-        Task {
-            defer { installingBundleIdentifiers.remove(pending.bundleIdentifier) }
-            do {
-                try await store.install(pending, target: target)
-            } catch {
-                present(error)
-            }
-        }
-    }
-
-    /// 选择 sheet 取消：放弃，不安装。
-    public func cancelInstallChoice() {
-        guard let pending = pendingInstallChoice else { return }
-        pendingInstallChoice = nil
-        store.cancelPendingInstall(pending)
     }
 
     // MARK: - 内部

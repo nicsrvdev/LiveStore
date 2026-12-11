@@ -1362,9 +1362,7 @@ struct HomeView: View {
             NavigationStack {
                 InstallView(
                     installationService: installationService,
-                    certificateService: certificateService,
-                    database: database,
-                    configuration: configuration
+                    certificateService: certificateService
                 )
             }
             .presentationDetents([.medium, .large])
@@ -1477,9 +1475,6 @@ struct HomeView: View {
             Text(sourceManager.errorMessage ?? "")
         }
         .onChange(of: sourceManager.installingBundleIdentifiers) { _, _ in
-            resetSourceUpdateInitiationIfFinished()
-        }
-        .onChange(of: sourceManager.pendingInstallChoice) { _, _ in
             resetSourceUpdateInitiationIfFinished()
         }
         // 删除第一段确认（原版 uninstall 的
@@ -2075,10 +2070,10 @@ struct HomeView: View {
         // 可更新客人（与源页同一共享 updates，按客人
         // Bundle ID 匹配且只认客人目标条目）：图标下方
         // 中间更新箭头，点按直达容器内覆盖更新，不弹
-        // 选择安装位置（更新例外，D-11 首次安装二选一
-        // 不变）；侧载版 / 目标未知的更新不在客人卡显
-        // 箭头。更新中同位置进度条（真实下载进度口径
-        // 见 SourceUpdateBadge）。拖动 / 重新排序时与
+        // 选择安装位置（更新直达原目标；源内首次安装
+        // 恒直达侧载，P8-050 固定分流）；侧载版 / 目标
+        // 未知的更新不在客人卡显箭头。更新中同位置进度条
+        // （真实下载进度口径见 SourceUpdateBadge）。拖动 / 重新排序时与
         // 关闭角标同口径不传状态，箭头不渲染不误触。
         let update = badgeActive
             ? sourceManager.update(
@@ -2149,13 +2144,11 @@ struct HomeView: View {
         }
     }
 
-    /// 首页发起的源更新已结束（无安装中、无待选择、
-    /// 无待呈现错误）时复位发起标记，之后源页动作的
-    /// 错误不再误入首页弹窗。
+    /// 首页发起的源更新已结束（无安装中、无待呈现错误）
+    /// 时复位发起标记，之后源页动作的错误不再误入首页弹窗。
     private func resetSourceUpdateInitiationIfFinished() {
         guard didInitiateSourceUpdate,
               sourceManager.installingBundleIdentifiers.isEmpty,
-              sourceManager.pendingInstallChoice == nil,
               sourceManager.errorMessage == nil
         else { return }
         didInitiateSourceUpdate = false
