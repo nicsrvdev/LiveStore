@@ -457,10 +457,11 @@ final class InstallationTests: XCTestCase {
         XCTAssertEqual(days, 7)
     }
 
-    // MARK: - 安装排队（P8-057）
+    // MARK: - 并行下载、排队装机（P8-060）
 
     private func makeQueueService(
         signingEngine: StubSigningEngine,
+        networkProvider: StubNetworkProvider = StubNetworkProvider(),
         root: URL
     ) throws -> InstallationServiceImpl {
         let appsDir = root.appendingPathComponent("Applications", isDirectory: true)
@@ -473,18 +474,22 @@ final class InstallationTests: XCTestCase {
             certificateService: StubCertificateService(certificates: [validTestCertificate()]),
             database: database,
             taskManager: taskManager,
-            networkProvider: StubNetworkProvider(),
+            networkProvider: networkProvider,
             appsDirectory: appsDir,
             stagingRoot: stagingRoot
         )
     }
 
-    /// 第二次安装不再抛「已有一次安装正在进行中」，而是排队等
-    /// 第一次装完再装；两次签名没有重叠（先来后到）。
-    func testSecondInstallQueuesBehindFirstInsteadOfFailing() async throws {
+    /// 第二次安装的前半段（下载/签名）与第一次并行跑，
+    /// 装机段才排队：两次签名重叠，两次装机不重叠。
+    func testSecondInstallDownloadsInParallelButInstallsSerially() async throws {
         let signingEngine = StubSigningEngine()
         signingEngine.signDelayNanoseconds = 1_000_000_000
-        let service = try makeQueueService(signingEngine: signingEngine, root: try makeTempDir())
+        let networkProvider = StubNetworkProvider()
+        networkProvider.installDelayNanoseconds = 500_000_000
+        let service = try makeQueueService(
+            signingEngine: signingEngine, networkProvider: networkProvider, root: try makeTempDir()
+        )
         let ipaA = try makeTestIPA(bundleID: "com.example.queue-a")
         let ipaB = try makeTestIPA(bundleID: "com.example.queue-b")
         let taskA = Task {
@@ -493,7 +498,7 @@ final class InstallationTests: XCTestCase {
             ))
         }
         // 等第一次安装确实进了签名（1 秒拖慢），第二次调用
-        // 才确定落在进行中；固定 sleep 会掩盖时序问题。
+        // 才确定落在第一次进行中；固定 sleep 会掩盖时序问题。
         let deadline = Date().addingTimeInterval(5)
         while signingEngine.signStartedCount == 0 {
             if Date() > deadline { XCTFail("第一次安装未进签名"); return }
@@ -506,16 +511,23 @@ final class InstallationTests: XCTestCase {
         XCTAssertEqual(recordA.bundleIdentifier, "com.example.queue-a")
         XCTAssertEqual(recordB.bundleIdentifier, "com.example.queue-b")
         XCTAssertEqual(signingEngine.signWindows.count, 2)
-        // 第二次签名在第一次签名结束之后才开始：没有并行。
-        XCTAssertTrue(signingEngine.signWindows[1].start >= signingEngine.signWindows[0].end)
+        // 前半段并行：第二次签名在第一次签名结束之前就开始了。
+        XCTAssertTrue(signingEngine.signWindows[1].start < signingEngine.signWindows[0].end)
+        XCTAssertEqual(networkProvider.installWindows.count, 2)
+        // 装机段串行：第二次装机在第一次装机结束之后才开始。
+        XCTAssertTrue(networkProvider.installWindows[1].start >= networkProvider.installWindows[0].end)
     }
 
-    /// 取消全部：进行中的那次与排队中等的那次都抛取消；之后
-    /// 再装一次能正常走完，队列没有被卡住。
+    /// 取消全部：装机中的那次与排队等装机槽的那次都抛取消；
+    /// 之后再装一次能正常走完，装机槽没有被卡住。
     func testCancelAllInstallsDropsQueuedInstall() async throws {
         let signingEngine = StubSigningEngine()
         signingEngine.signDelayNanoseconds = 1_000_000_000
-        let service = try makeQueueService(signingEngine: signingEngine, root: try makeTempDir())
+        let networkProvider = StubNetworkProvider()
+        networkProvider.installDelayNanoseconds = 500_000_000
+        let service = try makeQueueService(
+            signingEngine: signingEngine, networkProvider: networkProvider, root: try makeTempDir()
+        )
         let ipaA = try makeTestIPA(bundleID: "com.example.queue-a")
         let ipaB = try makeTestIPA(bundleID: "com.example.queue-b")
         let ipaC = try makeTestIPA(bundleID: "com.example.queue-c")
@@ -534,26 +546,27 @@ final class InstallationTests: XCTestCase {
                 sourceURL: ipaB, target: .sideloaded, signingOptions: SigningOptions()
             ))
         }
-        // 等 B 确实排进队列再取消，否则取消会错过它。
+        // 等 B 确实排进装机槽队列再取消，否则取消会错过它。
         while await service.queuedInstallCount == 0 {
-            if Date() > deadline { XCTFail("第二次安装未进队列"); return }
+            if Date() > deadline { XCTFail("第二次安装未进装机队列"); return }
             try await Task.sleep(nanoseconds: 10_000_000)
         }
         await service.cancelAllInstalls()
         do {
             _ = try await taskB.value
-            XCTFail("排队中的安装应被取消")
+            XCTFail("排队等装机的安装应被取消")
         } catch is CancellationError {
             // 预期：排队中的安装被取消。
         }
         do {
             _ = try await taskA.value
-            XCTFail("进行中的安装应被取消")
+            XCTFail("装机中的安装应被取消")
         } catch is CancellationError {
-            // 预期：进行中的安装在下一个检查点取消。
+            // 预期：装机中的安装在下一个检查点取消。
         }
-        // 队列没有卡住：关掉拖慢后再装一次能走完。
+        // 装机槽没有卡住：关掉拖慢后再装一次能走完。
         signingEngine.signDelayNanoseconds = 0
+        networkProvider.installDelayNanoseconds = 0
         let recordC = try await service.install(InstallationRequest(
             sourceURL: ipaC, target: .sideloaded, signingOptions: SigningOptions()
         ))
@@ -1285,6 +1298,12 @@ private final class StubNetworkProvider: NetworkProvider, @unchecked Sendable {
     var identifier: String = "stub"
     var executedRequests: [DeviceRequest] = []
     var installedBundleIDs: Set<String> = []
+    /// 测试用装机耗时（纳秒）：排队测试用它把装机段拖慢，
+    /// 让后到的安装确定在等装机槽。默认 0 不拖慢。
+    var installDelayNanoseconds: UInt64 = 0
+    /// 每次装机（installIpa 命令）的起止时间：排队测试用它
+    /// 证明两次装机没有重叠。
+    private(set) var installWindows: [(bundleID: String, start: Date, end: Date)] = []
 
     func connect() async throws {}
 
@@ -1298,9 +1317,14 @@ private final class StubNetworkProvider: NetworkProvider, @unchecked Sendable {
         executedRequests.append(request)
         switch request.command {
         case "installIpa":
+            let start = Date()
+            if installDelayNanoseconds > 0 {
+                try await Task.sleep(nanoseconds: installDelayNanoseconds)
+            }
             if let bundleID = request.parameters["bundleID"] {
                 installedBundleIDs.insert(bundleID)
             }
+            installWindows.append((bundleID: request.parameters["bundleID"] ?? "", start: start, end: Date()))
             return DeviceResponse(isSuccess: true, payload: ["bundleID": request.parameters["bundleID"] ?? ""])
         case "isAppInstalled":
             let installed = installedBundleIDs.contains(request.parameters["bundleID"] ?? "")

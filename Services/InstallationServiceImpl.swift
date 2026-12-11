@@ -90,20 +90,32 @@ public actor InstallationServiceImpl: InstallationService {
     private let ensureCertificateHandler:
         (@Sendable () async -> String?)?
 
-    /// 是否已有一次安装正在进行中。P8-057：安装排队后它不再是
-    /// 「拒绝第二次调用」的守卫，而是队列的所有权标志——为 true
-    /// 时新调用进等待队列；管线结束时所有权传给下一个等待者，
-    /// 队列空时才清掉（见 `drainNextInstallWaiter`）。
-    private var installInFlight = false
-    /// 等待进管线的安装（FIFO，先来后到）。每项的 continuation
-    /// 由 `install(_:)` 在排队时挂起，轮到时由上一次管线的
-    /// defer 恢复；等待中被取消或被 `cancelAllInstalls` 清掉时
+    /// 装机槽是否被占用（P8-060：只锁真正装机那段——
+    /// `installSignedIPA` → verify → record；下载/解析/检查/
+    /// 签名并行跑）。为 true 时新到的装机请求进等待队列；
+    /// 本次装机结束时所有权传给下一个等待者，队列空时才清掉
+    /// （见 `releaseInstallSlot`）。
+    private var installSlotTaken = false
+    /// 等待进装机槽的安装（FIFO，先来后到）。每项的 continuation
+    /// 由 `acquireInstallSlot` 在排队时挂起，轮到时由上一次装机
+    /// 的 defer 恢复；等待中被取消或被 `cancelAllInstalls` 清掉时
     /// 以 `CancellationError` 恢复。数组的增删与恢复都在
     /// actor 内完成，一项只会被恢复一次。
-    private var installWaiters: [(id: UUID, continuation: CheckedContinuation<Void, Error>)] = []
+    private var installWaiters: [(taskID: UUID, continuation: CheckedContinuation<Void, Error>)] = []
 
-    /// 队列里等待中的安装数（测试与后续 UI 用；进行中的那次不算）。
+    /// 队列里等待进装机槽的安装数（测试与后续 UI 用；正在装机的那次不算）。
     public var queuedInstallCount: Int { installWaiters.count }
+    /// 正在跑的管线任务（前半段并行下载/签名与后半段装机都算；
+    /// `cancelInstall` / `cancelAllInstalls` 只对这里面的任务起作用，
+    /// 已结束的任务不在其中，取消它们是无操作）。
+    private var activePipelineTaskIDs: Set<UUID> = []
+    /// 各任务的下载 delegate（取消时中断对应任务的网络下载）；
+    /// 非下载阶段或分步调用（无任务 id）时不在其中。
+    private var downloadDelegatesByTask: [UUID: DownloadProgressDelegate] = []
+    /// 以下五项只作分步驱动/公开阶段方法的回退上下文
+    /// （`receive` / `parse` / `record` / `verify` 被单独调用时用）；
+    /// P8-060 起整条管线改用按任务传的局部状态，不再读写它们，
+    /// 并行管线覆盖它们是无害的（回退路径没有并发生产调用方）。
     /// 当前管线（`install(_:)` 或分步驱动）的任务标识。
     private var activeTaskID: UUID?
     /// 当前管线（`install(_:)` 或分步驱动）的安装请求。
@@ -247,165 +259,81 @@ public actor InstallationServiceImpl: InstallationService {
     }
 
     /// 取消一次进行中的安装（下载细线 ×）：下载中立即中断
-    /// 网络下载，其余阶段在下一个检查点中止且不落盘记录。
-    /// 标识不匹配当前管线或任务已结束时无操作。
+    /// 对应任务的网络下载；排队等装机槽时从队列清掉；装机中
+    /// 在下一个检查点中止且不落盘记录。任务已结束或标识
+    /// 不在跑的任务里时无操作。
     public func cancelInstall(taskID: UUID) async {
-        guard activeTaskID == taskID else { return }
+        guard activePipelineTaskIDs.contains(taskID) else { return }
         cancelledTaskIDs.insert(taskID)
-        activeDownloadDelegate?.cancel()
+        downloadDelegatesByTask[taskID]?.cancel()
+        cancelInstallWaiter(taskID: taskID)
         await taskManager.cancel(id: taskID)
         await downloadProgressHandler?(taskID, nil)
     }
 
-    /// 取消全部安装：进行中的那次（同 `cancelInstall`）加上
-    /// 队列里所有等待中的安装（P8-057；下载细线 × 的
-    /// 语义是「取消全部进行中任务」，排队中的也算）。
-    /// 等待中的 `install(_:)` 调用抛 `CancellationError`。
+    /// 取消全部安装：跑的任务逐个按 `cancelInstall` 处理
+    /// （下载中、排队等装机槽、装机中都算；下载细线 × 的
+    /// 语义是「取消全部进行中任务」）。等待中的 `install(_:)`
+    /// 调用抛 `CancellationError`。
     public func cancelAllInstalls() async {
-        if let activeTaskID {
-            await cancelInstall(taskID: activeTaskID)
-        }
-        let waiters = installWaiters
-        installWaiters.removeAll()
-        for waiter in waiters {
-            waiter.continuation.resume(throwing: CancellationError())
+        for taskID in activePipelineTaskIDs {
+            await cancelInstall(taskID: taskID)
         }
     }
 
-    /// 阶段检查点：当前管线已被取消时抛 `CancellationError`。
-    private func checkNotCancelled() throws {
-        if let activeTaskID, cancelledTaskIDs.contains(activeTaskID) {
+    /// 阶段检查点：指定任务已被取消时抛 `CancellationError`。
+    private func checkNotCancelled(_ taskID: UUID) throws {
+        if cancelledTaskIDs.contains(taskID) {
             throw CancellationError()
         }
     }
 
     // MARK: - 整条管线
+    //
+    // P8-060：管线分两段——前半段（下载 → 解析 → 检查 → 签名）
+    // 并行跑，后半段（装机 → 验证 → 落盘）串行进装机槽。
+    // 各任务的状态（请求 / 元数据 / 描述文件过期日 / 下载
+    // delegate）按任务 id 或局部变量传，不再共用单份变量，
+    // 否则并行管线会互相覆盖（取消只能取消最后一个、完成
+    // 通知拿错应用信息、落盘记录读错元数据）。
+
+    /// 前半段产物：签好待装的 IPA 与写记录要用的信息。
+    /// `receiveStagingDir` 是下载暂存目录，签名产物在其中，
+    /// 须活到装机段把它拷走，全程由 `install(_:)` 的 defer 清理。
+    private struct PreparedInstall {
+        var signedURL: URL
+        var receiveStagingDir: URL
+        var metadata: IPAMetadata
+        var profileExpirationDate: Date?
+    }
 
     public func install(_ request: InstallationRequest) async throws -> InstallationRecord {
-        // P8-057：安装排队（FIFO）。已有管线进行中时挂起等待，
-        // 不抛错；轮到时上一次管线的 defer 恢复本调用。
-        if installInFlight {
-            let ticket = UUID()
-            do {
-                try await withTaskCancellationHandler {
-                    try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
-                        installWaiters.append((id: ticket, continuation: continuation))
-                    }
-                } onCancel: {
-                    Task { await self.cancelInstallWaiter(id: ticket) }
-                }
-            } catch {
-                // 等待中被取消（或被 cancelAllInstalls 清掉）：
-                // 从未拥有管线所有权，无需传给下一位。
-                throw error
-            }
-            // 已轮到：所有权已传给本调用（installInFlight 仍为
-            // true）。恢复与启动之间的窗口被取消时，把所有权
-            // 传给下一位再抛错，否则队列会被永远卡住。
-            do {
-                try Task.checkCancellation()
-            } catch {
-                drainNextInstallWaiter()
-                throw error
-            }
-        }
-        return try await runInstall(request)
-    }
-
-    /// 排队里取消一项：只在仍在队列时移除并以取消恢复；
-    /// 已轮到（已移除）时无操作。移除与恢复在 actor 内
-    /// 原子完成，一项只会被恢复一次。
-    private func cancelInstallWaiter(id: UUID) {
-        guard let index = installWaiters.firstIndex(where: { $0.id == id }) else { return }
-        let waiter = installWaiters.remove(at: index)
-        waiter.continuation.resume(throwing: CancellationError())
-    }
-
-    /// 把管线所有权传给下一个等待者；队列空时清掉
-    /// installInFlight。调用方须已清掉本次管线的活动状态。
-    private func drainNextInstallWaiter() {
-        if let next = installWaiters.first {
-            installWaiters.removeFirst()
-            // installInFlight 保持 true：所有权传给被恢复的等待者，
-            // 它的 runInstall 会接管；不要先清掉，否则新调用会插队。
-            next.continuation.resume()
-        } else {
-            installInFlight = false
-        }
-    }
-
-    /// 整条管线（排队后的实际执行）。调用方保证同一时刻只有
-    /// 一次 runInstall 在跑（install(_:) 的排队保证）。
-    private func runInstall(_ request: InstallationRequest) async throws -> InstallationRecord {
-        installInFlight = true
-        // 禁用空闲超时（真开关）：安装管线期间阻止自动休眠。
+        let task = await taskManager.submit(type: .install)
+        activePipelineTaskIDs.insert(task.id)
+        // 禁用空闲超时（真开关）：整个安装期间阻止自动休眠。
         let idleBegan = await IdleTimeoutGuard.shared.begin(configuration: configuration)
         defer {
             Task { @MainActor in IdleTimeoutGuard.shared.end(began: idleBegan) }
+            activePipelineTaskIDs.remove(task.id)
+            cancelledTaskIDs.remove(task.id)
+            downloadDelegatesByTask.removeValue(forKey: task.id)
         }
-        defer {
-            if let activeTaskID {
-                cancelledTaskIDs.remove(activeTaskID)
-            }
-            activeTaskID = nil
-            activeRequest = nil
-            activeMetadata = nil
-            activeProfileExpirationDate = nil
-            activeDownloadDelegate = nil
-            drainNextInstallWaiter()
-        }
-        let task = await taskManager.submit(type: .install)
-        activeTaskID = task.id
-        activeRequest = request
         await taskManager.setStatus(id: task.id, status: .running)
         await emitStage("preparing")
+        var pipelineMetadata: IPAMetadata?
         do {
-            await taskManager.setProgress(id: task.id, progress: 0.10, stage: TaskStage(rawValue: InstallationStage.receive.rawValue))
-            let receivedURL = try await receive(request, progressTaskID: task.id)
-            try checkNotCancelled()
-            // receive 的 staging 目录在管线结束时清理（安装产物已移出）。
-            let receiveStagingDir = receivedURL.deletingLastPathComponent()
-            defer { removeStagingDirectoryIfOurs(receiveStagingDir) }
-
-            await taskManager.setProgress(id: task.id, progress: 0.25, stage: TaskStage(rawValue: InstallationStage.parse.rawValue))
-            let metadata = try await parse(ipaURL: receivedURL)
-            try checkNotCancelled()
-
-            await taskManager.setProgress(id: task.id, progress: 0.40, stage: TaskStage(rawValue: InstallationStage.check.rawValue))
-            try await check(metadata: metadata, target: request.target)
-            try checkNotCancelled()
-
-            await taskManager.setProgress(id: task.id, progress: 0.55, stage: TaskStage(rawValue: InstallationStage.sign.rawValue))
-            await emitStage("signing")
-            let signedURL: URL
-            if request.target == .guest {
-                // Guest 安装不重签：Guest 应用运行在 LiveContainer 容器内，
-                // 由容器自身的启动机制加载，不经过系统安装器，因此不需要
-                // Apple 签名；重签只会白白消耗证书与 App ID 名额。
-                signedURL = receivedURL
-            } else {
-                signedURL = try await sign(ipaURL: receivedURL, options: request.signingOptions ?? SigningOptions())
-            }
-
-            await taskManager.setProgress(id: task.id, progress: 0.75, stage: TaskStage(rawValue: InstallationStage.install.rawValue))
-            await emitStage("installing")
-            try checkNotCancelled()
-            let bundleID = try await installSignedIPA(signedURL, target: request.target)
-            try checkNotCancelled()
-
-            await taskManager.setProgress(id: task.id, progress: 0.90, stage: TaskStage(rawValue: InstallationStage.verify.rawValue))
-            try await verify(bundleID: bundleID)
-
-            await taskManager.setProgress(id: task.id, progress: 1.0, stage: TaskStage(rawValue: InstallationStage.record.rawValue))
-            let record = try await record(bundleID: bundleID)
-
+            let prepared = try await prepareInstall(request, taskID: task.id)
+            pipelineMetadata = prepared.metadata
+            defer { removeStagingDirectoryIfOurs(prepared.receiveStagingDir) }
+            try await acquireInstallSlot(taskID: task.id)
+            let record = try await finishInstall(prepared, request: request, taskID: task.id)
             await taskManager.setSuccess(id: task.id)
             await emitStage("finishing")
             await downloadProgressHandler?(task.id, nil)
             await installCompletionHandler?()
             await installOutcomeHandler?(
-                activeMetadata?.displayName ?? record.bundleIdentifier,
-                Self.versionText(metadata: activeMetadata)
+                prepared.metadata.displayName ?? record.bundleIdentifier,
+                Self.versionText(metadata: prepared.metadata)
                     ?? record.appVersion,
                 nil
             )
@@ -425,12 +353,124 @@ public actor InstallationServiceImpl: InstallationService {
             logger.error(appError, context: "安装失败", category: .core)
             await taskManager.setFailure(id: task.id, errorCode: appError.code, message: appError.message)
             await installOutcomeHandler?(
-                activeMetadata?.displayName ?? activeMetadata?.bundleIdentifier,
-                Self.versionText(metadata: activeMetadata),
+                pipelineMetadata?.displayName ?? pipelineMetadata?.bundleIdentifier,
+                Self.versionText(metadata: pipelineMetadata),
                 appError.message
             )
             throw appError
         }
+    }
+
+    /// 前半段（并行）：下载 → 解析 → 检查 → 签名。
+    /// 只用局部状态与按任务记的 delegate，不碰装机槽。
+    private func prepareInstall(_ request: InstallationRequest, taskID: UUID) async throws -> PreparedInstall {
+        await taskManager.setProgress(id: taskID, progress: 0.10, stage: TaskStage(rawValue: InstallationStage.receive.rawValue))
+        let receivedURL = try await receive(request, progressTaskID: taskID)
+        try checkNotCancelled(taskID)
+        // receive 的 staging 目录在管线结束时清理（安装产物已移出）。
+        let receiveStagingDir = receivedURL.deletingLastPathComponent()
+        await taskManager.setProgress(id: taskID, progress: 0.25, stage: TaskStage(rawValue: InstallationStage.parse.rawValue))
+        let metadata = try await parse(ipaURL: receivedURL)
+        try checkNotCancelled(taskID)
+        await taskManager.setProgress(id: taskID, progress: 0.40, stage: TaskStage(rawValue: InstallationStage.check.rawValue))
+        try await check(metadata: metadata, target: request.target)
+        try checkNotCancelled(taskID)
+        await taskManager.setProgress(id: taskID, progress: 0.55, stage: TaskStage(rawValue: InstallationStage.sign.rawValue))
+        await emitStage("signing")
+        let signedURL: URL
+        if request.target == .guest {
+            // Guest 安装不重签：Guest 应用运行在 LiveContainer 容器内，
+            // 由容器自身的启动机制加载，不经过系统安装器，因此不需要
+            // Apple 签名；重签只会白白消耗证书与 App ID 名额。
+            signedURL = receivedURL
+        } else {
+            signedURL = try await sign(ipaURL: receivedURL, options: request.signingOptions ?? SigningOptions())
+        }
+        // 描述文件过期日从签名产物实读（不用证书到期日冒充）；
+        // Guest 不重签，没有描述文件，记 nil。
+        let profileExpirationDate: Date? = request.target == .guest
+            ? nil
+            : ProfileExpiration.expirationDate(inSignedIPAAt: signedURL)
+        return PreparedInstall(
+            signedURL: signedURL,
+            receiveStagingDir: receiveStagingDir,
+            metadata: metadata,
+            profileExpirationDate: profileExpirationDate
+        )
+    }
+
+    /// 后半段（串行，调用方须已拿到装机槽）：装机 → 验证 → 落盘。
+    /// 结束时（成功失败都算）把装机槽传给下一个等待者。
+    private func finishInstall(_ prepared: PreparedInstall, request: InstallationRequest, taskID: UUID) async throws -> InstallationRecord {
+        defer { releaseInstallSlot() }
+        await taskManager.setProgress(id: taskID, progress: 0.75, stage: TaskStage(rawValue: InstallationStage.install.rawValue))
+        await emitStage("installing")
+        try checkNotCancelled(taskID)
+        let bundleID = try await installSignedIPA(prepared.signedURL, target: request.target)
+        try checkNotCancelled(taskID)
+        await taskManager.setProgress(id: taskID, progress: 0.90, stage: TaskStage(rawValue: InstallationStage.verify.rawValue))
+        try await verify(bundleID: bundleID, target: request.target)
+        await taskManager.setProgress(id: taskID, progress: 1.0, stage: TaskStage(rawValue: InstallationStage.record.rawValue))
+        return try await record(
+            bundleID: bundleID,
+            taskID: taskID,
+            target: request.target,
+            metadata: prepared.metadata,
+            profileExpirationDate: prepared.profileExpirationDate
+        )
+    }
+
+    /// 拿装机槽（FIFO）。空闲时直接占用；占用时挂起等待，
+    /// 轮到时由上一次装机的 defer 恢复。
+    private func acquireInstallSlot(taskID: UUID) async throws {
+        if !installSlotTaken {
+            installSlotTaken = true
+            return
+        }
+        do {
+            try await withTaskCancellationHandler {
+                try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+                    installWaiters.append((taskID: taskID, continuation: continuation))
+                }
+            } onCancel: {
+                Task { await self.cancelInstallWaiter(taskID: taskID) }
+            }
+        } catch {
+            // 等待中被取消（或被 cancelAllInstalls 清掉）：
+            // 从未拥有装机槽，无需传给下一位。
+            throw error
+        }
+        // 已轮到：所有权已传给本调用（installSlotTaken 仍为
+        // true）。恢复与启动之间的窗口被取消时，把所有权
+        // 传给下一位再抛错，否则队列会被永远卡住。
+        do {
+            try Task.checkCancellation()
+        } catch {
+            releaseInstallSlot()
+            throw error
+        }
+    }
+
+    /// 把装机槽传给下一个等待者；队列空时清掉占用标志。
+    /// 调用方须已结束本次装机（成功失败都算）。
+    private func releaseInstallSlot() {
+        if let next = installWaiters.first {
+            installWaiters.removeFirst()
+            // installSlotTaken 保持 true：所有权传给被恢复的等待者，
+            // 它的后半段会接管；不要先清掉，否则新调用会插队。
+            next.continuation.resume()
+        } else {
+            installSlotTaken = false
+        }
+    }
+
+    /// 排队里取消一项：只在仍在队列时移除并以取消恢复；
+    /// 已轮到（已移除）时无操作。移除与恢复在 actor 内
+    /// 原子完成，一项只会被恢复一次。
+    private func cancelInstallWaiter(taskID: UUID) {
+        guard let index = installWaiters.firstIndex(where: { $0.taskID == taskID }) else { return }
+        let waiter = installWaiters.remove(at: index)
+        waiter.continuation.resume(throwing: CancellationError())
     }
 
     // MARK: - 阶段：receive
@@ -1218,8 +1258,16 @@ public actor InstallationServiceImpl: InstallationService {
     // MARK: - 阶段：verify
 
     public func verify(bundleID: String) async throws {
+        try await verify(
+            bundleID: bundleID,
+            target: activeRequest?.target ?? inferredTarget(bundleID: bundleID)
+        )
+    }
+
+    /// 管线内版本：目标由调用方按任务传，不读共用回退变量
+    /// （P8-060；并行管线会互相覆盖它）。
+    func verify(bundleID: String, target: InstallationTarget) async throws {
         try validateBundleID(bundleID)
-        let target = activeRequest?.target ?? inferredTarget(bundleID: bundleID)
         switch target {
         case .guest:
             let appURL = try guestAppURL(for: bundleID)
@@ -1264,21 +1312,39 @@ public actor InstallationServiceImpl: InstallationService {
         } else {
             taskID = (await taskManager.submit(type: .install)).id
         }
-        let target = activeRequest?.target ?? inferredTarget(bundleID: bundleID)
+        return try await record(
+            bundleID: bundleID,
+            taskID: taskID,
+            target: activeRequest?.target ?? inferredTarget(bundleID: bundleID),
+            metadata: activeMetadata,
+            profileExpirationDate: activeProfileExpirationDate
+        )
+    }
+
+    /// 管线内版本：目标、元数据与描述文件过期日由调用方按任务传，
+    /// 不读共用回退变量（P8-060；并行管线会互相覆盖它们）。
+    func record(
+        bundleID: String,
+        taskID: UUID,
+        target: InstallationTarget,
+        metadata: IPAMetadata?,
+        profileExpirationDate: Date?
+    ) async throws -> InstallationRecord {
+        try validateBundleID(bundleID)
         let record = InstallationRecord(
             taskIdentifier: taskID.uuidString,
             bundleIdentifier: bundleID,
             target: target,
             installedAt: Date(),
-            profileExpirationDate: target == .sideloaded ? activeProfileExpirationDate : nil,
-            appName: activeMetadata?.displayName,
-            appVersion: activeMetadata?.version,
-            iconData: activeMetadata?.iconData,
+            profileExpirationDate: target == .sideloaded ? profileExpirationDate : nil,
+            appName: metadata?.displayName,
+            appVersion: metadata?.version,
+            iconData: metadata?.iconData,
             // 扩展行只对侧载落盘（刷新续签用）；客人刷新
             // 不经描述文件管线。无元数据（分步记录）传
             // nil，不动已有扩展行。
             extensionBundleIdentifiers: target == .sideloaded
-                ? activeMetadata?.appExtensionBundleIDs : nil
+                ? metadata?.appExtensionBundleIDs : nil
         )
         do {
             try await database.recordInstallation(record)
@@ -1480,9 +1546,15 @@ public actor InstallationServiceImpl: InstallationService {
             delegateQueue: nil
         )
         defer { session.finishTasksAndInvalidate() }
-        // 注册为当前下载，cancelInstall 据此中断网络下载。
-        activeDownloadDelegate = delegate
-        defer { activeDownloadDelegate = nil }
+        // 注册为该任务的下载，cancelInstall 按任务 id 中断对应
+        // 下载；无任务 id 的分步调用沿用单份回退变量。
+        if let progressTaskID {
+            downloadDelegatesByTask[progressTaskID] = delegate
+            defer { downloadDelegatesByTask.removeValue(forKey: progressTaskID) }
+        } else {
+            activeDownloadDelegate = delegate
+            defer { activeDownloadDelegate = nil }
+        }
         return try await delegate.download(from: url, session: session)
     }
 }

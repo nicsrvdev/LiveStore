@@ -137,10 +137,10 @@ public struct InstallationRecord: Sendable, Equatable {
 public protocol InstallationService: AnyObject, Sendable {
     /// 执行一次完整安装（整条管线）。
     ///
-    /// 安装按先来后到排队：已有安装进行中时，本次调用等待轮到
-    /// 自己再进管线，不抛错（P8-057；此前单飞守卫直接抛
-    /// `install.error.alreadyInProgress`）。等待中的安装被取消
-    /// 时抛 `CancellationError`。
+    /// P8-060：下载 → 解析 → 检查 → 签名并行跑，装机 → 验证 →
+    /// 落盘串行进装机槽（先来后到）。已有安装在装机时，本次
+    /// 调用在前半段完成后等待轮到自己再装机，不抛错；等待中
+    /// 被取消时抛 `CancellationError`。
     ///
     /// - Parameter request: 安装请求。
     /// - Returns: 落盘后的安装记录。
