@@ -863,14 +863,8 @@ struct CategoryDetailContentView: View {
                 }
             }
             .padding(.top, 12)
-            // 统一续签快捷指令搭建说明（按现行简版流程重写，
-            // 旧「续签全部应用」文案已废弃）。
-            AppSectionTitle(
-                LS("settings.custom.shortcut.guide.title"),
-                centered: true
-            )
-            .settingsSearchAnchor("settings.custom.shortcut.guide.title")
-            AppFootnote(LS("settings.custom.shortcut.guide"))
+            // 快捷指令搭建说明已删（srv 2026-12-11）：
+            // 续签·通知页不再放说明文字，只留导入行与通知设置。
             AppFootnote(LS("settings.custom.autosaved"))
             AppGroupCard {
                 AppListRow(

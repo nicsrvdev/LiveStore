@@ -3398,13 +3398,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Renewal · Refresh"
+            "value": "Renewal · Notifications"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "续签 · 刷新"
+            "value": "续签 · 通知"
           }
         }
       }
@@ -23462,13 +23462,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Auto-renew, refresh and notifications"
+            "value": "Auto-renew and notifications"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "自动续签、刷新与通知"
+            "value": "自动续签与通知"
           }
         }
       }

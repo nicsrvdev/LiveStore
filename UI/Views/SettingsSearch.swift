@@ -140,7 +140,6 @@ enum SettingsSearchCatalog {
                 "settings.shortcut.import.auto",
                 "settings.shortcut.import.turnoff",
                 "settings.shortcut.import.turnon",
-                "settings.custom.shortcut.guide.title",
                 "cat.renew.notification.enabled",
                 "cat.renew.notification.mode",
                 "cat.renew.clear.notifications", "cat.advanced.history",
