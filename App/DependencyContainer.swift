@@ -651,6 +651,19 @@ public final class DependencyContainer: ObservableObject {
         let sourceManagerViewModel = SourceManagerViewModel(
             store: sourceManagerStore
         )
+        // 排队标签接线（P8-050）：安装服务排队集合变化时写回
+        // 源管理 ViewModel，源行在「排队中」与「安装中」间切换。
+        // 弱持有 ViewModel：服务由容器强持有，handler 强捕获
+        // ViewModel 会与 ViewModel → Store → 服务成环。
+        if let installationServiceImpl {
+            Task {
+                await installationServiceImpl.setQueuedInstallsChangedHandler { [weak sourceManagerViewModel] queued in
+                    Task { @MainActor in
+                        sourceManagerViewModel?.updateQueuedBundleIdentifiers(queued)
+                    }
+                }
+            }
+        }
 
         return DependencyContainer(
             appState: appState,

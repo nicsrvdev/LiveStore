@@ -518,6 +518,101 @@ final class InstallationTests: XCTestCase {
         XCTAssertTrue(networkProvider.installWindows[1].start >= networkProvider.installWindows[0].end)
     }
 
+    /// 排队标签（P8-050）：第二次安装在装机槽外排队时，
+    /// queuedBundleIdentifiers 含它的 bundle ID，正在装机的
+    /// 那次不在其中；第一次装机结束后（第二次轮到）集合清空。
+    func testQueuedBundleIdentifiersTracksSlotWaiters() async throws {
+        let signingEngine = StubSigningEngine()
+        signingEngine.signDelayNanoseconds = 1_000_000_000
+        let networkProvider = StubNetworkProvider()
+        networkProvider.installDelayNanoseconds = 500_000_000
+        let service = try makeQueueService(
+            signingEngine: signingEngine, networkProvider: networkProvider, root: try makeTempDir()
+        )
+        let ipaA = try makeTestIPA(bundleID: "com.example.queue-a")
+        let ipaB = try makeTestIPA(bundleID: "com.example.queue-b")
+        let taskA = Task {
+            try await service.install(InstallationRequest(
+                sourceURL: ipaA, target: .sideloaded, signingOptions: SigningOptions()
+            ))
+        }
+        let deadline = Date().addingTimeInterval(5)
+        while signingEngine.signStartedCount == 0 {
+            if Date() > deadline { XCTFail("第一次安装未进签名"); return }
+            try await Task.sleep(nanoseconds: 10_000_000)
+        }
+        let taskB = Task {
+            try await service.install(InstallationRequest(
+                sourceURL: ipaB, target: .sideloaded, signingOptions: SigningOptions()
+            ))
+        }
+        // 等 B 确实排进装机槽队列：集合含 B 不含 A。
+        while await service.queuedBundleIdentifiers.isEmpty {
+            if Date() > deadline { XCTFail("第二次安装未进装机队列"); return }
+            try await Task.sleep(nanoseconds: 10_000_000)
+        }
+        let queued = await service.queuedBundleIdentifiers
+        XCTAssertEqual(queued, ["com.example.queue-b"])
+        // A 完成后 B 轮到装机，队列清空；两条都装完。
+        let recordA = try await taskA.value
+        XCTAssertEqual(recordA.bundleIdentifier, "com.example.queue-a")
+        let queuedAfterA = await service.queuedBundleIdentifiers
+        XCTAssertTrue(queuedAfterA.isEmpty)
+        let recordB = try await taskB.value
+        XCTAssertEqual(recordB.bundleIdentifier, "com.example.queue-b")
+    }
+
+    /// 排队变化回调（P8-050）：入队时报含 B 的集合，B 轮到
+    /// 装机时报空集合；取消排队中的安装同样报空集合。
+    func testQueuedInstallsChangedHandlerEmitsOnEnqueueAndPromotion() async throws {
+        actor EmittedSets {
+            var sets: [Set<String>] = []
+            func append(_ set: Set<String>) { sets.append(set) }
+        }
+        let signingEngine = StubSigningEngine()
+        signingEngine.signDelayNanoseconds = 1_000_000_000
+        let networkProvider = StubNetworkProvider()
+        networkProvider.installDelayNanoseconds = 500_000_000
+        let service = try makeQueueService(
+            signingEngine: signingEngine, networkProvider: networkProvider, root: try makeTempDir()
+        )
+        let emitted = EmittedSets()
+        await service.setQueuedInstallsChangedHandler { queued in
+            Task { await emitted.append(queued) }
+        }
+        let ipaA = try makeTestIPA(bundleID: "com.example.queue-a")
+        let ipaB = try makeTestIPA(bundleID: "com.example.queue-b")
+        let taskA = Task {
+            try await service.install(InstallationRequest(
+                sourceURL: ipaA, target: .sideloaded, signingOptions: SigningOptions()
+            ))
+        }
+        let deadline = Date().addingTimeInterval(5)
+        while signingEngine.signStartedCount == 0 {
+            if Date() > deadline { XCTFail("第一次安装未进签名"); return }
+            try await Task.sleep(nanoseconds: 10_000_000)
+        }
+        let taskB = Task {
+            try await service.install(InstallationRequest(
+                sourceURL: ipaB, target: .sideloaded, signingOptions: SigningOptions()
+            ))
+        }
+        // 入队回调：含 B 的集合。
+        while !(await emitted.sets.contains(["com.example.queue-b"])) {
+            if Date() > deadline { XCTFail("未收到入队回调"); return }
+            try await Task.sleep(nanoseconds: 10_000_000)
+        }
+        // A 完成后 B 轮到：空集合回调。
+        let recordA = try await taskA.value
+        XCTAssertEqual(recordA.bundleIdentifier, "com.example.queue-a")
+        while !(await emitted.sets.contains([])) {
+            if Date() > deadline { XCTFail("未收到轮到回调"); return }
+            try await Task.sleep(nanoseconds: 10_000_000)
+        }
+        let recordB = try await taskB.value
+        XCTAssertEqual(recordB.bundleIdentifier, "com.example.queue-b")
+    }
+
     /// 取消全部：装机中的那次与排队等装机槽的那次都抛取消；
     /// 之后再装一次能正常走完，装机槽没有被卡住。
     func testCancelAllInstallsDropsQueuedInstall() async throws {

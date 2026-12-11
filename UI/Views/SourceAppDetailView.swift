@@ -132,15 +132,18 @@ struct SourceAppDetailView: View {
                 } else {
                     // 首次安装才受侧载门控（健康红 / 免费帐户满
                     // 3 个时变灰 + 说明）；更新直达原目标覆盖，不受限。
+                    // 排队中（等装机槽）的行显示「排队中」，不冒充安装中。
                     let gateLocked = update == nil && sideloadGate?.allowed == false
+                    let queued = viewModel.queuedBundleIdentifiers.contains(app.bundleIdentifier)
                     AppPillButton(
-                        title: installing
-                            ? LS("sources.detail.installing")
+                        title: queued ? LS("sources.detail.queued")
+                            : installing ? LS("sources.detail.installing")
                             : (update != nil
                                 ? LS("sources.detail.update.action")
                                 : LS("sources.detail.install.action")),
                         isEnabled: !installing && !gateLocked,
-                        gateNote: installing ? LS("sources.detail.installing.note")
+                        gateNote: queued ? LS("sources.detail.queued.note")
+                            : installing ? LS("sources.detail.installing.note")
                             : gateLocked ? (sideloadGate?.reason == .healthRed
                                 ? LS("sources.detail.get.gate.health.note")
                                 : LS("sources.detail.get.gate.limit.note"))

@@ -15777,6 +15777,38 @@
         }
       }
     },
+    "sources.detail.queued": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Queued"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "排队中"
+          }
+        }
+      }
+    },
+    "sources.detail.queued.note": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Another install is in progress; this one starts automatically when it finishes."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "前面还有安装在进行，完成后自动安装。"
+          }
+        }
+      }
+    },
     "sources.detail.refresh": {
       "localizations": {
         "en": {

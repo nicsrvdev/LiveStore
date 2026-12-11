@@ -27,6 +27,10 @@ public final class SourceManagerViewModel: ObservableObject {
     @Published public var errorMessage: String?
     /// 正在安装的应用 Bundle ID 集合（源行进度态）。
     @Published public private(set) var installingBundleIdentifiers: Set<String> = []
+    /// 正在等装机槽的应用 Bundle ID 集合（P8-050 队列标签）：
+    /// 在其中的源行显示「排队中」而非「正在安装…」；由容器
+    /// 接线安装服务的排队变化回调写回。
+    @Published public private(set) var queuedBundleIdentifiers: Set<String> = []
     /// 启动自动检查是否已触发（每进程一次）。
     private var didStartLaunchUpdateCheck = false
     /// 是否进过后台（回前台自动检查只认后台回来，
@@ -241,6 +245,11 @@ public final class SourceManagerViewModel: ObservableObject {
             app: app, sourceID: update.sourceID,
             forcedTarget: update.installedTarget
         )
+    }
+
+    /// 容器接线用：安装服务排队集合变化时写回（@MainActor）。
+    public func updateQueuedBundleIdentifiers(_ queued: Set<String>) {
+        queuedBundleIdentifiers = queued
     }
 
     // MARK: - 内部

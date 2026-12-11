@@ -100,11 +100,25 @@ public actor InstallationServiceImpl: InstallationService {
     /// 由 `acquireInstallSlot` 在排队时挂起，轮到时由上一次装机
     /// 的 defer 恢复；等待中被取消或被 `cancelAllInstalls` 清掉时
     /// 以 `CancellationError` 恢复。数组的增删与恢复都在
-    /// actor 内完成，一项只会被恢复一次。
-    private var installWaiters: [(taskID: UUID, continuation: CheckedContinuation<Void, Error>)] = []
+    /// actor 内完成，一项只会被恢复一次。bundleIdentifier 随
+    /// 排队记（前半段已解析出元数据），供源行区分「排队中」
+    /// 与「安装中」（P8-050 队列标签）。
+    private var installWaiters: [(taskID: UUID, bundleIdentifier: String, continuation: CheckedContinuation<Void, Error>)] = []
 
     /// 队列里等待进装机槽的安装数（测试与后续 UI 用；正在装机的那次不算）。
     public var queuedInstallCount: Int { installWaiters.count }
+
+    /// 队列里等待进装机槽的安装的 bundle ID 集合（P8-050 队列标签：
+    /// 源行据此把「正在安装…」换成「排队中」；正在装机的那次不算）。
+    public var queuedBundleIdentifiers: Set<String> {
+        Set(installWaiters.map(\.bundleIdentifier))
+    }
+
+    /// 排队集合变化回调（P8-050 队列标签）：等待集合每次变化
+    /// （入队 / 轮到 / 取消）时同步调用一次；DI 接到源管理
+    /// ViewModel，回调内自行跳 MainActor 写回（本层不引用
+    /// Features 类型）。
+    private var queuedInstallsChangedHandler: (@Sendable (Set<String>) -> Void)?
     /// 正在跑的管线任务（前半段并行下载/签名与后半段装机都算；
     /// `cancelInstall` / `cancelAllInstalls` 只对这里面的任务起作用，
     /// 已结束的任务不在其中，取消它们是无操作）。
@@ -242,6 +256,19 @@ public actor InstallationServiceImpl: InstallationService {
         installOutcomeHandler = handler
     }
 
+    /// 设置排队集合变化回调（P8-050 队列标签；入队 / 轮到 /
+    /// 取消时各调用一次，传当前等待集合）。
+    public func setQueuedInstallsChangedHandler(
+        _ handler: (@Sendable (Set<String>) -> Void)?
+    ) {
+        queuedInstallsChangedHandler = handler
+    }
+
+    /// 排队集合变化时通知 DI 接线方（源管理 ViewModel）。
+    private func emitQueuedInstallsChanged() {
+        queuedInstallsChangedHandler?(queuedBundleIdentifiers)
+    }
+
     /// 通知用版本文案：「版本号 (构建号)」；构建号缺失或
     /// 与版本号相同时只报版本号；元数据无版本时 nil。
     private static func versionText(metadata: IPAMetadata?) -> String? {
@@ -325,7 +352,10 @@ public actor InstallationServiceImpl: InstallationService {
             let prepared = try await prepareInstall(request, taskID: task.id)
             pipelineMetadata = prepared.metadata
             defer { removeStagingDirectoryIfOurs(prepared.receiveStagingDir) }
-            try await acquireInstallSlot(taskID: task.id)
+            try await acquireInstallSlot(
+                taskID: task.id,
+                bundleIdentifier: prepared.metadata.bundleIdentifier
+            )
             let record = try await finishInstall(prepared, request: request, taskID: task.id)
             await taskManager.setSuccess(id: task.id)
             await emitStage("finishing")
@@ -421,8 +451,9 @@ public actor InstallationServiceImpl: InstallationService {
     }
 
     /// 拿装机槽（FIFO）。空闲时直接占用；占用时挂起等待，
-    /// 轮到时由上一次装机的 defer 恢复。
-    private func acquireInstallSlot(taskID: UUID) async throws {
+    /// 轮到时由上一次装机的 defer 恢复。bundleIdentifier 随
+    /// 排队记，供源行区分「排队中」与「安装中」。
+    private func acquireInstallSlot(taskID: UUID, bundleIdentifier: String) async throws {
         if !installSlotTaken {
             installSlotTaken = true
             return
@@ -430,7 +461,8 @@ public actor InstallationServiceImpl: InstallationService {
         do {
             try await withTaskCancellationHandler {
                 try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
-                    installWaiters.append((taskID: taskID, continuation: continuation))
+                    installWaiters.append((taskID: taskID, bundleIdentifier: bundleIdentifier, continuation: continuation))
+                    emitQueuedInstallsChanged()
                 }
             } onCancel: {
                 Task { await self.cancelInstallWaiter(taskID: taskID) }
@@ -459,6 +491,7 @@ public actor InstallationServiceImpl: InstallationService {
             // installSlotTaken 保持 true：所有权传给被恢复的等待者，
             // 它的后半段会接管；不要先清掉，否则新调用会插队。
             next.continuation.resume()
+            emitQueuedInstallsChanged()
         } else {
             installSlotTaken = false
         }
@@ -471,6 +504,7 @@ public actor InstallationServiceImpl: InstallationService {
         guard let index = installWaiters.firstIndex(where: { $0.taskID == taskID }) else { return }
         let waiter = installWaiters.remove(at: index)
         waiter.continuation.resume(throwing: CancellationError())
+        emitQueuedInstallsChanged()
     }
 
     // MARK: - 阶段：receive

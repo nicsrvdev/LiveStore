@@ -623,6 +623,17 @@ final class SourceManagerTests: XCTestCase {
         XCTAssertEqual(installer.requests.last?.target, .sideloaded)
     }
 
+    @MainActor
+    func testQueuedBundleIdentifiersDefaultsEmptyAndUpdates() {
+        // 排队标签（P8-050）：初始为空；容器接线写回后源行可读。
+        let viewModel = SourceManagerViewModel(store: makeStore())
+        XCTAssertTrue(viewModel.queuedBundleIdentifiers.isEmpty)
+        viewModel.updateQueuedBundleIdentifiers(["com.example.app"])
+        XCTAssertEqual(viewModel.queuedBundleIdentifiers, ["com.example.app"])
+        viewModel.updateQueuedBundleIdentifiers([])
+        XCTAssertTrue(viewModel.queuedBundleIdentifiers.isEmpty)
+    }
+
     func testInstallWithoutServiceThrowsHonestly() async {
         let configuration = makeConfiguration()
         let store = makeStore(configuration: configuration)
