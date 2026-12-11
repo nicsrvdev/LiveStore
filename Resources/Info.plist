@@ -231,16 +231,19 @@
 	<string>The guest app is requesting for this permission.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>LiveStore uses the local network to discover the loopback connection for refreshing and installing apps. Guest apps may also request this permission.</string>
+	<!-- Location usage text is shared by host and guests: guest apps run
+	     in the host process, so iOS shows this text for their prompts
+	     too — hence the combined wording (host keep-alive + guests). -->
 	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
-	<string>The guest app is requesting for this permission.</string>
+	<string>LiveStore uses your location in the background to keep apps running. Guest apps may also request location access.</string>
 	<key>NSLocationDefaultAccuracyReduced</key>
 	<true/>
 	<key>NSLocationTemporaryUsageDescriptionDictionary</key>
 	<string>The guest app is requesting for this permission.</string>
 	<key>NSLocationUsageDescription</key>
-	<string>The guest app is requesting for this permission.</string>
+	<string>LiveStore uses your location to keep apps running in the background. Guest apps may also request location access.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
-	<string>The guest app is requesting for this permission.</string>
+	<string>LiveStore uses your location to keep apps running in the background. Guest apps may also request location access.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>The guest app is requesting for this permission.</string>
 	<key>NSMotionUsageDescription</key>
