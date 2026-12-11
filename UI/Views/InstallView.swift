@@ -4,7 +4,7 @@ import UniformTypeIdentifiers
 // MARK: - InstallView（安装）
 //
 // 原型：SCREEN_INVENTORY Screen 8（install）。
-// 结构：圆形返回按钮 + 标题「安装」；分组列表（3 个安装入口行）；
+// 结构：素 chevron 返回按钮 + 标题「安装」；分组列表（3 个安装入口行）；
 // 安装结果区。
 // 导航（NAVIGATION_MAP #1–#2/#30–#31）：首页 ＋ 按钮与「模块 ›」进入；
 // 「从源内安装」→ 源屏；返回按真实导航栈回哪去。
@@ -168,9 +168,15 @@ struct InstallView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 HStack(spacing: 10) {
-                    AppGlassRoundButton(systemImage: "chevron.left", accessibilityLabel: LS("common.back")) {
-                        dismiss()
+                    // P8-043：返回控件不用 30pt 圆圈（直径大于 20pt 标题字高，
+                    // 视觉上压过标题），改用约 17pt 素 chevron。
+                    Button(action: { dismiss() }) {
+                        Image(systemName: "chevron.left")
+                            .font(.system(size: 17, weight: .semibold))
+                            .foregroundStyle(AppColors.label)
                     }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(LS("common.back"))
                     Text(LS("install.title"))
                         .font(AppFont.title2())
                         .foregroundStyle(AppColors.label)
