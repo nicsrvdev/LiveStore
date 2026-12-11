@@ -2116,8 +2116,8 @@ struct HomeView: View {
             iconData: app.iconData,
             layout: layout,
             iconSize: viewModel.iconSize,
-            iconGridScale: viewModel.iconGridScale,
-            isRunning: viewModel.isRunning(app)
+            isRunning: viewModel.isRunning(app),
+            iconGridScale: viewModel.iconGridScale
         )
         .frame(width: dragPreviewWidth(layout: layout))
         .shadow(color: Color.black.opacity(0.25), radius: 12, x: 0, y: 6)
@@ -2185,7 +2185,6 @@ struct HomeView: View {
             iconData: app.iconData,
             layout: layout,
             iconSize: viewModel.iconSize,
-            iconGridScale: viewModel.iconGridScale,
             // 运行中角标（srv 2026-12-10，2026-12-11 去
             // 左侧呼吸灯）：仅关闭角标在图标右上角
             // （AppCard 内渲染，三布局 / 隐藏分区共用）；
@@ -2204,7 +2203,8 @@ struct HomeView: View {
                     app.name,
                     $0.latestVersion
                 )
-            }
+            },
+            iconGridScale: viewModel.iconGridScale
         )
         .opacity(app.isHidden ? 0.55 : 1)
         .opacity(draggingID == app.id ? 0.35 : 1)

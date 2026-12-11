@@ -508,6 +508,43 @@ for p in files:
 check("healthVerdict 只用合法 case", not bad_health_case,
       "; ".join(bad_health_case[:5]))
 
+# AppCard 调用点实参顺序与 init 声明一致（Build #218 回归：P8-063
+# 的滑块提交把 `iconGridScale:` 写在 `isRunning:` 前面，CI 编译失败
+# "argument 'isRunning' must precede argument 'iconGridScale'"；Swift
+# 要求调用点实参与声明顺序一致，init 里 isRunning 在 iconGridScale
+# 之前，所以调用点 iconGridScale 必须在 isRunning 之后）。
+bad_appcard_arg_order = []
+for p in files:
+    _lines = p.read_text().splitlines()
+    _depth = 0
+    _in_call = False
+    _is_running_ln = None
+    _grid_scale_ln = None
+    for _ln, _line in enumerate(_lines, 1):
+        if not _in_call:
+            if "AppCard(" not in _line:
+                continue
+            _in_call = True
+            _depth = _line.count("(") - _line.count(")")
+            _is_running_ln = None
+            _grid_scale_ln = None
+        else:
+            _depth += _line.count("(") - _line.count(")")
+        if re.search(r"\bisRunning\s*:", _line):
+            _is_running_ln = _ln
+        if re.search(r"\biconGridScale\s*:", _line):
+            _grid_scale_ln = _ln
+        if _depth <= 0:
+            _in_call = False
+            if (_grid_scale_ln is not None and _is_running_ln is not None
+                    and _grid_scale_ln < _is_running_ln):
+                bad_appcard_arg_order.append(
+                    f"{p.relative_to(ROOT)}:{_grid_scale_ln} "
+                    "iconGridScale 在 isRunning 前")
+check("AppCard 调用点 iconGridScale 在 isRunning 之后",
+      not bad_appcard_arg_order,
+      "; ".join(bad_appcard_arg_order[:5]))
+
 # fatalError 只允许带 Phase 标注的占位
 bad_fatal = []
 for p in files:
