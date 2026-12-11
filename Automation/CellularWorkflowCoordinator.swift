@@ -99,6 +99,8 @@ struct CellularWorkflowSessionState: Codable {
     var finalized: Bool = false
     /// 开数据纸条已返回给快捷指令（下一次 Continue 才确认恢复终局；取文件极快时首个 Continue 只宣布不终局）。
     var dataOnPaperReturned: Bool = false
+    /// 关数据纸条已返回给快捷指令（下一次 Continue 才确认已关数据点火注入；与开数据纸条对称。CI #195：取文件极快时首个 Continue 只宣布不注入，否则宣布与确认混在同一调用，prepare 已完成时首 Continue 直接点火注入、poll 等到注入完回开数据纸条，跳过了关数据宣布）。
+    var dataOffPaperReturned: Bool = false
     var createdAt: Date = Date()
     var updatedAt: Date = Date()
 }
@@ -132,6 +134,8 @@ extension CellularWorkflowSessionState {
             Bool.self, forKey: .finalized) ?? false
         dataOnPaperReturned = try container.decodeIfPresent(
             Bool.self, forKey: .dataOnPaperReturned) ?? false
+        dataOffPaperReturned = try container.decodeIfPresent(
+            Bool.self, forKey: .dataOffPaperReturned) ?? false
         createdAt = try container.decodeIfPresent(Date.self, forKey: .createdAt) ?? Date()
         updatedAt = try container.decodeIfPresent(Date.self, forKey: .updatedAt) ?? Date()
     }
@@ -487,10 +491,13 @@ public final class CellularWorkflowCoordinator: @unchecked Sendable {
     /// 即确认工头已按上一张纸条设定完蜂窝数据。状态机：
     /// - running（取文件段）：短轮询等宣布关 / 开数据
     ///   或终局，超时回当前纸条，循环再来问。
-    /// - dataOffRequested：本调用确认关数据（不轮询
-    ///   接口否决），点火注入段并短轮询；注入未完回
-    ///   injecting 纸条（开启蜂窝=否，数据保持关），
-    ///   注入完宣布开数据（开启蜂窝=是，未结束）。
+    /// - dataOffRequested：首投只宣布关数据（标记
+    ///   dataOffPaperReturned 并返回关数据纸条，不注入，
+    ///   与开数据纸条 dataOnPaperReturned 对称——宣布与
+    ///   确认分两次调用）；下一次 Continue 才确认关数据
+    ///   （不轮询接口否决），点火注入段并短轮询；注入
+    ///   未完回 injecting 纸条（开启蜂窝=否，数据保持
+    ///   关），注入完宣布开数据（开启蜂窝=是，未结束）。
     /// - injecting：重复 Continue 只轮询，不重复注入。
     /// - dataOnRequested：本调用确认数据已恢复，返回
     ///   终局纸条（计数已定，历史 / 通知待 Finish）。
@@ -517,6 +524,23 @@ public final class CellularWorkflowCoordinator: @unchecked Sendable {
                     return (makeStep(from: current), nil, nil)
                 }
                 switch current.stage {
+                case "dataOffRequested" where !current.dataOffPaperReturned:
+                    // 首投关数据纸条只宣布不注入：工头尚未
+                    // 见到关数据纸条，本调用不能当作“已关
+                    // 数据”确认（CI #195：prepare 已完成时
+                    // 首 Continue 在此直接点火注入，poll 等
+                    // 到注入完回开数据纸条，跳过了关数据宣布）。
+                    // 标记落盘，进程被杀后新进程的 Continue
+                    // 凭它直接确认注入，不重复宣布。
+                    current.dataOffPaperReturned = true
+                    current.updatedAt = Date()
+                    session = current
+                    persistLocked()
+                    logger.info(
+                        "继续蜂窝续签：首投宣布关数据纸条 \(continuation.prefix(8))…（阶段 \(current.stage)，dataOffPaperReturned=\(current.dataOffPaperReturned)），下一次 Continue 才确认已关数据点火注入",
+                        category: .automation
+                    )
+                    return (makeStep(from: current), nil, nil)
                 case "dataOffRequested":
                     guard let batch = current.preparedBatch else {
                         // 准备批次丢失（存档损坏）：不注入、
@@ -806,6 +830,29 @@ public final class CellularWorkflowCoordinator: @unchecked Sendable {
             }
             if current.finished
                 || (current.stage != "running" && current.stage != "injecting") {
+                if current.stage == "dataOffRequested",
+                   !current.dataOffPaperReturned {
+                    lock.withLock {
+                        // 快照与二次加锁之间会话可能已被并发
+                        // Continue 推进：记账只落未结束的
+                        // 蜂窝会话，不给终局 / 非蜂窝会话补记
+                        // 首投宣布（与开数据纸条同款）。
+                        guard var state = snapshotLocked(),
+                              state.continuation == continuation,
+                              !state.finished,
+                              state.purpose == "cellular" else { return }
+                        let firstDelivery = !state.dataOffPaperReturned
+                        state.dataOffPaperReturned = true
+                        session = state
+                        persistLocked()
+                        if firstDelivery {
+                            logger.info(
+                                "继续蜂窝续签：首投宣布关数据纸条 \(continuation.prefix(8))…（阶段 \(state.stage)，dataOffPaperReturned=\(state.dataOffPaperReturned)），下一次 Continue 才确认已关数据点火注入",
+                                category: .automation
+                            )
+                        }
+                    }
+                }
                 if current.stage == "dataOnRequested",
                    !current.dataOnPaperReturned {
                     lock.withLock {

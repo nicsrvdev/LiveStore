@@ -2209,7 +2209,9 @@ check("隐藏应用分区另起一行（2026-12-10）",
 # 应用内不判网络分流（快捷指令获取网络信息选入口），
 # 探测只保留给应用内直刷 / 转跳四象限；Finish 传错参
 # 已终局容错、运行中不误取消、重复幂等；完成回调 init
-# 同步接线，通知只发一次。
+# 同步接线，通知只发一次。CI #195（2026-12-11）：关数据
+# 纸条与开数据纸条对称，首投只宣布不注入（dataOffPaperReturned），
+# 下一次 Continue 才确认已关数据点火注入。
 _intents = (ROOT / "Automation/RefreshIntents.swift").read_text(encoding="utf-8")
 _notif = (ROOT / "Automation/RenewalNotifications.swift").read_text(encoding="utf-8")
 _shortcut_tests = (ROOT / "Tests/ShortcutRenewalIntentTests.swift").read_text(encoding="utf-8")
@@ -2227,6 +2229,7 @@ check("快捷指令续签改版（Wi-Fi 点火轮询 + 蜂窝三段 + Finish 只
       and "hasActiveWorkflowSession" in _coord
       and "coordinator.hasActiveWorkflowSession" in _toggle
       and "looksLikeFinishedBoolean" in _coord
+      and "dataOffPaperReturned" in _coord
       and "重复 Finish 幂等" in _coord
       and "不取消批次" in _coord
       and "claimBatchNotification" in _notif
