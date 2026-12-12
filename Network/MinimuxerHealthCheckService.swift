@@ -1,4 +1,4 @@
-// MinimuxerHealthCheckService.swift — LiveStore Phase 4 网络实现
+// MinimuxerHealthCheckService.swift
 //
 // 四核健康检查的 minimuxer 实现（D-17）：读 fork 的网络观察器与
 // 回环探针，按 base 的四核 verdict 规则评估。

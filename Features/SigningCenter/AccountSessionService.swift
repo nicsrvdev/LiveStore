@@ -1,4 +1,4 @@
-// AccountSessionService.swift — LiveStore Phase 7 Wave 1b
+// AccountSessionService.swift
 //
 // Apple ID 登录 / 门户会话接线：实现 `PortalSessionProvider`（消费侧
 // SideSignAdapterImpl / CertificateServiceImpl）与 `SigningCenterStore`

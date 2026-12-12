@@ -1,4 +1,4 @@
-// UIColor+Widget.swift — LiveStore Phase 7 Wave 5c（Widget）
+// UIColor+Widget.swift
 //
 // 十六进制色调解析（快照 `tintColorHex` 用）。base 的
 // `UIColor(hexString:)` 在 AltStore 侧，扩展不能引用，

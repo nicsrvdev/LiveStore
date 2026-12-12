@@ -1,4 +1,4 @@
-// ActiveAppsTimelineProvider.swift — LiveStore Phase 7 Wave 5c（Widget）
+// ActiveAppsTimelineProvider.swift
 //
 // 活动应用小组件 provider：读快照活动列表，按配置 ID 记住各
 // 实例的翻页位置（PaginationIntent 投递事件，本 provider 消费）。

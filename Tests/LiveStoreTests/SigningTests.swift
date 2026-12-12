@@ -317,9 +317,9 @@ final class SigningTests: XCTestCase {
     /// 记录客人签名步入参的替身。
     private final class GuestSignRecorder: @unchecked Sendable {
         private let lock = NSLock()
-        private(set) var calls: [(appURL: URL, certificateIdentifier: String, hostBundleIdentifier: String, teamIdentifier: String, profileBundleIdentifier: String)] = []
+        private(set) var calls: [(appURL: URL, certificateIdentifier: String, identifier: String, teamIdentifier: String, profileBundleIdentifier: String)] = []
 
-        func record(appURL: URL, certificateIdentifier: String, hostBundleIdentifier: String, teamIdentifier: String, profileBundleIdentifier: String) {
+        func record(appURL: URL, certificateIdentifier: String, identifier: String, teamIdentifier: String, profileBundleIdentifier: String) {
             lock.withLock {
                 calls.append((appURL, certificateIdentifier, hostBundleIdentifier, teamIdentifier, profileBundleIdentifier))
             }
@@ -392,7 +392,7 @@ final class SigningTests: XCTestCase {
                 recorder.record(
                     appURL: appURL,
                     certificateIdentifier: certificateIdentifier,
-                    hostBundleIdentifier: hostBundleIdentifier,
+                    identifier: hostBundleIdentifier,
                     teamIdentifier: profile.teamIdentifier,
                     profileBundleIdentifier: profile.bundleIdentifier
                 )
@@ -428,7 +428,7 @@ final class SigningTests: XCTestCase {
                 recorder.record(
                     appURL: appURL,
                     certificateIdentifier: certificateIdentifier,
-                    hostBundleIdentifier: hostBundleIdentifier,
+                    identifier: hostBundleIdentifier,
                     teamIdentifier: profile.teamIdentifier,
                     profileBundleIdentifier: profile.bundleIdentifier
                 )
@@ -462,7 +462,7 @@ final class SigningTests: XCTestCase {
                 recorder.record(
                     appURL: appURL,
                     certificateIdentifier: certificateIdentifier,
-                    hostBundleIdentifier: hostBundleIdentifier,
+                    identifier: hostBundleIdentifier,
                     teamIdentifier: profile.teamIdentifier,
                     profileBundleIdentifier: profile.bundleIdentifier
                 )
@@ -701,9 +701,9 @@ final class SigningTests: XCTestCase {
     /// 带 app entitlements 的 MH_DYLIB 是 1.0 (14) AMFI EPERM
     /// 的现场形态，不得回潮。
     func testGuestMainExecutableBareSigningStructure() throws {
-        let signed = try GuestSignatureSupport.signGuestMachO(
+        let signed = try GuestMachOSigner.sign(
             binaryData: makeGuestMachO(),
-            hostBundleIdentifier: "com.example.host.MPM5N98R49",
+            identifier: "com.example.host.MPM5N98R49",
             teamIdentifier: "TESTTEAM01",
             cmsSign: { _ in
                 // Realistic CMS blob wrapper: magic + length + payload,
@@ -715,7 +715,7 @@ final class SigningTests: XCTestCase {
         )
 
         let structure = try XCTUnwrap(
-            GuestSignatureSupport.inspectSignature(binaryData: signed)
+            GuestSignatureInspector.inspect(binaryData: signed)
         )
         XCTAssertEqual(structure.superBlobTypes, [0, 2, 0x10000])
         XCTAssertEqual(structure.identifier, "com.example.host.MPM5N98R49")
@@ -775,7 +775,7 @@ final class SigningTests: XCTestCase {
     /// 比较字符串被当作操作码解析，requirement blob 畸形，
     /// AMFI 以 EPERM 拒绝（1.0 (15) 现场）。
     func testDesignatedRequirementsBlobUsesDesignatedType() throws {
-        let blob = GuestSignatureSupport.designatedRequirementsBlob(
+        let blob = GuestSignatureBlobs.designatedRequirements(
             identifier: "com.example.host.MPM5N98R49",
             subjectCommonName: "Apple Development: Test (TESTTEAM01)"
         )
@@ -852,8 +852,7 @@ final class SigningTests: XCTestCase {
             0, 0, UInt8(blob.count >> 8), UInt8(blob.count & 0xFF),
         ]))
 
-        let normalized = GuestSignatureSupport
-            .normalizingCMSSignatureAlgorithm(blob)
+        let normalized = GuestSignatureBlobs.normalizingCMSSignatureAlgorithm(blob)
         XCTAssertEqual(normalized.count, blob.count, "OID 等长，长度不变")
         // 三处 …1.1.11 中只有 SignerInfo 签名算法一处变成 …1.1.1。
         let rsaEncryption = Data([
@@ -869,7 +868,7 @@ final class SigningTests: XCTestCase {
         }
         XCTAssertEqual(occurrences, 1)
         XCTAssertEqual(
-            GuestSignatureSupport.normalizingCMSSignatureAlgorithm(Data([1, 2, 3])),
+            GuestSignatureBlobs.normalizingCMSSignatureAlgorithm(Data([1, 2, 3])),
             Data([1, 2, 3]),
             "不可解析输入原样返回"
         )
@@ -899,11 +898,11 @@ final class SigningTests: XCTestCase {
         )
         let certificate = tlv(0x30, tbs)
         XCTAssertEqual(
-            GuestSignatureSupport.issuerCommonName(certificateDER: certificate),
+            GuestSignatureInspector.issuerCommonName(certificateDER: certificate),
             "Test Issuer CA"
         )
         XCTAssertNil(
-            GuestSignatureSupport.issuerCommonName(certificateDER: Data([0x30, 0x00]))
+            GuestSignatureInspector.issuerCommonName(certificateDER: Data([0x30, 0x00]))
         )
     }
 
@@ -965,9 +964,9 @@ final class SigningTests: XCTestCase {
         write32(0x4100, at: 264)
         write32(0x1F00, at: 268)
 
-        let signed = try GuestSignatureSupport.signGuestMachO(
+        let signed = try GuestMachOSigner.sign(
             binaryData: data,
-            hostBundleIdentifier: "com.example.host",
+            identifier: "com.example.host",
             teamIdentifier: "TESTTEAM01",
             subjectCommonName: "Apple Development: Test (TESTTEAM01)",
             cmsSign: { _ in
@@ -977,7 +976,7 @@ final class SigningTests: XCTestCase {
             }
         )
         let structure = try XCTUnwrap(
-            GuestSignatureSupport.inspectSignature(binaryData: signed)
+            GuestSignatureInspector.inspect(binaryData: signed)
         )
         XCTAssertEqual(
             structure.specialSlots, [1, 2],
@@ -1055,13 +1054,13 @@ final class SigningTests: XCTestCase {
         )
         let certificate = tlv(0x30, tbs)
         XCTAssertEqual(
-            GuestSignatureSupport.subjectCommonName(
+            GuestSignatureInspector.subjectCommonName(
                 certificateDER: certificate
             ),
             cn
         )
         XCTAssertEqual(
-            GuestSignatureSupport.subjectOrganizationalUnit(
+            GuestSignatureInspector.subjectOrganizationalUnit(
                 certificateDER: certificate
             ),
             "TESTTEAM01"

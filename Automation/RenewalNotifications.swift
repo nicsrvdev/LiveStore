@@ -1,4 +1,4 @@
-// RenewalNotifications.swift — LiveStore Phase 5 Wave 3
+// RenewalNotifications.swift
 //
 // 续签通知：完成通知（蜂窝分支由程序在管线完成时发送）、到期警告
 // 调度（过期前 24 h / 6 h）、通知设置（开关 + 方式 all /

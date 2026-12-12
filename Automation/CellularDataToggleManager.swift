@@ -1,4 +1,4 @@
-// CellularDataToggleManager.swift — LiveStore Phase 5 Wave 2
+// CellularDataToggleManager.swift
 //
 // 蜂窝数据开关执行方（`CellularDataToggling` 实现）。模式判定在
 // `RefreshModeDecision`（纯函数）；本类只执行判定结果：

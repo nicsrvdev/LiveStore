@@ -1,14 +1,13 @@
-// HealthCheck.swift — LiveStore Phase 1 接口层
+// HealthCheck.swift
 //
-// 健康检查服务接口。对应 FEATURE_INVENTORY §2 Refresh · 四核健康 verdict /
 // 健康检查页，以及 §10 Shell · 单页壳的健康 pill。
 // 与原型健康屏一致：核心检查项 net / vpn / ipsec / ping / pairing，
 // DDI / JIT 为展示项，不计入结论。
 // 本文件只定义协议与轻量值类型，不含实现；实现见
-// `MinimuxerHealthCheckService`（Phase 4）。
+// `MinimuxerHealthCheckService`。
 // 依赖约定：错误类型为 Core 的 `AppError`（本文件不重定义）。
 // 全部方法均为 async / async throws，不用 completion 回调。
-// 状态：Implemented（MinimuxerHealthCheckService，Phase 4）。
+// 实现：MinimuxerHealthCheckService。
 
 import Foundation
 

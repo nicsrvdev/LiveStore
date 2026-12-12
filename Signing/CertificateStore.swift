@@ -1,15 +1,12 @@
-// CertificateStore.swift — LiveStore Phase 1 接口层
+// CertificateStore.swift
 //
-// 证书存储协议。对应 FEATURE_INVENTORY §1 Signing · 证书导入 / 证书列表，
-// 以及 §9 Data · App Group / Keychain 共享容器（证书侧）。
 // 硬性规则（审计 S2）：证书字节与密码只写入 Keychain，明确禁止任何
 // UserDefaults 证书入口——任何把证书（.p12 字节）或证书密码写入
 // UserDefaults（标准 suite 或 App Group suite）的实现都是违规的，
 // 迁移时旧的明文副本必须删除，只留“已导入”布尔值。
-// 本文件只定义协议，不含实现；实现在 Phase 2。
+// 本文件只定义协议，不含实现。
 // 依赖约定：错误类型为 Core 的 `AppError`（本文件不重定义）。
 // 全部方法均为 async / async throws，不用 completion 回调。
-// 状态：Pending.
 
 import Foundation
 

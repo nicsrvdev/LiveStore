@@ -1,4 +1,4 @@
-// JITServiceImpl.swift — LiveStore Phase 3 Wave 4：JIT 服务实现。
+// JITServiceImpl.swift
 //
 // 逐字对应 base（5620f55 / bba2709）的 JIT 启用流
 // （`LCUtilsExtensions.askForJIT` 与 `LCBootstrap.checkJITEnabled`），

@@ -1,4 +1,4 @@
-// SettingsDetailViewModel.swift — LiveStore Phase 7 Wave 4a
+// SettingsDetailViewModel.swift
 //
 // 设置详情子页的 ViewModel（UI 经本类型访问服务，不直接引用
 // Features Store 协议，与 AccountViewModel / LoopbackConfigViewModel

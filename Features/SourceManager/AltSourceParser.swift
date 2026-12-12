@@ -1,4 +1,4 @@
-// AltSourceParser.swift — LiveStore Phase 7 Wave 4b（P1 源服务）
+// AltSourceParser.swift
 //
 // AltSource JSON 容错解析。字段以 base 模型为准
 // （LiveStore-rename 只读核实）：

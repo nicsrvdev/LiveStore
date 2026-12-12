@@ -3,9 +3,8 @@ import UIKit
 
 /// 场景生命周期转发：只做转发，不放业务逻辑。
 ///
-/// `AppDelegate` 把 UIKit 的生命周期回调交到这里，这里再以事件形式发到
-/// `EventBus`，由各模块自行订阅处理。Phase 5 起回前台触发自动续签
-/// 检查与数据关闭恢复，后台 fetch 触发一次后台刷新。
+/// `AppDelegate` 把 UIKit 的生命周期回调交到这里：回前台触发
+/// 自动续签检查与数据关闭恢复，后台 fetch 触发一次后台刷新。
 public final class SceneLifecycle: Sendable {
 
     /// 只持有容器引用（`@MainActor` 类的引用本身可跨隔离域传递）；
@@ -19,7 +18,6 @@ public final class SceneLifecycle: Sendable {
     public func appDidBecomeActive() {
         Task { @MainActor [container] in
             container.logger.info("应用进入前台", category: .app)
-            await container.eventBus.publish(.appDidBecomeActive)
             // 数据关闭恢复优先于自动续签（上一轮可能死在关数据状态）。
             await container.cellularToggleManager.restoreDataIfLeftOff()
             await container.autoRenewService?.checkAndRunIfDue()
@@ -29,7 +27,6 @@ public final class SceneLifecycle: Sendable {
     public func appDidEnterBackground() {
         Task { @MainActor [container] in
             container.logger.info("应用进入后台", category: .app)
-            await container.eventBus.publish(.appDidEnterBackground)
         }
     }
 
@@ -44,7 +41,6 @@ public final class SceneLifecycle: Sendable {
         }
         Task { @MainActor [container] in
             container.logger.info("应用即将终止", category: .app)
-            await container.eventBus.publish(.appWillTerminate)
         }
     }
 
@@ -52,13 +48,11 @@ public final class SceneLifecycle: Sendable {
         Task { @MainActor [container] in
             guard container.configuration.isBackgroundRefreshEnabled,
                   let refreshService = container.refreshService else {
-                await container.eventBus.publish(.backgroundFetchCompleted(false))
                 completion(.noData)
                 return
             }
             let summary = try? await refreshService.refreshAll(method: .background)
             let didWork = (summary?.results.isEmpty == false)
-            await container.eventBus.publish(.backgroundFetchCompleted(didWork))
             completion(didWork ? .newData : .noData)
         }
     }

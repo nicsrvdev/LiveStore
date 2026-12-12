@@ -1,13 +1,11 @@
-// BackgroundTaskService.swift — LiveStore Phase 1 接口层
+// BackgroundTaskService.swift
 //
-// 后台任务服务接口。对应 FEATURE_INVENTORY §8 Automation · 后台音频保活服务 /
 // 后台定位服务 / 扩展后台任务，以及 §2 Refresh · 后台刷新。
-// 本文件只定义协议与轻量值类型，不含实现；实现在 Phase 2。
+// 本文件只定义协议与轻量值类型，不含实现。
 // 接口级约束：状态持久化 / 恢复 / 幂等——后台任务被系统杀死后重启时，
 // 必须能从持久化状态恢复且不重复执行已完成步骤。
 // 依赖约定：任务类型为 Core 的 `UnifiedTask` / `TaskManager`，错误为 Core 的 `AppError`
 // （本文件不重定义）。全部方法均为 async / async throws，不用 completion 回调。
-// 状态：Pending.
 
 import Foundation
 

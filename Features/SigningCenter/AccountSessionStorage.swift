@@ -1,4 +1,4 @@
-// AccountSessionStorage.swift — LiveStore Phase 7 Wave 1b
+// AccountSessionStorage.swift
 //
 // 账号会话存储：SideSign.AuthSession + 团队列表 + 选中团队、ADI blob、
 // Anisette 标识与上次 Anisette 头，分条目存宿主专属 Keychain

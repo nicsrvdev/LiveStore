@@ -1,10 +1,10 @@
-// LCDownloadStore.swift — LiveStore Phase 3 Wave 5：下载包库（vendor）。
+// LCDownloadStore.swift。
 //
 // 逐字移植 base（5620f55 / bba2709）`LCDownloadStore.swift`，只做边界适配：
 // - `LCPath.docPath` → 注入的 `RuntimePaths.documents`（同一位置，
 //   `Documents/Downloads/`）；`FileManager` 可注入（测试用临时目录）。
 // - 去掉 `ObservableObject` / `@Published`：下载库是服务层状态，UI 层
-//   （Phase 7）在自己的 Store 里订阅快照，不直接观察本类。
+//   在自己的 Store 里订阅快照，不直接观察本类。
 // - `shared` 保留为便利入口（后台会话重连时 AppDelegate 用），
 //   其余调用方一律经 DI 注入实例。
 // 行为逐字保留：同一应用的不同版本共存；重下同一版本才替换；中断的
@@ -312,22 +312,7 @@ public final class LCDownloadStore: @unchecked Sendable {
     }
 
     /// 把解出的应用图标拷进库里，应用卸载后行里仍有图标。
-    public func attachIcon(_ record: LCDownloadedPackage, fromIconFile source: URL) {
-        let iconName = "\(record.id)-icon.png"
-        let destination = folderURL.appendingPathComponent(iconName)
-        do {
-            if fileManager.fileExists(atPath: destination.path) {
-                try fileManager.removeItem(at: destination)
-            }
-            try fileManager.copyItem(at: source, to: destination)
-            mutate(record.id) { updated in
-                updated.iconFileName = iconName
-            }
-        } catch {
-            // 图标只是装饰，绝不因此让流程失败。
-        }
-    }
-
+ 
     // MARK: - Removal
 
     private func removeFiles(of record: LCDownloadedPackage) {

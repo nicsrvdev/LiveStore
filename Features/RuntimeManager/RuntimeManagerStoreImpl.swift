@@ -1,4 +1,4 @@
-// RuntimeManagerStoreImpl.swift — LiveStore Phase 3 Wave 8
+// RuntimeManagerStoreImpl.swift
 //
 // RuntimeManagerStore 的真实实现：把 Store 动作委托给 Phase 3 的
 // Runtime / Multitask / JIT 服务，动作成功后刷新快照。

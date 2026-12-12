@@ -1,4 +1,4 @@
-// AutoRenewService.swift — LiveStore Phase 5 Wave 4 / srv 2026-12-10 简化方案
+// AutoRenewService.swift
 //
 // 打开应用时自动续签（base LCAutoRefresh 语义，统一架构内直接调
 // 刷新管线，不复活客容器通道）。srv 2026-12-10 06:45 简化：

@@ -1,4 +1,4 @@
-// IdleTimeoutGuard.swift — LiveStore Phase 7 Wave 4a
+// IdleTimeoutGuard.swift
 //
 // 「禁用空闲超时」真开关的生效点：刷新 / 安装管线运行期间置
 // `UIApplication.isIdleTimerDisabled = true` 阻止自动休眠，

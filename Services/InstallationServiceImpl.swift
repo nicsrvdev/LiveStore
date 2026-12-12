@@ -1,7 +1,5 @@
-// InstallationServiceImpl.swift — LiveStore Phase 2 Wave 4
+// InstallationServiceImpl.swift
 //
-// 统一安装管线实现。对应 FEATURE_INVENTORY §5 Runtime · IPA 安装 pipeline，
-// 以及 §4 Container · Guest 导入 IPA / 已安装应用列表。
 // 管线顺序 receive → parse → check → sign → install → verify → record，
 // 每阶段进度经 Core `TaskManager` 上报；任一阶段失败即抛 `AppError`，
 // 绝不静默成功、不写假记录。

@@ -1,4 +1,4 @@
-// WidgetStrings.swift — LiveStore Phase 7 Wave 5c（Widget）
+// WidgetStrings.swift
 //
 // 扩展侧本地化入口：语义与主 App 的 `LS()` / `LocalizedText`
 // 一致（查本 bundle 的 `Localizable` 表、点分 id 式 key、缺键

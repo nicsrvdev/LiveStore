@@ -1,4 +1,4 @@
-// DatabaseStack+Refresh.swift — LiveStore Phase 5
+// DatabaseStack+Refresh.swift
 //
 // 刷新管线的数据层：已安装应用查询、刷新结果落盘、刷新历史读写。
 // 实体与属性名以模型 v2 为准（InstalledApp / InstalledExtension /

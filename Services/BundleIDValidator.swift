@@ -1,4 +1,4 @@
-// BundleIDValidator.swift — LiveStore Phase 2 Wave 3
+// BundleIDValidator.swift
 //
 // Bundle ID 校验（审计 S4 修复）。
 // 所有由 Bundle ID 派生的文件系统路径都必须先经过这里，再由调用方做

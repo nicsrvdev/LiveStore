@@ -1,4 +1,4 @@
-// RuntimePaths.swift — LiveStore Phase 3 Wave 1
+// RuntimePaths.swift
 //
 // Runtime filesystem layout. Mirrors the base `LCPath`
 // (LiveContainerSwiftUI/Utilities/Shared.swift) with one change: no ObjC

@@ -1,4 +1,4 @@
-// ActiveAppsWidget.swift — LiveStore Phase 7 Wave 5c（Widget）
+// ActiveAppsWidget.swift
 //
 // 活动应用小组件（systemMedium，每页 3 行可翻页）：图标 + 名称 +
 // 到期剩余 + 倒计时环；点行经深链打开主 App 对应应用，点倒计时
@@ -144,7 +144,7 @@ private struct ActiveAppsWidgetView: View {
     private func identity(app: AppSnapshot, rowHeight: CGFloat) -> some View {
         HStack(spacing: 10) {
             let icon = (app.icon ?? UIImage(named: "LiveStoreIcon")
-                ?? UIImage(systemName: "app.fill")!).widgetPreviewSafe
+                ?? (UIImage(systemName: "app.fill") ?? UIImage())).widgetPreviewSafe
             Image(uiImage: icon)
                 .resizable()
                 .aspectRatio(contentMode: .fit)

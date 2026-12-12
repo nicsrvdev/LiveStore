@@ -1,12 +1,11 @@
-// LoopbackProviderManager.swift — LiveStore Phase 1 接口层
+// LoopbackProviderManager.swift
 //
-// 回环 Provider 管理器接口。对应 FEATURE_INVENTORY §3 Network · 连接配置页 /
 // 连接模式判定，以及 §2 Refresh · 缓存优先对端选择。
 // 本文件只定义协议，不含实现；实现见
-// `MinimuxerLoopbackProviderManager`（Phase 4）。
+// `MinimuxerLoopbackProviderManager`。
 // 依赖约定：任务类型为 Core 的 `UnifiedTask` / `TaskManager`，错误为 Core 的 `AppError`
 // （本文件不重定义）。全部方法均为 async / async throws，不用 completion 回调。
-// 状态：Implemented（MinimuxerLoopbackProviderManager，Phase 4）。
+// 实现：MinimuxerLoopbackProviderManager。
 
 import Foundation
 

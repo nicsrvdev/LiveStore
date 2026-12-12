@@ -1,4 +1,4 @@
-// GuestLaunchEntry.swift — LiveStore Phase 3 Wave 2
+// GuestLaunchEntry.swift
 //
 // The cold-start guest-launch handoff. Mirrors the base's launch keys
 // (`LCAppModel.runApp` writes them, `LiveStoreRunGuestIfSelected` reads

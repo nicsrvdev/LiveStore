@@ -1,4 +1,4 @@
-// AccountViewModel.swift — LiveStore Phase 7 Wave 1b
+// AccountViewModel.swift
 //
 // 账户页 ViewModel：UI 层只依赖本类型（模块依赖方向：UI 不直接引用
 // Features Store 协议，与 LoopbackConfigViewModel 同款分层）。

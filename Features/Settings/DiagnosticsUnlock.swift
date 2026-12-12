@@ -1,4 +1,4 @@
-// DiagnosticsUnlock.swift — LiveStore Phase 7 Wave 4a
+// DiagnosticsUnlock.swift
 //
 // 诊断分类解锁手势状态机：设置页三指上滑三次切换诊断行
 // 显示 / 隐藏，解锁态持久化在 Configuration.diagnosticsUnlocked。

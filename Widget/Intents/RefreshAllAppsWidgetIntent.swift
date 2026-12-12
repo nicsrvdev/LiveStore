@@ -1,4 +1,4 @@
-// RefreshAllAppsWidgetIntent.swift — LiveStore Phase 7 Wave 5c（Widget）
+// RefreshAllAppsWidgetIntent.swift
 //
 // 小组件倒计时按钮的续签 intent。本文件同时编进主 App 与
 // Widget 扩展两个 target（协调者 pbxproj 串行事项：扩展 target

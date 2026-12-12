@@ -1,4 +1,4 @@
-// RefreshMethod.swift — LiveStore Phase 5
+// RefreshMethod.swift
 //
 // 刷新方式。原定义在 `Services/RefreshService.swift`；Phase 5 数据层
 // （Core DatabaseStack 刷新历史）也要用它，按依赖方向（Core 不引用

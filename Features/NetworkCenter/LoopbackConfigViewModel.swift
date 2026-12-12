@@ -1,9 +1,9 @@
-// LoopbackConfigViewModel.swift — LiveStore Phase 4 网络实现
+// LoopbackConfigViewModel.swift
 //
 // 回环配置页的 ViewModel（最小可用配置入口，P1-2）：自动发现
 // 开关/结果（srv 2026-12-10，默认开启，置于自定义上方）+ 自定义
 // 回环地址/端口手动覆盖 + 就绪探针结果显示 + 配对文件导入/删除
-//（Phase 7 Wave 1a）+ 错误文案。
+//+ 错误文案。
 //
 // - 由 `DependencyContainer` 持有，经 `.environmentObject` 注入视图；
 //   UI 文件只认本类型，不直接认 `NetworkCenterStore`（接口层约束）。
@@ -361,10 +361,7 @@ public final class LoopbackConfigViewModel: ObservableObject {
     }
 
     /// 文件选择器本身失败时记录错误文案（视图回调转发）。
-    public func reportPairingImportFailure(_ error: Error) {
-        report(.pairingImport, errorMessageText(error), isError: true)
-    }
-
+ 
     /// 清掉错误文案（视图关闭 / 用户重新输入时调用）。
     public func clearError() {
         errorMessage = nil

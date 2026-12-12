@@ -1,4 +1,4 @@
-// AppDetailWidget.swift — LiveStore Phase 7 Wave 5c（Widget）
+// AppDetailWidget.swift
 //
 // 应用状态小组件（systemSmall，可配置选一个应用）：图标模糊
 // 背景 + 名称 + 到期剩余 + 倒计时环；点倒计时续签全部，
@@ -117,7 +117,7 @@ private struct AppDetailWidgetView: View {
     private func backgroundView(app: AppSnapshot?) -> some View {
         if let app {
             let icon = (app.icon ?? UIImage(named: "LiveStoreIcon")
-                ?? UIImage(systemName: "app.fill")!).widgetPreviewSafe
+                ?? (UIImage(systemName: "app.fill") ?? UIImage())).widgetPreviewSafe
             let tintColor = app.tintColor ?? .gray
             ZStack(alignment: .topTrailing) {
                 GeometryReader { geometry in
@@ -158,7 +158,7 @@ private struct AppIconView: View {
 
     var body: some View {
         let image = (icon ?? UIImage(named: "LiveStoreIcon")
-            ?? UIImage(systemName: "app.fill")!).widgetPreviewSafe
+            ?? (UIImage(systemName: "app.fill") ?? UIImage())).widgetPreviewSafe
         Image(uiImage: image)
             .resizable()
             .aspectRatio(CGSize(width: 1, height: 1), contentMode: .fit)

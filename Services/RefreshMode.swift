@@ -1,4 +1,4 @@
-// RefreshMode.swift — LiveStore Phase 5
+// RefreshMode.swift
 //
 // 刷新网络模式判定（纯值类型，无副作用，可单测）。
 //
@@ -29,7 +29,7 @@
 //
 // override 对端 IP 配置本身保留——它仍是回环端点配置（连接配置），
 // 只是刷新模式不再据其可达性直刷。cache-first peer selection 与
-// excluded-peer-IP 列表在 vendored minimuxer fork 内部（Phase 4），
+// excluded-peer-IP 列表在 vendored minimuxer fork 内部，
 // 本层只消费 Wi-Fi 结论，不重复实现对端选择。
 
 import Foundation

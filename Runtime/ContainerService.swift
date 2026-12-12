@@ -1,12 +1,10 @@
-// ContainerService.swift — LiveStore Phase 1 接口层
+// ContainerService.swift
 //
-// 容器服务接口。对应 FEATURE_INVENTORY §4 Container · 多容器 / 数据管理 /
 // 存储管理，以及 §9 Data · App Group / Keychain 共享容器（容器侧）。
-// 本文件只定义协议与轻量值类型，不含实现；实现在 Phase 2。
+// 本文件只定义协议与轻量值类型，不含实现。
 // 依赖约定：错误类型为 Core 的 `AppError`，模型版本步骤由 Core 的
 // `MigrationRunner` 承载（本文件不重定义；D-12：不做旧数据迁移）。
 // 全部方法均为 async / async throws，不用 completion 回调。
-// 状态：Pending.
 
 import Foundation
 

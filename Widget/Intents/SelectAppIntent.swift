@@ -1,4 +1,4 @@
-// SelectAppIntent.swift — LiveStore Phase 7 Wave 5c（Widget）
+// SelectAppIntent.swift
 //
 // 应用状态 / 锁屏小组件的配置 intent：从发布快照里选一个应用
 // 显示。选择器数据源就是快照本身（扩展不读数据库）；无快照时

@@ -1,4 +1,4 @@
-// StepProgress.swift — LiveStore Phase 5 Wave 4
+// StepProgress.swift
 //
 // 单步进度卡状态模型（纯值类型；渲染留 Phase 7）：每任务一张嵌入
 // 式卡，步序由模式决定——下载 4 步、Wi-Fi 刷新 4 步、跳转/工作流

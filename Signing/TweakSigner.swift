@@ -1,4 +1,4 @@
-// TweakSigner.swift — LiveStore Phase 3 Wave L (L3 block (b))
+// TweakSigner.swift
 //
 // Guest tweak signing, ported verbatim from base
 // `LCUtils.signTweaks` (`LiveContainerSwiftUI/Utilities/

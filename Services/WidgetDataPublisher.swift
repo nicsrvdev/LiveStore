@@ -1,4 +1,4 @@
-// WidgetDataPublisher.swift — LiveStore Phase 7 Wave 5c（Widget 发布侧）
+// WidgetDataPublisher.swift
 //
 // 从已安装应用记录组装小组件快照，写 App Group 共享容器
 // （`widget_data.json` + `WidgetIcons/` 图标缓存），再请 WidgetKit

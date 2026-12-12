@@ -1,4 +1,4 @@
-// PathContainment.swift — LiveStore Phase 8 P8-012
+// PathContainment.swift
 //
 // 路径包含判定（S4 防逃逸共用）：断言目标路径位于指定目录之下。
 //

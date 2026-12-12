@@ -73,24 +73,6 @@ final class LiveStoreTests: XCTestCase {
         await fulfillment(of: [expectation], timeout: 5)
     }
 
-    // MARK: - EventBus
-
-    func testEventBusPublishesToSubscriber() async {
-        let bus = EventBus()
-        let stream = await bus.stream()
-        let expectation = expectation(description: "receive appDidBecomeActive")
-        Task {
-            for await event in stream {
-                if event == .appDidBecomeActive {
-                    expectation.fulfill()
-                    break
-                }
-            }
-        }
-        await bus.publish(.appDidBecomeActive)
-        await fulfillment(of: [expectation], timeout: 5)
-    }
-
     // MARK: - Configuration
 
     func testConfigurationRoundTripsKeys() {

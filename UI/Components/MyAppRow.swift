@@ -110,7 +110,7 @@ struct MyAppRow: View {
                 .frame(width: 44, height: 44)
                 .background(
                     LinearGradient(
-                        colors: iconGradient.count > 1 ? iconGradient : [iconGradient[0], iconGradient[0]],
+                        colors: iconGradient.count > 1 ? iconGradient : [iconGradient.first ?? .gray, iconGradient.first ?? .gray],
                         startPoint: .topLeading,
                         endPoint: .bottomTrailing
                     )

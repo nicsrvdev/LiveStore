@@ -1,4 +1,4 @@
-// View+Widget.swift — LiveStore Phase 7 Wave 5c（Widget）
+// View+Widget.swift
 //
 // 小组件界面修饰器（与 base View+AltWidget 同款，部署目标
 // iOS 17.5 后去掉可用性分支）：倒计时按钮触发续签 intent、

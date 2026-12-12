@@ -1,4 +1,4 @@
-// MinimuxerLoopbackProvider.swift — LiveStore Phase 4 网络实现
+// MinimuxerLoopbackProvider.swift
 //
 // 通用回环 Provider 的 minimuxer 实现（D-17）：replycore/minimuxer fork
 // 原样嵌为本地 Swift Package（`Dependencies/minimuxer`），本文件只在边界
@@ -23,7 +23,7 @@
 //   诚实报错。Wi-Fi 不参与结论（去 Wi-Fi 门，fork 行为）。
 // - 模拟器上没有设备：`execute` 直接抛 `NetworkError.notConnected`，
 //   不伪造成功（D-09）；`isLoopbackReady` 只跑纯 TCP 探针，不碰设备握手。
-// - `connect()` 做绑定配置 + 启动网络观察，并（Phase 7 Wave 1a）
+// - `connect()` 做绑定配置 + 启动网络观察，并
 //   在有已存配对文件时幂等启动 minimuxer core（`PairingFileStore`
 //   注入，mountPath 用 RuntimePaths 的 doc 路径，preferred 读
 //   Configuration）；无配对文件时保持原行为不报错，健康检查如实
@@ -198,6 +198,8 @@ public final class MinimuxerLoopbackProvider: LoopbackProvider, @unchecked Senda
     /// fork 绑定回调回写的隧道状态（仅供诊断记录；UI 展示待 Phase 7）。
     private var _tunnelPeerIP: String?
     private var _tunnelPeerReachable = false
+    /// 注入诊断行去重：同批逐应用注入内容相同，60 秒内只记一次。
+    private var _lastInjectDiagnostic: (line: String, at: Date)?
 
     /// 创建一个回环 Provider。
     ///
@@ -921,10 +923,22 @@ public final class MinimuxerLoopbackProvider: LoopbackProvider, @unchecked Senda
             host = ""
             hostSource = "none"
         }
-        logger.info(
-            "注入描述文件前：配对类型 \(Minimuxer.shared.core.pairingFileType)，钉端点 \(host.isEmpty ? "不钉" : host)（\(hostSource)），连接模式 \(configuration.useLocalVPN ? "localVPN" : "remoteServer")",
-            category: .network
-        )
+        let diagnosticSignature =
+            "\(Minimuxer.shared.core.pairingFileType)|\(host)|\(hostSource)|\(configuration.useLocalVPN)"
+        let shouldLogDiagnostic = lock.withLock { () -> Bool in
+            if let last = _lastInjectDiagnostic, last.line == diagnosticSignature,
+               Date().timeIntervalSince(last.at) < 60 {
+                return false
+            }
+            _lastInjectDiagnostic = (diagnosticSignature, Date())
+            return true
+        }
+        if shouldLogDiagnostic {
+            logger.info(
+                "注入描述文件前：配对类型 \(Minimuxer.shared.core.pairingFileType)，钉端点 \(host.isEmpty ? "不钉" : host)（\(hostSource)），连接模式 \(configuration.useLocalVPN ? "localVPN" : "remoteServer")",
+                category: .network
+            )
+        }
         #if !targetEnvironment(simulator)
         if !host.isEmpty {
             Minimuxer.shared.gateway.setDeviceEndpointIp(host)

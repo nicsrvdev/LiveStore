@@ -1,4 +1,4 @@
-// PairingFileStore.swift — LiveStore Phase 7 Wave 1a
+// PairingFileStore.swift
 //
 // 配对文件存储（宿主边界层新写，D-17 只调 minimuxer API、不改 fork）：
 // - 内容含私钥，存宿主沙盒 Application Support（不放 App Group，

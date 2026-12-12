@@ -1,4 +1,4 @@
-// KeychainCertificateStore.swift — LiveStore Phase 2 / P8-021
+// KeychainCertificateStore.swift
 //
 // Keychain 证书存储（Keychain-only，审计 S2 / 决策 6）。
 // 证书 P12 字节与密码只写入宿主 Keychain，绝不写入 UserDefaults 与文件。

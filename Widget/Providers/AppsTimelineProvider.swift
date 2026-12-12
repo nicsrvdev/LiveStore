@@ -1,4 +1,4 @@
-// AppsTimelineProvider.swift — LiveStore Phase 7 Wave 5c（Widget）
+// AppsTimelineProvider.swift
 //
 // 时间线 provider 基类 + 应用状态 / 锁屏小组件的配置 provider。
 // 数据只来自 App Group 快照（`WidgetDataReader`）；无快照时

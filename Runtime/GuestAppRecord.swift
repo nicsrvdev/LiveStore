@@ -1,9 +1,10 @@
-// GuestAppRecord.swift — LiveStore Phase 3 Wave 1
+// GuestAppRecord.swift
 //
 // Filesystem-backed guest app / container records. Read-only parsing of
 // the base on-disk formats (`LCAppInfo.plist` + `LCContainerInfo.plist`,
-// see base `LCAppInfo.m` / `LCContainer.swift`); no ObjC dependency, no
-// migration of legacy formats (D-12), no signing (Phase 2 owns that).
+// see base `LCAppInfo.m` / `LCContainer.swift`, base = upstream
+// project not in this repo); no ObjC dependency, no
+// migration of legacy formats (D-12), no signing .
 //
 // Key facts mirrored from the base:
 // - `LCAppInfo.plist` keys: `LCDataUUID`, `LCContainers`, `LCBundleIdentifier`,
@@ -85,14 +86,7 @@ public struct GuestContainerRecord: Sendable, Equatable {
     }
 
     /// `LCContainerInfo.plist` entry as stored in the app's `LCContainers`.
-    public func toDict() -> [String: Any] {
-        var dict: [String: Any] = ["folderName": folderName, "name": name]
-        if let bookmarkData {
-            dict["bookmarkData"] = bookmarkData
-        }
-        return dict
-    }
-
+ 
     /// Load one container record. Reads `LCContainerInfo.plist` when present;
     /// missing plist means defaults (name = folderName, group hint -1).
     public static func load(

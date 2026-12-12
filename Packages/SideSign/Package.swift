@@ -23,10 +23,6 @@ let package = Package(
             type: .dynamic,
             targets: ["SideSign"]
         ),
-        .executable(
-            name: "sidesign",
-            targets: ["SideSignCLI"]
-        ),
     ],
 
     dependencies: [
@@ -54,17 +50,6 @@ let package = Package(
                 "GSACryptoKit"
             ],
             path: "Sources"
-        ),
-        .executableTarget(
-            name: "SideSignCLI",
-            dependencies: [
-                "SideSign",
-                "CodeSignKit",
-                "GSACryptoKit",
-                "AnisetteKit",
-                .product(name: "Crypto", package: "swift-crypto")
-            ],
-            path: "CLI"
         ),
         .testTarget(
             name: "SideSignTests",

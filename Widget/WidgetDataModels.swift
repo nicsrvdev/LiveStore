@@ -1,4 +1,4 @@
-// WidgetDataModels.swift — LiveStore Phase 7 Wave 5c（Widget）
+// WidgetDataModels.swift
 //
 // 小组件数据模型与共享容器读写：主 App 发布侧
 // （`Services/WidgetDataPublisher.swift`）与 Widget 扩展读取侧共用

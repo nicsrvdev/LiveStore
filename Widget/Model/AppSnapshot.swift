@@ -1,4 +1,4 @@
-// AppSnapshot.swift — LiveStore Phase 7 Wave 5c（Widget）
+// AppSnapshot.swift
 //
 // 时间线条目里的一条应用：快照条目 + 图标缓存 + 色调的界面投影。
 // 只由真实快照组装；无数据时条目为空数组走空态，不造预览应用

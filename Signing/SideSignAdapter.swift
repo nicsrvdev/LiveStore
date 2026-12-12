@@ -1,12 +1,9 @@
-// SideSignAdapter.swift — LiveStore Phase 1 接口层
+// SideSignAdapter.swift
 //
-// 签名引擎适配层（SPI）。对应 FEATURE_INVENTORY §1 Signing · SideSign 自定义配置，
-// 以及 §5 Runtime · IPA 安装 pipeline 中的重签步骤。
 // 本文件把底层签名能力（SideSign / ZSign）包成 `SigningEngine` 背后的 SPI，
 // Phase 2 负责实现；只定义协议，不引任何第三方包。
 // 依赖约定：错误类型为 Core 的 `AppError`（本文件不重定义）。
 // 全部方法均为 async / async throws，不用 completion 回调。
-// 状态：Pending.
 
 import Foundation
 

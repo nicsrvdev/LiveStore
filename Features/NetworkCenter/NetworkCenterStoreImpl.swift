@@ -1,4 +1,4 @@
-// NetworkCenterStoreImpl.swift — LiveStore Phase 4 网络实现
+// NetworkCenterStoreImpl.swift
 //
 // 网络中心 Store 的真实实现：把 Store 动作委托给 Phase 4 的回环
 // Provider 与健康检查服务，动作成功后刷新快照。

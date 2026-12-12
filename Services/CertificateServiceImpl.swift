@@ -1,4 +1,4 @@
-// CertificateServiceImpl.swift — LiveStore Phase 2
+// CertificateServiceImpl.swift
 //
 // 证书服务的实现：本地证书的查询 / 导入 / 导出 / 删除 / 设为活动，
 // 以及经 DeveloperPortal 的生成与吊销。
