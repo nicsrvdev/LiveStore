@@ -286,9 +286,7 @@ public final class AnisetteDataManager: @unchecked Sendable {
     /// （瞬时失败 / session expired）必须先调此方法，
     /// 保证不回放已被拒绝的头。
     public func clearCache() {
-        remoteCacheLock.lock()
-        remoteCache = nil
-        remoteCacheLock.unlock()
+        remoteCacheLock.withLock { remoteCache = nil }
     }
 
     public static var defaultBaseDirectory: URL {
@@ -457,9 +455,7 @@ public final class AnisetteDataManager: @unchecked Sendable {
         }
 
         if case .remote(let serverURL) = resolvedMode {
-            remoteCacheLock.lock()
-            let cached = remoteCache
-            remoteCacheLock.unlock()
+            let cached = remoteCacheLock.withLock { remoteCache }
             if let cached,
                cached.isReusable(
                    serverURL: serverURL,
@@ -484,25 +480,25 @@ public final class AnisetteDataManager: @unchecked Sendable {
             let anisetteData = try Self.validateAndCreateAnisetteData(from: rawHeaders)
 
             if case .remote(let serverURL) = resolvedMode {
-                remoteCacheLock.lock()
-                remoteCache = RemoteAnisetteCacheEntry(
-                    serverURL: serverURL,
-                    identifier: identifier,
-                    data: anisetteData,
-                    newAdiBlob: newBlob,
-                    timestamp: Date()
-                )
-                remoteCacheLock.unlock()
+                remoteCacheLock.withLock {
+                    remoteCache = RemoteAnisetteCacheEntry(
+                        serverURL: serverURL,
+                        identifier: identifier,
+                        data: anisetteData,
+                        newAdiBlob: newBlob,
+                        timestamp: Date()
+                    )
+                }
             }
 
             return (anisetteData, newBlob)
         } catch {
             if case .remote(let serverURL) = resolvedMode {
-                remoteCacheLock.lock()
-                if remoteCache?.serverURL == serverURL {
-                    remoteCache = nil
+                remoteCacheLock.withLock {
+                    if remoteCache?.serverURL == serverURL {
+                        remoteCache = nil
+                    }
                 }
-                remoteCacheLock.unlock()
             }
             if let errorHandler = onError {
                 let shouldContinue = try await errorHandler(error)
