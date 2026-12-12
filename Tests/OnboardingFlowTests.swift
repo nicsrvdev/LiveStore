@@ -16,16 +16,16 @@ final class OnboardingFlowTests: XCTestCase {
         XCTAssertEqual(
             OnboardingStep.allCases,
             [.disclaimer, .location, .notifications, .faceID,
-             .account, .summary]
+             .localNetwork, .account, .summary]
         )
         XCTAssertNil(OnboardingStep.disclaimer.previous)
         XCTAssertEqual(OnboardingStep.disclaimer.next, .location)
         XCTAssertEqual(OnboardingStep.account.next, .summary)
         XCTAssertNil(OnboardingStep.summary.next)
         XCTAssertEqual(OnboardingStep.summary.previous, .account)
-        XCTAssertEqual(OnboardingStep.progressCount, 6)
+        XCTAssertEqual(OnboardingStep.progressCount, 7)
         XCTAssertEqual(OnboardingStep.disclaimer.progressIndex, 0)
-        XCTAssertEqual(OnboardingStep.summary.progressIndex, 5)
+        XCTAssertEqual(OnboardingStep.summary.progressIndex, 6)
     }
 
     // MARK: - 免责门禁

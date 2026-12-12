@@ -8,7 +8,8 @@
 // （定位始终允许），本文件不碰系统 API，可单测。
 //
 // 步骤：免责声明（不可跳过）→ 定位 → 通知 → 面容 ID →
-// Apple ID 登录（可选）→ 完成汇总。权限拒绝不阻断继续，
+// 本地网络（srv 2026-12-12 补）→ Apple ID 登录（可选）→
+// 完成汇总。权限拒绝不阻断继续，
 // 状态诚实呈现（已拒绝 + 可去系统设置）。
 
 import Foundation
@@ -19,6 +20,7 @@ public enum OnboardingStep: Int, CaseIterable, Equatable, Sendable {
     case location
     case notifications
     case faceID
+    case localNetwork
     case account
     case summary
 

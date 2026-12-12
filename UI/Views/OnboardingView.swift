@@ -62,6 +62,17 @@ struct OnboardingView: View {
                     ) {
                         Task { await center.request(.faceID) }
                     }
+                case .localNetwork:
+                    permissionStep(
+                        icon: "network",
+                        iconColor: .blue,
+                        title: LS("permission.localNetwork.title"),
+                        purpose: LS("permission.localNetwork.purpose"),
+                        status: center.status(for: .localNetwork),
+                        isWorking: center.working.contains(.localNetwork)
+                    ) {
+                        Task { await center.request(.localNetwork) }
+                    }
                 case .account: accountStep
                 case .summary: summaryStep
                 }
@@ -427,6 +438,12 @@ struct OnboardingView: View {
                     title: LS("permission.faceID.title"),
                     value: statusTitle(center.status(for: .faceID)),
                     color: statusColor(center.status(for: .faceID)),
+                    showsDivider: true
+                )
+                summaryRow(
+                    title: LS("permission.localNetwork.title"),
+                    value: statusTitle(center.status(for: .localNetwork)),
+                    color: statusColor(center.status(for: .localNetwork)),
                     showsDivider: true
                 )
                 summaryRow(
