@@ -63,6 +63,10 @@ public struct ContentRootView: View {
         // P8-017 健康药丸自动检测：启动立即检一次并监听网络
         // 路径变化；回前台补检（后台错过的路径变化在此兜底）。
         .task {
+            // 自重装补关：上次由本应用开启未关的回环在新进程
+            // 启动时提示补关（确认才跳，不自动跳转）。
+            container.autoLoopbackCoordinator
+                .checkLeftoverLoopbackOnForeground()
             // 软件源更新：启动自动查一次（失败只记日志）；
             // 结果进共享 updates，源页与首页同源呈现。
             container.sourceManagerViewModel.startAutomaticUpdateChecks()
@@ -80,6 +84,9 @@ public struct ContentRootView: View {
                 container.sourceManagerViewModel.handleAppBackground()
             }
             if newPhase == .active {
+                // 回前台补关检查（同进程只弹一次，见协调器）。
+                container.autoLoopbackCoordinator
+                    .checkLeftoverLoopbackOnForeground()
                 container.refreshCenterViewModel.handleAppForeground()
                 // 后台回前台：距上次源更新检查 ≥12 小时
                 // 才再查（节流在 ViewModel 内判定）。

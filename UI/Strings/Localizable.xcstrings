@@ -1201,6 +1201,54 @@
         }
       }
     },
+    "autoLoopback.leftover.confirm": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Jump to Turn Off"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "跳转关闭"
+          }
+        }
+      }
+    },
+    "autoLoopback.leftover.message": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The loopback turned on by LiveStore last time is still on. Jump to the shortcut to turn it off now?"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "上次由 LiveStore 开启的回环仍未关闭，现在跳转快捷指令关闭吗？"
+          }
+        }
+      }
+    },
+    "autoLoopback.leftover.title": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Loopback Still On"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "回环仍开启"
+          }
+        }
+      }
+    },
     "autoLoopback.open.failed.message": {
       "localizations": {
         "en": {

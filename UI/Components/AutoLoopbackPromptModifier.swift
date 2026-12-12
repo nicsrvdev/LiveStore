@@ -43,6 +43,26 @@ struct AutoLoopbackPromptModifier: ViewModifier {
                 message: LS("autoLoopback.name.empty.message")
             )
             .appAlert(
+                title: LS("autoLoopback.leftover.title"),
+                isPresented: Binding(
+                    get: { coordinator.showLeftoverClosePrompt },
+                    // 无操作：同确认窗，取消只认取消按钮，
+                    // setter 里取消会误杀确认补关。
+                    set: { _ in }
+                ),
+                message: LS("autoLoopback.leftover.message"),
+                actions: [
+                    AppAlertAction(title: LS("common.cancel"), role: .cancel) {
+                        coordinator.cancelLeftoverClose()
+                    },
+                    AppAlertAction(
+                        title: LS("autoLoopback.leftover.confirm")
+                    ) {
+                        Task { await coordinator.confirmLeftoverClose() }
+                    },
+                ]
+            )
+            .appAlert(
                 title: LS("autoLoopback.open.failed.title"),
                 isPresented: $coordinator.showOpenFailedAlert,
                 message: LS("autoLoopback.open.failed.message")
@@ -51,7 +71,7 @@ struct AutoLoopbackPromptModifier: ViewModifier {
 }
 
 extension View {
-    /// 挂自动回环跳转确认 / 空名 / 开回环失败弹窗（根视图单点）。
+    /// 挂自动回环跳转确认 / 空名 / 补关 / 开回环失败弹窗（根视图单点）。
     func autoLoopbackPrompts(
         coordinator: AutoLoopbackCoordinator
     ) -> some View {
