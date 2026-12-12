@@ -104,6 +104,19 @@ final class OnboardingFlowTests: XCTestCase {
             .openSettings)
     }
 
+    // MARK: - 设置重看入口（搜「首次」命中）
+
+    func testSettingsSearchFindsOnboardingReview() {
+        XCTAssertTrue(SettingsSearchCatalog.entries.contains {
+            $0.destination == .onboarding
+                && $0.titleKey == "onboarding.title"
+        })
+        let results = SettingsSearchCatalog.filter(
+            query: "首次", diagnosticsUnlocked: false
+        )
+        XCTAssertTrue(results.contains { $0.destination == .onboarding })
+    }
+
     // MARK: - 完成标记（重看不重置语义）
 
     func testOnboardingCompletedFlagRoundTrip() {

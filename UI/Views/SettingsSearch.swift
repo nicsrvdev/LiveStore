@@ -18,6 +18,8 @@ struct SettingsSearchEntry: Identifiable, Equatable {
         case category(CategoryDetailKind)
         case permission
         case about
+        /// 首次安装引导重看（点按打开引导 sheet）。
+        case onboarding
     }
 
     let titleKey: String
@@ -43,6 +45,7 @@ struct SettingsSearchEntry: Identifiable, Equatable {
         case .category(let kind): destinationID = kind.rawValue
         case .permission: destinationID = "permission"
         case .about: destinationID = "about"
+        case .onboarding: destinationID = "onboarding"
         }
         return destinationID + "|" + (anchor ?? titleKey)
     }
@@ -54,7 +57,7 @@ struct SettingsSearchEntry: Identifiable, Equatable {
             return [kind.groupTitleKey, kind.titleKey]
         case .permission:
             return ["settings.title", "permission.section.title"]
-        case .about:
+        case .about, .onboarding:
             return ["settings.title"]
         }
     }
@@ -193,6 +196,10 @@ enum SettingsSearchCatalog {
         }
         result.append(SettingsSearchEntry(
             titleKey: "settings.about.row", destination: .about
+        ))
+        // 首次安装引导重看（设置首页关于卡内行，搜「首次」命中）。
+        result.append(SettingsSearchEntry(
+            titleKey: "onboarding.title", destination: .onboarding
         ))
         return result
     }()

@@ -39,6 +39,10 @@ struct SettingsView: View {
     @FocusState private var searchFocused: Bool
     /// 搜索点按权限条目后回首页定位高亮的锚点，数秒后清除。
     @State private var permissionHighlight: String?
+    /// 首次安装引导重看 sheet（首页行 / 搜索「首次」打开；
+    /// 流程照常，不重置完成标记）。
+    @State private var showOnboardingReview = false
+    @Environment(\.permissionCenter) private var permissionCenter
 
     /// 创建设置视图。证书服务为可选注入，供设置详情的证书/账户页
     /// 使用；未注入时相关页显示真实空态。账户 ViewModel 透传给
@@ -115,6 +119,16 @@ struct SettingsView: View {
         .onAppear {
             diagnosticsUnlocked = configuration.diagnosticsUnlocked
         }
+        .sheet(isPresented: $showOnboardingReview) {
+            if let permissionCenter {
+                OnboardingView(
+                    center: permissionCenter,
+                    accountViewModel: accountViewModel
+                ) {
+                    showOnboardingReview = false
+                }
+            }
+        }
     }
 
     /// 搜索栏：放大镜 + 输入框 + 清除，聚焦或有输入时显示
@@ -178,6 +192,13 @@ struct SettingsView: View {
             // 去系统设置，回前台刷新（PermissionViews）。
             PermissionSettingsSection()
             AppGroupCard {
+                AppListRow(
+                    title: LS("onboarding.title"),
+                    anchorKey: "onboarding.title",
+                    showsDivider: true
+                ) {
+                    showOnboardingReview = true
+                }
                 NavigationLink(destination: AboutView()) {
                     AppListRow(title: LS("settings.about.row"))
                 }
@@ -268,6 +289,17 @@ struct SettingsView: View {
                 )
             }
             .buttonStyle(.plain)
+        case .onboarding:
+            AppListRow(
+                title: LS(entry.titleKey),
+                subtitle: entry.pathText(),
+                icon: ("sparkles", AppColors.accent),
+                showsDivider: showsDivider
+            ) {
+                searchText = ""
+                searchFocused = false
+                showOnboardingReview = true
+            }
         }
     }
 
