@@ -178,9 +178,9 @@ public final class AutoLoopbackCoordinator: ObservableObject {
         await performFinishShortcut(configuration: configuration)
     }
 
-    /// 用户取消确认：清提示与挂起操作，不执行。已确认进入
-    /// 跳转流程后（`pendingPrompt` 已清）调用为无操作——弹窗
-    /// 收起时绑定回写 false 会走到这里，不得误杀在途跳转。
+    /// 用户取消确认（只认取消按钮）：清提示与挂起操作，
+    /// 不执行。已确认进入跳转流程后（`pendingPrompt` 已清）
+    /// 调用为无操作，不得误杀在途跳转。
     public func cancelPrompt() {
         guard pendingPrompt else { return }
         pendingPrompt = false
