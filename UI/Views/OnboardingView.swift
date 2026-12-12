@@ -39,40 +39,7 @@ struct OnboardingView: View {
             Group {
                 switch step {
                 case .disclaimer: disclaimerStep
-                case .location: locationStep
-                case .notifications:
-                    permissionStep(
-                        icon: "bell.badge.fill",
-                        iconColor: .red,
-                        title: LS("permission.notifications.title"),
-                        purpose: LS("permission.notifications.purpose"),
-                        status: center.status(for: .notifications),
-                        isWorking: center.working.contains(.notifications)
-                    ) {
-                        Task { await center.request(.notifications) }
-                    }
-                case .faceID:
-                    permissionStep(
-                        icon: "faceid",
-                        iconColor: .green,
-                        title: LS("permission.faceID.title"),
-                        purpose: LS("permission.faceID.purpose"),
-                        status: center.status(for: .faceID),
-                        isWorking: center.working.contains(.faceID)
-                    ) {
-                        Task { await center.request(.faceID) }
-                    }
-                case .localNetwork:
-                    permissionStep(
-                        icon: "network",
-                        iconColor: .blue,
-                        title: LS("permission.localNetwork.title"),
-                        purpose: LS("permission.localNetwork.purpose"),
-                        status: center.status(for: .localNetwork),
-                        isWorking: center.working.contains(.localNetwork)
-                    ) {
-                        Task { await center.request(.localNetwork) }
-                    }
+                case .permissions: permissionsStep
                 case .account: accountStep
                 case .summary: summaryStep
                 }
@@ -89,9 +56,9 @@ struct OnboardingView: View {
             }
         }
         // 定位系统弹窗关闭不触发 scenePhase 变化：停留在
-        // 定位步时短轮询授权态，结果即时反映到行状态。
+        // 权限步时短轮询授权态，结果即时反映到行状态。
         .task(id: step) {
-            guard step == .location else { return }
+            guard step == .permissions else { return }
             refreshLocationStatus()
             while !Task.isCancelled {
                 try? await Task.sleep(nanoseconds: 500_000_000)
@@ -223,7 +190,7 @@ struct OnboardingView: View {
         }
     }
 
-    // MARK: - 定位步
+    // MARK: - 权限步（定位 / 通知 / 面容 ID / 本地网络同页）
 
     private var locationStatus: PermissionStatus {
         OnboardingLocationDecision.status(
@@ -231,29 +198,103 @@ struct OnboardingView: View {
         )
     }
 
-    private var locationStep: some View {
-        permissionStep(
-            icon: "location.fill",
-            iconColor: .blue,
-            title: LS("onboarding.location.title"),
-            purpose: LS("onboarding.location.purpose"),
-            status: locationStatus,
-            isWorking: false,
-            detail: locationRawValue
+    /// 四项权限同一页逐行请求（srv 2026-12-12：本地网络是
+    /// 续签核心权限，与通知等权限一起、不单独一步）。通知 /
+    /// 面容 ID / 本地网络复用设置权限区的 PermissionRowView
+    /// （点按请求 / 已拒绝去系统设置）；定位行同形态自绘，
+    /// 走 LocationKeepAlive 始终允许请求。拒绝不阻断继续。
+    private var permissionsStep: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            stepTitle(LS("onboarding.permissions.title"))
+            Text(LS("onboarding.permissions.body"))
+                .font(AppFont.body())
+                .foregroundStyle(AppColors.secondaryLabel)
+                .padding(.top, 8)
+            AppGroupCard {
+                locationRow
+                Divider().padding(.leading, 53)
+                PermissionRowView(center: center, permission: .notifications)
+                Divider().padding(.leading, 53)
+                PermissionRowView(center: center, permission: .faceID)
+                Divider().padding(.leading, 53)
+                PermissionRowView(center: center, permission: .localNetwork)
+            }
+            .padding(.top, 16)
+            Spacer()
+            primaryButton(title: LS("onboarding.continue")) {
+                advance()
+            }
+            .padding(.bottom, 16)
+        }
+        .onAppear { refreshLocationStatus() }
+    }
+
+    private var locationRow: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Button {
+                switch OnboardingLocationDecision.tapAction(
+                    authorizationRawValue: locationRawValue
+                ) {
+                case .request:
+                    LocationKeepAlive.shared.requestAlwaysAuthorization()
+                case .openSettings:
+                    openSystemSettings()
+                case .none:
+                    break
+                }
+            } label: {
+                HStack(spacing: 10) {
+                    Image(systemName: "location.fill")
+                        .font(.system(size: 17, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .frame(width: 29, height: 29)
+                        .background(Color.blue)
+                        .clipShape(
+                            RoundedRectangle(
+                                cornerRadius: 7, style: .continuous
+                            )
+                        )
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(LS("onboarding.location.title"))
+                            .font(AppFont.body())
+                            .foregroundStyle(AppColors.label)
+                        Text(LS("onboarding.location.purpose"))
+                            .font(.system(size: 13))
+                            .foregroundStyle(AppColors.secondaryLabel)
+                            .multilineTextAlignment(.leading)
+                    }
+                    Spacer()
+                    VStack(alignment: .trailing, spacing: 2) {
+                        Text(statusTitle(locationStatus))
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundStyle(statusColor(locationStatus))
+                        if locationStatus != .authorized {
+                            Text(actionTitle(
+                                for: locationStatus,
+                                requestTitle: LS(
+                                    "onboarding.location.request"
+                                )
+                            ))
+                            .font(.system(size: 13))
+                            .foregroundStyle(AppColors.accent)
+                        }
+                    }
+                }
+                .padding(.init(top: 9, leading: 14, bottom: 9, trailing: 14))
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .disabled(locationStatus == .authorized)
+            if locationRawValue
                 == CLAuthorizationStatus.authorizedWhenInUse.rawValue
-                ? LS("onboarding.location.whenInUse.detail")
-                : nil,
-            requestTitle: LS("onboarding.location.request")
-        ) {
-            switch OnboardingLocationDecision.tapAction(
-                authorizationRawValue: locationRawValue
-            ) {
-            case .request:
-                LocationKeepAlive.shared.requestAlwaysAuthorization()
-            case .openSettings:
-                openSystemSettings()
-            case .none:
-                break
+            {
+                Text(LS("onboarding.location.whenInUse.detail"))
+                    .font(.system(size: 13))
+                    .foregroundStyle(AppColors.secondaryLabel)
+                    .padding(
+                        .init(top: 0, leading: 53, bottom: 9, trailing: 14)
+                    )
             }
         }
     }
@@ -261,85 +302,6 @@ struct OnboardingView: View {
     private func refreshLocationStatus() {
         locationRawValue =
             LocationKeepAlive.shared.authorizationStatus.rawValue
-    }
-
-    // MARK: - 通用权限步
-
-    private func permissionStep(
-        icon: String,
-        iconColor: Color,
-        title: String,
-        purpose: String,
-        status: PermissionStatus,
-        isWorking: Bool,
-        detail: String? = nil,
-        requestTitle: String? = nil,
-        request: @escaping () -> Void
-    ) -> some View {
-        VStack(spacing: 0) {
-            Spacer()
-            Image(systemName: icon)
-                .font(.system(size: 34, weight: .semibold))
-                .foregroundStyle(.white)
-                .frame(width: 72, height: 72)
-                .background(iconColor)
-                .clipShape(
-                    RoundedRectangle(cornerRadius: 18, style: .continuous)
-                )
-            Text(title)
-                .font(.system(size: 28, weight: .bold))
-                .foregroundStyle(AppColors.label)
-                .padding(.top, 20)
-            Text(purpose)
-                .font(AppFont.body())
-                .foregroundStyle(AppColors.secondaryLabel)
-                .multilineTextAlignment(.center)
-                .padding(.top, 10)
-            HStack(spacing: 6) {
-                if isWorking {
-                    ProgressView()
-                }
-                Text(statusTitle(status))
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(statusColor(status))
-            }
-            .padding(.top, 18)
-            if let detail {
-                Text(detail)
-                    .font(AppFont.small())
-                    .foregroundStyle(AppColors.secondaryLabel)
-                    .multilineTextAlignment(.center)
-                    .padding(.top, 8)
-            } else if status == .denied || status == .restricted {
-                Text(LS("onboarding.permission.denied.detail"))
-                    .font(AppFont.small())
-                    .foregroundStyle(AppColors.secondaryLabel)
-                    .multilineTextAlignment(.center)
-                    .padding(.top, 8)
-            }
-            Spacer()
-            if status != .authorized && status != .unavailable {
-                secondaryButton(
-                    title: actionTitle(
-                        for: status, requestTitle: requestTitle
-                    ),
-                    isEnabled: !isWorking
-                ) {
-                    if PermissionDecision.tapAction(for: status)
-                        == .openSettings
-                    {
-                        openSystemSettings()
-                    } else {
-                        request()
-                    }
-                }
-                .padding(.bottom, 10)
-            }
-            primaryButton(title: LS("onboarding.continue")) {
-                advance()
-            }
-            .padding(.bottom, 16)
-        }
     }
 
     private func actionTitle(

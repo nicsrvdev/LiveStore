@@ -24274,6 +24274,40 @@
           }
         }
       }
+    },
+    "onboarding.permissions.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Permissions"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "权限"
+          }
+        }
+      }
+    },
+    "onboarding.permissions.body": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tap each item to grant. Local Network is the core renewal permission; anything declined can be granted later in Settings."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "逐项点按授权。本地网络是续签核心权限；拒绝的项目之后可在设置中补授权。"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

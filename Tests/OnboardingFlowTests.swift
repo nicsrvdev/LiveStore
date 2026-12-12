@@ -15,17 +15,16 @@ final class OnboardingFlowTests: XCTestCase {
     func testStepOrderAndNavigation() {
         XCTAssertEqual(
             OnboardingStep.allCases,
-            [.disclaimer, .location, .notifications, .faceID,
-             .localNetwork, .account, .summary]
+            [.disclaimer, .permissions, .account, .summary]
         )
         XCTAssertNil(OnboardingStep.disclaimer.previous)
-        XCTAssertEqual(OnboardingStep.disclaimer.next, .location)
+        XCTAssertEqual(OnboardingStep.disclaimer.next, .permissions)
         XCTAssertEqual(OnboardingStep.account.next, .summary)
         XCTAssertNil(OnboardingStep.summary.next)
         XCTAssertEqual(OnboardingStep.summary.previous, .account)
-        XCTAssertEqual(OnboardingStep.progressCount, 7)
+        XCTAssertEqual(OnboardingStep.progressCount, 4)
         XCTAssertEqual(OnboardingStep.disclaimer.progressIndex, 0)
-        XCTAssertEqual(OnboardingStep.summary.progressIndex, 6)
+        XCTAssertEqual(OnboardingStep.summary.progressIndex, 3)
     }
 
     // MARK: - 免责门禁
