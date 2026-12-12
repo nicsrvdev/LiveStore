@@ -1997,12 +1997,17 @@ _adm = (ROOT / "Packages/SideSign/Sources/Anisette"
     encoding="utf-8", errors="ignore")
 _adapter = (ROOT / "Signing/SideSignAdapterImpl.swift").read_text(
     encoding="utf-8", errors="ignore")
-check("远程 Anisette 头无缓存回放",
-      "remoteCache" not in _adm
-      and "Reusing cached" not in _adm
+# 远程 Anisette 头 30 s 缓存（原版口径，perf 分支恢复）：
+# 无缓存时每门户请求付远程现拉全额往返、续签明显慢于
+# 原版；防回放靠重试前 clearCache() 强制换新头，缓存
+# 按服务器+identifier+时间戳判定，超窗自动现拉。
+check("远程 Anisette 头 30s 缓存+重试清缓存",
+      "remoteCache" in _adm
+      and "isReusable" in _adm
+      and "remoteCache = nil" in _adm
       and "PortalRequestDiagnostics" in _adapter
       and "otpFingerprint" in _adapter
-      and "clearCache()" in _adapter)
+      and _adapter.count("clearCache()") >= 2)
 # 续签通知精简 + 记录详情防回潮（srv 2026-12-10 19:42，
 # 覆盖同日早些的通知详细化口径）：完成通知标题状态 +
 # 正文单行概况（网络环境 + 成功/失败计数），不带逐应用

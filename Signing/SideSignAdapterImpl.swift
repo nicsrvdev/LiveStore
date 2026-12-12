@@ -245,8 +245,11 @@ public enum DeveloperPortalErrorMapping {
 /// 缓存，`currentPortalSession()` 的「现拉」在缓存窗口内
 /// 返回同一份 one-time password——重试并未换新头，第二个
 /// 应用、甚至 Wi-Fi 成功后 30 s 内的蜂窝首试也回放同一
-/// 份头。缓存已移除（见 AnisetteDataManager.clearCache
-/// 注释）；此处每次尝试都记录模式 / 现拉耗时 / 头指纹 /
+/// 份头。当时把缓存整个移除，代价是每个门户请求都付
+/// 远程现拉全额往返、续签明显慢于原版；现恢复原版
+/// 30 s 缓存，防回放靠重试前 clearCache() 强制换新头
+/// （本重试与瞬时重试都已调用）。此处每次尝试都记录
+/// 模式 / 现拉耗时 / 头指纹 /
 /// clientTime 年龄，每次门户请求一条日志，下次真机可直接
 /// 判别头是否真换新、年龄是否超窗、Apple 秒拒还是慢拒。
 ///
@@ -324,12 +327,13 @@ public enum PortalSessionExpiredRetry {
 /// 每个门户请求前经 `currentPortalSession()` 现拉新头，
 /// 请求日志逐条记头指纹，可证明每请求新头。
 ///
-/// 取舍：远程 Anisette 模式下每请求多一趟现拉往返
-/// （整批 1 + 扩展数次），本机 ODA / 离线模式现拉是
-/// 本机生成、无网络往返但有 CPU 成本。门户请求本就
-/// 串行执行，不并发打 Anisette 服务器；正确性（头
-/// 不回放）优先于省往返。若现拉失败，该请求直接以
-/// 现拉错误失败（不回退旧头），整批语义与此前一致。
+/// 取舍：远程 Anisette 模式下有原版同口径的 30 s 头
+/// 缓存，窗口内每请求现拉命中缓存、不付网络往返；
+/// 被拒后重试前 clearCache() 强制换新头，不回放已
+/// 拒绝的头。本机 ODA / 离线模式现拉是本机生成、无
+/// 网络往返但有 CPU 成本。门户请求本就串行执行，
+/// 不并发打 Anisette 服务器。若现拉失败，该请求直接
+/// 以现拉错误失败（不回退旧头），整批语义与此前一致。
 public enum PortalPerRequestFreshSession {
 
     /// 现拉一份新会话并用它执行单个门户请求。
@@ -2030,9 +2034,8 @@ public final class SideSignAdapterImpl: SideSignServiceProvider, Sendable {
                     "门户报 session expired，现拉 Anisette 头自动重试一次取描述文件",
                     category: .signing
                 )
-                // 防御：远程头缓存已移除，clearCache 现为
-                // 无操作；保留调用防缓存回潮时重试又回放
-                // 同一份已被拒绝的头。
+                // 远程头有 30 s 缓存：重试前必须清缓存，
+                // 强制现拉新头，不回放已被拒绝的头。
                 AnisetteDataManager.shared.clearCache()
                 return try await self.fetchProvisioningProfilesOnce(
                     targets: targets,

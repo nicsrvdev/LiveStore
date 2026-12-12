@@ -244,14 +244,52 @@ public final class AnisetteDataManager: @unchecked Sendable {
     private var localProvider: AnisetteClient?
     private var isCaching: Bool = false
 
-    /// 远程 Anisette 头不再缓存：one-time password 与
-    /// clientTime 都是时效性的，缓存回放会让「现拉头重试」
-    /// 拿到同一份已被 Apple 拒绝（或已在上一批 / 上一网络
-    /// 消费）的头，重试必然再失败；跨应用、跨批次、跨网络
-    /// （Wi-Fi 成功后切蜂窝）回放同理。每次
-    /// `fetchAnisetteData` 都真现拉。`clearCache()` 保留为
-    /// 无操作，仅兼容既有调用方。
-    public func clearCache() {}
+    /// 远程 Anisette 头短时缓存（与原版 SideSign 同口径：
+    /// 30 s、同服务器 + 同 identifier 才复用）。
+    ///
+    /// 背景：此前为修 session expired 回放把缓存整个移除，
+    /// 结果每个门户请求（fetchAppIDs / updateAppID /
+    /// assignAppGroups / downloadProfile）都付一趟远程
+    /// Anisette 全额往返（srv 真机服务器延迟约 2.6 s），
+    /// 两应用续签光现拉就十几秒，明显慢于原版。原版的
+    /// 防回放靠重试时 `clearCache()` 强制换新头：本仓
+    /// 瞬时重试与 session expired 整批重试都已在重试前
+    /// 调 `clearCache()`，被 Apple 拒绝的头不会被回放；
+    /// 进程挂起拉长墙钟时缓存按时间戳过期、醒来自动
+    /// 现拉。缓存窗口内多请求共用一份头与原版一致。
+    struct RemoteAnisetteCacheEntry {
+        var serverURL: URL
+        var identifier: UUID
+        var data: AnisetteData
+        var newAdiBlob: Data?
+        var timestamp: Date
+
+        /// 是否可复用：同服务器、同 identifier 且未超
+        /// 缓存窗口（纯判定，可单测）。
+        func isReusable(
+            serverURL: URL,
+            identifier: UUID,
+            now: Date,
+            duration: TimeInterval
+                = Constants.Anisette.remoteCacheDuration
+        ) -> Bool {
+            self.serverURL == serverURL
+                && self.identifier == identifier
+                && now.timeIntervalSince(timestamp) < duration
+        }
+    }
+
+    private var remoteCache: RemoteAnisetteCacheEntry?
+    private let remoteCacheLock = NSLock()
+
+    /// 清除远程头缓存，下次获取强制现拉新头。重试路径
+    /// （瞬时失败 / session expired）必须先调此方法，
+    /// 保证不回放已被拒绝的头。
+    public func clearCache() {
+        remoteCacheLock.lock()
+        remoteCache = nil
+        remoteCacheLock.unlock()
+    }
 
     public static var defaultBaseDirectory: URL {
         #if os(tvOS)
@@ -418,6 +456,21 @@ public final class AnisetteDataManager: @unchecked Sendable {
             throw AnisetteError.modeNotConfigured
         }
 
+        if case .remote(let serverURL) = resolvedMode {
+            remoteCacheLock.lock()
+            let cached = remoteCache
+            remoteCacheLock.unlock()
+            if let cached,
+               cached.isReusable(
+                   serverURL: serverURL,
+                   identifier: identifier,
+                   now: Date()
+               ) {
+                debugLog("[AnisetteDataManager] Reusing cached remote Anisette data for \(serverURL.absoluteString) (age: \(String(format: "%.1fs", Date().timeIntervalSince(cached.timestamp))))")
+                return (cached.data, cached.newAdiBlob)
+            }
+        }
+
         let clientInfo = headers?.clientInfo ?? Constants.Anisette.defaultClientInfo
         let client = try await getClient(for: resolvedMode, clientInfo: clientInfo)
 
@@ -430,8 +483,27 @@ public final class AnisetteDataManager: @unchecked Sendable {
 
             let anisetteData = try Self.validateAndCreateAnisetteData(from: rawHeaders)
 
+            if case .remote(let serverURL) = resolvedMode {
+                remoteCacheLock.lock()
+                remoteCache = RemoteAnisetteCacheEntry(
+                    serverURL: serverURL,
+                    identifier: identifier,
+                    data: anisetteData,
+                    newAdiBlob: newBlob,
+                    timestamp: Date()
+                )
+                remoteCacheLock.unlock()
+            }
+
             return (anisetteData, newBlob)
         } catch {
+            if case .remote(let serverURL) = resolvedMode {
+                remoteCacheLock.lock()
+                if remoteCache?.serverURL == serverURL {
+                    remoteCache = nil
+                }
+                remoteCacheLock.unlock()
+            }
             if let errorHandler = onError {
                 let shouldContinue = try await errorHandler(error)
                 guard shouldContinue else {
