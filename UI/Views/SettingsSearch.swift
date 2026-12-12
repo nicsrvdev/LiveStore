@@ -184,11 +184,12 @@ enum SettingsSearchCatalog {
                 requiresDiagnostics: true
             )
         }
-        // 权限三项（设置首页权限区，点按回首页定位高亮）。
+        // 权限四项（设置首页权限区，点按回首页定位高亮）。
         result += [
             "permission.notifications.title",
             "permission.faceID.title",
             "permission.localNetwork.title",
+            "permission.location.title",
         ].map {
             SettingsSearchEntry(
                 titleKey: $0, anchor: $0, destination: .permission

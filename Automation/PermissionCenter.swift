@@ -1,6 +1,6 @@
 // PermissionCenter.swift — LiveStore 权限方案（srv 2026-12-10）
 //
-// 宿主三项系统权限（通知 / Face ID / 本地网络）的统一服务：
+// 宿主四项系统权限（通知 / Face ID / 本地网络 / 定位）的统一服务：
 // 首启引导、设置「权限」检测区、续签通知开关、隐藏应用
 // Face ID、回环本地网络触发共用同一状态与请求路径，不
 // 重复弹窗。纯映射 / 判定在 Core/PermissionRecords.swift。
@@ -13,6 +13,10 @@
 //   触发记录；请求 = 纯生物识别验证一次（首次触发系统
 //   Face ID 授权框，成功即已授权证据）。隐藏 / 锁定应用
 //   的设备主人验证共用同一触发记录。
+// - 定位：状态直读 LocationKeepAlive.shared 的
+//   CLAuthorizationStatus；请求 = requestAlwaysAuthorization
+//   （与引导页同路径，始终允许）；使用期间映射为无法确认，
+//   点按再次请求升级；已拒绝引导去系统设置。
 // - 本地网络：无状态 API。请求 = NWBrowser 浏览
 //   _remotepairing._tcp（Info.plist 已声明）触发系统授权
 //   框；状态据触发记录 + 发现结果诚实推导，未发现不
@@ -28,13 +32,14 @@ import UserNotifications
 @MainActor
 public final class PermissionCenter: ObservableObject {
 
-    /// 三项权限当前状态（refresh 后更新；初始为未请求，
+    /// 四项权限当前状态（refresh 后更新；初始为未请求，
     /// 视图出现 / 回前台时刷新为真实状态）。
     @Published public private(set) var statuses:
         [AppPermission: PermissionStatus] = [
             .notifications: .notDetermined,
             .faceID: .notDetermined,
             .localNetwork: .notDetermined,
+            .location: .notDetermined,
         ]
 
     /// 正在触发系统请求 / 浏览的权限（行内进度、防重复点按）。
@@ -58,7 +63,7 @@ public final class PermissionCenter: ObservableObject {
         statuses[permission] ?? .unknown
     }
 
-    /// 刷新三项状态（只读探测，不触发任何系统弹窗）：
+    /// 刷新四项状态（只读探测，不触发任何系统弹窗）：
     /// 视图出现与回前台时调用，用户在系统设置改完回来
     /// 即看到新状态。
     public func refresh() async {
@@ -75,6 +80,11 @@ public final class PermissionCenter: ObservableObject {
                 hasTriggered: records.localNetworkHasTriggered,
                 lastDiscoveredCount: records
                     .localNetworkLastDiscoveredCount
+            ),
+            .location: PermissionDecision.locationStatus(
+                authorizationRawValue: Int(
+                    LocationKeepAlive.shared.authorizationStatus.rawValue
+                )
             ),
         ]
     }
@@ -95,6 +105,11 @@ public final class PermissionCenter: ObservableObject {
             await requestFaceID()
         case .localNetwork:
             await triggerLocalNetwork()
+        case .location:
+            // 与引导页同路径请求始终允许；系统弹窗结果经
+            // 回前台 refresh 读新状态（此处立即刷新多半仍是
+            // 旧状态，不假装已授权）。
+            LocationKeepAlive.shared.requestAlwaysAuthorization()
         }
         await refresh()
     }

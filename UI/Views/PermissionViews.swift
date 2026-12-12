@@ -131,7 +131,7 @@ struct PermissionRowView: View {
     }
 }
 
-/// 设置页「权限」检测区：三项真实权限 + 脚注（客应用权限
+/// 设置页「权限」检测区：四项真实权限 + 脚注（客应用权限
 /// 不在此列，运行时由系统按需弹窗）。出现与回前台刷新。
 struct PermissionSettingsSection: View {
     @Environment(\.permissionCenter) private var center
@@ -172,6 +172,7 @@ private extension AppPermission {
         case .notifications: return "permission.notifications.title"
         case .faceID: return "permission.faceID.title"
         case .localNetwork: return "permission.localNetwork.title"
+        case .location: return "permission.location.title"
         }
     }
 
@@ -182,6 +183,7 @@ private extension AppPermission {
         case .notifications: return LS("permission.notifications.purpose")
         case .faceID: return LS("permission.faceID.purpose")
         case .localNetwork: return LS("permission.localNetwork.purpose")
+        case .location: return LS("permission.location.purpose")
         }
     }
 
@@ -194,6 +196,8 @@ private extension AppPermission {
             return LS("permission.faceID.unknown.detail")
         case .localNetwork:
             return LS("permission.localNetwork.unknown.detail")
+        case .location:
+            return LS("permission.location.whenInUse.detail")
         }
     }
 
@@ -202,6 +206,7 @@ private extension AppPermission {
         case .notifications: return "bell.badge.fill"
         case .faceID: return "faceid"
         case .localNetwork: return "network"
+        case .location: return "location.fill"
         }
     }
 
@@ -210,6 +215,7 @@ private extension AppPermission {
         case .notifications: return .red
         case .faceID: return .green
         case .localNetwork: return .blue
+        case .location: return .orange
         }
     }
 }
