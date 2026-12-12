@@ -208,7 +208,8 @@ public struct ContentRootView: View {
                 settingsViewModel: container.settingsDetailViewModel
             )
         case .sources:
-            SourcesView()
+            // 深链/自动化入口与首页 + 同口径：装容器、不判健康（P8-066）。
+            SourcesView(installTarget: .guest)
         case .install:
             InstallView(
                 installationService: container.installationService,
