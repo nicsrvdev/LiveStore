@@ -1,6 +1,6 @@
 // LoopbackControlShortcutTests.swift — 单指令回环控制纯函数层测试
 //
-// 覆盖四动作文本参数精确值、shortcuts:// URL 构造
+// 覆盖五动作文本参数精确值、shortcuts:// URL 构造
 // （name / input=text / text 三参数、编码、空名 nil），
 // 以及接口快照纯判定（10.7 地址 / 仅 utun / 皆无）。
 
@@ -21,14 +21,71 @@ final class LoopbackControlShortcutTests: XCTestCase {
             LoopbackControlAction.closeLoopback.textParameter, "关回环"
         )
         XCTAssertEqual(
+            LoopbackControlAction.closeLoopbackAndOpenProxy
+                .textParameter,
+            "关回环开代理"
+        )
+        XCTAssertEqual(
             LoopbackControlAction.turnOffCellular.textParameter, "关蜂窝"
         )
         XCTAssertEqual(
             LoopbackControlAction.turnOnCellular.textParameter, "开蜂窝"
         )
-        XCTAssertEqual(LoopbackControlAction.allCases.count, 4)
+        XCTAssertEqual(LoopbackControlAction.allCases.count, 5)
         XCTAssertEqual(
             LoopbackControlShortcut.defaultShortcutName, "蜂窝回环控制"
+        )
+    }
+
+    // MARK: - 收尾选择
+
+    func testFinishActionParseAndControlAction() {
+        XCTAssertEqual(
+            AutoLoopbackFinishAction.parse(rawValue: "closeLoopback"),
+            .closeLoopback
+        )
+        XCTAssertEqual(
+            AutoLoopbackFinishAction.parse(
+                rawValue: "closeLoopbackAndOpenProxy"
+            ),
+            .closeLoopbackAndOpenProxy
+        )
+        // 未知 / 空回落默认关闭回环。
+        XCTAssertEqual(
+            AutoLoopbackFinishAction.parse(rawValue: ""), .closeLoopback
+        )
+        XCTAssertEqual(
+            AutoLoopbackFinishAction.parse(rawValue: "bogus"),
+            .closeLoopback
+        )
+        XCTAssertEqual(
+            AutoLoopbackFinishAction.closeLoopback.controlAction,
+            .closeLoopback
+        )
+        XCTAssertEqual(
+            AutoLoopbackFinishAction.closeLoopbackAndOpenProxy
+                .controlAction,
+            .closeLoopbackAndOpenProxy
+        )
+    }
+
+    func testFinishActionConfigurationPersistence() {
+        let suiteName = "livestore-finish-action-\(UUID().uuidString)"
+        let suite = UserDefaults(suiteName: suiteName)!
+        addTeardownBlock {
+            suite.removePersistentDomain(forName: suiteName)
+        }
+        let configuration = Configuration(standard: suite, appGroup: nil)
+        // 默认关闭回环。
+        XCTAssertEqual(
+            configuration.autoLoopbackFinishAction, "closeLoopback"
+        )
+        configuration.autoLoopbackFinishAction =
+            AutoLoopbackFinishAction.closeLoopbackAndOpenProxy.rawValue
+        XCTAssertEqual(
+            Configuration(standard: suite, appGroup: nil)
+                .autoLoopbackFinishAction,
+            "closeLoopbackAndOpenProxy"
         )
     }
 

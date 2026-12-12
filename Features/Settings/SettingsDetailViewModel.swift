@@ -962,6 +962,7 @@ public final class SettingsDetailViewModel: ObservableObject {
         ("isCellularRefreshEnabled", { .bool($0.isCellularRefreshEnabled) }, { c, v in if case .bool(let b) = v { c.isCellularRefreshEnabled = b } }),
         ("isAutoLoopbackEnabled", { .bool($0.isAutoLoopbackEnabled) }, { c, v in if case .bool(let b) = v { c.isAutoLoopbackEnabled = b } }),
         ("loopbackControlShortcutName", { .string($0.loopbackControlShortcutName) }, { c, v in if case .string(let s) = v { c.loopbackControlShortcutName = s } }),
+        ("autoLoopbackFinishAction", { .string($0.autoLoopbackFinishAction) }, { c, v in if case .string(let s) = v { c.autoLoopbackFinishAction = s } }),
         ("isRenewalNotificationEnabled", { .bool($0.isRenewalNotificationEnabled) }, { c, v in if case .bool(let b) = v { c.isRenewalNotificationEnabled = b } }),
         ("renewalNotificationMode", { .string($0.renewalNotificationMode) }, { c, v in if case .string(let s) = v { c.renewalNotificationMode = s } }),
         ("isBackgroundRefreshEnabled", { .bool($0.isBackgroundRefreshEnabled) }, { c, v in if case .bool(let b) = v { c.isBackgroundRefreshEnabled = b } }),

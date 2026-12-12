@@ -276,6 +276,7 @@ public final class Configuration: @unchecked Sendable {
         public static let cellularRefreshDataTurnedOff = "cellularRefreshDataTurnedOff"
         public static let isAutoLoopbackEnabled = "isAutoLoopbackEnabled"
         public static let loopbackControlShortcutName = "loopbackControlShortcutName"
+        public static let autoLoopbackFinishAction = "autoLoopbackFinishAction"
         public static let autoLoopbackOpenedByApp = "autoLoopbackOpenedByApp"
 
         // MARK: - 标准 suite：续签通知 / 后台
@@ -614,8 +615,8 @@ public final class Configuration: @unchecked Sendable {
         set { standard.set(newValue, forKey: Keys.isAutoLoopbackEnabled) }
     }
 
-    /// 单指令回环控制快捷指令名：回环开 / 关与蜂窝数据关 / 开
-    /// 四动作共用一支指令，靠文本参数区分（见
+    /// 单指令回环控制快捷指令名：回环开 / 关、关回环开代理
+    /// 与蜂窝数据关 / 开五动作共用一支指令，靠文本参数区分（见
     /// `LoopbackControlShortcut`）。默认
     /// `LoopbackControlShortcut.defaultShortcutName`；用户清空
     /// 后跳转前明确提示未配置，不拿空名乱跳。
@@ -629,6 +630,26 @@ public final class Configuration: @unchecked Sendable {
         set {
             standard.set(
                 newValue, forKey: Keys.loopbackControlShortcutName
+            )
+        }
+    }
+
+    /// 自动回环收尾选择（设置「完成后」）：操作完成后关
+    /// 自己开的回环（`closeLoopback`，默认），或关回环并
+    /// 自动打开代理 VPN（`closeLoopbackAndOpenProxy`，单
+    /// 指令发「关回环开代理」文本参数）。手动开的回环不
+    /// 接管不关，不受本设置影响。原始值存字符串，解析见
+    /// `AutoLoopbackFinishAction.parse`。
+    public var autoLoopbackFinishAction: String {
+        get {
+            string(
+                Keys.autoLoopbackFinishAction, in: standard,
+                default: AutoLoopbackFinishAction.closeLoopback.rawValue
+            )
+        }
+        set {
+            standard.set(
+                newValue, forKey: Keys.autoLoopbackFinishAction
             )
         }
     }

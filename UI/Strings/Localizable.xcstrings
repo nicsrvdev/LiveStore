@@ -7878,13 +7878,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "One shortcut handles all four actions, told apart by the text parameter it receives: 开回环 (loopback on), 关回环 (loopback off), 关蜂窝 (cellular off) and 开蜂窝 (cellular on). End the shortcut with an Open URL action set to livestore://apps so it returns to the sideload page when done."
+            "value": "One shortcut handles all five actions, told apart by the text parameter it receives: 开回环 (loopback on), 关回环 (loopback off), 关回环开代理 (loopback off, proxy on), 关蜂窝 (cellular off) and 开蜂窝 (cellular on). If “When Done” is set to close the loopback and open the proxy, add a 关回环开代理 branch to the shortcut that turns the loopback off and then opens the proxy VPN. End the shortcut with an Open URL action set to livestore://apps so it returns to the sideload page when done."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "一支快捷指令处理全部四种动作，靠收到的文本参数区分：开回环、关回环、关蜂窝、开蜂窝。指令末尾需加「打开 URL」动作，填 livestore://apps，执行完自动返回侧载页。"
+            "value": "一支快捷指令处理全部五种动作，靠收到的文本参数区分：开回环、关回环、关回环开代理、关蜂窝、开蜂窝。「完成后」选「关闭回环并打开代理」时，指令需加「关回环开代理」分支：关回环后打开代理 VPN。指令末尾需加「打开 URL」动作，填 livestore://apps，执行完自动返回侧载页。"
           }
         }
       }
@@ -23345,6 +23345,57 @@
           "stringUnit": {
             "state": "translated",
             "value": "逐项点按授权。本地网络是续签核心权限；拒绝的项目之后可在设置中补授权。"
+          }
+        }
+      }
+    },
+    "cat.autorefresh.auto.loopback.finish": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "When Done"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "完成后"
+          }
+        }
+      }
+    },
+    "cat.autorefresh.auto.loopback.finish.close": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Close Loopback"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "关闭回环"
+          }
+        }
+      }
+    },
+    "cat.autorefresh.auto.loopback.finish.proxy": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Close + Open Proxy"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "关闭回环并打开代理"
           }
         }
       }

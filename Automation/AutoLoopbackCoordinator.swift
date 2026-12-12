@@ -366,18 +366,23 @@ public final class AutoLoopbackCoordinator: ObservableObject {
         )
     }
 
-    /// 用户确认补关：跳单指令「关回环」，打开成功清标记；
+    /// 用户确认补关：按设置「完成后」跳单指令「关回环」
+    /// 或「关回环开代理」，打开成功清标记；
     /// 打开失败保留标记（下次新进程再提示），只记日志。
     public func confirmLeftoverClose() async {
         guard showLeftoverClosePrompt else { return }
         showLeftoverClosePrompt = false
+        let finishAction = AutoLoopbackFinishAction.parse(
+            rawValue: configuration.autoLoopbackFinishAction
+        )
         let opened = await openControlShortcut(
-            action: .closeLoopback, configuration: configuration
+            action: finishAction.controlAction,
+            configuration: configuration
         )
         if opened {
             configuration.autoLoopbackOpenedByApp = false
             logger.info(
-                "自动回环：已跳转单指令关回环补关，清标记",
+                "自动回环：已跳转单指令补关（\(finishAction.rawValue)），清标记",
                 category: .refresh
             )
         } else {
@@ -502,10 +507,12 @@ public final class AutoLoopbackCoordinator: ObservableObject {
     // MARK: - 收尾
 
     /// 原操作完成后的收尾跳转：只在本次由本应用开回环时
-    /// 跳单指令「关回环」（分支内含重启代理，指令侧行为，
-    /// App 只发参数），打开成功清持久化标记；打开失败保留
-    /// 标记供补关提示。手动开的回环不接管、不关。不等回
-    /// 前台——收尾跳转把用户带去快捷指令即结束本流程。
+    /// 跳单指令收尾，按设置「完成后」发「关回环」或「关
+    /// 回环开代理」（关回环后自动打开代理 VPN，指令侧
+    /// 行为，App 只发参数），打开成功清持久化标记；打开
+    /// 失败保留标记供补关提示。手动开的回环不接管、不关，
+    /// 不发收尾。不等回前台——收尾跳转把用户带去快捷指令
+    /// 即结束本流程。
     private func performFinishShortcut(
         configuration: Configuration
     ) async {
@@ -516,13 +523,17 @@ public final class AutoLoopbackCoordinator: ObservableObject {
             )
             return
         }
+        let finishAction = AutoLoopbackFinishAction.parse(
+            rawValue: configuration.autoLoopbackFinishAction
+        )
         let opened = await openControlShortcut(
-            action: .closeLoopback, configuration: configuration
+            action: finishAction.controlAction,
+            configuration: configuration
         )
         if opened {
             configuration.autoLoopbackOpenedByApp = false
             logger.info(
-                "自动回环：已跳转单指令关回环收尾，清标记",
+                "自动回环：已跳转单指令收尾（\(finishAction.rawValue)），清标记",
                 category: .refresh
             )
         } else {

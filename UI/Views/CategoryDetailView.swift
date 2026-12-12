@@ -348,6 +348,26 @@ final class CategoryDetailViewModel: ObservableObject {
         )
     }
 
+    /// 自动回环收尾分段（0 关闭回环 / 1 关闭回环并打开
+    /// 代理，AutoLoopbackFinishAction 原始值存配置）。
+    var autoLoopbackFinishBinding: Binding<Int> {
+        Binding(
+            get: {
+                AutoLoopbackFinishAction.parse(
+                    rawValue: self.configuration.autoLoopbackFinishAction
+                ) == .closeLoopbackAndOpenProxy ? 1 : 0
+            },
+            set: {
+                self.configuration.autoLoopbackFinishAction =
+                    $0 == 1
+                    ? AutoLoopbackFinishAction
+                        .closeLoopbackAndOpenProxy.rawValue
+                    : AutoLoopbackFinishAction.closeLoopback.rawValue
+                self.revision += 1
+            }
+        )
+    }
+
     /// 安装成功通知开关（P8-047）：只管安装成功通知，
     /// 失败通知不受它影响。
     var installSuccessNotificationBinding: Binding<Bool> {
@@ -824,6 +844,18 @@ struct CategoryDetailContentView: View {
                     anchorKey: "cat.autorefresh.auto.loopback",
                     trailing: .toggle(
                         viewModel.boolBinding(\.isAutoLoopbackEnabled)
+                    ),
+                    showsDivider: true
+                )
+                AppListRow(
+                    title: LS("cat.autorefresh.auto.loopback.finish"),
+                    anchorKey: "cat.autorefresh.auto.loopback.finish",
+                    trailing: .segmented(
+                        [
+                            LS("cat.autorefresh.auto.loopback.finish.close"),
+                            LS("cat.autorefresh.auto.loopback.finish.proxy"),
+                        ],
+                        viewModel.autoLoopbackFinishBinding
                     ),
                     showsDivider: true
                 )

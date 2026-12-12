@@ -1562,14 +1562,14 @@ for _p in files:
 check("非测试 Swift 无硬编码中文用户文案", not _zh_bad,
       "; ".join(_zh_bad[:5]))
 
-# 单指令回环控制协议常量钉死：四动作文本参数与默认指令名
+# 单指令回环控制协议常量钉死：五动作文本参数与默认指令名
 # 逐字不变（用户快捷指令按原文分支判断，改一字即全断）。
 _loopback_control = (ROOT / "Core/LoopbackControlShortcut.swift").read_text(
     encoding="utf-8")
-check("单指令回环控制文本参数原文（开回环/关回环/关蜂窝/开蜂窝）",
+check("单指令回环控制文本参数原文（开回环/关回环/关回环开代理/关蜂窝/开蜂窝）",
       all(f'"{_t}"' in _loopback_control
-          for _t in ("开回环", "关回环", "关蜂窝", "开蜂窝",
-                     "蜂窝回环控制")))
+          for _t in ("开回环", "关回环", "关回环开代理", "关蜂窝",
+                     "开蜂窝", "蜂窝回环控制")))
 
 # package_ipa.sh 必须给所有内嵌 appex 打与主 App 相同的版本/构建号，
 # 否则 verify_ipa.py 的 widget build 一致性检查会在 Release 时失败

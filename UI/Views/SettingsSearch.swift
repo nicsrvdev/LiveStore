@@ -137,6 +137,7 @@ enum SettingsSearchCatalog {
                 "cat.autorefresh.background", "cat.autorefresh.disable.idle",
                 "cat.autorefresh.cellular.jump", "cat.autorefresh.siri",
                 "cat.autorefresh.auto.loopback",
+                "cat.autorefresh.auto.loopback.finish",
                 "settings.custom.loopback.control.name",
                 "settings.shortcut.import.title",
                 "settings.shortcut.import.auto",

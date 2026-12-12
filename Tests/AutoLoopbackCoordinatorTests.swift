@@ -267,6 +267,55 @@ final class AutoLoopbackCoordinatorTests: XCTestCase {
         XCTAssertFalse(coordinator.showOpenFailedAlert)
     }
 
+    func testConfirmFinishOpensProxyWhenSelected() async {
+        // 收尾选「关闭回环并打开代理」：自己开的回环收尾发
+        // 「关回环开代理」文本参数，标记清掉。
+        let configuration = makeConfiguration()
+        configuration.autoLoopbackFinishAction =
+            AutoLoopbackFinishAction.closeLoopbackAndOpenProxy.rawValue
+        let snapshot = SnapshotBox(Self.noLoopback)
+        let opener = OpenerBox()
+        opener.onOpen = { decoded in
+            if decoded.contains("开回环") {
+                snapshot.snapshot = Self.loopbackOn
+            }
+        }
+        let coordinator = makeCoordinator(
+            configuration: configuration, snapshot: snapshot,
+            opener: opener
+        )
+        var ran = false
+        await coordinator.performWithLoopbackIfNeeded(
+            enabled: true, inputs: yellowInputs(),
+            configuration: configuration
+        ) { ran = true }
+        await coordinator.confirmPrompt()
+        XCTAssertTrue(ran)
+        XCTAssertEqual(opener.urls.count, 2)
+        XCTAssertTrue(opener.urls[1].contains("关回环开代理"))
+        XCTAssertFalse(configuration.autoLoopbackOpenedByApp)
+    }
+
+    func testManualLoopbackNotClosedEvenWithProxyFinish() async {
+        // 手动开的回环不接管：收尾选打开代理也不发收尾。
+        let configuration = makeConfiguration()
+        configuration.autoLoopbackFinishAction =
+            AutoLoopbackFinishAction.closeLoopbackAndOpenProxy.rawValue
+        let snapshot = SnapshotBox(Self.loopbackOn)
+        let opener = OpenerBox()
+        let coordinator = makeCoordinator(
+            configuration: configuration, snapshot: snapshot,
+            opener: opener
+        )
+        var ran = false
+        await coordinator.performWithLoopbackIfNeeded(
+            enabled: true, inputs: yellowInputs(),
+            configuration: configuration
+        ) { ran = true }
+        XCTAssertTrue(ran)
+        XCTAssertTrue(opener.urls.isEmpty)
+    }
+
     func testPollTimeoutDoesNotRunAction() async {
         let configuration = makeConfiguration()
         let snapshot = SnapshotBox(Self.noLoopback)
