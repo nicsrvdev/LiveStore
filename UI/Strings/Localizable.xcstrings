@@ -10241,6 +10241,22 @@
         }
       }
     },
+    "myapps.import.update.mismatch": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The selected package does not match this app, so it cannot be imported as an update."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "所选安装包与该应用不匹配，无法作为更新导入。"
+          }
+        }
+      }
+    },
     "myapps.import.title": {
       "localizations": {
         "en": {
@@ -10333,6 +10349,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "启用 JIT"
+          }
+        }
+      }
+    },
+    "myapps.menu.import.update": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Import Update"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "导入更新"
           }
         }
       }

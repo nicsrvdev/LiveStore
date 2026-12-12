@@ -746,6 +746,100 @@ final class Phase7Wave3Tests: XCTestCase {
         )
     }
 
+    // MARK: 导入更新（P8-067）
+
+    func testImportUpdateMenuAvailability() {
+        // 侧载活动 + 安装服务接线：导入更新在刷新后、信息前。
+        XCTAssertEqual(
+            AppMenuAvailability.actions(
+                target: .sideloaded, isHidden: false, isActive: true,
+                canLaunch: false, canRefresh: true, canModify: true,
+                canImportUpdate: true
+            ),
+            [.refresh, .importUpdate, .info, .deactivate, .deleteRecord]
+        )
+        // 与从源重新安装并存时在其后。
+        XCTAssertEqual(
+            AppMenuAvailability.actions(
+                target: .sideloaded, isHidden: false, isActive: true,
+                canLaunch: false, canRefresh: true, canModify: true,
+                canReinstallFromSource: true, canImportUpdate: true
+            ),
+            [
+                .refresh, .reinstallFromSource, .importUpdate,
+                .info, .deactivate, .deleteRecord,
+            ]
+        )
+        // 非活动同样可导入更新（覆盖后恢复活动）。
+        XCTAssertTrue(
+            AppMenuAvailability.actions(
+                target: .sideloaded, isHidden: false, isActive: false,
+                canLaunch: false, canRefresh: true, canModify: true,
+                canImportUpdate: true
+            ).contains(.importUpdate)
+        )
+        // 安装服务未接线 / 客人：不出现。
+        XCTAssertFalse(
+            AppMenuAvailability.actions(
+                target: .sideloaded, isHidden: false, isActive: true,
+                canLaunch: false, canRefresh: true, canModify: true
+            ).contains(.importUpdate)
+        )
+        XCTAssertFalse(
+            AppMenuAvailability.actions(
+                target: .guest, isHidden: false, isActive: true,
+                canLaunch: true, canRefresh: true, canModify: true,
+                canImportUpdate: true
+            ).contains(.importUpdate)
+        )
+    }
+
+    func testImportUpdateBundleIDMatching() {
+        // 精确匹配（大小写不敏感）。
+        XCTAssertTrue(MyAppsViewModel.ipaMatchesApp(
+            recordID: "com.example.app",
+            ipaBundleIdentifier: "com.example.app"
+        ))
+        XCTAssertTrue(MyAppsViewModel.ipaMatchesApp(
+            recordID: "Com.Example.App",
+            ipaBundleIdentifier: "com.example.app"
+        ))
+        // 重签 ID 带 10 位团队后缀。
+        XCTAssertTrue(MyAppsViewModel.ipaMatchesApp(
+            recordID: "com.example.app.ab12cd34ef",
+            ipaBundleIdentifier: "com.example.app"
+        ))
+        // 不同应用不匹配（不能借更新入口装新应用）。
+        XCTAssertFalse(MyAppsViewModel.ipaMatchesApp(
+            recordID: "com.example.app",
+            ipaBundleIdentifier: "com.example.other"
+        ))
+        XCTAssertFalse(MyAppsViewModel.ipaMatchesApp(
+            recordID: "com.example.app.ab12cd34ef",
+            ipaBundleIdentifier: "com.example.other"
+        ))
+        // 后缀不是团队形态：扩展后缀 / 长度不对 / 多组件。
+        XCTAssertFalse(MyAppsViewModel.ipaMatchesApp(
+            recordID: "com.example.app.widget",
+            ipaBundleIdentifier: "com.example.app"
+        ))
+        XCTAssertFalse(MyAppsViewModel.ipaMatchesApp(
+            recordID: "com.example.app.abc",
+            ipaBundleIdentifier: "com.example.app"
+        ))
+        XCTAssertFalse(MyAppsViewModel.ipaMatchesApp(
+            recordID: "com.example.app.ab12.cd34ef",
+            ipaBundleIdentifier: "com.example.app"
+        ))
+        // 空值不匹配。
+        XCTAssertFalse(MyAppsViewModel.ipaMatchesApp(
+            recordID: "", ipaBundleIdentifier: "com.example.app"
+        ))
+        XCTAssertFalse(MyAppsViewModel.ipaMatchesApp(
+            recordID: "com.example.app", ipaBundleIdentifier: ""
+        ))
+    }
+
     // MARK: 侧载信息文案（P8-053）
 
     func testSideloadInfoMessage() {

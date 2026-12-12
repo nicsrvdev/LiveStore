@@ -55,6 +55,12 @@ enum AppMenuAction: String, Equatable, CaseIterable {
     /// 区点按同一入口）；无待更新时不出现，不放假项（官方
     /// From Source 只在 storeApp 存在时出现，同条件）。
     case reinstallFromSource
+    /// 导入更新（侧载专属，P8-067）：选一个 .ipa 覆盖更新
+    /// 该应用。侧载满 3 个时导入/源按钮变灰，但更新已装应用
+    /// 不占新名额，长按菜单留此入口；所选包 Bundle ID 须与
+    /// 该应用匹配（精确或剥团队后缀），不匹配诚实拒绝，
+    /// 不能借此绕过满额门控装新应用。
+    case importUpdate
     /// 信息（侧载专属，P8-053）：恒出现，展示行内已有数据
     /// （名称 / Bundle ID / 版本 / 到期日），无新后端。
     case info
@@ -82,6 +88,8 @@ enum AppMenuAvailability {
     ///     客人恒无 JIT 项，传 true 也不出现）。
     ///   - canReinstallFromSource: 源内是否有该应用的待更新
     ///     （仅侧载；无待更新时不出现从源重新安装）。
+    ///   - canImportUpdate: 安装服务是否接线（仅侧载；
+    ///     导入更新入口，P8-067）。
     static func actions(
         target: InstallationTarget,
         isHidden: Bool,
@@ -92,7 +100,8 @@ enum AppMenuAvailability {
         canManageContainers: Bool = false,
         canCopyLaunchURL: Bool = false,
         canEnableJIT: Bool = false,
-        canReinstallFromSource: Bool = false
+        canReinstallFromSource: Bool = false,
+        canImportUpdate: Bool = false
     ) -> [AppMenuAction] {
         switch target {
         case .guest:
@@ -115,6 +124,7 @@ enum AppMenuAvailability {
             var actions: [AppMenuAction] = []
             if canRefresh { actions.append(.refresh) }
             if canReinstallFromSource { actions.append(.reinstallFromSource) }
+            if canImportUpdate { actions.append(.importUpdate) }
             if isActive {
                 if canEnableJIT { actions.append(.enableJIT) }
             } else if canModify {

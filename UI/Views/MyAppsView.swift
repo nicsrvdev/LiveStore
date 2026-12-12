@@ -65,6 +65,10 @@ final class MyAppsViewModel: ObservableObject {
     @Published var showImportError: Bool = false
     /// 是否展示文件选择器（导入 .ipa）。
     @Published var showImporter: Bool = false
+    /// 长按「导入更新」的目标应用（P8-067）；nil 表示文件
+    /// 选择器走普通导入。菜单点按时置位，导入按钮点按时
+    /// 清除，选择器完成（成功或取消）后清除。
+    @Published var pendingUpdateApp: InstalledAppListItem? = nil
     /// 待确认删除记录的应用；nil 表示无确认框。
     @Published var pendingDeleteRecord: InstalledAppListItem? = nil
     /// 待展示信息的应用（P8-053）；nil 表示无信息弹窗。
@@ -127,7 +131,8 @@ final class MyAppsViewModel: ObservableObject {
         canRefresh: Bool,
         canModify: Bool,
         canEnableJIT: Bool = false,
-        canReinstallFromSource: Bool = false
+        canReinstallFromSource: Bool = false,
+        canImportUpdate: Bool = false
     ) -> [AppMenuAction] {
         let actions = AppMenuAvailability.actions(
             target: .sideloaded,
@@ -137,7 +142,8 @@ final class MyAppsViewModel: ObservableObject {
             canRefresh: canRefresh,
             canModify: canModify,
             canEnableJIT: canEnableJIT,
-            canReinstallFromSource: canReinstallFromSource
+            canReinstallFromSource: canReinstallFromSource,
+            canImportUpdate: canImportUpdate
         )
         guard isHost else { return actions }
         return actions.filter { $0 == .refresh }
@@ -264,6 +270,85 @@ final class MyAppsViewModel: ObservableObject {
             installationService: installationService,
             refreshCenter: refreshCenter, database: database
         )
+    }
+
+    /// 长按「导入更新」（P8-067）：先解析所选 .ipa 的 Bundle
+    /// ID 与目标应用核对（精确或剥团队后缀），不匹配诚实
+    /// 拒绝——更新已装应用不占新名额，但不能借此入口绕过
+    /// 满 3 门控装新应用；匹配才走普通侧载导入管线覆盖。
+    @MainActor
+    func requestImportUpdate(
+        app: InstalledAppListItem,
+        fileURL: URL,
+        installationService: (any InstallationService)?,
+        refreshCenter: RefreshCenterViewModel,
+        database: DatabaseStack?
+    ) async {
+        guard let installationService, !isImporting else { return }
+        let didStartAccessing = fileURL.startAccessingSecurityScopedResource()
+        defer {
+            if didStartAccessing { fileURL.stopAccessingSecurityScopedResource() }
+        }
+        do {
+            let metadata = try await installationService.parse(ipaURL: fileURL)
+            guard Self.ipaMatchesApp(
+                recordID: app.id,
+                ipaBundleIdentifier: metadata.bundleIdentifier
+            ) else {
+                importError = LS("myapps.import.update.mismatch")
+                showImportError = true
+                return
+            }
+        } catch {
+            importError = error.localizedDescription
+            showImportError = true
+            return
+        }
+        await importIPA(
+            fileURL: fileURL, target: .sideloaded,
+            installationService: installationService,
+            refreshCenter: refreshCenter, database: database
+        )
+    }
+
+    /// 导入更新的包与应用是否同一应用（纯函数，P8-067）：
+    /// 记录 ID 与包 Bundle ID 精确相等（大小写不敏感），或
+    /// 记录 ID = 包 ID + "." + 10 位团队后缀（重签 ID 形态，
+    /// 与 SourceBundleIDMatcher 同口径：后缀恰 10 位小写字母
+    /// 数字、非已知扩展后缀）。
+    static func ipaMatchesApp(
+        recordID: String,
+        ipaBundleIdentifier: String
+    ) -> Bool {
+        let record = recordID
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .lowercased()
+        let ipa = ipaBundleIdentifier
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .lowercased()
+        guard !record.isEmpty, !ipa.isEmpty else { return false }
+        if record == ipa { return true }
+        let prefix = ipa + "."
+        guard record.hasPrefix(prefix) else { return false }
+        let suffix = String(record.dropFirst(prefix.count))
+        let knownExtensionSuffixes: Set<String> = [
+            "liveprocess", "livestorewidget", "widget", "widgets",
+            "livewidget", "intents", "intent", "share",
+            "shareextension", "notificationservice",
+            "notificationcontent", "messages", "stickers",
+            "watchkitapp", "watchapp", "complication",
+            "fileprovider", "networkextension", "tunnel",
+            "broadcast", "clip", "appclip", "tests", "uitests",
+            "extension", "appex",
+        ]
+        guard suffix.count == 10,
+              !suffix.contains("."),
+              !knownExtensionSuffixes.contains(suffix)
+        else { return false }
+        return suffix.unicodeScalars.allSatisfy { scalar in
+            (scalar >= "a" && scalar <= "z")
+                || (scalar >= "0" && scalar <= "9")
+        }
     }
 
     /// 导入一个 .ipa 文件并按入口分类判定目标（侧载）安装，
@@ -629,16 +714,30 @@ struct MyAppsView: View {
             allowedContentTypes: [UTType(filenameExtension: "ipa")].compactMap { $0 },
             allowsMultipleSelection: false
         ) { result in
+            // 长按「导入更新」置位的目标应用（P8-067）：有则
+            // 走核对包 ID 的更新导入，无则普通导入；用完即清。
+            let updateApp = viewModel.pendingUpdateApp
+            viewModel.pendingUpdateApp = nil
             switch result {
             case .success(let urls):
                 guard let url = urls.first else { return }
                 Task {
-                    await viewModel.requestImport(
-                        fileURL: url,
-                        installationService: installationService,
-                        refreshCenter: refreshCenter,
-                        database: database
-                    )
+                    if let updateApp {
+                        await viewModel.requestImportUpdate(
+                            app: updateApp,
+                            fileURL: url,
+                            installationService: installationService,
+                            refreshCenter: refreshCenter,
+                            database: database
+                        )
+                    } else {
+                        await viewModel.requestImport(
+                            fileURL: url,
+                            installationService: installationService,
+                            refreshCenter: refreshCenter,
+                            database: database
+                        )
+                    }
                 }
             case .failure(let error):
                 viewModel.importError = error.localizedDescription
@@ -856,7 +955,8 @@ struct MyAppsView: View {
             canRefresh: refreshCenter.canRefresh && !viewModel.isRefreshing,
             canModify: database != nil,
             canEnableJIT: enableJITAction != nil,
-            canReinstallFromSource: pendingSourceUpdate(for: app) != nil
+            canReinstallFromSource: pendingSourceUpdate(for: app) != nil,
+            canImportUpdate: installationService != nil
         )
     }
 
@@ -914,6 +1014,16 @@ struct MyAppsView: View {
             }) {
                 Label(LS("myapps.menu.reinstall.from.source"), systemImage: "arrow.triangle.2.circlepath")
             }
+        case .importUpdate:
+            // 导入更新（P8-067）：满 3 个时导入/源按钮变灰，
+            // 更新已装应用不占新名额，长按此处选包覆盖；
+            // 包与应用不匹配时在 ViewModel 诚实拒绝。
+            Button(action: {
+                viewModel.pendingUpdateApp = app
+                viewModel.showImporter = true
+            }) {
+                Label(LS("myapps.menu.import.update"), systemImage: "square.and.arrow.down")
+            }
         case .info:
             Button(action: {
                 viewModel.pendingInfoApp = app
@@ -952,6 +1062,7 @@ struct MyAppsView: View {
                     : healthLocked ? LS("myapps.import.gate.health.note")
                     : limitLocked ? LS("myapps.import.gate.limit.note") : nil
             ) {
+                viewModel.pendingUpdateApp = nil
                 viewModel.showImporter = true
             }
             Spacer()
