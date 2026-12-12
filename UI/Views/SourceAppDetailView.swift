@@ -27,9 +27,48 @@ struct SourceAppDetailView: View {
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject private var viewModel: SourceManagerViewModel
     @EnvironmentObject private var appState: AppState
+    @EnvironmentObject private var autoLoopback: AutoLoopbackCoordinator
 
     /// 侧载门控（健康 + 免费帐户 3 上限）；nil = 尚未加载完成。
     @State private var sideloadGate: SideloadGate? = nil
+
+    /// 自动回环判定输入与放宽结论（与侧载页同口径）：
+    /// 开关开且 Wi-Fi 下配对已加载+网络可达时获取不锁
+    /// 健康红，蜂窝仍锁（判定函数保证）。
+    private var autoLoopbackConfiguration: Configuration { Configuration() }
+    private var autoLoopbackInputs: AutoLoopbackInputs {
+        AutoLoopbackInputs(
+            verdict: appState.healthVerdict,
+            pairingFileLoaded: appState.pairingFileLoaded,
+            networkReachable: appState.networkReachable,
+            networkKind: appState.networkKind
+        )
+    }
+    private var autoLoopbackRelaxed: Bool {
+        AutoLoopbackDecision.importSourceRelaxed(
+            enabled: autoLoopbackConfiguration.isAutoLoopbackEnabled,
+            inputs: autoLoopbackInputs
+        )
+    }
+
+    /// 侧载入口安装/更新包裹：黄色时先确认跳转开回环、
+    /// 回前台再执行；容器入口不经回环，直接执行。
+    private func performWithLoopback(_ action: @escaping () async -> Void) {
+        guard installTarget == .sideloaded else {
+            Task { await action() }
+            return
+        }
+        let configuration = autoLoopbackConfiguration
+        let inputs = autoLoopbackInputs
+        Task {
+            await autoLoopback.performWithLoopbackIfNeeded(
+                enabled: configuration.isAutoLoopbackEnabled,
+                inputs: inputs,
+                configuration: configuration,
+                action: action
+            )
+        }
+    }
 
     private var record: SourceRecord? {
         viewModel.record(sourceID: sourceID)
@@ -68,13 +107,15 @@ struct SourceAppDetailView: View {
         .task(id: appState.healthVerdict) {
             guard installTarget == .sideloaded else { return }
             sideloadGate = await viewModel.sideloadGate(
-                healthVerdict: appState.healthVerdict
+                healthVerdict: appState.healthVerdict,
+                autoLoopbackRelaxed: autoLoopbackRelaxed
             )
         }
         .task(id: viewModel.installingBundleIdentifiers) {
             guard installTarget == .sideloaded else { return }
             sideloadGate = await viewModel.sideloadGate(
-                healthVerdict: appState.healthVerdict
+                healthVerdict: appState.healthVerdict,
+                autoLoopbackRelaxed: autoLoopbackRelaxed
             )
         }
         .alert(
@@ -87,6 +128,7 @@ struct SourceAppDetailView: View {
         } message: {
             Text(viewModel.errorMessage ?? "")
         }
+        .autoLoopbackPrompts(coordinator: autoLoopback)
     }
 
     private var header: some View {
@@ -145,12 +187,16 @@ struct SourceAppDetailView: View {
                         sideloadGate: sideloadGate,
                         onOpen: { viewModel.openInstalledApp(bundleIdentifier: app.bundleIdentifier) },
                         onInstall: {
-                            viewModel.install(
-                                app: app, sourceID: sourceID,
-                                forcedTarget: installTarget == .guest ? .guest : nil
-                            )
+                            performWithLoopback {
+                                viewModel.install(
+                                    app: app, sourceID: sourceID,
+                                    forcedTarget: installTarget == .guest ? .guest : nil
+                                )
+                            }
                         },
-                        onUpdate: { update in viewModel.installUpdate(update) }
+                        onUpdate: { update in
+                            performWithLoopback { viewModel.installUpdate(update) }
+                        }
                     )
                     .padding(.top, 4)
                 }

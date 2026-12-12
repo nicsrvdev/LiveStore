@@ -281,8 +281,14 @@ public final class SourceManagerViewModel: ObservableObject {
 
     /// 侧载门控（P8-050）：源页获取按钮用——健康红或免费
     /// 帐户活动侧载满 3 个时锁住首次安装（更新不受限）。
-    public func sideloadGate(healthVerdict: HealthVerdict) async -> SideloadGate {
-        await store.sideloadGate(healthVerdict: healthVerdict)
+    public func sideloadGate(
+        healthVerdict: HealthVerdict,
+        autoLoopbackRelaxed: Bool = false
+    ) async -> SideloadGate {
+        await store.sideloadGate(
+            healthVerdict: healthVerdict,
+            autoLoopbackRelaxed: autoLoopbackRelaxed
+        )
     }
 
     /// 源内安装：首次安装目标由入口决定（P8-066：容器入口

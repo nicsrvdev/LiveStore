@@ -468,9 +468,15 @@ public final class SourceManagerStoreImpl: SourceManagerStore {
     ///
     /// 侧载门控（P8-050）：供源页获取按钮读——健康红或
     /// 免费帐户活动侧载 ≥ 3 时锁住首次安装（更新不受限）。
-    public func sideloadGate(healthVerdict: HealthVerdict) async -> SideloadGate {
+    public func sideloadGate(
+        healthVerdict: HealthVerdict,
+        autoLoopbackRelaxed: Bool = false
+    ) async -> SideloadGate {
         await InstallTargetResolver(configuration: configuration, database: database)
-            .sideloadGate(healthVerdict: healthVerdict)
+            .sideloadGate(
+                healthVerdict: healthVerdict,
+                autoLoopbackRelaxed: autoLoopbackRelaxed
+            )
     }
 
     /// 源内安装：更新直达原安装目标覆盖；首次安装目标由入口
