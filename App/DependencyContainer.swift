@@ -335,7 +335,12 @@ public final class DependencyContainer: ObservableObject {
             coordinator: workflowCoordinator
         )
         let autoLoopbackCoordinator = AutoLoopbackCoordinator(
-            configuration: configuration
+            configuration: configuration,
+            // 接口探测真读 getifaddrs（协调器默认值）；真连
+            // 验证走回环 provider 探活（2 秒封顶在协调器）。
+            loopbackReadyProbe: { timeout in
+                await loopbackProvider.isLoopbackReady(timeout: timeout)
+            }
         )
         let installationServiceImpl: InstallationServiceImpl? = databaseStack.map { stack in
             InstallationServiceImpl(
@@ -827,7 +832,14 @@ public final class DependencyContainer: ObservableObject {
         // 未显式注入时按同一 configuration 现场组装（测试 /
         // 预览构造容器时不缺协调器，行为与 makeDefault 一致）。
         self.autoLoopbackCoordinator = autoLoopbackCoordinator
-            ?? AutoLoopbackCoordinator(configuration: configuration)
+            ?? AutoLoopbackCoordinator(
+                configuration: configuration,
+                loopbackReadyProbe: { timeout in
+                    await loopbackProvider.isLoopbackReady(
+                        timeout: timeout
+                    )
+                }
+            )
     }
 }
 

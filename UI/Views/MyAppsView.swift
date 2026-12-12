@@ -875,37 +875,6 @@ struct MyAppsView: View {
             isPresented: $viewModel.showImportError,
             message: viewModel.importError
         )
-        // 自动回环确认窗：黄色状态下入口操作挂起等确认，
-        // 确认跳开回环快捷指令、回前台执行原操作；取消
-        // 不执行。弹窗被系统收起（绑定置 false）按取消
-        // 回报；确认后 pendingPrompt 已清，收起回写经
-        // cancelPrompt 幂等守卫不会误杀在途跳转。
-        .appAlert(
-            title: LS("autoLoopback.prompt.title"),
-            isPresented: Binding(
-                get: { autoLoopback.pendingPrompt },
-                set: { if !$0 { autoLoopback.cancelPrompt() } }
-            ),
-            message: LS("autoLoopback.prompt.message"),
-            actions: [
-                AppAlertAction(title: LS("common.cancel"), role: .cancel) {
-                    autoLoopback.cancelPrompt()
-                },
-                AppAlertAction(
-                    title: LS("autoLoopback.prompt.confirm")
-                ) {
-                    Task { await autoLoopback.confirmPrompt() }
-                },
-            ]
-        )
-        // 开回环快捷指令名为空：确认跳转时发现未配置，
-        // 明确告知且原操作未执行（收尾名为空只记日志、
-        // 不弹此窗，见协调器）。
-        .appAlert(
-            title: LS("autoLoopback.name.empty.title"),
-            isPresented: $autoLoopback.showNameEmptyAlert,
-            message: LS("autoLoopback.name.empty.message")
-        )
     }
 
     // MARK: - 手动刷新提示（蜂窝转跳确认 / 诚实告知）

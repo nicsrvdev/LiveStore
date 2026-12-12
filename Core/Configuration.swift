@@ -276,6 +276,7 @@ public final class Configuration: @unchecked Sendable {
         public static let cellularRefreshDataTurnedOff = "cellularRefreshDataTurnedOff"
         public static let isAutoLoopbackEnabled = "isAutoLoopbackEnabled"
         public static let loopbackControlShortcutName = "loopbackControlShortcutName"
+        public static let autoLoopbackOpenedByApp = "autoLoopbackOpenedByApp"
 
         // MARK: - 标准 suite：续签通知 / 后台
         public static let isRenewalNotificationEnabled = "isRenewalNotificationEnabled"
@@ -630,6 +631,15 @@ public final class Configuration: @unchecked Sendable {
                 newValue, forKey: Keys.loopbackControlShortcutName
             )
         }
+    }
+
+    /// 本次回环是否由本应用跳单指令开启且尚未关闭（运行态
+    /// 标记）：开回环确认成功置位，收尾关回环打开成功清掉；
+    /// 自装进程被替换后标记存活，新进程据此提示补关。不进
+    /// 备份字段表（运行态，恢复备份不该带入）。
+    public var autoLoopbackOpenedByApp: Bool {
+        get { bool(Keys.autoLoopbackOpenedByApp, in: standard, default: false) }
+        set { standard.set(newValue, forKey: Keys.autoLoopbackOpenedByApp) }
     }
 
     // MARK: - 续签通知 / 后台（标准 suite）

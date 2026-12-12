@@ -1201,6 +1201,38 @@
         }
       }
     },
+    "autoLoopback.open.failed.message": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The loopback control shortcut did not turn the loopback on, so the operation was not run. Check the shortcut name and that it ends with an Open App action for LiveStore, then retry."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "回环控制快捷指令未成功开启回环，原操作未执行。请检查指令名及指令末尾的「打开 App」动作（选 LiveStore）后重试。"
+          }
+        }
+      }
+    },
+    "autoLoopback.open.failed.title": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Loopback Did Not Turn On"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "回环未开启"
+          }
+        }
+      }
+    },
     "automation.error.cellularWorkflowNotWired": {
       "localizations": {
         "en": {

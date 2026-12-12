@@ -2,16 +2,16 @@ import SwiftUI
 
 // MARK: - AutoLoopbackPromptModifier（自动回环提示弹窗）
 //
-// 黄色药丸点刷新/安装时的跳转确认与空名告知，侧载页与
-// 源页共用同一套弹窗（与 MyAppsView 原挂载同文案同行为）：
-// 确认跳开回环快捷指令、回前台执行原操作；取消不执行。
+// 黄色状态入口操作的跳转确认、空名告知与开回环失败告知，
+// 由 ContentRootView 单点挂载（各入口页不重复挂，避免根
+// 与子页同绑一状态重复弹）：确认跳单指令开回环、回前台
+// 执行原操作；取消不执行；开回环失败时原操作未执行。
 // 绑定 setter 必须无操作：SwiftUI alert 点任一按钮都会先
 // 把 isPresented 置 false，若 setter 里调 cancelPrompt，
 // 会抢在确认 Task 之前清掉挂起操作，点「跳转开启」毫无
 // 反应（srv 2026-12-13 真机）。取消只认取消按钮本身；
-// alert 无下滑收起，不存在无按钮的收起路径。开回环名
-// 为空时明确告知且原操作未
-// 执行（收尾名为空只记日志、不弹此窗，见协调器）。
+// alert 无下滑收起，不存在无按钮的收起路径。单指令名
+// 为空 / 开回环跳转失败时明确告知且原操作未执行。
 
 struct AutoLoopbackPromptModifier: ViewModifier {
     @ObservedObject var coordinator: AutoLoopbackCoordinator
@@ -42,11 +42,16 @@ struct AutoLoopbackPromptModifier: ViewModifier {
                 isPresented: $coordinator.showNameEmptyAlert,
                 message: LS("autoLoopback.name.empty.message")
             )
+            .appAlert(
+                title: LS("autoLoopback.open.failed.title"),
+                isPresented: $coordinator.showOpenFailedAlert,
+                message: LS("autoLoopback.open.failed.message")
+            )
     }
 }
 
 extension View {
-    /// 挂自动回环跳转确认 / 空名告知弹窗。
+    /// 挂自动回环跳转确认 / 空名 / 开回环失败弹窗（根视图单点）。
     func autoLoopbackPrompts(
         coordinator: AutoLoopbackCoordinator
     ) -> some View {

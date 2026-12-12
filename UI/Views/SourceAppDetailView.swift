@@ -128,7 +128,6 @@ struct SourceAppDetailView: View {
         } message: {
             Text(viewModel.errorMessage ?? "")
         }
-        .autoLoopbackPrompts(coordinator: autoLoopback)
     }
 
     private var header: some View {

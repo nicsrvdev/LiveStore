@@ -40,6 +40,11 @@ public struct ContentRootView: View {
             // 自动回环协调器：My Apps 黄色状态入口包裹与
             // 确认 / 空名弹窗经环境读取。
             .environmentObject(container.autoLoopbackCoordinator)
+            // 自动回环弹窗单点呈现（确认 / 空名 / 开回环失败）：
+            // 入口页只触发协调器状态，不各自挂弹窗。
+            .autoLoopbackPrompts(
+                coordinator: container.autoLoopbackCoordinator
+            )
             // 统一权限服务：设置「权限」区经环境读取。
             .environment(\.permissionCenter, container.permissionCenter)
             // 首次安装引导（判定见 evaluatePermissionOnboarding）：
