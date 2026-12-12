@@ -431,8 +431,8 @@ public final class AutoLoopbackCoordinator: ObservableObject {
         )
         if let foregroundReturnWaiterOverride {
             await foregroundReturnWaiterOverride()
-        } else {
-            await returnWaiter?.waitForReturn(openedAt: openedAt)
+        } else if let returnWaiter {
+            await returnWaiter.waitForReturn(openedAt: openedAt)
         }
         logger.info(
             "自动回环：已回前台，轮询接口确认回环开启",
@@ -493,9 +493,9 @@ public final class AutoLoopbackCoordinator: ObservableObject {
         let task = Task { await probe(timeout) }
         readyProbeInFlight = task
         let result = await task.value
-        if readyProbeInFlight == task {
-            readyProbeInFlight = nil
-        }
+        // 只有创建者清单飞引用（并发调用走上方早退共用
+        // 同一任务）；MainActor 上此段同步执行，无竞态。
+        readyProbeInFlight = nil
         return result
     }
 
