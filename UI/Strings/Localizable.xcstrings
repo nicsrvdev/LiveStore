@@ -22472,13 +22472,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Discover the loopback connection to refresh and install apps"
+            "value": "Core renewal permission: discover the loopback connection to refresh and install apps; without it renewal cannot work"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "发现回环连接以刷新与安装应用"
+            "value": "续签核心权限：发现回环连接以刷新与安装应用，拒绝将无法续签"
           }
         }
       }
