@@ -665,4 +665,40 @@ final class RenewalSigningAuditTests: XCTestCase {
             XCTAssertEqual(attempts, 1, "硬错误不得重试")
         }
     }
+
+    // MARK: - 已注册 App ID 列表短时缓存（perf）
+
+    func testRegisteredAppIDsCacheTTLAndTeamKey() {
+        let cache = RegisteredAppIDsCache()
+        let start = Date(timeIntervalSince1970: 1_000_000)
+        let appID = SideSign.AppID(
+            identifier: "ABC1234567",
+            name: "SampleApp",
+            bundleIdentifier: "com.example.sample.TEAMID1234"
+        )
+        XCTAssertNil(cache.appIDs(teamIdentifier: "TEAMID1234", now: start))
+        cache.store(
+            teamIdentifier: "TEAMID1234",
+            appIDs: [appID],
+            now: start
+        )
+        // 窗口内同团队命中。
+        XCTAssertEqual(
+            cache.appIDs(
+                teamIdentifier: "TEAMID1234",
+                now: start.addingTimeInterval(29)
+            )?.map(\.bundleIdentifier),
+            ["com.example.sample.TEAMID1234"]
+        )
+        // 超窗不命中（回门户重取）。
+        XCTAssertNil(cache.appIDs(
+            teamIdentifier: "TEAMID1234",
+            now: start.addingTimeInterval(31)
+        ))
+        // 换团队不命中（切团队不串列表）。
+        XCTAssertNil(cache.appIDs(
+            teamIdentifier: "OTHERTEAM1",
+            now: start.addingTimeInterval(1)
+        ))
+    }
 }

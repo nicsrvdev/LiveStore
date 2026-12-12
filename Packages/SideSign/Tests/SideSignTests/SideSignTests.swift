@@ -98,4 +98,42 @@ struct SideSignTests {
         let decompressed = try reader.readCurrentFile()
         #expect(decompressed == testContent)
     }
+
+    @Test
+    func remoteAnisetteCacheReusability() throws {
+        let server = try #require(URL(string: "https://example.com"))
+        let otherServer = try #require(URL(string: "https://other.example.com"))
+        let identifier = UUID()
+        let start = Date(timeIntervalSince1970: 1_000_000)
+        let data = AnisetteData(
+            machineID: "m", oneTimePassword: "otp", localUserID: "u",
+            routingInfo: "r", deviceID: "d", serialNumber: "s",
+            clientInfo: "c", userAgent: "ua",
+            clientTime: "2026-12-12T00:00:00Z",
+            locale: "en_US", timeZone: "UTC"
+        )
+        let entry = AnisetteDataManager.RemoteAnisetteCacheEntry(
+            serverURL: server, identifier: identifier,
+            data: data, newAdiBlob: nil, timestamp: start
+        )
+        // 窗口内同服务器同 identifier 可复用。
+        #expect(entry.isReusable(
+            serverURL: server, identifier: identifier,
+            now: start.addingTimeInterval(29)
+        ))
+        // 超窗（进程挂起拉长墙钟同理）不可复用。
+        #expect(!entry.isReusable(
+            serverURL: server, identifier: identifier,
+            now: start.addingTimeInterval(31)
+        ))
+        // 换服务器 / 换 identifier 不可复用。
+        #expect(!entry.isReusable(
+            serverURL: otherServer, identifier: identifier,
+            now: start.addingTimeInterval(1)
+        ))
+        #expect(!entry.isReusable(
+            serverURL: server, identifier: UUID(),
+            now: start.addingTimeInterval(1)
+        ))
+    }
 }

@@ -245,8 +245,11 @@ public enum DeveloperPortalErrorMapping {
 /// 缓存，`currentPortalSession()` 的「现拉」在缓存窗口内
 /// 返回同一份 one-time password——重试并未换新头，第二个
 /// 应用、甚至 Wi-Fi 成功后 30 s 内的蜂窝首试也回放同一
-/// 份头。缓存已移除（见 AnisetteDataManager.clearCache
-/// 注释）；此处每次尝试都记录模式 / 现拉耗时 / 头指纹 /
+/// 份头。当时把缓存整个移除，代价是每个门户请求都付
+/// 远程现拉全额往返、续签明显慢于原版；现恢复原版
+/// 30 s 缓存，防回放靠重试前 clearCache() 强制换新头
+/// （本重试与瞬时重试都已调用）。此处每次尝试都记录
+/// 模式 / 现拉耗时 / 头指纹 /
 /// clientTime 年龄，每次门户请求一条日志，下次真机可直接
 /// 判别头是否真换新、年龄是否超窗、Apple 秒拒还是慢拒。
 ///
@@ -324,12 +327,13 @@ public enum PortalSessionExpiredRetry {
 /// 每个门户请求前经 `currentPortalSession()` 现拉新头，
 /// 请求日志逐条记头指纹，可证明每请求新头。
 ///
-/// 取舍：远程 Anisette 模式下每请求多一趟现拉往返
-/// （整批 1 + 扩展数次），本机 ODA / 离线模式现拉是
-/// 本机生成、无网络往返但有 CPU 成本。门户请求本就
-/// 串行执行，不并发打 Anisette 服务器；正确性（头
-/// 不回放）优先于省往返。若现拉失败，该请求直接以
-/// 现拉错误失败（不回退旧头），整批语义与此前一致。
+/// 取舍：远程 Anisette 模式下有原版同口径的 30 s 头
+/// 缓存，窗口内每请求现拉命中缓存、不付网络往返；
+/// 被拒后重试前 clearCache() 强制换新头，不回放已
+/// 拒绝的头。本机 ODA / 离线模式现拉是本机生成、无
+/// 网络往返但有 CPU 成本。门户请求本就串行执行，
+/// 不并发打 Anisette 服务器。若现拉失败，该请求直接
+/// 以现拉错误失败（不回退旧头），整批语义与此前一致。
 public enum PortalPerRequestFreshSession {
 
     /// 现拉一份新会话并用它执行单个门户请求。
@@ -1422,6 +1426,48 @@ public enum DownloadedProfileValidation {
 }
 
 /// 底层签名 SPI 的 SideSign 实现。
+/// 已注册 App ID 列表短时缓存（perf）：刷新批次逐应用
+/// 调 `fetchProvisioningProfiles`，此前每应用都重新
+/// fetchAppIDs 一趟门户往返；原版用 sharedContext 整批
+/// 只取一次。缓存 30 s、同团队才复用，新建的 App ID
+/// 回填缓存（重试 / 下一应用可见，不重复新建占额度）。
+/// 窗口内门户侧外部变更（他处新建 / 删除）不感知：
+/// 删除会让下载诚实失败、新建会让 addAppID 被门户
+/// 拒绝，均不静默错签；与原版整批缓存同口径。
+final class RegisteredAppIDsCache: @unchecked Sendable {
+    static let ttl: TimeInterval = 30
+
+    private let lock = NSLock()
+    private var entry: (
+        teamIdentifier: String,
+        appIDs: [SideSign.AppID],
+        timestamp: Date
+    )?
+
+    func appIDs(
+        teamIdentifier: String,
+        now: Date = Date()
+    ) -> [SideSign.AppID]? {
+        lock.lock()
+        defer { lock.unlock() }
+        guard let entry,
+              entry.teamIdentifier == teamIdentifier,
+              now.timeIntervalSince(entry.timestamp) < Self.ttl
+        else { return nil }
+        return entry.appIDs
+    }
+
+    func store(
+        teamIdentifier: String,
+        appIDs: [SideSign.AppID],
+        now: Date = Date()
+    ) {
+        lock.lock()
+        entry = (teamIdentifier, appIDs, now)
+        lock.unlock()
+    }
+}
+
 public final class SideSignAdapterImpl: SideSignServiceProvider, Sendable {
 
     private let store: any CertificateStore
@@ -1441,6 +1487,8 @@ public final class SideSignAdapterImpl: SideSignServiceProvider, Sendable {
     /// `AppBundleSigner`）。替身只替换 Mach-O 签名本身，证书存在性
     /// 与宿主描述文件解析仍走生产路径。
     private let guestBundleSignerOverride: (@Sendable (URL, String, String, ProvisioningProfile) async throws -> Void)?
+    /// 已注册 App ID 列表短时缓存（见 RegisteredAppIDsCache）。
+    private let registeredAppIDsCache = RegisteredAppIDsCache()
 
     /// 创建一个适配器。
     ///
@@ -1535,13 +1583,12 @@ public final class SideSignAdapterImpl: SideSignServiceProvider, Sendable {
             )
         }
 
-        let outcome = await portalSessionOutcome()
-        let portalSession = outcome.session
-        let resolved = try await resolveProfiles(
+        // 门户会话按需取：内嵌描述文件可用时 resolveProfiles
+        // 不取会话，省一趟 Anisette 现拉（此前无条件先取，
+        // 复用内嵌 profile 的更新安装也白付往返）。
+        let (resolved, portalSession) = try await resolveProfiles(
             for: appBundle,
-            certificateTeamIdentifier: keyStore.certificate.organizationalUnit,
-            portalSession: portalSession,
-            portalError: outcome.error
+            certificateTeamIdentifier: keyStore.certificate.organizationalUnit
         )
         // 宿主门禁：本轮刚从门户分配 + 下载的宿主 profile
         // 若仍不含预期 group（分配未反映到 profile），
@@ -2030,9 +2077,8 @@ public final class SideSignAdapterImpl: SideSignServiceProvider, Sendable {
                     "门户报 session expired，现拉 Anisette 头自动重试一次取描述文件",
                     category: .signing
                 )
-                // 防御：远程头缓存已移除，clearCache 现为
-                // 无操作；保留调用防缓存回潮时重试又回放
-                // 同一份已被拒绝的头。
+                // 远程头有 30 s 缓存：重试前必须清缓存，
+                // 强制现拉新头，不回放已被拒绝的头。
                 AnisetteDataManager.shared.clearCache()
                 return try await self.fetchProvisioningProfilesOnce(
                     targets: targets,
@@ -2272,18 +2318,38 @@ public final class SideSignAdapterImpl: SideSignServiceProvider, Sendable {
         // 追加团队后缀；旧记录的原始 ID 同样按「重签优先
         // 复用、原始已注册复用、只新建重签」解析
         // （P8-026）。
+        // 已注册列表短时缓存（perf，原版 sharedContext
+        // 整批只取一次）：先取会话定团队（Anisette 头
+        // 30 s 缓存命中时无网络往返），同团队缓存命中
+        // 则跳过 fetchAppIDs 门户往返。取会话失败不
+        // 在此判死——落回下方 portalRequest 路径，由
+        // 其瞬时重试 / 错误映射统一处理。
         var team: SideSign.Team?
-        var registered = try await portalRequest(
-            "fetchAppIDs",
-            attemptLabel: attemptLabel,
-            expectedTeamIdentifier: nil
-        ) { freshSession in
-            team = freshSession.team
-            return try await self.portal.fetchAppIDs(
-                for: freshSession.team, session: freshSession.session
+        var registered: [SideSign.AppID]?
+        if let session = try? await requirePortalSession(),
+           let cached = registeredAppIDsCache.appIDs(
+               teamIdentifier: session.team.identifier
+           ) {
+            team = session.team
+            registered = cached
+            logger.info(
+                "复用已注册 App ID 列表缓存（\(cached.count) 个，团队 \(session.team.identifier)），跳过 fetchAppIDs",
+                category: .signing
             )
         }
-        guard let team else {
+        if registered == nil {
+            registered = try await portalRequest(
+                "fetchAppIDs",
+                attemptLabel: attemptLabel,
+                expectedTeamIdentifier: nil
+            ) { freshSession in
+                team = freshSession.team
+                return try await self.portal.fetchAppIDs(
+                    for: freshSession.team, session: freshSession.session
+                )
+            }
+        }
+        guard let team, var registered else {
             // portalRequest 成功必已现拉到会话并回填团队；
             // 真发生时带原文报错，不吞成无信息整句。
             throw SigningErrorMapping.failedRetryAppError(
@@ -2291,6 +2357,14 @@ public final class SideSignAdapterImpl: SideSignServiceProvider, Sendable {
             )
         }
         registered = filteringExpiredAppIDs(registered)
+        // 整批结束（含失败退出）回填缓存：本轮新建的
+        // App ID 对重试 / 下一应用可见，不重复新建。
+        defer {
+            registeredAppIDsCache.store(
+                teamIdentifier: team.identifier,
+                appIDs: registered
+            )
+        }
         var fetched: [FetchedProvisioningProfile] = []
         // 门户已有 App Group 整批缓存（首次需要分配时
         // 才 fetch，见 provisionAppGroups）。
@@ -2492,12 +2566,18 @@ public final class SideSignAdapterImpl: SideSignServiceProvider, Sendable {
     /// （重试），真未登录时按真实原因报错（团队不一致 /
     /// 过期 / 覆盖不全各报各的，P8-024 语义不变）；仅缺
     /// group 且无门户会话时保留离线复用并记判别日志。
+    ///
+    /// 门户会话按需取（perf）：内嵌 profile 可用时不取
+    /// 会话（不付 Anisette 现拉往返），返回的会话为 nil，
+    /// 调用方团队判定回落 profile 团队（签名器本就取
+    /// profile 团队改写钥匙串组前缀）。
     private func resolveProfiles(
         for appBundle: AppBundle,
-        certificateTeamIdentifier: String?,
-        portalSession: PortalSession?,
-        portalError: AppError?
-    ) async throws -> [ResolvedProfile] {
+        certificateTeamIdentifier: String?
+    ) async throws -> (
+        resolved: [ResolvedProfile],
+        portalSession: PortalSession?
+    ) {
         let bundles = appBundle.allAppBundles
         let embedded: [ResolvedProfile] = bundles.compactMap { bundle in
             bundle.provisioningProfile.map {
@@ -2552,8 +2632,12 @@ public final class SideSignAdapterImpl: SideSignServiceProvider, Sendable {
                     category: .signing
                 )
             }
-            return embedded
+            return (embedded, nil)
         }
+        // 内嵌不可用才取门户会话（现拉 Anisette 头）。
+        let outcome = await portalSessionOutcome()
+        let portalSession = outcome.session
+        let portalError = outcome.error
         // 仅缺 group：有门户会话必须改走门户分配自愈；
         // 无会话（导入证书离线重签）保留复用，但 entitled
         // 缺失必须一眼可见，不能再静默装出无 group 宿主。
@@ -2563,7 +2647,7 @@ public final class SideSignAdapterImpl: SideSignServiceProvider, Sendable {
                 "内置描述文件缺 App Group \(missing) 且无门户会话，离线复用签名（\(appBundle.bundleIdentifier)）：签名后 entitled 将不含该 group，登录后重装 / 自装一次可经门户分配补齐",
                 category: .signing
             )
-            return embedded
+            return (embedded, nil)
         }
         if !embedded.isEmpty {
             logger.info(
@@ -2637,7 +2721,7 @@ public final class SideSignAdapterImpl: SideSignServiceProvider, Sendable {
                 mismatched.profile.teamIdentifier, certificateTeamIdentifier
             ))
         }
-        return downloaded
+        return (downloaded, portalSession)
     }
 
     /// 从门户下载主应用与扩展的团队描述文件（单次整批；
@@ -2666,16 +2750,33 @@ public final class SideSignAdapterImpl: SideSignServiceProvider, Sendable {
         team: SideSign.Team,
         attemptLabel: String
     ) async throws -> [ResolvedProfile] {
-        var registered = try await portalRequest(
-            "fetchAppIDs",
-            attemptLabel: attemptLabel,
-            expectedTeamIdentifier: team.identifier
-        ) { freshSession in
-            try await self.portal.fetchAppIDs(
-                for: freshSession.team, session: freshSession.session
+        var registered: [SideSign.AppID]
+        if let cached = registeredAppIDsCache.appIDs(
+            teamIdentifier: team.identifier
+        ) {
+            registered = cached
+            logger.info(
+                "复用已注册 App ID 列表缓存（\(cached.count) 个，团队 \(team.identifier)），跳过 fetchAppIDs",
+                category: .signing
             )
+        } else {
+            registered = try await portalRequest(
+                "fetchAppIDs",
+                attemptLabel: attemptLabel,
+                expectedTeamIdentifier: team.identifier
+            ) { freshSession in
+                try await self.portal.fetchAppIDs(
+                    for: freshSession.team, session: freshSession.session
+                )
+            }
         }
         registered = filteringExpiredAppIDs(registered)
+        defer {
+            registeredAppIDsCache.store(
+                teamIdentifier: team.identifier,
+                appIDs: registered
+            )
+        }
         var resolved: [ResolvedProfile] = []
         var mainProfile: ProvisioningProfile?
         // 门户已有 App Group 整批缓存（首次需要分配时
