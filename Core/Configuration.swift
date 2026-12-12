@@ -276,6 +276,11 @@ public final class Configuration: @unchecked Sendable {
         public static let cellularRefreshDataTurnedOff = "cellularRefreshDataTurnedOff"
         public static let turnOffDataShortcutName = "turnOffDataShortcutName"
         public static let turnOnDataShortcutName = "turnOnDataShortcutName"
+        public static let isAutoLoopbackEnabled = "isAutoLoopbackEnabled"
+        public static let loopbackOnShortcutName = "loopbackOnShortcutName"
+        public static let loopbackOffShortcutName = "loopbackOffShortcutName"
+        public static let proxyOnShortcutName = "proxyOnShortcutName"
+        public static let autoLoopbackFinishAction = "autoLoopbackFinishAction"
 
         // MARK: - 标准 suite：续签通知 / 后台
         public static let isRenewalNotificationEnabled = "isRenewalNotificationEnabled"
@@ -612,6 +617,39 @@ public final class Configuration: @unchecked Sendable {
     public var turnOnDataShortcutName: String {
         get { string(Keys.turnOnDataShortcutName, in: standard, default: "TurnOnData") }
         set { standard.set(newValue, forKey: Keys.turnOnDataShortcutName) }
+    }
+
+    /// 自动开启回环总开关，默认关：开启后刷新/安装前回环未就绪时，
+    /// 提示跳转「开启回环」快捷指令，返回后继续；完成后按
+    /// `autoLoopbackFinishAction` 执行收尾快捷指令。
+    public var isAutoLoopbackEnabled: Bool {
+        get { bool(Keys.isAutoLoopbackEnabled, in: standard, default: false) }
+        set { standard.set(newValue, forKey: Keys.isAutoLoopbackEnabled) }
+    }
+
+    /// 开启回环快捷指令名，默认空（未填写时跳转前明确提示）。
+    public var loopbackOnShortcutName: String {
+        get { string(Keys.loopbackOnShortcutName, in: standard, default: "") }
+        set { standard.set(newValue, forKey: Keys.loopbackOnShortcutName) }
+    }
+
+    /// 关闭回环快捷指令名（收尾动作为关闭回环时用），默认空。
+    public var loopbackOffShortcutName: String {
+        get { string(Keys.loopbackOffShortcutName, in: standard, default: "") }
+        set { standard.set(newValue, forKey: Keys.loopbackOffShortcutName) }
+    }
+
+    /// 开启代理快捷指令名（收尾动作为开启代理时用），默认空。
+    public var proxyOnShortcutName: String {
+        get { string(Keys.proxyOnShortcutName, in: standard, default: "") }
+        set { standard.set(newValue, forKey: Keys.proxyOnShortcutName) }
+    }
+
+    /// 自动开启回环的收尾动作：`closeLoopback`（默认，关闭回环）
+    /// 或 `openProxy`（开启代理）。
+    public var autoLoopbackFinishAction: String {
+        get { string(Keys.autoLoopbackFinishAction, in: standard, default: "closeLoopback") }
+        set { standard.set(newValue, forKey: Keys.autoLoopbackFinishAction) }
     }
 
     // MARK: - 续签通知 / 后台（标准 suite）

@@ -348,6 +348,21 @@ final class CategoryDetailViewModel: ObservableObject {
         )
     }
 
+    /// 自动开启回环收尾动作分段（0 关闭回环 / 1 开启代理，
+    /// 底层字符串 `closeLoopback` / `openProxy`）。
+    var autoLoopbackFinishActionBinding: Binding<Int> {
+        Binding(
+            get: {
+                self.configuration.autoLoopbackFinishAction == "openProxy" ? 1 : 0
+            },
+            set: {
+                self.configuration.autoLoopbackFinishAction =
+                    $0 == 1 ? "openProxy" : "closeLoopback"
+                self.revision += 1
+            }
+        )
+    }
+
     /// 安装成功通知开关（P8-047）：只管安装成功通知，
     /// 失败通知不受它影响。
     var installSuccessNotificationBinding: Binding<Bool> {
@@ -820,6 +835,26 @@ struct CategoryDetailContentView: View {
                     showsDivider: true
                 )
                 AppListRow(
+                    title: LS("cat.autorefresh.auto.loopback"),
+                    anchorKey: "cat.autorefresh.auto.loopback",
+                    trailing: .toggle(
+                        viewModel.boolBinding(\.isAutoLoopbackEnabled)
+                    ),
+                    showsDivider: true
+                )
+                AppListRow(
+                    title: LS("cat.autorefresh.auto.loopback.finish"),
+                    anchorKey: "cat.autorefresh.auto.loopback.finish",
+                    trailing: .segmented(
+                        [
+                            LS("cat.autorefresh.auto.loopback.finish.close"),
+                            LS("cat.autorefresh.auto.loopback.finish.proxy"),
+                        ],
+                        viewModel.autoLoopbackFinishActionBinding
+                    ),
+                    showsDivider: true
+                )
+                AppListRow(
                     title: LS("cat.autorefresh.siri"),
                     anchorKey: "cat.autorefresh.siri",
                     style: .textOnly,
@@ -837,6 +872,24 @@ struct CategoryDetailContentView: View {
                     label: LS("settings.custom.turnon.name"),
                     anchorKey: "settings.custom.turnon.name",
                     text: viewModel.stringBinding(\.turnOnDataShortcutName)
+                )
+                Divider().padding(.leading, 14)
+                SettingsFieldRow(
+                    label: LS("settings.custom.loopback.on.name"),
+                    anchorKey: "settings.custom.loopback.on.name",
+                    text: viewModel.stringBinding(\.loopbackOnShortcutName)
+                )
+                Divider().padding(.leading, 14)
+                SettingsFieldRow(
+                    label: LS("settings.custom.loopback.off.name"),
+                    anchorKey: "settings.custom.loopback.off.name",
+                    text: viewModel.stringBinding(\.loopbackOffShortcutName)
+                )
+                Divider().padding(.leading, 14)
+                SettingsFieldRow(
+                    label: LS("settings.custom.proxy.on.name"),
+                    anchorKey: "settings.custom.proxy.on.name",
+                    text: viewModel.stringBinding(\.proxyOnShortcutName)
                 )
             }
             .padding(.top, 12)
