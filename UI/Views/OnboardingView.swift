@@ -27,8 +27,8 @@ struct OnboardingView: View {
     @State private var step: OnboardingStep = .disclaimer
     @State private var disclaimerScrolledToBottom = false
     @State private var disclaimerInput = ""
-    @State private var locationRawValue =
-        LocationKeepAlive.shared.authorizationStatus.rawValue
+    @State private var locationRawValue: Int =
+        Int(LocationKeepAlive.shared.authorizationStatus.rawValue)
     @State private var showSignIn = false
 
     private var phrase: String { LS("onboarding.disclaimer.phrase") }
@@ -287,7 +287,7 @@ struct OnboardingView: View {
             .buttonStyle(.plain)
             .disabled(locationStatus == .authorized)
             if locationRawValue
-                == CLAuthorizationStatus.authorizedWhenInUse.rawValue
+                == Int(CLAuthorizationStatus.authorizedWhenInUse.rawValue)
             {
                 Text(LS("onboarding.location.whenInUse.detail"))
                     .font(.system(size: 13))
@@ -301,7 +301,7 @@ struct OnboardingView: View {
 
     private func refreshLocationStatus() {
         locationRawValue =
-            LocationKeepAlive.shared.authorizationStatus.rawValue
+            Int(LocationKeepAlive.shared.authorizationStatus.rawValue)
     }
 
     private func actionTitle(
