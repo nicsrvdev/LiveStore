@@ -1075,7 +1075,8 @@ struct MyAppsView: View {
                 gateNote: installationService == nil
                     ? LS("myapps.sources.gate.note")
                     : healthLocked ? LS("sources.detail.get.gate.health.note")
-                    : limitLocked ? LS("sources.detail.get.gate.limit.note") : nil
+                    : limitLocked ? LS("sources.detail.get.gate.limit.note") : nil,
+                alignment: .trailing
             ) {
                 showSources = true
             }

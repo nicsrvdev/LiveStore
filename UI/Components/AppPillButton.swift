@@ -18,6 +18,10 @@ struct AppPillButton: View {
     var isEnabled: Bool = true
     /// 禁用原因说明（门控说明）。禁用时必须传入。
     var gateNote: String? = nil
+    /// 药丸与门控说明的横向对齐（P8-070）：靠右放置时传
+    /// .trailing，否则长说明会把列撑宽、药丸停在列左缘
+    /// （侧载页源按钮没开回环时跑到中间）。
+    var alignment: HorizontalAlignment = .leading
     let action: () -> Void
 
     init(
@@ -25,17 +29,19 @@ struct AppPillButton: View {
         systemImage: String? = nil,
         isEnabled: Bool = true,
         gateNote: String? = nil,
+        alignment: HorizontalAlignment = .leading,
         action: @escaping () -> Void
     ) {
         self.title = title
         self.systemImage = systemImage
         self.isEnabled = isEnabled
         self.gateNote = gateNote
+        self.alignment = alignment
         self.action = action
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: alignment, spacing: 8) {
             Button(action: action) {
                 HStack(spacing: 4) {
                     if let systemImage {
@@ -57,6 +63,9 @@ struct AppPillButton: View {
                 Text(gateNote)
                     .font(AppFont.small())
                     .foregroundStyle(AppColors.secondaryLabel)
+                    .multilineTextAlignment(
+                        alignment == .trailing ? .trailing : .leading
+                    )
             }
         }
     }
