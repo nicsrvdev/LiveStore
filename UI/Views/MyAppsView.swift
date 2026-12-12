@@ -563,8 +563,12 @@ struct MyAppsView: View {
 
     /// 侧载入口操作包裹：黄色（needsLoopbackJump）时经
     /// 协调器先确认跳转开回环、回前台再执行原操作；其余
-    /// 状态直接执行。蜂窝下原刷新管线自带 单指令关 / 开蜂窝 转跳，此处不另加数据开关。
+    /// 状态直接执行。蜂窝下原刷新管线自带单指令关 / 开蜂窝
+    /// 转跳，此处不另加数据开关。源内更新等需下载入口传
+    /// `deferOpenUntilDeviceInstall`，确认后先下载、设备
+    /// 请求前才跳开回环；刷新 / 导入本地不推迟。
     private func performWithLoopback(
+        deferOpenUntilDeviceInstall: Bool = false,
         _ action: @escaping () async -> Void
     ) {
         let inputs = autoLoopbackInputs
@@ -573,6 +577,7 @@ struct MyAppsView: View {
                 enabled: configuration.isAutoLoopbackEnabled,
                 inputs: inputs,
                 configuration: configuration,
+                deferOpenUntilDeviceInstall: deferOpenUntilDeviceInstall,
                 action: action
             )
         }
@@ -644,7 +649,9 @@ struct MyAppsView: View {
                     )
                     .contentShape(Rectangle())
                     .onTapGesture {
-                        performWithLoopback {
+                        performWithLoopback(
+                            deferOpenUntilDeviceInstall: true
+                        ) {
                             sourceManager.installUpdate(update)
                         }
                     }
@@ -1077,7 +1084,9 @@ struct MyAppsView: View {
         case .reinstallFromSource:
             Button(action: {
                 if let update = pendingSourceUpdate(for: app) {
-                    performWithLoopback {
+                    performWithLoopback(
+                        deferOpenUntilDeviceInstall: true
+                    ) {
                         sourceManager.installUpdate(update)
                     }
                 }

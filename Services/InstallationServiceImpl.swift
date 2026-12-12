@@ -80,6 +80,14 @@ public actor InstallationServiceImpl: InstallationService {
     private var installOutcomeHandler:
         (@Sendable (String?, String?, String?) async -> Void)?
 
+    /// 侧载设备请求前挂点（自动回环下载推迟）：下载 / 签名
+    /// 完成、真正发设备安装请求前调用；DI 接到自动回环
+    /// 协调器（已 arm 时跳单指令开回环并确认，未 arm 无
+    /// 操作）。抛错则诚实失败、不发设备请求。客人安装不经
+    /// 此挂点（不走设备请求）。
+    private var beforeSideloadDeviceInstall:
+        (@Sendable () async throws -> Void)?
+
     /// 导入前自动获取证书回调（P8-027）：ID 签名检查发现
     /// 无可用活动证书时调用，DI 接到账户 VM 的
     /// `ensureCertificateIfNeeded(.beforeInstall)`；返回
@@ -252,6 +260,14 @@ public actor InstallationServiceImpl: InstallationService {
         _ handler: (@Sendable (String?, String?, String?) async -> Void)?
     ) {
         installOutcomeHandler = handler
+    }
+
+    /// 设置侧载设备请求前挂点（自动回环下载推迟，见
+    /// `beforeSideloadDeviceInstall`）。
+    public func setBeforeSideloadDeviceInstallHandler(
+        _ handler: (@Sendable () async throws -> Void)?
+    ) {
+        beforeSideloadDeviceInstall = handler
     }
 
     /// 设置排队集合变化回调（P8-050 队列标签；入队 / 轮到 /
@@ -1102,6 +1118,11 @@ public actor InstallationServiceImpl: InstallationService {
             "自装判定：target=\(bundleID) host=\(hostBundleID ?? "nil") selfInstall=\(isSelfInstall)",
             category: .core
         )
+        // 自动回环下载推迟挂点：下载 / 签名已完成、设备
+        // 请求未发，此时才跳开回环（蜂窝数据开关包法在其
+        // 内层 withInstallCellularToggleIfNeeded，不动）。
+        // 挂点抛错（开回环未确认）诚实失败，不发设备请求。
+        try await beforeSideloadDeviceInstall?()
         guard isSelfInstall else {
             return try await withInstallCellularToggleIfNeeded {
                 let request = DeviceRequest(

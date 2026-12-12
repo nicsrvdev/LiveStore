@@ -51,8 +51,9 @@ struct SourceAppDetailView: View {
         )
     }
 
-    /// 侧载入口安装/更新包裹：黄色时先确认跳转开回环、
-    /// 回前台再执行；容器入口不经回环，直接执行。
+    /// 侧载入口安装/更新包裹：黄色时先确认，确认后推迟
+    /// 开回环到安装管线设备请求前（先下载）；容器入口不经
+    /// 回环，直接执行。
     private func performWithLoopback(_ action: @escaping () async -> Void) {
         guard installTarget == .sideloaded else {
             Task { await action() }
@@ -65,6 +66,7 @@ struct SourceAppDetailView: View {
                 enabled: configuration.isAutoLoopbackEnabled,
                 inputs: inputs,
                 configuration: configuration,
+                deferOpenUntilDeviceInstall: true,
                 action: action
             )
         }

@@ -480,6 +480,64 @@ final class InstallationTests: XCTestCase {
         )
     }
 
+    // MARK: - 自动回环下载推迟挂点
+
+    /// 挂点在设备请求前调用：挂点执行时设备请求尚未发出，
+    /// 挂点成功后安装照常完成。
+    func testBeforeSideloadDeviceInstallHookRunsBeforeDeviceRequest() async throws {
+        let networkProvider = StubNetworkProvider()
+        let service = try makeQueueService(
+            signingEngine: StubSigningEngine(),
+            networkProvider: networkProvider, root: try makeTempDir()
+        )
+        final class HookBox: @unchecked Sendable {
+            var callCount = 0
+            var requestsAtCall: Int?
+        }
+        let hookBox = HookBox()
+        await service.setBeforeSideloadDeviceInstallHandler {
+            hookBox.callCount += 1
+            hookBox.requestsAtCall = networkProvider
+                .executedRequests.count
+        }
+        let ipa = try makeTestIPA(bundleID: "com.example.hook-ok")
+        let record = try await service.install(InstallationRequest(
+            sourceURL: ipa, target: .sideloaded,
+            signingOptions: SigningOptions()
+        ))
+        XCTAssertEqual(record.bundleIdentifier, "com.example.hook-ok")
+        XCTAssertEqual(hookBox.callCount, 1)
+        XCTAssertEqual(hookBox.requestsAtCall, 0)
+        XCTAssertTrue(networkProvider.executedRequests.contains {
+            $0.command == "installIpa"
+        })
+    }
+
+    /// 挂点抛错（开回环未确认）：安装诚实失败，设备请求不发。
+    func testBeforeSideloadDeviceInstallHookFailureSkipsDeviceRequest() async throws {
+        let networkProvider = StubNetworkProvider()
+        let service = try makeQueueService(
+            signingEngine: StubSigningEngine(),
+            networkProvider: networkProvider, root: try makeTempDir()
+        )
+        await service.setBeforeSideloadDeviceInstallHandler {
+            throw AppError.network(reason: "hook failed")
+        }
+        let ipa = try makeTestIPA(bundleID: "com.example.hook-fail")
+        do {
+            _ = try await service.install(InstallationRequest(
+                sourceURL: ipa, target: .sideloaded,
+                signingOptions: SigningOptions()
+            ))
+            XCTFail("挂点抛错时安装必须失败")
+        } catch {
+            // 预期失败：下方断言设备请求未发。
+        }
+        XCTAssertFalse(networkProvider.executedRequests.contains {
+            $0.command == "installIpa"
+        })
+    }
+
     /// 第二次安装的前半段（下载/签名）与第一次并行跑，
     /// 装机段才排队：两次签名重叠，两次装机不重叠。
     func testSecondInstallDownloadsInParallelButInstallsSerially() async throws {

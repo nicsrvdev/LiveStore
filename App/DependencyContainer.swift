@@ -599,6 +599,14 @@ public final class DependencyContainer: ObservableObject {
                         nextExpiry: nextExpiry ?? nil
                     )
                 }
+                // 自动回环下载推迟：源内安装 / 更新确认后先
+                // 下载，设备请求前挂点才跳开回环（协调器未
+                // arm 时无操作）。
+                await installationServiceImpl
+                    .setBeforeSideloadDeviceInstallHandler {
+                        try await autoLoopbackCoordinator
+                            .openLoopbackBeforeSideloadDeviceInstall()
+                    }
                 await installationServiceImpl.setStageHandler(stageHandler)
                 await installationServiceImpl.setDownloadProgressHandler { taskID, progress in
                     await MainActor.run {
