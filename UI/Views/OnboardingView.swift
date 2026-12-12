@@ -142,6 +142,10 @@ struct OnboardingView: View {
                         }
                     )
             }
+            .modifier(DisclaimerScrollGateModifier(
+                scrolledToBottom: $disclaimerScrolledToBottom
+            ))
+            .scrollDismissesKeyboard(.interactively)
             .coordinateSpace(name: "disclaimerScroll")
             .background(AppColors.groupBackground)
             .clipShape(
@@ -572,6 +576,31 @@ struct OnboardingView: View {
     }
 }
 
+/// 免责滚动到底判定（iOS 18+ 主路径）：直接读滚动几何，
+/// 内容底进入视口即放行。哨兵 preference 在真机上不可靠
+/// （2026-12-12 两次已滚到底仍不放行），保留作 17.5 回退。
+private struct DisclaimerScrollGateModifier: ViewModifier {
+    @Binding var scrolledToBottom: Bool
+
+    func body(content: Content) -> some View {
+        if #available(iOS 18.0, *) {
+            content.onScrollGeometryChange(
+                for: Bool.self
+            ) { geometry in
+                geometry.contentOffset.y
+                    + geometry.containerSize.height
+                    >= geometry.contentSize.height - 24
+            } action: { _, reachedBottom in
+                if reachedBottom {
+                    scrolledToBottom = true
+                }
+            }
+        } else {
+            content
+        }
+    }
+}
+
 /// 免责滚动底哨兵位置（scroll 坐标系内 minY）。
 private struct DisclaimerBottomKey: PreferenceKey {
     static var defaultValue: CGFloat = .greatestFiniteMagnitude
@@ -610,6 +639,18 @@ private struct NoPasteTextField: UIViewRepresentable {
         @objc func editingChanged(_ field: UITextField) {
             parent.text = field.text ?? ""
         }
+
+        func textFieldShouldReturn(_ field: UITextField) -> Bool {
+            field.resignFirstResponder()
+            return true
+        }
+
+        @objc func dismissKeyboard() {
+            UIApplication.shared.sendAction(
+                #selector(UIResponder.resignFirstResponder),
+                to: nil, from: nil, for: nil
+            )
+        }
     }
 
     func makeCoordinator() -> Coordinator {
@@ -624,6 +665,22 @@ private struct NoPasteTextField: UIViewRepresentable {
         field.autocorrectionType = .no
         field.returnKeyType = .done
         field.delegate = context.coordinator
+        // 键盘上方完成按钮：手输框必须能收起键盘
+        // （真机 2026-12-12：键盘无法收起）。
+        let toolbar = UIToolbar()
+        toolbar.sizeToFit()
+        toolbar.items = [
+            UIBarButtonItem(
+                barButtonSystemItem: .flexibleSpace,
+                target: nil, action: nil
+            ),
+            UIBarButtonItem(
+                barButtonSystemItem: .done,
+                target: context.coordinator,
+                action: #selector(Coordinator.dismissKeyboard)
+            ),
+        ]
+        field.inputAccessoryView = toolbar
         field.addTarget(
             context.coordinator,
             action: #selector(Coordinator.editingChanged(_:)),
