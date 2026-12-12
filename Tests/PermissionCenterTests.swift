@@ -1,6 +1,6 @@
 // PermissionCenterTests.swift — LiveStore 权限方案（srv 2026-12-10）
 //
-// 覆盖：三项权限状态映射（通知系统状态 / Face ID 探测+记录 /
+// 覆盖：四项权限状态映射（通知系统状态 / Face ID 探测+记录 / 定位 rawValue /
 // 本地网络触发+发现）、点按动作映射、首启引导判定与完成
 // 标记、触发记录落盘。真实系统弹窗 / 浏览 / 验证待真机复验。
 
@@ -119,6 +119,46 @@ final class PermissionCenterTests: XCTestCase {
                 hasTriggered: true, lastDiscoveredCount: nil
             ),
             .unknown
+        )
+    }
+
+    // MARK: - 定位状态映射（CLAuthorizationStatus rawValue）
+
+    func testLocationStatusMapping() {
+        // 0 未决定 / 2 已拒绝 / 1 受限 / 3 始终允许。
+        XCTAssertEqual(
+            PermissionDecision.locationStatus(authorizationRawValue: 0),
+            .notDetermined
+        )
+        XCTAssertEqual(
+            PermissionDecision.locationStatus(authorizationRawValue: 2),
+            .denied
+        )
+        XCTAssertEqual(
+            PermissionDecision.locationStatus(authorizationRawValue: 1),
+            .restricted
+        )
+        XCTAssertEqual(
+            PermissionDecision.locationStatus(authorizationRawValue: 3),
+            .authorized
+        )
+        // 4 使用期间：保活需始终，映射无法确认，点按请求升级。
+        XCTAssertEqual(
+            PermissionDecision.locationStatus(authorizationRawValue: 4),
+            .unknown
+        )
+        XCTAssertEqual(
+            PermissionDecision.tapAction(
+                for: PermissionDecision.locationStatus(
+                    authorizationRawValue: 4
+                )
+            ),
+            .request
+        )
+        // 未知 rawValue 按未决定，不假装已授权 / 已拒绝。
+        XCTAssertEqual(
+            PermissionDecision.locationStatus(authorizationRawValue: 99),
+            .notDetermined
         )
     }
 

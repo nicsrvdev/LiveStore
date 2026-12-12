@@ -21384,13 +21384,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Only permissions LiveStore itself needs are listed. Guest apps ask for their own permissions (camera, photos, location, etc.) when they run."
+            "value": "Only permissions LiveStore itself needs are listed. Guest apps ask for their own permissions (camera, photos, etc.) when they run."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "这里只列 LiveStore 自身需要的权限。客应用的相机、相册、定位等权限会在其运行时由系统按需询问。"
+            "value": "这里只列 LiveStore 自身需要的权限。客应用的相机、相册等权限会在其运行时由系统按需询问。"
           }
         }
       }
@@ -21535,6 +21535,54 @@
           "stringUnit": {
             "state": "translated",
             "value": "系统不提供本地网络授权状态，且未发现服务——可能未授权，也可能当前无服务广播。若回环连接失败，请在系统设置中确认已开启。"
+          }
+        }
+      }
+    },
+    "permission.location.title": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Location"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "定位"
+          }
+        }
+      }
+    },
+    "permission.location.purpose": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Background keep-alive uses Always location so guest apps stay alive. Coordinates are never read, recorded, or stored."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "后台保活使用「始终允许」定位让客人应用保持运行。坐标不读取、不记录、不存储。"
+          }
+        }
+      }
+    },
+    "permission.location.whenInUse.detail": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Currently \"While Using\". Keep-alive needs \"Always\"; tap to request the upgrade, or change it in system Settings."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "当前为「使用期间」。保活需要「始终」；点按请求升级，或去系统设置修改。"
           }
         }
       }

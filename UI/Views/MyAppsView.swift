@@ -1053,7 +1053,10 @@ struct MyAppsView: View {
             canModify: database != nil,
             canEnableJIT: enableJITAction != nil,
             canReinstallFromSource: pendingSourceUpdate(for: app) != nil,
+            // 健康红时隐藏导入更新（与导入/源按钮同口径，
+            // srv 2026-12-13：红了装不了，菜单不留入口）。
             canImportUpdate: installationService != nil
+                && appState.healthVerdict != .unhealthy
         )
     }
 

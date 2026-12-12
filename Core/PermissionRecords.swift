@@ -1,15 +1,17 @@
 // PermissionRecords.swift — LiveStore 权限方案（srv 2026-12-10）
 //
-// 宿主自身真实需要的系统权限只有三项（代码 / Info.plist /
+// 宿主自身真实需要的系统权限有四项（代码 / Info.plist /
 // entitlements 审计结论）：
 // - 通知：续签完成 / 到期警告（UNUserNotificationCenter）；
 // - Face ID：隐藏 / 锁定应用的设备主人验证（LAContext，
 //   NSFaceIDUsageDescription 为宿主文案）；
 // - 本地网络：回环连接的 Bonjour 发现（NWBrowser 浏览
 //   _remotepairing._tcp，NSLocalNetworkUsageDescription +
-//   NSBonjourServices 已声明）。
+//   NSBonjourServices 已声明）；
+// - 定位：后台保活的「始终允许」定位（LocationKeepAlive，
+//   srv 2026-12-13 加入权限区；坐标不读不记不存）。
 // Info.plist 里其余 usage description（相机 / 相册 / 麦克风 /
-// 定位 / 通讯录 / 健康等，文案均为「The guest app is
+// 通讯录 / 健康等，文案均为「The guest app is
 // requesting…」）与 HealthKit entitlement、后台模式是给
 // 容器内客应用用的，宿主自身从不调用对应 API，不列入
 // 权限清单、首启不请求；客应用运行时按需由系统弹窗。
@@ -31,6 +33,7 @@ public enum AppPermission: String, CaseIterable, Sendable {
     case notifications
     case faceID
     case localNetwork
+    case location
 }
 
 /// 权限状态。`.unknown` 只用于无状态 API 的权限（Face ID /
@@ -120,6 +123,23 @@ public enum PermissionDecision {
         case .available:
             if hasSucceeded { return .authorized }
             return hasRequested ? .unknown : .notDetermined
+        }
+    }
+
+    /// 定位状态映射（CLAuthorizationStatus rawValue 纯映射，
+    /// 与引导页 OnboardingLocationDecision 同口径）：
+    /// 3 始终允许 = 已授权；4 使用期间 = 无法确认（保活需
+    /// 始终，行下说明 + 点按请求升级）；2 已拒绝；1 受限；
+    /// 0 未决定；其余未知值按未决定（可点按请求，不假装）。
+    public static func locationStatus(
+        authorizationRawValue: Int
+    ) -> PermissionStatus {
+        switch authorizationRawValue {
+        case 3: return .authorized
+        case 2: return .denied
+        case 1: return .restricted
+        case 4: return .unknown
+        default: return .notDetermined
         }
     }
 

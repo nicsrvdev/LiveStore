@@ -624,9 +624,9 @@ final class Phase7Wave2Tests: XCTestCase {
                 .category(.renew), key
             )
         }
-        // 权限三项 + 关于。
+        // 权限四项（通知/面容 ID/本地网络/定位）+ 关于。
         XCTAssertEqual(
-            entries.filter { $0.destination == .permission }.count, 3
+            entries.filter { $0.destination == .permission }.count, 4
         )
         XCTAssertTrue(entries.contains { $0.destination == .about })
     }
