@@ -766,14 +766,6 @@ public enum SigningErrorMapping {
     }
 }
 
-/// 客人签名诊断：签名校验（`F_CHECK_LV`）失败时定位真实原因所需
-/// 的身份信息。只含团队 / 标识等非敏感元数据，不含证书字节。
-p
-/// 客人签名 blob / 结构自检的转发入口（实现在 SideSign 的
-/// `GuestSignatureBlobs` / `GuestMachOSigner` /
-/// `GuestSignatureInspector`；本层转发使诊断与单测不必直链
-/// SideSign 静态库）。
-p
 /// 重签 App ID 解析的纯逻辑（P8-026，对齐原版 SideStore
 /// `FetchProvisioningProfilesOperation` 语义）。
 ///

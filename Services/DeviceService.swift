@@ -48,9 +48,3 @@ public struct DeviceInfo: Sendable, Equatable {
         self.pairingStatus = pairingStatus
     }
 }
-
-/// 设备服务协议。
-///
-/// 封装配对状态查询、设备信息读取与健康检查的设备侧入口；
-/// 传输层面的操作（Lockdown 会话、AFC、DDI）由 `Network/NetworkProvider.swift` 承载。
-p

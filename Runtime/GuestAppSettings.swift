@@ -212,6 +212,3 @@ public enum GuestAppSettingsStore {
         return record
     }
 }
-
-/// Tweak folder catalog for the per-app settings picker.
-p
