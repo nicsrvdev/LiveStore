@@ -132,6 +132,9 @@ public final class DatabaseStack: @unchecked Sendable {
                 if let appVersion = record.appVersion, !appVersion.isEmpty {
                     existing.setValue(appVersion, forKey: "version")
                 }
+                if let build = record.appBuildVersion, !build.isEmpty {
+                    existing.setValue(build, forKey: "buildNumber")
+                }
                 if let iconData = record.iconData {
                     existing.setValue(iconData, forKey: "iconData")
                 }
@@ -141,6 +144,7 @@ public final class DatabaseStack: @unchecked Sendable {
                 object.setValue(record.bundleIdentifier, forKey: "bundleIdentifier")
                 object.setValue(record.appName ?? record.bundleIdentifier, forKey: "name")
                 object.setValue(record.appVersion ?? "", forKey: "version")
+                object.setValue(record.appBuildVersion, forKey: "buildNumber")
                 object.setValue(record.installedAt, forKey: "installedDate")
                 object.setValue(record.installedAt, forKey: "refreshedDate")
                 object.setValue(record.target.rawValue, forKey: "target")

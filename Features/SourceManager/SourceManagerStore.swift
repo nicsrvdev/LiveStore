@@ -469,19 +469,25 @@ public struct InstalledAppVersion: Sendable, Equatable {
     /// 安装目标（guest / sideloaded）；未知为 nil。
     public var target: InstallationTarget?
     public var version: String
+    /// 已装构建号（记录 buildNumber；宿主自身取运行中
+    /// bundle 的 CFBundleVersion）。版本号相同时靠它
+    /// 判更新；未知为 nil（不判同版本更新）。
+    public var buildVersion: String?
 
     public init(
         bundleIdentifier: String,
         originalBundleIdentifier: String? = nil,
         resignedBundleIdentifier: String? = nil,
         target: InstallationTarget? = nil,
-        version: String
+        version: String,
+        buildVersion: String? = nil
     ) {
         self.bundleIdentifier = bundleIdentifier
         self.originalBundleIdentifier = originalBundleIdentifier
         self.resignedBundleIdentifier = resignedBundleIdentifier
         self.target = target
         self.version = version
+        self.buildVersion = buildVersion
     }
 }
 
@@ -644,6 +650,31 @@ public enum VersionComparison {
         else { return false }
         return compare(latest, installed) == .orderedDescending
     }
+
+    /// 带构建号的更新判定：版本号新即更新；版本号相同
+    /// 时构建号严格大才算更新（如 1.0 (42) → 1.0 (43)，
+    /// 此前只比版本号，同版本新构建永远判不出更新，
+    /// 真机 2026-12-12）。任一构建号未知时同版本不判
+    /// 更新（不把未知当新）。
+    public static func isUpdate(
+        installed: String,
+        installedBuild: String?,
+        latest: String,
+        latestBuild: String?
+    ) -> Bool {
+        if isUpdate(installed: installed, latest: latest) {
+            return true
+        }
+        guard compare(latest, installed) == .orderedSame,
+              let installedBuild = installedBuild?
+                .trimmingCharacters(in: .whitespaces),
+              !installedBuild.isEmpty,
+              let latestBuild = latestBuild?
+                .trimmingCharacters(in: .whitespaces),
+              !latestBuild.isEmpty
+        else { return false }
+        return compare(latestBuild, installedBuild) == .orderedDescending
+    }
 }
 
 /// 更新检测纯判定：已装应用 × 全部源应用 → 可用更新列表。
@@ -692,7 +723,9 @@ public enum SourceUpdateDetector {
                     betaTrack: betaTrack
                 ), VersionComparison.isUpdate(
                     installed: app.version,
-                    latest: latest.version
+                    installedBuild: app.buildVersion,
+                    latest: latest.version,
+                    latestBuild: latest.buildVersion
                 ) else { continue }
                 let update = SourceAppUpdate(
                     bundleIdentifier: sourceApp.bundleIdentifier,

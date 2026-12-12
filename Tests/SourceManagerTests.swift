@@ -400,6 +400,24 @@ final class SourceManagerTests: XCTestCase {
         XCTAssertTrue(VersionComparison.isUpdate(installed: "1.0", latest: "2.0"))
         XCTAssertFalse(VersionComparison.isUpdate(installed: "2.0", latest: "2.0"))
         XCTAssertFalse(VersionComparison.isUpdate(installed: "", latest: "2.0"))
+        // 同版本号靠构建号判更新（1.0 (42) → 1.0 (43)）；
+        // 构建号未知时同版本不判更新。
+        XCTAssertTrue(VersionComparison.isUpdate(
+            installed: "1.0", installedBuild: "42",
+            latest: "1.0", latestBuild: "43"
+        ))
+        XCTAssertFalse(VersionComparison.isUpdate(
+            installed: "1.0", installedBuild: "43",
+            latest: "1.0", latestBuild: "43"
+        ))
+        XCTAssertFalse(VersionComparison.isUpdate(
+            installed: "1.0", installedBuild: nil,
+            latest: "1.0", latestBuild: "43"
+        ))
+        XCTAssertTrue(VersionComparison.isUpdate(
+            installed: "1.0", installedBuild: "99",
+            latest: "1.1", latestBuild: "1"
+        ))
     }
 
     func testUpdateDetection() async throws {

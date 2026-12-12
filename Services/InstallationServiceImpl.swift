@@ -1373,6 +1373,7 @@ public actor InstallationServiceImpl: InstallationService {
             profileExpirationDate: target == .sideloaded ? profileExpirationDate : nil,
             appName: metadata?.displayName,
             appVersion: metadata?.version,
+            appBuildVersion: metadata?.buildNumber,
             iconData: metadata?.iconData,
             // 扩展行只对侧载落盘（刷新续签用）；客人刷新
             // 不经描述文件管线。无元数据（分步记录）传

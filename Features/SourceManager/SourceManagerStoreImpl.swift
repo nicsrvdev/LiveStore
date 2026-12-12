@@ -449,7 +449,14 @@ public final class SourceManagerStoreImpl: SourceManagerStore {
                     // 侧载更新靠剥团队后缀匹配源原始 ID。
                     target: (object.value(forKey: "target") as? String)
                         .flatMap(InstallationTarget.init(rawValue:)),
-                    version: object.value(forKey: "version") as? String ?? ""
+                    version: object.value(forKey: "version") as? String ?? "",
+                    // 宿主自身构建号以运行中 bundle 为准
+                    // （存量记录 buildNumber 为空，靠它判
+                    // 同版本新构建更新）；其余读记录落盘值。
+                    buildVersion: bundleID == Bundle.main.bundleIdentifier
+                        ? Bundle.main.infoDictionary?["CFBundleVersion"]
+                            as? String
+                        : object.value(forKey: "buildNumber") as? String
                 )
             }
         }

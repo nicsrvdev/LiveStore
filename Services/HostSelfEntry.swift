@@ -29,6 +29,9 @@ public struct HostAppDescriptor: Sendable, Equatable {
     public var name: String
     /// 版本号（未知为空串）。
     public var version: String
+    /// 构建号 CFBundleVersion（未知为空串）。源更新判定
+    /// 同版本靠它区分新旧。
+    public var buildVersion: String
     /// embedded.mobileprovision 过期日（包内无描述文件时为 nil，
     /// 如模拟器构建；条目仍生成，天数如实未知）。
     public var profileExpirationDate: Date?
@@ -56,6 +59,7 @@ public struct HostAppDescriptor: Sendable, Equatable {
         bundleIdentifier: String,
         name: String,
         version: String,
+        buildVersion: String = "",
         profileExpirationDate: Date?,
         profileCreationDate: Date? = nil,
         extensionBundleIdentifiers: [String] = [],
@@ -66,6 +70,7 @@ public struct HostAppDescriptor: Sendable, Equatable {
         self.bundleIdentifier = bundleIdentifier
         self.name = name
         self.version = version
+        self.buildVersion = buildVersion
         self.profileExpirationDate = profileExpirationDate
         self.profileCreationDate = profileCreationDate
         self.extensionBundleIdentifiers = extensionBundleIdentifiers
@@ -91,12 +96,14 @@ public enum HostSelfEntry {
             ?? (info["CFBundleName"] as? String)
             ?? bundleIdentifier
         let version = (info["CFBundleShortVersionString"] as? String) ?? ""
+        let buildVersion = (info["CFBundleVersion"] as? String) ?? ""
         let embedded = embeddedProfileInfo(bundleURL: bundle.bundleURL)
         let extensions = extensionDescriptors(bundleURL: bundle.bundleURL)
         return HostAppDescriptor(
             bundleIdentifier: bundleIdentifier,
             name: name,
             version: version,
+            buildVersion: buildVersion,
             profileExpirationDate: embedded?.expirationDate,
             profileCreationDate: embedded?.creationDate,
             extensionBundleIdentifiers: extensions.map(\.bundleIdentifier),
@@ -210,6 +217,8 @@ public enum HostSelfEntry {
                 profileExpirationDate: syncExpiration,
                 appName: descriptor.name,
                 appVersion: descriptor.version.isEmpty ? nil : descriptor.version,
+                appBuildVersion: descriptor.buildVersion.isEmpty
+                    ? nil : descriptor.buildVersion,
                 iconData: descriptor.iconData
             ))
         }

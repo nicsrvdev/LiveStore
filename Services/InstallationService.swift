@@ -94,6 +94,11 @@ public struct InstallationRecord: Sendable, Equatable {
     public var appName: String?
     /// 应用版本号（IPA 元数据；未知为 nil）。
     public var appVersion: String?
+    /// 应用构建号（IPA 元数据 CFBundleVersion；未知为 nil）。
+    /// 源更新判定在版本号相同时靠它区分新旧（如 1.0 (42)
+    /// → 1.0 (43)），此前从未落盘，同版本新构建永远
+    /// 判不出更新（真机 2026-12-12）。
+    public var appBuildVersion: String?
     /// 应用图标数据（IPA 元数据；包内无可读图标文件时为 nil，
     /// 列表显示占位，不伪造图标）。
     public var iconData: Data?
@@ -114,6 +119,7 @@ public struct InstallationRecord: Sendable, Equatable {
         profileExpirationDate: Date? = nil,
         appName: String? = nil,
         appVersion: String? = nil,
+        appBuildVersion: String? = nil,
         iconData: Data? = nil,
         extensionBundleIdentifiers: [String]? = nil
     ) {
@@ -124,6 +130,7 @@ public struct InstallationRecord: Sendable, Equatable {
         self.profileExpirationDate = profileExpirationDate
         self.appName = appName
         self.appVersion = appVersion
+        self.appBuildVersion = appBuildVersion
         self.iconData = iconData
         self.extensionBundleIdentifiers = extensionBundleIdentifiers
     }
