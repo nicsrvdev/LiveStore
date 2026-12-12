@@ -467,9 +467,32 @@ public final class LiveStoreAutomationService: AutomationService, @unchecked Sen
             logger.debug("安装服务尚未接线，无法处理安装深链：\(sourceURL.absoluteString)", category: .automation)
             return false
         }
+        // 文件 App 原地打开（LSSupportsOpeningDocumentsInPlace）
+        // 给的是安全作用域 URL：先在作用域内拷到临时目录，
+        // 再走安装管线，否则管线读不到文件。
+        var effectiveURL = sourceURL
+        if sourceURL.isFileURL {
+            let didStart = sourceURL.startAccessingSecurityScopedResource()
+            defer {
+                if didStart {
+                    sourceURL.stopAccessingSecurityScopedResource()
+                }
+            }
+            let staged = FileManager.default.temporaryDirectory
+                .appendingPathComponent(
+                    "shared-\(UUID().uuidString)-\(sourceURL.lastPathComponent)"
+                )
+            do {
+                try FileManager.default.copyItem(at: sourceURL, to: staged)
+                effectiveURL = staged
+            } catch {
+                logger.error(error, context: "分享 IPA 暂存失败", category: .automation)
+                return false
+            }
+        }
         do {
             let record = try await installationService.install(
-                InstallationRequest(sourceURL: sourceURL, target: .guest)
+                InstallationRequest(sourceURL: effectiveURL, target: .guest)
             )
             logger.debug("深链安装完成：\(record.bundleIdentifier)", category: .automation)
             return true
