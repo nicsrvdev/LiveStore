@@ -525,7 +525,7 @@ final class InstallationTests: XCTestCase {
         let signingEngine = StubSigningEngine()
         signingEngine.signDelayNanoseconds = 1_000_000_000
         let networkProvider = StubNetworkProvider()
-        networkProvider.installDelayNanoseconds = 500_000_000
+        networkProvider.installDelayNanoseconds = 3_000_000_000
         let service = try makeQueueService(
             signingEngine: signingEngine, networkProvider: networkProvider, root: try makeTempDir()
         )
@@ -574,7 +574,7 @@ final class InstallationTests: XCTestCase {
         let signingEngine = StubSigningEngine()
         signingEngine.signDelayNanoseconds = 1_000_000_000
         let networkProvider = StubNetworkProvider()
-        networkProvider.installDelayNanoseconds = 500_000_000
+        networkProvider.installDelayNanoseconds = 3_000_000_000
         let service = try makeQueueService(
             signingEngine: signingEngine, networkProvider: networkProvider, root: try makeTempDir()
         )
