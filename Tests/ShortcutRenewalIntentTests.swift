@@ -98,10 +98,12 @@ final class ShortcutRenewalIntentTests: XCTestCase {
         // 重调轮询到终局，计数在通知 / 历史不在纸条。
         let coordinator = makeCoordinator(pollTimeout: 15)
         let runs = Counter()
+        let batchFinished = Counter()
         let started = Date()
         let begin = await coordinator.beginWiFi {
             runs.increment()
-            try await Task.sleep(nanoseconds: 2_000_000_000)
+            try await Task.sleep(nanoseconds: 4_000_000_000)
+            batchFinished.increment()
             return RefreshAllResult(results: [
                 RefreshResult(
                     bundleIdentifier: "com.example.a", isSuccess: true,
@@ -111,7 +113,11 @@ final class ShortcutRenewalIntentTests: XCTestCase {
                     method: .intentWiFi, finishedAt: Date()),
             ], finishedAt: Date())
         }
-        XCTAssertLessThan(Date().timeIntervalSince(started), 1.5,
+        // 立即返回的判据是整批未跑完时纸条已返回，不靠
+        // 紧墙钟阈值（CI 负载下调度延迟会误杀）。
+        XCTAssertEqual(batchFinished.count, 0,
+                       "Wi-Fi 首张纸条必须立即返回，不等整批")
+        XCTAssertLessThan(Date().timeIntervalSince(started), 3.5,
                           "Wi-Fi 首张纸条必须立即返回，不等整批")
         XCTAssertFalse(begin.finished)
         XCTAssertTrue(begin.cellularEnabled)

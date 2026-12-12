@@ -546,9 +546,11 @@ final class InstallationTests: XCTestCase {
                 sourceURL: ipaB, target: .sideloaded, signingOptions: SigningOptions()
             ))
         }
-        // 等 B 确实排进装机槽队列：集合含 B 不含 A。
+        // 等 B 确实排进装机槽队列：集合含 B 不含 A。每段
+        // 等待独立计时，CI 负载下不共用一个总时限。
+        let queueDeadline = Date().addingTimeInterval(15)
         while await service.queuedBundleIdentifiers.isEmpty {
-            if Date() > deadline { XCTFail("第二次安装未进装机队列"); return }
+            if Date() > queueDeadline { XCTFail("第二次安装未进装机队列"); return }
             try await Task.sleep(nanoseconds: 10_000_000)
         }
         let queued = await service.queuedBundleIdentifiers
@@ -597,16 +599,18 @@ final class InstallationTests: XCTestCase {
                 sourceURL: ipaB, target: .sideloaded, signingOptions: SigningOptions()
             ))
         }
-        // 入队回调：含 B 的集合。
+        // 入队回调：含 B 的集合。每段等待独立计时。
+        let enqueueDeadline = Date().addingTimeInterval(15)
         while !(await emitted.sets.contains(["com.example.queue-b"])) {
-            if Date() > deadline { XCTFail("未收到入队回调"); return }
+            if Date() > enqueueDeadline { XCTFail("未收到入队回调"); return }
             try await Task.sleep(nanoseconds: 10_000_000)
         }
         // A 完成后 B 轮到：空集合回调。
         let recordA = try await taskA.value
         XCTAssertEqual(recordA.bundleIdentifier, "com.example.queue-a")
+        let promotionDeadline = Date().addingTimeInterval(15)
         while !(await emitted.sets.contains([])) {
-            if Date() > deadline { XCTFail("未收到轮到回调"); return }
+            if Date() > promotionDeadline { XCTFail("未收到轮到回调"); return }
             try await Task.sleep(nanoseconds: 10_000_000)
         }
         let recordB = try await taskB.value
