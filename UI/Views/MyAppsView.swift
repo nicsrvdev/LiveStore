@@ -122,8 +122,10 @@ final class MyAppsViewModel: ObservableObject {
         return apps
     }
 
-    /// 侧载行长按菜单：宿主自条目只留刷新，不可停用 /
-    /// 删除（原版语义）；普通条目走共用判定。
+    /// 侧载行长按菜单：宿主自条目只留刷新 + 导入更新
+    /// （srv 2026-12-12：宿主也要能长按选包自更新；自装
+    /// 由管线按 Bundle ID 判定），不可停用 / 删除（原版
+    /// 语义）；普通条目走共用判定。
     static func menuActions(
         isHost: Bool,
         isHidden: Bool,
@@ -146,7 +148,7 @@ final class MyAppsViewModel: ObservableObject {
             canImportUpdate: canImportUpdate
         )
         guard isHost else { return actions }
-        return actions.filter { $0 == .refresh }
+        return actions.filter { $0 == .refresh || $0 == .importUpdate }
     }
 
     /// 加载 ID 签名安装列表。数据库未注入时列表保持空态。

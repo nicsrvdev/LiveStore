@@ -396,7 +396,17 @@ final class HostSelfEntryTests: XCTestCase {
         XCTAssertTrue(viewModel.isHostApp(host))
     }
 
-    func testHostMenuOnlyRefresh() {
+    func testHostMenuRefreshAndImportUpdate() {
+        // 宿主行：刷新 + 导入更新（srv 2026-12-12 长按选包
+        // 自更新）；安装服务未接线时只有刷新。
+        XCTAssertEqual(
+            MyAppsViewModel.menuActions(
+                isHost: true, isHidden: false, isActive: true,
+                canRefresh: true, canModify: true,
+                canImportUpdate: true
+            ),
+            [.refresh, .importUpdate]
+        )
         XCTAssertEqual(
             MyAppsViewModel.menuActions(
                 isHost: true, isHidden: false, isActive: true,
