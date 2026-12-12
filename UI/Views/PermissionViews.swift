@@ -3,7 +3,7 @@ import UIKit
 
 // MARK: - 权限 UI（srv 2026-12-10）
 //
-// 首启引导 sheet 与设置「权限」检测区共用同一行组件与
+// 设置「权限」检测区行组件与
 // PermissionCenter：名称 / 用途 / 状态（已授权 / 未授权 /
 // 未请求 / 受限 / 不可用 / 无法确认），回前台刷新状态。
 // 点按：未请求 → 触发系统请求；已拒绝 / 受限 → 打开系统
@@ -159,74 +159,6 @@ struct PermissionSettingsSection: View {
                 if newPhase == .active {
                     Task { await center.refresh() }
                 }
-            }
-        }
-    }
-}
-
-/// 首启权限引导：说明 + 清单逐项触发系统弹窗；跳过 / 拒绝
-/// 不阻塞，完成或跳过都落完成标记（调用方 onFinish）。
-struct PermissionOnboardingView: View {
-    @ObservedObject var center: PermissionCenter
-    let onFinish: () -> Void
-    @Environment(\.scenePhase) private var scenePhase
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Text(LS("permission.onboarding.title"))
-                .font(.system(size: 22, weight: .bold))
-                .foregroundStyle(AppColors.label)
-                .padding(.top, 24)
-            Text(LS("permission.onboarding.body"))
-                .font(AppFont.body())
-                .foregroundStyle(AppColors.secondaryLabel)
-                .padding(.top, 8)
-            AppGroupCard {
-                ForEach(
-                    Array(AppPermission.allCases.enumerated()),
-                    id: \.element
-                ) { index, permission in
-                    PermissionRowView(center: center, permission: permission)
-                    if index < AppPermission.allCases.count - 1 {
-                        Divider()
-                            .padding(.leading, 53)
-                    }
-                }
-            }
-            .padding(.top, 16)
-            Spacer()
-            Button {
-                onFinish()
-            } label: {
-                Text(LS("common.done"))
-                    .font(.system(size: 17, weight: .semibold))
-                    .foregroundStyle(.white)
-                    .frame(maxWidth: .infinity, minHeight: 50)
-                    .background(AppColors.accent)
-                    .clipShape(
-                        RoundedRectangle(
-                            cornerRadius: 14, style: .continuous
-                        )
-                    )
-            }
-            .buttonStyle(.plain)
-            Button {
-                onFinish()
-            } label: {
-                Text(LS("permission.onboarding.skip"))
-                    .font(.system(size: 17))
-                    .foregroundStyle(AppColors.accent)
-                    .frame(maxWidth: .infinity, minHeight: 44)
-            }
-            .buttonStyle(.plain)
-            .padding(.bottom, 12)
-        }
-        .padding(.horizontal, 20)
-        .background(AppColors.pageBackground)
-        .task { await center.refresh() }
-        .onChange(of: scenePhase) { _, newPhase in
-            if newPhase == .active {
-                Task { await center.refresh() }
             }
         }
     }

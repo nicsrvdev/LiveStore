@@ -39,24 +39,17 @@ public struct ContentRootView: View {
             .environmentObject(container.sourceManagerViewModel)
             // 统一权限服务：设置「权限」区经环境读取。
             .environment(\.permissionCenter, container.permissionCenter)
-            // 首启权限引导（判定见 evaluatePermissionOnboarding）。
-            // 下滑关闭等同跳过：落完成标记不每次弹。
-            .sheet(
-                isPresented: $showPermissionOnboarding,
-                onDismiss: {
-                    if !PermissionRecordStore.shared.onboardingCompleted {
-                        container.completePermissionOnboarding()
-                    }
-                }
-            ) {
-                PermissionOnboardingView(
-                    center: container.permissionCenter
+            // 首次安装引导（判定见 evaluatePermissionOnboarding）：
+            // 全屏多步，免责步不可跳过，无下滑关闭；走完汇总页
+            // 才落完成标记。中途杀进程下次启动按原判定再呈现。
+            .fullScreenCover(isPresented: $showPermissionOnboarding) {
+                OnboardingView(
+                    center: container.permissionCenter,
+                    accountViewModel: container.accountViewModel
                 ) {
                     showPermissionOnboarding = false
                     container.completePermissionOnboarding()
                 }
-                .presentationDetents([.large])
-                .presentationDragIndicator(.visible)
             }
         }
         // P8-017 健康药丸自动检测：启动立即检一次并监听网络

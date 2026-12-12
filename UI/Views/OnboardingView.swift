@@ -1,0 +1,638 @@
+import CoreLocation
+import SwiftUI
+import UIKit
+
+// MARK: - OnboardingView（首次安装引导，srv 2026-12-12）
+//
+// iOS 激活式多步引导，替换原单页权限引导：
+// 免责声明（滚动到底 + 手输同意语，禁止粘贴，不可跳过）
+// → 定位（始终允许，后台保活）→ 通知 → 面容 ID
+// → Apple ID 登录（可选，稍后跳过）→ 完成汇总。
+// 真实授权复用 PermissionCenter（通知 / 面容 ID）与
+// LocationKeepAlive.requestAlwaysAuthorization（定位），
+// 登录复用 AccountSignInSheet，不另写一套。拒绝不阻断
+// 继续，状态诚实呈现 + 可去系统设置。首启由
+// ContentRootView 以 fullScreenCover 呈现（判定与完成
+// 标记语义不变）；设置里重看以 sheet 呈现同一视图，
+// 流程照常、已授权项显示已授权、不重置完成标记。
+// 纯逻辑（步骤 / 免责门禁 / 定位映射）在
+// Core/OnboardingFlow.swift。
+
+struct OnboardingView: View {
+    @ObservedObject var center: PermissionCenter
+    let accountViewModel: AccountViewModel?
+    let onFinish: () -> Void
+
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var step: OnboardingStep = .disclaimer
+    @State private var disclaimerScrolledToBottom = false
+    @State private var disclaimerInput = ""
+    @State private var locationRawValue =
+        LocationKeepAlive.shared.authorizationStatus.rawValue
+    @State private var showSignIn = false
+
+    private var phrase: String { LS("onboarding.disclaimer.phrase") }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            header
+            Group {
+                switch step {
+                case .disclaimer: disclaimerStep
+                case .location: locationStep
+                case .notifications:
+                    permissionStep(
+                        icon: "bell.badge.fill",
+                        iconColor: .red,
+                        title: LS("permission.notifications.title"),
+                        purpose: LS("permission.notifications.purpose"),
+                        status: center.status(for: .notifications),
+                        isWorking: center.working.contains(.notifications)
+                    ) {
+                        Task { await center.request(.notifications) }
+                    }
+                case .faceID:
+                    permissionStep(
+                        icon: "faceid",
+                        iconColor: .green,
+                        title: LS("permission.faceID.title"),
+                        purpose: LS("permission.faceID.purpose"),
+                        status: center.status(for: .faceID),
+                        isWorking: center.working.contains(.faceID)
+                    ) {
+                        Task { await center.request(.faceID) }
+                    }
+                case .account: accountStep
+                case .summary: summaryStep
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .padding(.horizontal, 20)
+        .background(AppColors.pageBackground)
+        .task { await center.refresh() }
+        .onChange(of: scenePhase) { _, newPhase in
+            if newPhase == .active {
+                Task { await center.refresh() }
+                refreshLocationStatus()
+            }
+        }
+        // 定位系统弹窗关闭不触发 scenePhase 变化：停留在
+        // 定位步时短轮询授权态，结果即时反映到行状态。
+        .task(id: step) {
+            guard step == .location else { return }
+            refreshLocationStatus()
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 500_000_000)
+                refreshLocationStatus()
+            }
+        }
+        .appSheet(isPresented: $showSignIn) {
+            if let accountViewModel {
+                AccountSignInSheet(
+                    viewModel: accountViewModel,
+                    onSignedIn: {}
+                )
+            }
+        }
+    }
+
+    // MARK: - 头部（返回 + 进度点）
+
+    private var header: some View {
+        HStack {
+            if let previous = step.previous {
+                Button {
+                    step = previous
+                } label: {
+                    HStack(spacing: 2) {
+                        Image(systemName: "chevron.left")
+                            .font(.system(size: 15, weight: .semibold))
+                        Text(LS("common.back"))
+                            .font(AppFont.body())
+                    }
+                    .foregroundStyle(AppColors.accent)
+                }
+                .buttonStyle(.plain)
+            } else {
+                Color.clear.frame(width: 60, height: 1)
+            }
+            Spacer()
+            HStack(spacing: 6) {
+                ForEach(0 ..< OnboardingStep.progressCount, id: \.self) {
+                    index in
+                    Circle()
+                        .fill(
+                            index == step.progressIndex
+                                ? AppColors.accent
+                                : AppColors.tertiaryLabel.opacity(0.4)
+                        )
+                        .frame(width: 7, height: 7)
+                }
+            }
+            Spacer()
+            Color.clear.frame(width: 60, height: 1)
+        }
+        .padding(.top, 16)
+        .padding(.bottom, 8)
+    }
+
+    // MARK: - 免责步
+
+    private var disclaimerStep: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            stepTitle(LS("onboarding.disclaimer.title"))
+            ScrollView {
+                Text(LS("onboarding.disclaimer.body"))
+                    .font(AppFont.body())
+                    .foregroundStyle(AppColors.label)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(14)
+                Color.clear
+                    .frame(height: 1)
+                    .background(
+                        GeometryReader { geometry in
+                            Color.clear.preference(
+                                key: DisclaimerBottomKey.self,
+                                value: geometry.frame(
+                                    in: .named("disclaimerScroll")
+                                ).minY
+                            )
+                        }
+                    )
+            }
+            .coordinateSpace(name: "disclaimerScroll")
+            .background(AppColors.groupBackground)
+            .clipShape(
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+            )
+            .overlay(
+                GeometryReader { geometry in
+                    Color.clear.onPreferenceChange(
+                        DisclaimerBottomKey.self
+                    ) { bottomY in
+                        if bottomY <= geometry.size.height + 8 {
+                            disclaimerScrolledToBottom = true
+                        }
+                    }
+                }
+            )
+            .padding(.top, 16)
+            if !disclaimerScrolledToBottom {
+                Text(LS("onboarding.disclaimer.scroll.hint"))
+                    .font(AppFont.small())
+                    .foregroundStyle(AppColors.warning)
+                    .padding(.top, 10)
+            }
+            NoPasteTextField(
+                text: $disclaimerInput,
+                placeholder: LocalizedText.string(
+                    "onboarding.disclaimer.input.hint", phrase
+                )
+            )
+            .frame(height: 48)
+            .padding(.horizontal, 14)
+            .background(AppColors.groupBackground)
+            .clipShape(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+            )
+            .padding(.top, 12)
+            primaryButton(
+                title: LS("onboarding.continue"),
+                isEnabled: OnboardingDisclaimerGate.canContinue(
+                    scrolledToBottom: disclaimerScrolledToBottom,
+                    input: disclaimerInput,
+                    phrase: phrase
+                )
+            ) {
+                advance()
+            }
+            .padding(.top, 16)
+            .padding(.bottom, 16)
+        }
+    }
+
+    // MARK: - 定位步
+
+    private var locationStatus: PermissionStatus {
+        OnboardingLocationDecision.status(
+            authorizationRawValue: locationRawValue
+        )
+    }
+
+    private var locationStep: some View {
+        permissionStep(
+            icon: "location.fill",
+            iconColor: .blue,
+            title: LS("onboarding.location.title"),
+            purpose: LS("onboarding.location.purpose"),
+            status: locationStatus,
+            isWorking: false,
+            detail: locationRawValue
+                == CLAuthorizationStatus.authorizedWhenInUse.rawValue
+                ? LS("onboarding.location.whenInUse.detail")
+                : nil,
+            requestTitle: LS("onboarding.location.request")
+        ) {
+            switch OnboardingLocationDecision.tapAction(
+                authorizationRawValue: locationRawValue
+            ) {
+            case .request:
+                LocationKeepAlive.shared.requestAlwaysAuthorization()
+            case .openSettings:
+                openSystemSettings()
+            case .none:
+                break
+            }
+        }
+    }
+
+    private func refreshLocationStatus() {
+        locationRawValue =
+            LocationKeepAlive.shared.authorizationStatus.rawValue
+    }
+
+    // MARK: - 通用权限步
+
+    private func permissionStep(
+        icon: String,
+        iconColor: Color,
+        title: String,
+        purpose: String,
+        status: PermissionStatus,
+        isWorking: Bool,
+        detail: String? = nil,
+        requestTitle: String? = nil,
+        request: @escaping () -> Void
+    ) -> some View {
+        VStack(spacing: 0) {
+            Spacer()
+            Image(systemName: icon)
+                .font(.system(size: 34, weight: .semibold))
+                .foregroundStyle(.white)
+                .frame(width: 72, height: 72)
+                .background(iconColor)
+                .clipShape(
+                    RoundedRectangle(cornerRadius: 18, style: .continuous)
+                )
+            Text(title)
+                .font(.system(size: 28, weight: .bold))
+                .foregroundStyle(AppColors.label)
+                .padding(.top, 20)
+            Text(purpose)
+                .font(AppFont.body())
+                .foregroundStyle(AppColors.secondaryLabel)
+                .multilineTextAlignment(.center)
+                .padding(.top, 10)
+            HStack(spacing: 6) {
+                if isWorking {
+                    ProgressView()
+                }
+                Text(statusTitle(status))
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(statusColor(status))
+            }
+            .padding(.top, 18)
+            if let detail {
+                Text(detail)
+                    .font(AppFont.small())
+                    .foregroundStyle(AppColors.secondaryLabel)
+                    .multilineTextAlignment(.center)
+                    .padding(.top, 8)
+            } else if status == .denied || status == .restricted {
+                Text(LS("onboarding.permission.denied.detail"))
+                    .font(AppFont.small())
+                    .foregroundStyle(AppColors.secondaryLabel)
+                    .multilineTextAlignment(.center)
+                    .padding(.top, 8)
+            }
+            Spacer()
+            if status != .authorized && status != .unavailable {
+                secondaryButton(
+                    title: actionTitle(
+                        for: status, requestTitle: requestTitle
+                    ),
+                    isEnabled: !isWorking
+                ) {
+                    if PermissionDecision.tapAction(for: status)
+                        == .openSettings
+                    {
+                        openSystemSettings()
+                    } else {
+                        request()
+                    }
+                }
+                .padding(.bottom, 10)
+            }
+            primaryButton(title: LS("onboarding.continue")) {
+                advance()
+            }
+            .padding(.bottom, 16)
+        }
+    }
+
+    private func actionTitle(
+        for status: PermissionStatus,
+        requestTitle: String?
+    ) -> String {
+        switch PermissionDecision.tapAction(for: status) {
+        case .request:
+            return requestTitle ?? LS("permission.action.request")
+        case .openSettings:
+            return LS("permission.action.openSettings.enable")
+        case .none:
+            return LS("permission.action.request")
+        }
+    }
+
+    // MARK: - 账户步
+
+    private var accountStep: some View {
+        VStack(spacing: 0) {
+            Spacer()
+            Image(systemName: "person.crop.circle.fill")
+                .font(.system(size: 34, weight: .semibold))
+                .foregroundStyle(.white)
+                .frame(width: 72, height: 72)
+                .background(Color(red: 0.039, green: 0.518, blue: 1.0))
+                .clipShape(
+                    RoundedRectangle(cornerRadius: 18, style: .continuous)
+                )
+            Text(LS("onboarding.account.title"))
+                .font(.system(size: 28, weight: .bold))
+                .foregroundStyle(AppColors.label)
+                .padding(.top, 20)
+            Text(LS("onboarding.account.purpose"))
+                .font(AppFont.body())
+                .foregroundStyle(AppColors.secondaryLabel)
+                .multilineTextAlignment(.center)
+                .padding(.top, 10)
+            if let accountViewModel,
+               accountViewModel.snapshot.isSignedIn
+            {
+                Text(LocalizedText.string(
+                    "onboarding.account.signedIn",
+                    accountViewModel.snapshot.accountName ?? ""
+                ))
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(AppColors.success)
+                .padding(.top, 18)
+            }
+            Spacer()
+            if accountViewModel != nil,
+               accountViewModel?.snapshot.isSignedIn != true
+            {
+                secondaryButton(title: LS("cat.account.signin")) {
+                    showSignIn = true
+                }
+                .padding(.bottom, 10)
+                primaryButton(title: LS("onboarding.account.later")) {
+                    advance()
+                }
+                .padding(.bottom, 16)
+            } else {
+                primaryButton(title: LS("onboarding.continue")) {
+                    advance()
+                }
+                .padding(.bottom, 16)
+            }
+        }
+    }
+
+    // MARK: - 汇总步
+
+    private var summaryStep: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            stepTitle(LS("onboarding.summary.title"))
+            AppGroupCard {
+                summaryRow(
+                    title: LS("onboarding.disclaimer.title"),
+                    value: LS("onboarding.summary.agreed"),
+                    color: AppColors.success,
+                    showsDivider: true
+                )
+                summaryRow(
+                    title: LS("onboarding.location.title"),
+                    value: statusTitle(locationStatus),
+                    color: statusColor(locationStatus),
+                    showsDivider: true
+                )
+                summaryRow(
+                    title: LS("permission.notifications.title"),
+                    value: statusTitle(center.status(for: .notifications)),
+                    color: statusColor(center.status(for: .notifications)),
+                    showsDivider: true
+                )
+                summaryRow(
+                    title: LS("permission.faceID.title"),
+                    value: statusTitle(center.status(for: .faceID)),
+                    color: statusColor(center.status(for: .faceID)),
+                    showsDivider: true
+                )
+                summaryRow(
+                    title: LS("onboarding.account.title"),
+                    value: accountSummaryValue,
+                    color: accountViewModel?.snapshot.isSignedIn == true
+                        ? AppColors.success
+                        : AppColors.secondaryLabel,
+                    showsDivider: false
+                )
+            }
+            .padding(.top, 16)
+            Spacer()
+            primaryButton(title: LS("onboarding.finish")) {
+                onFinish()
+            }
+            .padding(.bottom, 16)
+        }
+        .onAppear { refreshLocationStatus() }
+    }
+
+    private var accountSummaryValue: String {
+        guard let accountViewModel,
+              accountViewModel.snapshot.isSignedIn
+        else {
+            return LS("onboarding.account.notSignedIn")
+        }
+        return accountViewModel.snapshot.accountName
+            ?? LS("onboarding.account.signedIn.generic")
+    }
+
+    private func summaryRow(
+        title: String,
+        value: String,
+        color: Color,
+        showsDivider: Bool
+    ) -> some View {
+        VStack(spacing: 0) {
+            HStack {
+                Text(title)
+                    .font(AppFont.body())
+                    .foregroundStyle(AppColors.label)
+                Spacer()
+                Text(value)
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(color)
+            }
+            .padding(.init(top: 12, leading: 14, bottom: 12, trailing: 14))
+            if showsDivider {
+                Divider().padding(.leading, 14)
+            }
+        }
+    }
+
+    // MARK: - 共用件
+
+    private func stepTitle(_ title: String) -> some View {
+        Text(title)
+            .font(.system(size: 28, weight: .bold))
+            .foregroundStyle(AppColors.label)
+            .padding(.top, 12)
+    }
+
+    private func primaryButton(
+        title: String,
+        isEnabled: Bool = true,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(.system(size: 17, weight: .semibold))
+                .foregroundStyle(.white)
+                .frame(maxWidth: .infinity, minHeight: 50)
+                .background(
+                    isEnabled
+                        ? AppColors.accent
+                        : AppColors.tertiaryLabel.opacity(0.5)
+                )
+                .clipShape(
+                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                )
+        }
+        .buttonStyle(.plain)
+        .disabled(!isEnabled)
+    }
+
+    private func secondaryButton(
+        title: String,
+        isEnabled: Bool = true,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(.system(size: 17, weight: .semibold))
+                .foregroundStyle(AppColors.accent)
+                .frame(maxWidth: .infinity, minHeight: 50)
+                .background(AppColors.insetBackground)
+                .clipShape(
+                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                )
+        }
+        .buttonStyle(.plain)
+        .disabled(!isEnabled)
+    }
+
+    private func advance() {
+        if let next = step.next {
+            withAnimation(.easeInOut(duration: 0.25)) {
+                step = next
+            }
+        }
+    }
+
+    private func openSystemSettings() {
+        guard let url = URL(
+            string: UIApplication.openSettingsURLString
+        ) else { return }
+        Task { await UIApplication.shared.open(url) }
+    }
+
+    private func statusTitle(_ status: PermissionStatus) -> String {
+        switch status {
+        case .authorized: return LS("permission.status.authorized")
+        case .denied: return LS("permission.status.denied")
+        case .notDetermined: return LS("permission.status.notDetermined")
+        case .restricted: return LS("permission.status.restricted")
+        case .unavailable: return LS("permission.status.unavailable")
+        case .unknown: return LS("permission.status.unknown")
+        }
+    }
+
+    private func statusColor(_ status: PermissionStatus) -> Color {
+        switch status {
+        case .authorized: return AppColors.success
+        case .denied, .restricted: return AppColors.danger
+        case .notDetermined, .unknown: return AppColors.warning
+        case .unavailable: return AppColors.secondaryLabel
+        }
+    }
+}
+
+/// 免责滚动底哨兵位置（scroll 坐标系内 minY）。
+private struct DisclaimerBottomKey: PreferenceKey {
+    static var defaultValue: CGFloat = .greatestFiniteMagnitude
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        value = min(value, nextValue())
+    }
+}
+
+// MARK: - NoPasteTextField（禁止粘贴的手输框）
+//
+// 免责同意语必须手输：禁用 paste 动作（长按菜单无粘贴、
+// 键盘粘贴快捷键无效）。拼音候选上屏等正常输入不受影响。
+
+private struct NoPasteTextField: UIViewRepresentable {
+    @Binding var text: String
+    let placeholder: String
+
+    final class Field: UITextField {
+        override func canPerformAction(
+            _ action: Selector, withSender sender: Any?
+        ) -> Bool {
+            if action == #selector(UIResponderStandardEditActions.paste(_:)) {
+                return false
+            }
+            return super.canPerformAction(action, withSender: sender)
+        }
+    }
+
+    final class Coordinator: NSObject, UITextFieldDelegate {
+        var parent: NoPasteTextField
+
+        init(_ parent: NoPasteTextField) {
+            self.parent = parent
+        }
+
+        @objc func editingChanged(_ field: UITextField) {
+            parent.text = field.text ?? ""
+        }
+    }
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(self)
+    }
+
+    func makeUIView(context: Context) -> Field {
+        let field = Field()
+        field.placeholder = placeholder
+        field.font = .systemFont(ofSize: 17)
+        field.autocapitalizationType = .none
+        field.autocorrectionType = .no
+        field.returnKeyType = .done
+        field.delegate = context.coordinator
+        field.addTarget(
+            context.coordinator,
+            action: #selector(Coordinator.editingChanged(_:)),
+            for: .editingChanged
+        )
+        return field
+    }
+
+    func updateUIView(_ field: Field, context: Context) {
+        context.coordinator.parent = self
+        if field.text != text {
+            field.text = text
+        }
+        field.placeholder = placeholder
+    }
+}

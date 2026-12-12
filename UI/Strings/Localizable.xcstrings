@@ -22659,54 +22659,6 @@
         }
       }
     },
-    "permission.onboarding.title": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Permissions"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "权限授权"
-          }
-        }
-      }
-    },
-    "permission.onboarding.body": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "LiveStore needs these permissions to work. Allow each one below, or skip and set them up later in Settings › Permissions. Denying a permission only affects its feature."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "LiveStore 需要以下权限才能正常工作。可逐项点按授权，也可跳过，之后在设置「权限」中补授权。拒绝某项只影响对应功能。"
-          }
-        }
-      }
-    },
-    "permission.onboarding.skip": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Skip"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "跳过"
-          }
-        }
-      }
-    },
     "home.running.close.accessibility": {
       "localizations": {
         "en": {
@@ -23983,6 +23935,342 @@
           "stringUnit": {
             "state": "translated",
             "value": "关闭蜂窝数据失败（未确认数据已关），本次未安装，已尝试恢复蜂窝数据。请检查 TurnOffData/TurnOnData 快捷指令设置后重试。"
+          }
+        }
+      }
+    },
+    "onboarding.title": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "First-time setup"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "首次安装引导"
+          }
+        }
+      }
+    },
+    "onboarding.continue": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Continue"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "继续"
+          }
+        }
+      }
+    },
+    "onboarding.disclaimer.title": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Disclaimer"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "免责声明"
+          }
+        }
+      }
+    },
+    "onboarding.disclaimer.body": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "LiveStore is a personal-use tool that combines a guest-app container with on-device sideloading and signing. By continuing, you acknowledge and agree to the following:\n\n1. Personal use only. LiveStore is provided for your own personal use. It is not affiliated with Apple Inc., LiveContainer, SideStore, or their authors. Do not report issues to the original projects.\n\n2. Your account, your risk. Signing and sideloading use your own Apple ID and certificates. Apple may revoke certificates, limit App IDs, or take action on accounts used for sideloading. You bear all consequences for your account, certificates, and installed apps.\n\n3. No warranty. LiveStore is provided \"as is\", without warranty of any kind. Renewal, installation, keep-alive, and notifications may fail due to iOS restrictions, network conditions, loopback tools, or upstream services. Always keep your own backups; data loss is your responsibility.\n\n4. Permissions. Location (Always) is used only for background keep-alive if you choose that mode; coordinates are not read, recorded, or stored. Notifications report renewal and installation results. Face ID unlocks hidden apps. You may deny any of them and change them later in system Settings.\n\n5. Third-party content. Apps and sources you add are your responsibility. LiveStore does not provide, review, or endorse any third-party app or source.\n\nIf you do not agree, do not continue using LiveStore."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "LiveStore 是将客人应用容器与本机侧载签名合并的个人工具。继续使用即表示你已知晓并同意以下内容：\n\n1. 仅供个人使用。LiveStore 仅供你本人使用，与 Apple Inc.、LiveContainer、SideStore 及其作者无关。请勿向原项目反馈问题。\n\n2. 账号风险自担。签名与侧载使用你自己的 Apple ID 与证书。Apple 可能吊销证书、限制 App ID 数量，或对用于侧载的账号采取措施。账号、证书与已安装应用的一切后果由你自行承担。\n\n3. 无任何保证。LiveStore 按「现状」提供，不作任何明示或默示保证。续签、安装、保活与通知可能因 iOS 限制、网络状况、回环工具或上游服务而失败。请自行备份重要数据，数据丢失责任自负。\n\n4. 权限用途。定位（始终允许）仅在你选择定位保活模式时用于后台保活，坐标不读取、不记录、不存储。通知用于报告续签与安装结果。面容 ID 用于解锁隐藏应用。任何权限都可拒绝，之后可在系统设置中修改。\n\n5. 第三方内容。你添加的应用与软件源由你自行负责。LiveStore 不提供、不审查、不背书任何第三方应用或软件源。\n\n如不同意，请勿继续使用 LiveStore。"
+          }
+        }
+      }
+    },
+    "onboarding.disclaimer.scroll.hint": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scroll to the bottom to continue"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请滚动到全文底部后继续"
+          }
+        }
+      }
+    },
+    "onboarding.disclaimer.input.hint": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Type \"%@\" to agree"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "手动输入「%@」表示同意"
+          }
+        }
+      }
+    },
+    "onboarding.disclaimer.phrase": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "I have read and agree"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "我已知晓并同意"
+          }
+        }
+      }
+    },
+    "onboarding.location.title": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Location"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "定位"
+          }
+        }
+      }
+    },
+    "onboarding.location.purpose": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Background keep-alive can use Always location so guest apps stay alive. Coordinates are never read, recorded, or stored. You can also keep using audio keep-alive instead."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "后台保活可使用「始终允许」定位让客人应用保持运行。坐标不读取、不记录、不存储。你也可以改用音频保活。"
+          }
+        }
+      }
+    },
+    "onboarding.location.request": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Request Always Allow"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请求始终允许"
+          }
+        }
+      }
+    },
+    "onboarding.location.whenInUse.detail": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Currently \"While Using\". Keep-alive needs \"Always\"; tap to request the upgrade, or change it in system Settings."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "当前为「使用期间」。保活需要「始终」；点按请求升级，或去系统设置修改。"
+          }
+        }
+      }
+    },
+    "onboarding.permission.denied.detail": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Denied. You can enable it later in system Settings; this only affects its feature."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已拒绝。之后可在系统设置中开启，只影响对应功能。"
+          }
+        }
+      }
+    },
+    "onboarding.account.title": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apple ID login"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apple ID 登录"
+          }
+        }
+      }
+    },
+    "onboarding.account.purpose": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sign in to sign and sideload apps with your own Apple ID. You can skip and sign in later in Settings › Sideload › Account."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "登录后可用自己的 Apple ID 进行签名并侧载应用。可以跳过，之后在设置 › 侧载 › 账户中登录。"
+          }
+        }
+      }
+    },
+    "onboarding.account.later": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Later"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "稍后"
+          }
+        }
+      }
+    },
+    "onboarding.account.signedIn": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Signed in: %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已登录：%@"
+          }
+        }
+      }
+    },
+    "onboarding.account.notSignedIn": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not signed in"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未登录"
+          }
+        }
+      }
+    },
+    "onboarding.summary.title": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Setup complete"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "设置完成"
+          }
+        }
+      }
+    },
+    "onboarding.summary.agreed": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Agreed"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已同意"
+          }
+        }
+      }
+    },
+    "onboarding.finish": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Get started"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "开始使用"
+          }
+        }
+      }
+    },
+    "onboarding.account.signedIn.generic": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Signed in"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已登录"
           }
         }
       }
