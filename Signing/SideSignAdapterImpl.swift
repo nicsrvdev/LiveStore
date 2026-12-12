@@ -1539,13 +1539,12 @@ public final class SideSignAdapterImpl: SideSignServiceProvider, Sendable {
             )
         }
 
-        let outcome = await portalSessionOutcome()
-        let portalSession = outcome.session
-        let resolved = try await resolveProfiles(
+        // 门户会话按需取：内嵌描述文件可用时 resolveProfiles
+        // 不取会话，省一趟 Anisette 现拉（此前无条件先取，
+        // 复用内嵌 profile 的更新安装也白付往返）。
+        let (resolved, portalSession) = try await resolveProfiles(
             for: appBundle,
-            certificateTeamIdentifier: keyStore.certificate.organizationalUnit,
-            portalSession: portalSession,
-            portalError: outcome.error
+            certificateTeamIdentifier: keyStore.certificate.organizationalUnit
         )
         // 宿主门禁：本轮刚从门户分配 + 下载的宿主 profile
         // 若仍不含预期 group（分配未反映到 profile），
@@ -2495,12 +2494,18 @@ public final class SideSignAdapterImpl: SideSignServiceProvider, Sendable {
     /// （重试），真未登录时按真实原因报错（团队不一致 /
     /// 过期 / 覆盖不全各报各的，P8-024 语义不变）；仅缺
     /// group 且无门户会话时保留离线复用并记判别日志。
+    ///
+    /// 门户会话按需取（perf）：内嵌 profile 可用时不取
+    /// 会话（不付 Anisette 现拉往返），返回的会话为 nil，
+    /// 调用方团队判定回落 profile 团队（签名器本就取
+    /// profile 团队改写钥匙串组前缀）。
     private func resolveProfiles(
         for appBundle: AppBundle,
-        certificateTeamIdentifier: String?,
-        portalSession: PortalSession?,
-        portalError: AppError?
-    ) async throws -> [ResolvedProfile] {
+        certificateTeamIdentifier: String?
+    ) async throws -> (
+        resolved: [ResolvedProfile],
+        portalSession: PortalSession?
+    ) {
         let bundles = appBundle.allAppBundles
         let embedded: [ResolvedProfile] = bundles.compactMap { bundle in
             bundle.provisioningProfile.map {
@@ -2555,8 +2560,12 @@ public final class SideSignAdapterImpl: SideSignServiceProvider, Sendable {
                     category: .signing
                 )
             }
-            return embedded
+            return (embedded, nil)
         }
+        // 内嵌不可用才取门户会话（现拉 Anisette 头）。
+        let outcome = await portalSessionOutcome()
+        let portalSession = outcome.session
+        let portalError = outcome.error
         // 仅缺 group：有门户会话必须改走门户分配自愈；
         // 无会话（导入证书离线重签）保留复用，但 entitled
         // 缺失必须一眼可见，不能再静默装出无 group 宿主。
@@ -2566,7 +2575,7 @@ public final class SideSignAdapterImpl: SideSignServiceProvider, Sendable {
                 "内置描述文件缺 App Group \(missing) 且无门户会话，离线复用签名（\(appBundle.bundleIdentifier)）：签名后 entitled 将不含该 group，登录后重装 / 自装一次可经门户分配补齐",
                 category: .signing
             )
-            return embedded
+            return (embedded, nil)
         }
         if !embedded.isEmpty {
             logger.info(
@@ -2640,7 +2649,7 @@ public final class SideSignAdapterImpl: SideSignServiceProvider, Sendable {
                 mismatched.profile.teamIdentifier, certificateTeamIdentifier
             ))
         }
-        return downloaded
+        return (downloaded, portalSession)
     }
 
     /// 从门户下载主应用与扩展的团队描述文件（单次整批；
