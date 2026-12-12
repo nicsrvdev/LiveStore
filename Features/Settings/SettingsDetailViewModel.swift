@@ -11,7 +11,6 @@ import Combine
 import CryptoKit
 import Foundation
 import Network
-import OSLog
 import SideSign
 import UserNotifications
 
@@ -105,7 +104,7 @@ public struct StorageBrowserEntry: Identifiable, Equatable, Sendable {
     }
 }
 
-/// 错误日志单条（P8-023）：OSLogStore 条目的结构化形态。
+/// 错误日志单条（P8-023）：文件日志条目的结构化形态。
 /// `level` 优先解析 UnifiedLogger 写入的 `[分类] [级别] 消息`
 /// 前缀——os_log 本身分不清 warning 与 error（两者同为
 /// error 类型），只有前缀能还原真实级别；无前缀时回落
@@ -223,8 +222,8 @@ public enum ErrorLogExportScope: String, Equatable, Sendable {
 
 /// 日志删除状态（srv 2026-12-10：日志页支持删除）。
 ///
-/// 日志数据源是系统统一日志（OSLogStore），App 无权抹除
-/// 系统日志本身；删除因此以持久化墓碑实现：单条（组）删除
+/// 日志数据源是落盘文件（LogFileStore，P8-069）；删除以
+/// 持久化墓碑实现（不逐条改写文件）：单条（组）删除
 /// 记条目墓碑键，清除全部记水位线时刻。加载与导出统一经
 /// `visible(from:)` 过滤，删除刷新 / 重进页面后仍生效，
 /// 导出不含已删；水位线之后新产生的日志正常出现。
@@ -1285,7 +1284,7 @@ public final class SettingsDetailViewModel: ObservableObject {
         }
     }
 
-    // MARK: - 错误日志（OSLogStore 本进程）
+    // MARK: - 错误日志（文件落盘，P8-069）
 
     /// 最低日志级别可选四档（P8-023）：debug / info /
     /// warning / error。notice 在 info 与 warning 之间、
@@ -1373,65 +1372,36 @@ public final class SettingsDetailViewModel: ObservableObject {
         }.joined(separator: "\n")
     }
 
-    /// OSLogEntryLog.level → LogLevel（warning 在 os_log 里
-    /// 与 error 同型，此处只能回落 error；真实 warning 靠
-    /// 消息前缀还原，见 ErrorLogEntry.parse）。
-    nonisolated static func logLevel(
-        from osLogLevel: OSLogEntryLog.Level
-    ) -> LogLevel? {
-        switch osLogLevel {
-        case .debug: return .debug
-        case .info: return .info
-        case .notice: return .notice
-        case .error: return .error
-        case .fault: return .fault
-        case .undefined: return nil
-        @unknown default: return nil
-        }
-    }
-
     /// 日志读取窗口（小时）与原始条目上限：读取侧限制，
     /// 导出文件头必须如实注明，不假装无限全量。
     public nonisolated static let errorLogWindowHours = 24
     public nonisolated static let errorLogEntryLimit = 2000
 
-    /// 读本进程 os_log（UnifiedLogger 子系统），最新在前。
-    /// 日志只走 os_log、无落盘文件（核实 Core/Logging.swift），
-    /// 故从 OSLogStore 读。原始条目上限由 500 提到 2000：
-    /// 去重折叠后展示行数远少于原始条数，重复刷屏不应把
-    /// 更早的有用条目挤出窗口。
+    /// 读文件日志（LogFileStore，P8-069），最新在前。
+    /// 原经 OSLogStore 读本进程 os_log，intent/后台进程与
+    /// 重启前的条目全部读不到（真机导出 0 条）；改读落盘
+    /// 文件后跨进程可读。原始条目上限 2000：去重折叠后
+    /// 展示行数远少于原始条数，重复刷屏不应把更早的有用
+    /// 条目挤出窗口。
     public func loadErrorLog() async {
         await run(action: .errorLogRefresh, successMessage: {
             NSLocalizedString("settings.tech.log.refreshed", comment: "")
         }) {
-            let loaded: [ErrorLogEntry] = try await Task.detached(
+            let loaded: [ErrorLogEntry] = await Task.detached(
                 priority: .utility
             ) {
-                let store = try OSLogStore(scope: .currentProcessIdentifier)
-                let position = store.position(
-                    date: Date().addingTimeInterval(
-                        -TimeInterval(Self.errorLogWindowHours) * 3600
-                    )
+                let stored = LogFileStore.readEntries(
+                    windowHours: Self.errorLogWindowHours,
+                    limit: Self.errorLogEntryLimit
                 )
-                let entries = try store.getEntries(
-                    at: position,
-                    matching: NSPredicate(
-                        format: "subsystem == %@", "com.livestore.app"
+                return stored.reversed().map { entry in
+                    ErrorLogEntry.parse(
+                        date: entry.date,
+                        category: entry.category,
+                        composedMessage: entry.message,
+                        osLogLevel: nil
                     )
-                )
-                var parsed: [ErrorLogEntry] = []
-                for entry in entries {
-                    guard let logEntry = entry as? OSLogEntryLog else {
-                        continue
-                    }
-                    parsed.append(ErrorLogEntry.parse(
-                        date: logEntry.date,
-                        category: logEntry.category,
-                        composedMessage: logEntry.composedMessage,
-                        osLogLevel: Self.logLevel(from: logEntry.level)
-                    ))
                 }
-                return Array(parsed.suffix(Self.errorLogEntryLimit).reversed())
             }.value
             // 删除口径在加载出口统一应用（srv 2026-12-10）：
             // 已删条目不进 errorLogEntries，页面汇总、筛选与

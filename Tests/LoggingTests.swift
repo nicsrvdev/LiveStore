@@ -817,4 +817,55 @@ password: "test" + "pass",
         XCTAssertEqual(persisted.clearedThrough, now)
         XCTAssertTrue(viewModel.errorLogEntries.isEmpty)
     }
+
+    // MARK: - LogFileStore 文件落盘（P8-069）
+
+    func testLogFileStoreEncodeDecodeRoundTrip() {
+        let date = Date(timeIntervalSince1970: 1_700_000_000.25)
+        let entry = LogEntry(
+            message: "[refresh] [warning] 注入失败\n第二行\t制表 \\t 字面",
+            category: .refresh, level: .warning, date: date
+        )
+        let decoded = LogFileStore.decode(
+            String(LogFileStore.encode(entry).dropLast())
+        )
+        XCTAssertEqual(decoded?.category, "refresh")
+        XCTAssertEqual(decoded?.message, entry.message)
+        XCTAssertEqual(
+            decoded?.date.timeIntervalSince1970 ?? 0,
+            date.timeIntervalSince1970, accuracy: 0.001
+        )
+        XCTAssertNil(LogFileStore.decode("not a log line"))
+    }
+
+    func testLogFileStoreAppendAndReadWindow() throws {
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent(
+                "livestore-log-test-\(UUID().uuidString).log")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let now = Date(timeIntervalSince1970: 1_700_100_000)
+        for (offset, text) in [
+            (-48 * 3600.0, "old"), (-3600.0, "recent"), (-60.0, "newest"),
+        ] {
+            LogFileStore.append(
+                LogEntry(
+                    message: "[network] [info] \(text)",
+                    category: .network, level: .info,
+                    date: now.addingTimeInterval(offset)
+                ),
+                to: url
+            )
+        }
+        let entries = LogFileStore.readEntries(
+            from: url, windowHours: 24, limit: 2000, now: now
+        )
+        XCTAssertEqual(entries.map(\.message), [
+            "[network] [info] recent", "[network] [info] newest",
+        ])
+        let limited = LogFileStore.readEntries(
+            from: url, windowHours: 24, limit: 1, now: now
+        )
+        XCTAssertEqual(limited.map(\.message),
+                       ["[network] [info] newest"])
+    }
 }

@@ -1,9 +1,9 @@
 import Foundation
 import os
 
-/// 统一日志：`os.log` 的薄包装（P8-023 接线后亦是错误日志页的
-/// 唯一数据源——设置页经 `OSLogStore` 按子系统
-/// `com.livestore.app` 读本进程条目）。
+/// 统一日志：`os.log` 的薄包装，并同步落盘文件
+/// （`LogFileStore`，P8-069）——错误日志页与导出读文件，
+/// 跨进程/跨重启可读；os_log 保留供系统控制台。
 ///
 /// 格式统一为 `[子系统] [级别] 消息`，例如 `[database] [error] 无法打开数据库`。
 /// 子系统即分类枚举 `LogCategory`，与 `os.Logger` 的 category 一一对应。
@@ -64,6 +64,9 @@ public struct UnifiedLogger: Sendable {
             }
             let loggers = built
             self.sink = { entry in
+                // 文件落盘（P8-069）：os_log 只能经 OSLogStore
+                // 读本进程，intent/后台进程日志读不到。
+                LogFileStore.append(entry)
                 guard let logger = loggers[entry.category] else { return }
                 let formatted = entry.message
                 switch Self.persistedLevel(for: entry.level) {
@@ -109,7 +112,8 @@ public struct UnifiedLogger: Sendable {
         sink(LogEntry(
             message: "[\(category.rawValue)] [\(level.rawValue)] \(redacted)\(suffix)",
             category: category,
-            level: level
+            level: level,
+            date: configuration.now()
         ))
     }
 
@@ -209,11 +213,17 @@ public struct LogEntry: Sendable, Equatable {
     public var message: String
     public var category: LogCategory
     public var level: LogLevel
+    /// 记录时刻（文件落盘用，P8-069）。
+    public var date: Date
 
-    public init(message: String, category: LogCategory, level: LogLevel) {
+    public init(
+        message: String, category: LogCategory, level: LogLevel,
+        date: Date = Date()
+    ) {
         self.message = message
         self.category = category
         self.level = level
+        self.date = date
     }
 }
 
