@@ -8,13 +8,13 @@
       "subtitle": "LiveContainer + SideStore 二合一",
       "versions": [
         {
-          "buildVersion": "43",
-          "date": "2026-12-12T23:01:59+08:00",
-          "downloadURL": "https://github.com/nicsrvdev/LiveStore/releases/download/beta-1.0-43/LiveStore-1.0-43.ipa",
-          "localizedDescription": "1.0 (43)：首次安装引导免责滚动判定修复、键盘可收起、分享/文件打开 IPA 自动装进容器、签名续签速度优化。",
+          "buildVersion": "44",
+          "date": "2026-12-13T00:19:31+08:00",
+          "downloadURL": "https://github.com/nicsrvdev/LiveStore/releases/download/beta-1.0-44/LiveStore-1.0-44.ipa",
+          "localizedDescription": "1.0 (44)：审计清理合并、同版本构建号更新判定、引导免责与键盘修复、分享/文件打开 IPA 自动装进容器。",
           "minOSVersion": "17.5",
-          "sha256": "5b8a9dd0441ca188bc13e8cb7308464d980f11445f7b5493a408475809f7e17d",
-          "size": 13102865,
+          "sha256": "787fedece6a06300311f9a9b7fcf840be69230064fc563708e8a0a65c3e392fb",
+          "size": 13056525,
           "version": "1.0"
         }
       ]
