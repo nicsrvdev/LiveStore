@@ -488,6 +488,20 @@ public final class MinimuxerLoopbackProvider: LoopbackProvider, @unchecked Senda
         defer { lock.withLock { _coreStarting = false } }
 
         guard let content = pairingFileStore.load() else {
+            // 文件存在但读不出（锁屏保护未自愈等）与根本没
+            // 配对是两回事（P8-068）：前者诚实抛错，不静默
+            // 不启动 core 再让注入报空详情 ProfileInstall。
+            if pairingFileStore.hasPairingFile {
+                logger.warning(
+                    "已存配对文件存在但读取失败，core 未启动",
+                    category: .network
+                )
+                throw NetworkError.connectionFailed(
+                    reason: LocalizedText.string(
+                        "loopback.error.pairingUnreadable"
+                    )
+                )
+            }
             logger.info("无已存配对文件，core 未启动（健康检查将报未配对）", category: .network)
             return
         }

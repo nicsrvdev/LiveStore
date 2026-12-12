@@ -99,6 +99,41 @@ final class PairingFileStoreTests: XCTestCase {
         try store.delete()
     }
 
+    /// P8-068：配对文件须首次解锁后锁屏可读（原 Complete
+    /// 锁屏不可读，锁屏续签 core 起不来）；存量 Complete
+    /// 文件首次读到时自愈降级。模拟器不强制保护级别，
+    /// 属性读不到时跳过。
+    func testSaveUsesAfterFirstUnlockProtectionAndHealsLegacy() throws {
+        let store = makeStore()
+        try store.save(content: makeRPPairingContent())
+        let fm = FileManager.default
+        func protection(of url: URL) -> FileProtectionType? {
+            (try? fm.attributesOfItem(atPath: url.path))?[
+                .protectionKey
+            ] as? FileProtectionType
+        }
+        guard protection(of: store.fileURL) != nil else {
+            throw XCTSkip("simulator does not report file protection")
+        }
+        XCTAssertEqual(
+            protection(of: store.fileURL),
+            .completeUntilFirstUserAuthentication
+        )
+        // 模拟旧版 Complete 落盘，load 后应自愈。
+        try fm.setAttributes(
+            [.protectionKey: FileProtectionType.complete],
+            ofItemAtPath: store.fileURL.path
+        )
+        guard protection(of: store.fileURL) == .complete else {
+            throw XCTSkip("simulator ignores protection changes")
+        }
+        XCTAssertNotNil(store.load())
+        XCTAssertEqual(
+            protection(of: store.fileURL),
+            .completeUntilFirstUserAuthentication
+        )
+    }
+
     func testSaveRejectsInvalidContentAndWritesNothing() {
         let store = makeStore()
         XCTAssertThrowsError(try store.save(content: "not a plist"))

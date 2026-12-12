@@ -2,8 +2,11 @@
 //
 // 配对文件存储（宿主边界层新写，D-17 只调 minimuxer API、不改 fork）：
 // - 内容含私钥，存宿主沙盒 Application Support（不放 App Group，
-//   客人应用读不到），落盘带 `NSFileProtectionComplete`
-//   （Data.WritingOptions.completeFileProtection），目录同级保护。
+//   客人应用读不到），落盘带
+//   completeUntilFirstUserAuthentication（P8-068：原
+//   NSFileProtectionComplete 锁屏不可读，锁屏续签 core 起不来、
+//   注入报空详情 ProfileInstall；与账号会话/证书 Keychain
+//   AfterFirstUnlock 同口径），目录同级保护。
 // - `save` 先经 `PairingFileParser.parse` 校验（preferred 取
 //   `Configuration.preferredPairingProtocol`，String? 原始值
 //   rppairing/lockdown 映射到 `PairingProtocol`，nil/unknown/非法
@@ -63,7 +66,7 @@ public final class PairingFileStore: @unchecked Sendable {
         FileManager.default.fileExists(atPath: fileURL.path)
     }
 
-    /// 校验并保存配对文件内容（原子写 + 完全文件保护）。
+    /// 校验并保存配对文件内容（原子写 + 首次解锁后可读保护）。
     ///
     /// - Throws: 校验失败抛 `AppError.validation`（含解析器原因，
     ///   英文原文——下层本地化通道 Wave 6 统一）；落盘失败抛
@@ -85,16 +88,22 @@ public final class PairingFileStore: @unchecked Sendable {
                 try fm.createDirectory(
                     at: directory,
                     withIntermediateDirectories: true,
-                    attributes: [.protectionKey: FileProtectionType.complete]
+                    attributes: [
+                        .protectionKey: FileProtectionType
+                            .completeUntilFirstUserAuthentication,
+                    ]
                 )
-                try data.write(to: fileURL, options: [.atomic, .completeFileProtection])
+                try data.write(to: fileURL, options: [
+                    .atomic,
+                    .completeFileProtectionUntilFirstUserAuthentication,
+                ])
             } catch {
                 throw AppError.storage(
                     reason: "Could not save the pairing file: \(error.localizedDescription)"
                 )
             }
         }
-        logger.info("配对文件已保存（完全文件保护，宿主沙盒）", category: .network)
+        logger.info("配对文件已保存（首次解锁后可读保护，宿主沙盒）", category: .network)
     }
 
     /// 从文件 URL 读入并保存（安全作用域访问按需开启）。
@@ -138,7 +147,11 @@ public final class PairingFileStore: @unchecked Sendable {
                 return nil
             }
             do {
-                return try String(contentsOf: fileURL, encoding: .utf8)
+                let content = try String(
+                    contentsOf: fileURL, encoding: .utf8
+                )
+                healProtectionIfNeeded()
+                return content
             } catch {
                 logger.warning(
                     "已存配对文件读取失败：\(error.localizedDescription)",
@@ -146,6 +159,29 @@ public final class PairingFileStore: @unchecked Sendable {
                 )
                 return nil
             }
+        }
+    }
+
+    /// 存量文件保护自愈（P8-068）：旧版以 Complete 落盘，
+    /// 首次解锁读到时顺手降为 completeUntilFirstUser-
+    /// Authentication（目录 + 文件），之后锁屏可读；失败不
+    /// 阻断本次读取，下次再试。与 Keychain 条目自愈同模式。
+    private func healProtectionIfNeeded() {
+        let fm = FileManager.default
+        for url in [directory, fileURL] {
+            let current = (try? fm.attributesOfItem(
+                atPath: url.path
+            ))?[.protectionKey] as? FileProtectionType
+            guard current == .complete else { continue }
+            try? fm.setAttributes(
+                [.protectionKey: FileProtectionType
+                    .completeUntilFirstUserAuthentication],
+                ofItemAtPath: url.path
+            )
+            logger.info(
+                "配对文件保护已自愈为首次解锁后可读：\(url.lastPathComponent)",
+                category: .network
+            )
         }
     }
 
