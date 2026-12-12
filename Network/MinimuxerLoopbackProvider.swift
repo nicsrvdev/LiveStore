@@ -885,11 +885,30 @@ public final class MinimuxerLoopbackProvider: LoopbackProvider, @unchecked Senda
         // 配置端点原始探针放行、看不出这一层。用户已配置
         // 覆盖/远程对端时以配置为准钉住端点（override 独占
         // 语义）；未配置时只记诊断，不臆测地址。
-        let host = effectiveHost.trimmingCharacters(
-            in: .whitespacesAndNewlines
-        )
+        // 钉端点优先级：用户覆盖 > 上次推导持久化对端 >
+        // 远程服务器模式的配置地址。本地 VPN 自动发现且从未
+        // 推导成功时不臆测（remoteServerIp 默认值不是推导
+        // 结果，钉错会覆盖正确推导）。
+        let persistedPeer = configuration.lastDerivedTunnelPeerIp
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let host: String
+        let hostSource: String
+        if let overridePeerIP {
+            host = overridePeerIP
+            hostSource = "override"
+        } else if !persistedPeer.isEmpty {
+            host = persistedPeer
+            hostSource = "lastDerived"
+        } else if !configuration.useLocalVPN {
+            host = configuration.remoteServerIp
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            hostSource = "remoteConfig"
+        } else {
+            host = ""
+            hostSource = "none"
+        }
         logger.info(
-            "注入描述文件前：配对类型 \(Minimuxer.shared.core.pairingFileType)，配置对端 \(host.isEmpty ? "（未配置，靠推导）" : host)，覆盖 \(overridePeerIP ?? "无")，连接模式 \(configuration.useLocalVPN ? "localVPN" : "remoteServer")",
+            "注入描述文件前：配对类型 \(Minimuxer.shared.core.pairingFileType)，钉端点 \(host.isEmpty ? "不钉" : host)（\(hostSource)），连接模式 \(configuration.useLocalVPN ? "localVPN" : "remoteServer")",
             category: .network
         )
         #if !targetEnvironment(simulator)
@@ -1053,7 +1072,10 @@ public final class MinimuxerLoopbackProvider: LoopbackProvider, @unchecked Senda
             setTunnelPeerIp: { [weak self] value in
                 guard let self else { return }
                 self.lock.withLock { self._tunnelPeerIP = value }
-                if let value {
+                if let value, !value.isEmpty {
+                    // 持久化推导对端（P8-068）：冷启动 intent
+                    // 进程无内存缓存，注入前靠它钉端点。
+                    self.configuration.lastDerivedTunnelPeerIp = value
                     self.logger.debug("隧道对端：\(value)", category: .network)
                 }
             },

@@ -254,6 +254,10 @@ public final class Configuration: @unchecked Sendable {
         public static let tunnelOverridePeerIp = "TunnelOverridePeerIp"
         public static let excludedPeerIPs = "ExcludedPeerIPs"
         public static let remoteServerIp = "RemoteServerIp"
+        /// 上次自动发现推导出的隧道对端（P8-068 持久化，
+        /// 冷启动 intent 进程注入前钉端点用）。
+        public static let lastDerivedTunnelPeerIp =
+            "LastDerivedTunnelPeerIp"
         /// 回环自动发现开关（srv 2026-12-10：默认自动发现，
         /// 自定义地址/端口为手动覆盖）。
         public static let isLoopbackAutoDiscoveryEnabled = "isLoopbackAutoDiscoveryEnabled"
@@ -512,6 +516,18 @@ public final class Configuration: @unchecked Sendable {
     public var remoteServerIp: String {
         get { string(Keys.remoteServerIp, in: standard, default: "10.7.0.1") }
         set { standard.set(newValue, forKey: Keys.remoteServerIp) }
+    }
+
+    /// 上次自动发现推导出的隧道对端 IP（P8-068）：推导在
+    /// 前台成功时持久化，锁屏/冷启动 intent 进程推导探针
+    /// 失败清端点时，注入前以此钉住 gateway 端点。空串表示
+    /// 从未推导成功过。
+    public var lastDerivedTunnelPeerIp: String {
+        get {
+            string(Keys.lastDerivedTunnelPeerIp, in: standard,
+                   default: "")
+        }
+        set { standard.set(newValue, forKey: Keys.lastDerivedTunnelPeerIp) }
     }
 
     /// 回环自动发现是否开启，默认开启（srv 2026-12-10）。
