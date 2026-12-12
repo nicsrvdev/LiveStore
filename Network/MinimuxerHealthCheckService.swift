@@ -73,7 +73,9 @@ public final class MinimuxerHealthCheckService: HealthCheckService, @unchecked S
     public func runHealthCheck() async throws -> HealthCheckResult {
         let ping = await checkPing()
         var items: [HealthCheckItemResult] = []
-        items.append(await checkNet(ping: ping))
+        // net 项与 networkKind 共用同一次环境探测，不重复探测。
+        let net = await checkNet(ping: ping)
+        items.append(net.result)
         items.append(checkVPN())
         items.append(checkIPSec())
         items.append(ping)
@@ -82,14 +84,19 @@ public final class MinimuxerHealthCheckService: HealthCheckService, @unchecked S
         items.append(checkJIT())
         let verdict = evaluateOverallHealth(items: items)
         logger.debug("健康检查完成：\(verdict.rawValue)", category: .network)
-        return HealthCheckResult(verdict: verdict, items: items, checkedAt: Date())
+        return HealthCheckResult(
+            verdict: verdict,
+            items: items,
+            checkedAt: Date(),
+            networkKind: net.kind
+        )
     }
 
     /// 只检查单个检查项。
     public func checkItem(_ item: HealthCheckItem) async throws -> HealthCheckItemResult {
         switch item {
         case .net:
-            return await checkNet(ping: checkPing())
+            return await checkNet(ping: checkPing()).result
         case .vpn:
             return checkVPN()
         case .ipsec:
@@ -119,14 +126,17 @@ public final class MinimuxerHealthCheckService: HealthCheckService, @unchecked S
     /// net：Wi-Fi 或蜂窝可用，或 ping 探针通。环境结论走共享
     /// 异步探测（等首个 path 更新 + 接口判定）；不可知时只靠
     /// ping 探针定结论，不冒充有网 / 无网。
-    private func checkNet(ping: HealthCheckItemResult) async -> HealthCheckItemResult {
+    private func checkNet(
+        ping: HealthCheckItemResult
+    ) async -> (result: HealthCheckItemResult, kind: NetworkEnvironmentKind) {
         let environment = await networkProbe.probeNetworkEnvironment()
         let passing = environment.kind != .unknown || ping.isPassing
-        return HealthCheckItemResult(
+        let result = HealthCheckItemResult(
             item: .net,
             isPassing: passing,
             detail: passing ? LocalizedText.string("health.detail.networkReachable") : LocalizedText.string("health.detail.networkUnreachable")
         )
+        return (result: result, kind: environment.kind)
     }
 
     /// vpn：存在 utun* 接口。
@@ -205,7 +215,8 @@ public final class MinimuxerHealthCheckService: HealthCheckService, @unchecked S
                     detail: LocalizedText.string(
                         "health.detail.pairingApplyFailed",
                         error.localizedDescription
-                    )
+                    ),
+                    isPairingFileLoaded: false
                 )
             }
         }
@@ -213,26 +224,29 @@ public final class MinimuxerHealthCheckService: HealthCheckService, @unchecked S
             return HealthCheckItemResult(
                 item: .pairing,
                 isPassing: false,
-                detail: LocalizedText.string("health.detail.pairingNotLoaded")
+                detail: LocalizedText.string("health.detail.pairingNotLoaded"),
+                isPairingFileLoaded: false
             )
         }
         let udid: String? = try? await Self.withTimeout(seconds: Self.deviceCallTimeoutSeconds) {
             try await Minimuxer.shared.core.fetchUDID()
         }
         if udid != nil {
-            return HealthCheckItemResult(item: .pairing, isPassing: true, detail: LocalizedText.string("health.detail.pairingValid"))
+            return HealthCheckItemResult(item: .pairing, isPassing: true, detail: LocalizedText.string("health.detail.pairingValid"), isPairingFileLoaded: true)
         }
         if ping.isPassing {
             return HealthCheckItemResult(
                 item: .pairing,
                 isPassing: true,
-                detail: LocalizedText.string("health.detail.pairingLoadedReachable")
+                detail: LocalizedText.string("health.detail.pairingLoadedReachable"),
+                isPairingFileLoaded: true
             )
         }
         return HealthCheckItemResult(
             item: .pairing,
             isPassing: false,
-            detail: LocalizedText.string("health.detail.pairingLoadedUnreachable")
+            detail: LocalizedText.string("health.detail.pairingLoadedUnreachable"),
+            isPairingFileLoaded: true
         )
     }
 

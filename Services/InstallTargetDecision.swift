@@ -62,8 +62,17 @@ public struct InstallTargetResolver: Sendable {
     /// 侧载门控（P8-050）：健康红锁住；免费/未知帐户活动侧载
     /// ≥ 3 锁住；付费帐户不限。计数未知（数据库不可用）时放行，
     /// 只剩健康检查兜底，与旧导入行为一致。
-    public func sideloadGate(healthVerdict: HealthVerdict) async -> SideloadGate {
-        if healthVerdict == .unhealthy {
+    ///
+    /// - Parameter autoLoopbackRelaxed: 自动开启回环放宽
+    ///   （开关开 + 不绿 + 配对已加载 + 网络可达 + Wi-Fi，
+    ///   由 `AutoLoopbackDecision.importSourceRelaxed` 判定）：
+    ///   为 true 时跳过健康红锁（转跳开启回环后可继续），
+    ///   3 上限锁保留不变。默认 false，旧调用判定不变。
+    public func sideloadGate(
+        healthVerdict: HealthVerdict,
+        autoLoopbackRelaxed: Bool = false
+    ) async -> SideloadGate {
+        if healthVerdict == .unhealthy && !autoLoopbackRelaxed {
             return SideloadGate(allowed: false, reason: .healthRed)
         }
         if configuration.accountTeamIsFree != false {

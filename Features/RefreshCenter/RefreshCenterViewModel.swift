@@ -191,8 +191,21 @@ public final class RefreshCenterViewModel: ObservableObject {
                 try await store.runHealthCheck()
                 healthResult = store.snapshot.healthResult
                 healthErrorMessage = nil
-                if let verdict = healthResult?.verdict {
-                    appState.healthVerdict = HealthVerdict(bannerVerdict: verdict)
+                if let healthResult {
+                    appState.healthVerdict = HealthVerdict(
+                        bannerVerdict: healthResult.verdict
+                    )
+                    // 自动开启回环判定输入与结论同源同次写入：
+                    // 配对是否已加载（pairing 项）、网络是否
+                    // 可达（net 项）、网络环境种类（同一次
+                    // 探测，未探测为 .unknown 不猜）。
+                    appState.pairingFileLoaded = healthResult.items
+                        .first { $0.item == .pairing }?
+                        .isPairingFileLoaded ?? false
+                    appState.networkReachable = healthResult.items
+                        .first { $0.item == .net }?
+                        .isPassing ?? false
+                    appState.networkKind = healthResult.networkKind ?? .unknown
                 }
             } catch {
                 UnifiedLogger.shared.warning(

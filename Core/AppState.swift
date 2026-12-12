@@ -83,6 +83,20 @@ public final class AppState: ObservableObject {
     /// 首次检查（结论仍 .unknown）显示「检查中」而非「待检查」。
     @Published public var isHealthChecking = false
 
+    /// 配对文件是否已加载（健康检查 pairing 项写入；
+    /// 已加载含握手失败 / 对端不可达）。自动开启回环
+    /// 判定输入，初始 false（未检查不假定已配对）。
+    @Published public var pairingFileLoaded = false
+
+    /// 网络是否可达（健康检查 net 项写入）。自动开启
+    /// 回环判定输入，初始 false。
+    @Published public var networkReachable = false
+
+    /// 网络环境种类（健康检查同一次探测写入；未检查 /
+    /// 探测不可知为 .unknown）。自动开启回环判定用它
+    /// 区分 Wi-Fi 放宽与蜂窝不放宽。
+    @Published public var networkKind: NetworkEnvironmentKind = .unknown
+
     /// 自动续签蜂窝提醒（黄色抖动药丸）；由自动续签状态机
     /// 在打开/回前台/网络变化复查后写入，首页药丸只读呈现。
     @Published public var autoRenewReminder: AutoRenewReminderState = .none

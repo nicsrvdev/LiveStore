@@ -58,6 +58,13 @@ public struct HealthCheckItemResult: Sendable, Equatable {
     public var isApplicable: Bool
     /// 人类可读的状态说明。
     public var detail: String?
+    /// 配对文件是否已加载（仅 pairing 项有意义）：已应用
+    /// 到 minimuxer core 即为 true——含握手失败 / 对端
+    /// 不可达；未加载 / 应用失败为 false。自动开启回环
+    /// 判定以此区分「配对在、通道没开」与「根本没配对」，
+    /// 不能用 `isPassing` 代替（已加载但不可达时
+    /// `isPassing` 为 false）。非 pairing 项恒 false。
+    public var isPairingFileLoaded: Bool
 
     /// 该项结果是否计入健康结论：项本身是核心项，且适用于当前环境
     ///（P3-3：只看项的 `countsTowardVerdict` 会把不适用的 ipsec 也算进去，
@@ -72,13 +79,15 @@ public struct HealthCheckItemResult: Sendable, Equatable {
         isPassing: Bool,
         isUnknown: Bool = false,
         isApplicable: Bool = true,
-        detail: String? = nil
+        detail: String? = nil,
+        isPairingFileLoaded: Bool = false
     ) {
         self.item = item
         self.isPassing = isPassing
         self.isUnknown = isUnknown
         self.isApplicable = isApplicable
         self.detail = detail
+        self.isPairingFileLoaded = isPairingFileLoaded
     }
 }
 
@@ -105,12 +114,23 @@ public struct HealthCheckResult: Sendable, Equatable {
     public var items: [HealthCheckItemResult]
     /// 检查时间。
     public var checkedAt: Date
+    /// 本次检查同一次网络环境探测的结论（Wi-Fi / 蜂窝 /
+    /// 未知）；未探测（如构造的替身结果）为 nil。自动
+    /// 开启回环判定用它区分 Wi-Fi 放宽与蜂窝不放宽，
+    /// 不再为此重复探测。
+    public var networkKind: NetworkEnvironmentKind?
 
     /// 创建一个健康检查汇总结果。
-    public init(verdict: HealthBannerVerdict, items: [HealthCheckItemResult], checkedAt: Date) {
+    public init(
+        verdict: HealthBannerVerdict,
+        items: [HealthCheckItemResult],
+        checkedAt: Date,
+        networkKind: NetworkEnvironmentKind? = nil
+    ) {
         self.verdict = verdict
         self.items = items
         self.checkedAt = checkedAt
+        self.networkKind = networkKind
     }
 }
 
