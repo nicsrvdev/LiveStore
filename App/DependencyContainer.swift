@@ -121,6 +121,10 @@ public final class DependencyContainer: ObservableObject {
     /// 蜂窝数据开关管理器（Phase 5）。
     public let cellularToggleManager: CellularDataToggleManager
 
+    /// 自动回环协调器：黄色状态下侧载入口操作先跳开回环
+    /// 快捷指令、回前台再执行（判定见 AutoLoopbackDecision）。
+    public let autoLoopbackCoordinator: AutoLoopbackCoordinator
+
     /// 续签通知服务（Phase 5）。
     public let renewalNotifications: RenewalNotificationService
 
@@ -329,6 +333,9 @@ public final class DependencyContainer: ObservableObject {
             configuration: configuration,
             provider: loopbackProvider,
             coordinator: workflowCoordinator
+        )
+        let autoLoopbackCoordinator = AutoLoopbackCoordinator(
+            configuration: configuration
         )
         let installationServiceImpl: InstallationServiceImpl? = databaseStack.map { stack in
             InstallationServiceImpl(
@@ -719,7 +726,8 @@ public final class DependencyContainer: ObservableObject {
             sourceManagerStore: sourceManagerStore,
             sourceManagerViewModel: sourceManagerViewModel,
             widgetDataPublisher: widgetDataPublisher,
-            databaseError: databaseError
+            databaseError: databaseError,
+            autoLoopbackCoordinator: autoLoopbackCoordinator
         )
     }
 
@@ -768,7 +776,8 @@ public final class DependencyContainer: ObservableObject {
         sourceManagerStore: SourceManagerStoreImpl,
         sourceManagerViewModel: SourceManagerViewModel,
         widgetDataPublisher: WidgetDataPublisher? = nil,
-        databaseError: String? = nil
+        databaseError: String? = nil,
+        autoLoopbackCoordinator: AutoLoopbackCoordinator? = nil
     ) {
         self.appState = appState
         self.taskManager = taskManager
@@ -815,6 +824,10 @@ public final class DependencyContainer: ObservableObject {
         self.sourceManagerViewModel = sourceManagerViewModel
         self.widgetDataPublisher = widgetDataPublisher
         self.databaseError = databaseError
+        // 未显式注入时按同一 configuration 现场组装（测试 /
+        // 预览构造容器时不缺协调器，行为与 makeDefault 一致）。
+        self.autoLoopbackCoordinator = autoLoopbackCoordinator
+            ?? AutoLoopbackCoordinator(configuration: configuration)
     }
 }
 

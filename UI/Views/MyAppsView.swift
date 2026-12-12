@@ -478,6 +478,9 @@ struct MyAppsView: View {
     @EnvironmentObject private var appState: AppState
     @EnvironmentObject private var refreshCenter: RefreshCenterViewModel
     @EnvironmentObject private var sourceManager: SourceManagerViewModel
+    /// 自动回环协调器：黄色状态下刷新 / 导入 / 更新安装
+    /// 先确认跳转开回环，回前台再执行原操作。
+    @EnvironmentObject private var autoLoopback: AutoLoopbackCoordinator
     @StateObject private var viewModel = MyAppsViewModel()
     @Environment(\.dismiss) private var dismiss
     /// 是否展示健康状态半屏（顶部药丸点击下拉）。
@@ -526,6 +529,54 @@ struct MyAppsView: View {
 
     private var targetResolver: InstallTargetResolver {
         InstallTargetResolver(configuration: configuration, database: database)
+    }
+
+    /// 自动回环判定输入（当前健康结论 + 配对文件 / 网络
+    /// 状态，AppState 同源发布）。
+    private var autoLoopbackInputs: AutoLoopbackInputs {
+        AutoLoopbackInputs(
+            verdict: appState.healthVerdict,
+            pairingFileLoaded: appState.pairingFileLoaded,
+            networkReachable: appState.networkReachable,
+            networkKind: appState.networkKind
+        )
+    }
+
+    /// 药丸呈现结论：自动回环开且条件满足时红色降为黄色
+    /// （可一键跳开回环），绿色优先由判定函数保证。
+    private var displayVerdict: HealthVerdict {
+        AutoLoopbackDecision.displayVerdict(
+            enabled: configuration.isAutoLoopbackEnabled,
+            inputs: autoLoopbackInputs
+        )
+    }
+
+    /// 导入 / 源入口是否因自动回环放宽健康锁：开关开且
+    /// 判定放宽（蜂窝仍锁，判定函数保证）时不锁。
+    private var autoLoopbackRelaxed: Bool {
+        configuration.isAutoLoopbackEnabled
+            && AutoLoopbackDecision.importSourceRelaxed(
+                enabled: configuration.isAutoLoopbackEnabled,
+                inputs: autoLoopbackInputs
+            )
+    }
+
+    /// 侧载入口操作包裹：黄色（needsLoopbackJump）时经
+    /// 协调器先确认跳转开回环、回前台再执行原操作；其余
+    /// 状态直接执行。蜂窝下原刷新管线自带 TurnOffData /
+    /// TurnOnData 转跳，此处不另加数据开关。
+    private func performWithLoopback(
+        _ action: @escaping () async -> Void
+    ) {
+        let inputs = autoLoopbackInputs
+        Task {
+            await autoLoopback.performWithLoopbackIfNeeded(
+                enabled: configuration.isAutoLoopbackEnabled,
+                inputs: inputs,
+                configuration: configuration,
+                action: action
+            )
+        }
     }
 
     /// 刷新头文案：读刷新历史头（上次刷新 · 方式 · 时间 · 成败）。
@@ -594,7 +645,9 @@ struct MyAppsView: View {
                     )
                     .contentShape(Rectangle())
                     .onTapGesture {
-                        sourceManager.installUpdate(update)
+                        performWithLoopback {
+                            sourceManager.installUpdate(update)
+                        }
                     }
                 }
             }
@@ -650,7 +703,7 @@ struct MyAppsView: View {
                 Button(action: { showHealthSheet = true }) {
                     HealthStatusPill(
                         title: LS("health.title"),
-                        verdict: appState.healthVerdict,
+                        verdict: displayVerdict,
                         isChecking: appState.isHealthChecking,
                         showsChevron: true
                     )
@@ -658,7 +711,7 @@ struct MyAppsView: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel(
                     LS("health.title") + ", "
-                        + appState.healthVerdict.statusText(
+                        + displayVerdict.statusText(
                             isChecking: appState.isHealthChecking
                         )
                 )
@@ -669,7 +722,7 @@ struct MyAppsView: View {
                     isEnabled: refreshCenter.canRefresh,
                     gateNote: refreshCenter.canRefresh ? nil : LS("myapps.refresh.gate.note")
                 ) {
-                    Task {
+                    performWithLoopback {
                         await viewModel.refreshAll(
                             refreshCenter: refreshCenter,
                             database: database,
@@ -702,13 +755,18 @@ struct MyAppsView: View {
                 await refreshCenter.reloadHistory()
                 await viewModel.loadApps(database: database)
                 sideloadGate = await targetResolver.sideloadGate(
-                    healthVerdict: appState.healthVerdict
+                    healthVerdict: appState.healthVerdict,
+                    autoLoopbackRelaxed: autoLoopbackRelaxed
                 )
             }
         }
-        .task(id: appState.healthVerdict) {
+        // 门控随判定输入变化重算：配对文件 / 网络状态变化
+        // 而健康结论未变时放宽结论也可能翻转，不能只盯
+        // healthVerdict。
+        .task(id: "\(appState.healthVerdict.rawValue)-\(appState.pairingFileLoaded)-\(appState.networkReachable)-\(appState.networkKind)-\(configuration.isAutoLoopbackEnabled)") {
             sideloadGate = await targetResolver.sideloadGate(
-                healthVerdict: appState.healthVerdict
+                healthVerdict: appState.healthVerdict,
+                autoLoopbackRelaxed: autoLoopbackRelaxed
             )
         }
         .fileImporter(
@@ -723,7 +781,13 @@ struct MyAppsView: View {
             switch result {
             case .success(let urls):
                 guard let url = urls.first else { return }
-                Task {
+                // 导入顺序：先选文件、真正安装前才跳回环。
+                // 选文件是本地操作；若先跳快捷指令再选，
+                // fileImporter 呈现状态会在跳转后丢失。黄色
+                // 时协调器挂起下面的安装动作，确认跳转回
+                // 前台后才进安装管线（安全作用域 URL 在同一
+                // 进程内跳转往返后仍可 startAccessing）。
+                performWithLoopback {
                     if let updateApp {
                         await viewModel.requestImportUpdate(
                             app: updateApp,
@@ -811,6 +875,37 @@ struct MyAppsView: View {
             title: LS("myapps.import.failed.title"),
             isPresented: $viewModel.showImportError,
             message: viewModel.importError
+        )
+        // 自动回环确认窗：黄色状态下入口操作挂起等确认，
+        // 确认跳开回环快捷指令、回前台执行原操作；取消
+        // 不执行。弹窗被系统收起（绑定置 false）按取消
+        // 回报；确认后 pendingPrompt 已清，收起回写经
+        // cancelPrompt 幂等守卫不会误杀在途跳转。
+        .appAlert(
+            title: LS("autoLoopback.prompt.title"),
+            isPresented: Binding(
+                get: { autoLoopback.pendingPrompt },
+                set: { if !$0 { autoLoopback.cancelPrompt() } }
+            ),
+            message: LS("autoLoopback.prompt.message"),
+            actions: [
+                AppAlertAction(title: LS("common.cancel"), role: .cancel) {
+                    autoLoopback.cancelPrompt()
+                },
+                AppAlertAction(
+                    title: LS("autoLoopback.prompt.confirm")
+                ) {
+                    Task { await autoLoopback.confirmPrompt() }
+                },
+            ]
+        )
+        // 开回环快捷指令名为空：确认跳转时发现未配置，
+        // 明确告知且原操作未执行（收尾名为空只记日志、
+        // 不弹此窗，见协调器）。
+        .appAlert(
+            title: LS("autoLoopback.name.empty.title"),
+            isPresented: $autoLoopback.showNameEmptyAlert,
+            message: LS("autoLoopback.name.empty.message")
         )
     }
 
@@ -924,7 +1019,7 @@ struct MyAppsView: View {
                         isRefreshing: viewModel.refreshingBundleIDs.contains(app.id),
                         isRefreshDisabled: !refreshCenter.canRefresh || viewModel.isRefreshing
                     ) {
-                        Task {
+                        performWithLoopback {
                             await viewModel.refreshApp(
                                 bundleID: app.id,
                                 refreshCenter: refreshCenter,
@@ -976,7 +1071,7 @@ struct MyAppsView: View {
         switch action {
         case .refresh:
             Button(action: {
-                Task {
+                performWithLoopback {
                     await viewModel.refreshApp(
                         bundleID: app.id,
                         refreshCenter: refreshCenter,
@@ -1011,7 +1106,9 @@ struct MyAppsView: View {
         case .reinstallFromSource:
             Button(action: {
                 if let update = pendingSourceUpdate(for: app) {
-                    sourceManager.installUpdate(update)
+                    performWithLoopback {
+                        sourceManager.installUpdate(update)
+                    }
                 }
             }) {
                 Label(LS("myapps.menu.reinstall.from.source"), systemImage: "arrow.triangle.2.circlepath")
@@ -1052,7 +1149,10 @@ struct MyAppsView: View {
     // 口径变灰 + 提示，不让进源列表才发现获取被锁。）
 
     private var importSection: some View {
+        // 健康红锁导入 / 源；自动回环开且判定放宽时不锁
+        //（黄色可跳开回环后安装；蜂窝仍锁，判定保证）。
         let healthLocked = appState.healthVerdict == .unhealthy
+            && !autoLoopbackRelaxed
         let limitLocked = sideloadGate?.reason == .limitReached
         return HStack {
             AppPillButton(

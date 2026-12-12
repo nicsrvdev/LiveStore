@@ -1635,6 +1635,22 @@ struct HomeView: View {
         }
     }
 
+    /// 「ID签」药丸呈现结论：自动回环开且条件满足时红色
+    /// 降为黄色（可一键跳开回环），绿色优先由判定函数
+    /// 保证。自动续签黄色提醒的呈现与优先级不变，仍由
+    /// `autoRenewReminder` 叠加在药丸之上（见 topBar）。
+    private var displayVerdict: HealthVerdict {
+        AutoLoopbackDecision.displayVerdict(
+            enabled: configuration.isAutoLoopbackEnabled,
+            inputs: AutoLoopbackInputs(
+                verdict: appState.healthVerdict,
+                pairingFileLoaded: appState.pairingFileLoaded,
+                networkReachable: appState.networkReachable,
+                networkKind: appState.networkKind
+            )
+        )
+    }
+
     // MARK: - 顶部栏（自由排列圆按钮 + 居中「ID签」状态药丸）
 
     private var topBar: some View {
@@ -1682,7 +1698,7 @@ struct HomeView: View {
             } label: {
                 HomeIDSignPill(
                     title: LS("home.topbar.idsign"),
-                    verdict: appState.healthVerdict,
+                    verdict: displayVerdict,
                     isChecking: appState.isHealthChecking,
                     isRenewalReminder: appState.autoRenewReminder.isPending
                 )
@@ -1692,7 +1708,7 @@ struct HomeView: View {
                 LS("home.topbar.idsign") + ", "
                     + (appState.autoRenewReminder.isPending
                         ? LS("autoRenew.cellular.prompt.title")
-                        : appState.healthVerdict.statusText(
+                        : displayVerdict.statusText(
                             isChecking: appState.isHealthChecking
                         ))
             )

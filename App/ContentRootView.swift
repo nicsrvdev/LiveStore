@@ -37,6 +37,9 @@ public struct ContentRootView: View {
             // 源管理 ViewModel：源页 / 源详情 / My Apps 更新分区
             // 读取（Wave 4b）。
             .environmentObject(container.sourceManagerViewModel)
+            // 自动回环协调器：My Apps 黄色状态入口包裹与
+            // 确认 / 空名弹窗经环境读取。
+            .environmentObject(container.autoLoopbackCoordinator)
             // 统一权限服务：设置「权限」区经环境读取。
             .environment(\.permissionCenter, container.permissionCenter)
             // 首次安装引导（判定见 evaluatePermissionOnboarding）：
