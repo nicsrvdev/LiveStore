@@ -1748,11 +1748,15 @@ struct HomeView: View {
         .popover(isPresented: $showArrangePanel) {
             arrangePanel
                 .presentationCompactAdaptation(.popover)
+                // 面板自带液态玻璃底（与顶栏 glassIcon 同款
+                // ultraThinMaterial + 白描边），系统 popover
+                // 底透明，不叠两层（srv 2026-12-12）。
+                .presentationBackground(.clear)
         }
     }
 
     private var arrangePanel: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 8) {
             arrangeCaption(LS("home.arrange.layout"))
             Picker(LS("home.arrange.layout"), selection: layoutBinding) {
                 Text(LS("home.arrange.layout.list"))
@@ -1764,6 +1768,7 @@ struct HomeView: View {
             }
             .pickerStyle(.segmented)
             .labelsHidden()
+            .controlSize(.small)
             if viewModel.layout == .icons {
                 arrangeCaption(LS("home.arrange.icon.grid.columns"))
                 Picker(
@@ -1780,8 +1785,10 @@ struct HomeView: View {
                 }
                 .pickerStyle(.segmented)
                 .labelsHidden()
-                HStack(spacing: 10) {
+                .controlSize(.small)
+                HStack(spacing: 8) {
                     Text(LS("home.arrange.icon.grid.scale"))
+                        .font(.subheadline)
                     Slider(
                         value: iconGridScaleBinding,
                         in: 0.7...1.0,
@@ -1791,8 +1798,9 @@ struct HomeView: View {
                         LS("home.arrange.icon.grid.scale")
                     )
                     Text("\(Int(viewModel.iconGridScale * 100))%")
+                        .font(.subheadline)
                         .monospacedDigit()
-                        .frame(minWidth: 40, alignment: .trailing)
+                        .frame(minWidth: 38, alignment: .trailing)
                 }
             } else {
                 arrangeCaption(LS("home.arrange.icon.size"))
@@ -1806,9 +1814,10 @@ struct HomeView: View {
                 }
                 .pickerStyle(.segmented)
                 .labelsHidden()
+                .controlSize(.small)
             }
             arrangeCaption(LS("home.arrange.sort"))
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: 0) {
                 arrangeSortRow(
                     .nameAscending,
                     LS("home.arrange.sort.name.ascending"),
@@ -1838,15 +1847,25 @@ struct HomeView: View {
                     systemImage: "arrow.up.and.down.and.arrow.left.and.right"
                 )
             }
+            .font(.subheadline)
             .disabled(!viewModel.canReorder || viewModel.apps.count < 2)
         }
-        .padding(16)
-        .frame(width: 320)
+        .padding(12)
+        .frame(width: 276)
+        .background(
+            .ultraThinMaterial,
+            in: RoundedRectangle(cornerRadius: 22, style: .continuous)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 22, style: .continuous)
+                .stroke(Color.white.opacity(0.5), lineWidth: 0.5)
+        )
+        .shadow(color: Color.black.opacity(0.16), radius: 12, x: 0, y: 6)
     }
 
     private func arrangeCaption(_ text: String) -> some View {
         Text(text)
-            .font(.footnote)
+            .font(.caption)
             .foregroundStyle(AppColors.secondaryLabel)
     }
 
@@ -1865,6 +1884,8 @@ struct HomeView: View {
                 Label(title, systemImage: systemImage)
                 Spacer()
             }
+            .font(.subheadline)
+            .padding(.vertical, 3)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
