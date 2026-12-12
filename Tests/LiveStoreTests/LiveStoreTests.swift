@@ -118,8 +118,9 @@ final class LiveStoreTests: XCTestCase {
         XCTAssertEqual(config.wireGuardServerPort, 51820)
         XCTAssertTrue(config.useLocalVPN)
         // Silent 直刷开关已移除（srv 2026-12-08 决定），无访问器。
-        XCTAssertEqual(config.turnOffDataShortcutName, "TurnOffData")
-        XCTAssertEqual(config.turnOnDataShortcutName, "TurnOnData")
+        // 单指令回环控制名默认「蜂窝回环控制」，自动回环默认关。
+        XCTAssertEqual(config.loopbackControlShortcutName, "蜂窝回环控制")
+        XCTAssertFalse(config.isAutoLoopbackEnabled)
         XCTAssertTrue(config.isRenewalNotificationEnabled)
         XCTAssertEqual(config.lcAutoRefreshRemainingThresholdDays, 3)
         XCTAssertFalse(config.lcAutoRefreshEnabled)

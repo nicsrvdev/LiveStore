@@ -1889,54 +1889,6 @@
         }
       }
     },
-    "cat.autorefresh.auto.loopback.finish": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "After Completion"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "完成后执行"
-          }
-        }
-      }
-    },
-    "cat.autorefresh.auto.loopback.finish.close": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Turn Off Loopback"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "关闭回环"
-          }
-        }
-      }
-    },
-    "cat.autorefresh.auto.loopback.finish.proxy": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Turn On Proxy"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "开启代理"
-          }
-        }
-      }
-    },
     "cat.autorefresh.background": {
       "localizations": {
         "en": {
@@ -7825,6 +7777,38 @@
         }
       }
     },
+    "settings.custom.loopback.control.name": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Loopback Control Shortcut Name"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "回环控制快捷指令名"
+          }
+        }
+      }
+    },
+    "settings.custom.loopback.control.note": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "One shortcut handles all four actions, told apart by the text parameter it receives: 开回环 (loopback on), 关回环 (loopback off), 关蜂窝 (cellular off) and 开蜂窝 (cellular on). End the shortcut with an Open App action set to LiveStore so it returns here when done."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "一支快捷指令处理全部四种动作，靠收到的文本参数区分：开回环、关回环、关蜂窝、开蜂窝。指令末尾需加「打开 App」动作并选 LiveStore，执行完自动返回本应用。"
+          }
+        }
+      }
+    },
     "settings.shortcut.import.title": {
       "localizations": {
         "en": {
@@ -11967,86 +11951,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "配对协议"
-          }
-        }
-      }
-    },
-    "settings.custom.turnoff.name": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Turn Off Data Shortcut"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "关闭数据快捷指令名"
-          }
-        }
-      }
-    },
-    "settings.custom.turnon.name": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Turn On Data Shortcut"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "开启数据快捷指令名"
-          }
-        }
-      }
-    },
-    "settings.custom.loopback.on.name": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Loopback On Shortcut Name"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "开启回环快捷指令名"
-          }
-        }
-      }
-    },
-    "settings.custom.loopback.off.name": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Loopback Off Shortcut Name"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "关闭回环快捷指令名"
-          }
-        }
-      }
-    },
-    "settings.custom.proxy.on.name": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Proxy On Shortcut Name"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "开启代理快捷指令名"
           }
         }
       }
@@ -21272,29 +21176,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Please set the Loopback On shortcut name in Settings first."
+            "value": "Please set the loopback control shortcut name in Settings first."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "请先在设置中填写开启回环快捷指令名。"
-          }
-        }
-      }
-    },
-    "autoLoopback.finish.name.empty.message": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "The finish shortcut name is empty and was skipped."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "收尾快捷指令名未填写，已跳过。"
+            "value": "请先在设置中填写回环控制快捷指令名。"
           }
         }
       }

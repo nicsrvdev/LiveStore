@@ -3,20 +3,18 @@
 // 自动回环协调器：健康结论为「黄色」（回环未开、但配对文件与
 // 网络条件满足，判定见 `AutoLoopbackDecision`）时，侧载入口
 // 操作（刷新 / 导入 / 更新安装）执行前先提示用户，确认后经
-// shortcuts://run-shortcut 跳转用户配置的「开回环」快捷指令，
-// 等用户回前台再执行原操作，完成后按收尾设置跳转「关回环」
-// 或「开代理」快捷指令。
+// shortcuts://run-shortcut 跳转单指令回环控制（文本参数
+// 「开回环」），等用户回前台再执行原操作，完成后跳转同一
+// 指令「关回环」收尾（关回环分支内含重启代理，指令侧行为）。
 //
 // - 不需要跳（开关关 / 已健康 / 条件不满足）：直接执行原操作，
 //   与未接本协调器时行为一致。
 // - 需要跳：挂起原操作并置 `pendingPrompt`，由 UI 弹确认窗；
 //   取消则丢弃挂起操作，不执行、不反复弹。
-// - 「开回环」快捷指令名为空：确认后置 `showNameEmptyAlert`
-//   告知未配置，不执行原操作（不拿空名乱跳）。
-// - 收尾快捷指令名为空：跳过并记日志，不弹阻塞窗——原操作
-//   已经完成，收尾缺失不该把用户堵在弹窗前。
-// - 蜂窝下原刷新管线自带 TurnOffData / TurnOnData 转跳，本
-//   协调器只负责回环开/关与代理开的跳转，不另加数据开关。
+// - 单指令名为空：确认后置 `showNameEmptyAlert` 告知未
+//   配置，不执行原操作（不拿空名乱跳）。
+// - 蜂窝下原刷新管线自带单指令关 / 开蜂窝转跳，本协调器
+//   只负责回环开 / 关的跳转，不另加数据开关。
 //
 // 回前台检测：跳转前先装观察者，只有观察到应用离开前台
 // （willResignActive / didEnterBackground）之后的
@@ -38,7 +36,7 @@ public final class AutoLoopbackCoordinator: ObservableObject {
 
     /// 是否等待用户确认跳转（UI 据此弹 autoLoopback 提示窗）。
     @Published public var pendingPrompt: Bool = false
-    /// 「开回环」快捷指令名为空的提示是否呈现（UI 弹空名窗）。
+    /// 单指令名为空的提示是否呈现（UI 弹空名窗）。
     @Published public var showNameEmptyAlert: Bool = false
 
     private let configuration: Configuration
@@ -117,8 +115,8 @@ public final class AutoLoopbackCoordinator: ObservableObject {
         )
     }
 
-    /// 用户确认跳转：清提示，校验「开回环」名后跳转，等回
-    /// 前台执行原操作，最后执行收尾快捷指令。无挂起操作时
+    /// 用户确认跳转：清提示，校验单指令名后跳转开回环，
+    /// 等回前台执行原操作，最后跳转关回环收尾。无挂起操作时
     /// 幂等无操作（弹窗收起回调可能重复触发）。
     public func confirmPrompt() async {
         guard pendingPrompt, let action = pendingAction else { return }
@@ -127,15 +125,13 @@ public final class AutoLoopbackCoordinator: ObservableObject {
         pendingAction = nil
         pendingConfiguration = nil
 
-        let loopbackOnName = CellularDataToggleManager
-            .sanitizeShortcutName(
-                configuration.loopbackOnShortcutName, fallback: ""
-            )
-        guard !loopbackOnName.isEmpty else {
-            // 未配置开回环快捷指令：明确告知，不执行原操作
+        guard LoopbackControlShortcut.sanitizedName(
+            configuration.loopbackControlShortcutName
+        ) != nil else {
+            // 单指令名被清空：明确告知，不执行原操作
             //（执行了也会因回环未开失败，只会多一层误导）。
             logger.warning(
-                "自动回环：开回环快捷指令名为空，未跳转、未执行原操作",
+                "自动回环：单指令名为空，未跳转、未执行原操作",
                 category: .refresh
             )
             showNameEmptyAlert = true
@@ -152,10 +148,12 @@ public final class AutoLoopbackCoordinator: ObservableObject {
         )
         returnWaiter.install()
         let openedAt = Date()
-        let opened = await openShortcut(name: loopbackOnName)
+        let opened = await openControlShortcut(
+            action: .openLoopback, configuration: configuration
+        )
         if opened {
             logger.info(
-                "自动回环：已跳转开回环快捷指令，等待回前台",
+                "自动回环：已跳转单指令开回环，等待回前台",
                 category: .refresh
             )
             await returnWaiter.waitForReturn(openedAt: openedAt)
@@ -169,7 +167,7 @@ public final class AutoLoopbackCoordinator: ObservableObject {
             // 管线会如实报回环不可达，不在此静默吞掉操作。
             returnWaiter.cancel()
             logger.warning(
-                "自动回环：开回环快捷指令打开失败，直接执行原操作",
+                "自动回环：单指令开回环打开失败，直接执行原操作",
                 category: .refresh
             )
         }
@@ -194,53 +192,49 @@ public final class AutoLoopbackCoordinator: ObservableObject {
 
     // MARK: - 收尾
 
-    /// 原操作完成后的收尾跳转：按 `autoLoopbackFinishAction`
-    /// 选「关回环」或「开代理」快捷指令名；空名跳过记日志、
-    /// 不弹阻塞窗；打开结果只记日志，不回滚已完成的原操作。
-    /// 不等回前台——收尾跳转把用户带去快捷指令即结束本流程。
+    /// 原操作完成后的收尾跳转：跳单指令「关回环」（分支内
+    /// 含重启代理，指令侧行为，App 只发参数）。指令名此时
+    /// 为空（中途被清空）跳过记日志、不弹阻塞窗；打开结果
+    /// 只记日志，不回滚已完成的原操作。不等回前台——收尾
+    /// 跳转把用户带去快捷指令即结束本流程。
     private func performFinishShortcut(
         configuration: Configuration
     ) async {
-        let finishAction = AutoLoopbackFinishAction.parse(
-            rawValue: configuration.autoLoopbackFinishAction
-        )
-        let rawName: String
-        switch finishAction {
-        case .closeLoopback:
-            rawName = configuration.loopbackOffShortcutName
-        case .openProxy:
-            rawName = configuration.proxyOnShortcutName
-        }
-        let name = CellularDataToggleManager.sanitizeShortcutName(
-            rawName, fallback: ""
-        )
-        guard !name.isEmpty else {
+        guard LoopbackControlShortcut.sanitizedName(
+            configuration.loopbackControlShortcutName
+        ) != nil else {
             logger.info(
-                "自动回环：收尾快捷指令名为空（\(finishAction.rawValue)），跳过收尾跳转",
+                "自动回环：单指令名为空，跳过关回环收尾跳转",
                 category: .refresh
             )
             return
         }
-        let opened = await openShortcut(name: name)
+        let opened = await openControlShortcut(
+            action: .closeLoopback, configuration: configuration
+        )
         if opened {
             logger.info(
-                "自动回环：已跳转收尾快捷指令（\(finishAction.rawValue)）",
+                "自动回环：已跳转单指令关回环收尾",
                 category: .refresh
             )
         } else {
             logger.warning(
-                "自动回环：收尾快捷指令打开失败（\(finishAction.rawValue)）",
+                "自动回环：单指令关回环打开失败",
                 category: .refresh
             )
         }
     }
 
-    private func openShortcut(name: String) async -> Bool {
-        // 名称已清洗且非空；fallback 传清洗后名称本身，
-        // shortcutURL 内部再清洗一次结果不变。
-        let url = CellularDataToggleManager.shortcutURL(
-            name: name, fallback: name
-        )
+    private func openControlShortcut(
+        action: LoopbackControlAction,
+        configuration: Configuration
+    ) async -> Bool {
+        guard let url = LoopbackControlShortcut.url(
+            shortcutName: configuration.loopbackControlShortcutName,
+            action: action
+        ) else {
+            return false
+        }
         logger.debug(
             "自动回环打开快捷指令：\(url.absoluteString)",
             category: .refresh

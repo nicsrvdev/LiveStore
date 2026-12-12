@@ -335,7 +335,7 @@ final class RefreshTests: XCTestCase {
     }
 
     func testUnknownNetworkFailsBatchWithoutJumpOrDirect() async throws {
-        // 环境不可知：不转跳 TurnOffData、不直刷，整批诚实
+        // 环境不可知：不转跳 单指令关蜂窝、不直刷，整批诚实
         // 失败写历史，数据开关一次都不碰。
         let toggler = FakeToggler()
         toggler.env = RefreshEnvironment(networkKind: .unknown)
@@ -434,7 +434,7 @@ final class RefreshTests: XCTestCase {
     func testActiveCellularSessionBlocksInAppBatch() async throws {
         // 快捷指令蜂窝会话进行中：应用内批次整批拦截
         // （不取文件、不注入、不开关数据），历史如实记
-        // 失败，文案明示会话进行中不误导查 TurnOffData。
+        // 失败，文案明示会话进行中不误导查 单指令关蜂窝。
         let adapter = FakeAdapter()
         let provider = FakeLoopbackProvider()
         let toggler = FakeToggler()
@@ -784,7 +784,7 @@ final class InAppCellularRestoreTests: XCTestCase {
     }
 
     func testForegroundRetryJumpsTurnOnAfterBackgroundOpenFailure() async {
-        // P8-039：批次终局在后台打开 TurnOnData 失败后，
+        // P8-039：批次终局在后台打开 单指令开蜂窝 失败后，
         // 回前台重试必须仍能转跳（授权不得随终局清掉），
         // 数据不得停在关闭。
         let (configuration, suiteName) = makeConfiguration()
@@ -795,7 +795,7 @@ final class InAppCellularRestoreTests: XCTestCase {
         let manager = makeManager(
             configuration: configuration, probe: probe, opened: opened
         ) { url in
-            if url.absoluteString.contains("TurnOffData") {
+            if url.absoluteString.containsTurnOffCellularParameter {
                 probe.presence = .absent
                 return true
             }
@@ -813,14 +813,14 @@ final class InAppCellularRestoreTests: XCTestCase {
                       "后台打开失败镜像必须保留")
         await manager.restoreDataIfLeftOff()
         XCTAssertEqual(turnOnAttempts.urls.count, 2,
-                       "回前台重试必须再转跳 TurnOnData")
+                       "回前台重试必须再转跳 单指令开蜂窝")
         XCTAssertFalse(configuration.cellularRefreshDataTurnedOff,
                        "重试恢复成功必须清镜像")
     }
 
     func testAlreadyOffVerifiedBatchStillJumpsTurnOn() async {
-        // 镜像残留 + 数据确已关：本批跳过 TurnOffData 早退，
-        // 终局仍欠 TurnOnData 转跳（P8-039 第二入口）。
+        // 镜像残留 + 数据确已关：本批跳过 单指令关蜂窝 早退，
+        // 终局仍欠 单指令开蜂窝 转跳（P8-039 第二入口）。
         let (configuration, suiteName) = makeConfiguration()
         defer { UserDefaults(suiteName: suiteName)?.removePersistentDomain(forName: suiteName) }
         configuration.cellularRefreshDataTurnedOff = true
@@ -830,18 +830,18 @@ final class InAppCellularRestoreTests: XCTestCase {
         let manager = makeManager(
             configuration: configuration, probe: probe, opened: opened
         ) { url in
-            if url.absoluteString.contains("TurnOnData") {
+            if url.absoluteString.containsTurnOnCellularParameter {
                 probe.presence = .present
             }
             return true
         }
         let turnedOff = await manager.turnOffDataIfNeeded(mode: .shortcutJumps)
         XCTAssertTrue(turnedOff)
-        XCTAssertTrue(opened.urls.isEmpty, "已关核实不得重复转跳 TurnOffData")
+        XCTAssertTrue(opened.urls.isEmpty, "已关核实不得重复转跳 单指令关蜂窝")
         await manager.turnOnDataIfNeeded()
         XCTAssertEqual(opened.urls.count, 1)
-        XCTAssertTrue(opened.urls[0].contains("TurnOnData"),
-                      "终局必须转跳 TurnOnData 恢复数据")
+        XCTAssertTrue(opened.urls[0].containsTurnOnCellularParameter,
+                      "终局必须转跳 单指令开蜂窝 恢复数据")
         XCTAssertFalse(configuration.cellularRefreshDataTurnedOff)
     }
 
@@ -873,10 +873,10 @@ final class InAppCellularRestoreTests: XCTestCase {
         let manager = makeManager(
             configuration: configuration, probe: probe, opened: opened
         ) { url in
-            if url.absoluteString.contains("TurnOffData") {
+            if url.absoluteString.containsTurnOffCellularParameter {
                 probe.presence = .absent
             }
-            // TurnOnData 打开但数据未真恢复（核实不过）。
+            // 单指令开蜂窝 打开但数据未真恢复（核实不过）。
             return true
         }
         let turnedOff = await manager.turnOffDataIfNeeded(mode: .shortcutJumps)

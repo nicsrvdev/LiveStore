@@ -960,13 +960,8 @@ public final class SettingsDetailViewModel: ObservableObject {
     /// 可备份的配置键（非敏感设置；证书 / 会话 / 密码永不进备份）。
     static let backupKeys: [(key: String, read: (Configuration) -> BackupValue, write: (Configuration, BackupValue) -> Void)] = [
         ("isCellularRefreshEnabled", { .bool($0.isCellularRefreshEnabled) }, { c, v in if case .bool(let b) = v { c.isCellularRefreshEnabled = b } }),
-        ("turnOffDataShortcutName", { .string($0.turnOffDataShortcutName) }, { c, v in if case .string(let s) = v { c.turnOffDataShortcutName = s } }),
-        ("turnOnDataShortcutName", { .string($0.turnOnDataShortcutName) }, { c, v in if case .string(let s) = v { c.turnOnDataShortcutName = s } }),
         ("isAutoLoopbackEnabled", { .bool($0.isAutoLoopbackEnabled) }, { c, v in if case .bool(let b) = v { c.isAutoLoopbackEnabled = b } }),
-        ("loopbackOnShortcutName", { .string($0.loopbackOnShortcutName) }, { c, v in if case .string(let s) = v { c.loopbackOnShortcutName = s } }),
-        ("loopbackOffShortcutName", { .string($0.loopbackOffShortcutName) }, { c, v in if case .string(let s) = v { c.loopbackOffShortcutName = s } }),
-        ("proxyOnShortcutName", { .string($0.proxyOnShortcutName) }, { c, v in if case .string(let s) = v { c.proxyOnShortcutName = s } }),
-        ("autoLoopbackFinishAction", { .string($0.autoLoopbackFinishAction) }, { c, v in if case .string(let s) = v { c.autoLoopbackFinishAction = s } }),
+        ("loopbackControlShortcutName", { .string($0.loopbackControlShortcutName) }, { c, v in if case .string(let s) = v { c.loopbackControlShortcutName = s } }),
         ("isRenewalNotificationEnabled", { .bool($0.isRenewalNotificationEnabled) }, { c, v in if case .bool(let b) = v { c.isRenewalNotificationEnabled = b } }),
         ("renewalNotificationMode", { .string($0.renewalNotificationMode) }, { c, v in if case .string(let s) = v { c.renewalNotificationMode = s } }),
         ("isBackgroundRefreshEnabled", { .bool($0.isBackgroundRefreshEnabled) }, { c, v in if case .bool(let b) = v { c.isBackgroundRefreshEnabled = b } }),

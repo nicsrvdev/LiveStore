@@ -356,7 +356,7 @@ public final class DependencyContainer: ObservableObject {
                 },
                 selfInstallSuspender: selfInstallSuspender,
                 // 蜂窝数据开关（P8-048）：侧载设备请求前后
-                // 经 TurnOffData / TurnOnData 转跳开关数据。
+                // 经 单指令关 / 开蜂窝 转跳开关数据。
                 cellularDataToggler: cellularToggleManager
             )
         }

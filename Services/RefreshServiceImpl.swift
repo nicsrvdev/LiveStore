@@ -580,11 +580,11 @@ public actor RefreshServiceImpl: RefreshService {
         let historyMethod = mode.historyMethod(callerMethod: method)
         // 整批拦截（不取描述文件、不开关数据、逐应用记失败历史）：
         // - 网络环境不可知（探测超时 / 无可识别接口）：不猜蜂窝
-        //   转跳（后台 intent 里乱转跳 TurnOffData 大概率失败），
+        //   转跳（后台 intent 里乱转跳 单指令关蜂窝 大概率失败），
         //   也不猜 Wi-Fi 直刷（可能真是蜂窝，与 srv 决定冲突），
         //   诚实失败等下次触发重新探测。
         // - 蜂窝转跳刷新总开关关（Wave 4a 定语义）：应用内蜂窝
-        //   刷新明确失败，不执行 TurnOffData / TurnOnData 转跳，
+        //   刷新明确失败，不执行 单指令关 / 开蜂窝 转跳，
         //   更不恢复直刷。Wi-Fi 直刷与四步工作流不受影响。
         let blockedMessage: String?
         if mode == .workflowToggle {
@@ -616,15 +616,15 @@ public actor RefreshServiceImpl: RefreshService {
                   ) {
             // 转跳隔离门（srv 2026-12-10 18:11）：快捷指令
             // 入口（Wi-Fi 复探翻蜂窝 / 蜂窝会话失效）、后台、
-            // 未确认自动续签一律不转跳 TurnOffData，整批
+            // 未确认自动续签一律不转跳 单指令关蜂窝，整批
             // 诚实拦截写历史+通知。旧逻辑只拦 intentWiFi /
             // background，intentCellular 会话失效时误降级
-            // 应用内转跳，历史报关数据失败请检查 TurnOffData。
+            // 应用内转跳，历史报关数据失败请检查 单指令关蜂窝。
             blockedMessage = LocalizedText.string(
                 "refresh.message.networkEnvironmentUnknown"
             )
             logger.warning(
-                "转跳隔离门拦截：方式 \(method.rawValue) 不得转跳 TurnOffData，整批不执行（快捷指令蜂窝应走原生开关循环）",
+                "转跳隔离门拦截：方式 \(method.rawValue) 不得转跳 单指令关蜂窝，整批不执行（快捷指令蜂窝应走原生开关循环）",
                 category: .refresh
             )
         } else if mode == .shortcutJumps,
@@ -721,7 +721,7 @@ public actor RefreshServiceImpl: RefreshService {
                     category: .refresh
                 )
                 // 文案按入口区分：快捷指令原生开关入口不得
-                // 误导去查 TurnOffData（srv 2026-12-10 19:24）。
+                // 误导去查 单指令关蜂窝（srv 2026-12-10 19:24）。
                 let message = LocalizedText.string(
                     historyMethod == .intentCellular
                         ? "refresh.message.dataTurnOffFailedIntent"

@@ -10,41 +10,12 @@
 // - 结论未知（.unknown，尚未完成一次完整评估）不放宽：
 //   没测过就不假定可转跳。
 //
-// 本文件只做判定，不读配置、不探测、不转跳；开关与结束
-// 动作的持久化由 Configuration 负责，输入由健康管线
+// 本文件只做判定，不读配置、不探测、不转跳；开关与单
+// 指令名的持久化由 Configuration 负责，输入由健康管线
 // （AppState 的 pairingFileLoaded / networkReachable /
 // networkKind）供给。
 
 import Foundation
-
-/// 自动开启回环结束后的动作（转跳回来后对回环通道的处置）。
-public enum AutoLoopbackFinishAction: String, Sendable, Equatable, CaseIterable {
-    /// 关闭回环（默认）：用完即关，恢复转跳前的通道状态。
-    case closeLoopback
-    /// 打开代理：保留回环通道供代理继续使用。
-    case openProxy
-
-    /// 容错解析持久化原始值：nil / 空 / 未知值一律回落
-    /// 默认 `.closeLoopback`，不因旧版本或损坏的存储值崩溃
-    /// 或误开代理。
-    public static func parse(rawValue: String?) -> AutoLoopbackFinishAction {
-        guard let rawValue, let action = AutoLoopbackFinishAction(rawValue: rawValue) else {
-            return .closeLoopback
-        }
-        return action
-    }
-
-    /// `parse(rawValue:)` 的别名（按持久化语义命名）。
-    public static func resolved(rawValue: String?) -> AutoLoopbackFinishAction {
-        parse(rawValue: rawValue)
-    }
-
-    /// 由持久化原始值容错构造（未知值回落 `.closeLoopback`，
-    /// 与系统合成的 failable `init?(rawValue:)` 区分）。
-    public init(persistedRawValue: String?) {
-        self = Self.parse(rawValue: persistedRawValue)
-    }
-}
 
 /// 自动开启回环判定输入（健康管线供给的快照）。
 public struct AutoLoopbackInputs: Sendable, Equatable {

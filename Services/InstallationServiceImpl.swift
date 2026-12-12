@@ -42,7 +42,7 @@ public actor InstallationServiceImpl: InstallationService {
     /// 自装现造无保活接线的真机实现（不静默跳过挂起）。
     private var selfInstallSuspender: (any SelfInstallSuspending)?
     /// 蜂窝数据开关执行方（P8-048）：侧载设备请求前后经
-    /// TurnOffData / TurnOnData 转跳开关数据。DI 注入真机
+    /// 单指令关 / 开蜂窝 转跳开关数据。DI 注入真机
     /// 实现；nil 时不开关、保持现状（不现造）。
     private let cellularDataToggler: (any CellularDataToggling)?
     /// 宿主 bundle ID 提供者（自装判定用；可注入供测试，

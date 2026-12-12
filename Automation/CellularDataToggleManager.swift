@@ -6,8 +6,9 @@
 // - 快捷指令蜂窝会话（Begin/Continue/Finish）：开关数据由
 //   快捷指令原生动作负责，本类不参与；会话进行中应用内
 //   批次在管线模式判定处整批拦截（workflowToggle）。
-// - 快捷指令跳转：打开 TurnOffData / TurnOnData（名称从
-//   Configuration 读并清洗）；内置 Cellular Refresh 经
+// - 快捷指令跳转：打开单指令回环控制（名称从 Configuration
+//   读并清洗，文本参数区分关 / 开蜂窝，无条件不受自动回环
+//   开关影响）；内置 Cellular Refresh 经
 //   shortcuts://run-shortcut 前台跳转，不能静默、不能锁屏可靠运行。
 //   srv 2026-12-08 22:45 决定 LiveStore 先不做蜂窝数据直接刷新
 //   （暂无好方案），应用内蜂窝刷新采取转跳方式——Silent / override
@@ -15,7 +16,7 @@
 // - 持久化镜像 `cellularRefreshDataTurnedOff`：关数据时置位，恢复
 //   成功才清；失败/取消/进程被杀都有恢复路径（回前台重试 + 启动
 //   `restoreDataIfLeftOff`），绝不把蜂窝数据留在关闭状态。
-// - 关数据确认以 TurnOffData 打开成功为准（应用内转跳）
+// - 关数据确认以单指令关蜂窝打开成功为准（应用内转跳）
 //   （对齐一体版 LC 已真机验证的机制，srv 2026-12-10 21:12
 //   两应用「未能确认蜂窝数据已关，未注入」后对齐）：确认后
 //   只做一次接口探针记日志，探针不匹配只告警、管线继续，
@@ -64,16 +65,16 @@ public final class CellularDataToggleManager: CellularDataToggling, @unchecked S
     private var batchToggleInFlight = false
     /// 回前台恢复重试是否已挂起。
     private var foregroundRestorePending = false
-    /// 本轮批次是否已用 TurnOffData 转跳关数据：只有这种
-    /// 应用内用户确认批次的恢复才允许转跳 TurnOnData；
+    /// 本轮批次是否已用单指令关蜂窝转跳关数据：只有这种
+    /// 应用内用户确认批次的恢复才允许转跳单指令开蜂窝；
     /// 前台恢复 / intent 批次永不自动补转跳（srv
     /// 2026-12-10 打开 App 跳快捷指令）。恢复未完成
-    /// （后台打开 TurnOnData 失败 / 开数据未核实）时本标记
+    /// （后台打开单指令开蜂窝失败 / 开数据未核实）时本标记
     /// 保留到回前台重试完成为止（P8-039）：批次终局那次
     /// 转跳多半在后台发出、打不开，若随终局一并清标记，
     /// 回前台重试就被误判无授权，数据停在关闭。
     private var batchUsedShortcutJump = false
-    /// 本轮恢复是否已尝试过 TurnOnData 转跳：重试前先探针
+    /// 本轮恢复是否已尝试过单指令开蜂窝转跳：重试前先探针
     /// 核实，数据已被手动打开则清镜像不惊跳。
     private var shortcutRestoreJumpAttempted = false
     /// 自动续签药丸确认的一次性转跳授权到期时刻。
@@ -129,7 +130,7 @@ public final class CellularDataToggleManager: CellularDataToggling, @unchecked S
     }
 
     public var hasActiveWorkflowSession: Bool {
-        // 只认蜂窝 Begin/Continue/Finish 会话：Wi-Fi 会话
+        // 只认蜂窝Begin/Continue/Finish 会话：Wi-Fi 会话
         // 不算（其整批在管线单飞队列自然串行）。蜂窝会话
         // 进行中时应用内批次被管线诚实拦截、自动续签
         // 让路，不再有管线挂起等 Continue 确认的通道。
@@ -168,7 +169,7 @@ public final class CellularDataToggleManager: CellularDataToggling, @unchecked S
     // MARK: - 关数据
 
     /// 按模式关数据。返回 true = 关数据已确认（Continue 确认 /
-    /// TurnOffData 打开成功 / 已关标记核实属实）且欠一次恢复；
+    ///单指令关蜂窝打开成功 / 已关标记核实属实）且欠一次恢复；
     /// 确认后接口探针不匹配只告警不改结论（对齐一体版 LC：
     /// verifyToggle mismatch 只记 WARNING，管线继续，回环
     /// 探活失败才如实失败）。false = 本模式不需要开关
@@ -182,7 +183,7 @@ public final class CellularDataToggleManager: CellularDataToggling, @unchecked S
             logger.debug("Wi-Fi 直刷：跳过数据开关", category: .refresh)
             return false
         case .unknownNetwork:
-            // 环境不可知：绝不转跳 TurnOffData（后台 intent 里
+            // 环境不可知：绝不转跳单指令关蜂窝（后台 intent 里
             // 乱转跳大概率失败）。管线在模式判定处已整批诚实
             // 失败，本分支只作防御，不打开任何快捷指令。
             logger.warning("网络环境不可知：不转跳开关数据", category: .refresh)
@@ -211,7 +212,7 @@ public final class CellularDataToggleManager: CellularDataToggling, @unchecked S
                     category: .refresh
                 )
                 // 本批仍是应用内用户确认的转跳批次、仍欠一次
-                // TurnOnData 恢复：早退也必须置转跳标记，
+                //单指令开蜂窝恢复：早退也必须置转跳标记，
                 // 否则终局恢复被误判无授权不转跳（P8-039）。
                 if mode == .shortcutJumps {
                     lock.withLock { batchUsedShortcutJump = true }
@@ -247,16 +248,16 @@ public final class CellularDataToggleManager: CellularDataToggling, @unchecked S
             return false
         case .shortcutJumps:
             lock.withLock { batchUsedShortcutJump = true }
-            let success = await openShortcut(
-                name: configuration.turnOffDataShortcutName, fallback: "TurnOffData"
+            let success = await openControlShortcut(
+                action: .turnOffCellular
             )
             guard success else {
                 // 转跳失败不静默吞：日志标明失败点在打开
-                // TurnOffData（快捷指令缺失 / 名称不符 / 应用
+                //单指令关蜂窝（快捷指令缺失 / 名称不符 / 应用
                 // 不在前台），管线据 false 整批不注入。打开
                 // 失败说明数据未被关，不置镜像。
                 logger.warning(
-                    "TurnOffData 打开失败，蜂窝数据未关闭（检查快捷指令是否存在及名称设置）",
+                    "单指令关蜂窝打开失败，蜂窝数据未关闭（检查快捷指令是否存在及名称设置）",
                     category: .refresh
                 )
                 return false
@@ -284,7 +285,7 @@ public final class CellularDataToggleManager: CellularDataToggling, @unchecked S
         defer {
             // 转跳标记只在恢复真正完成（镜像已清）时才清：
             // 终局转跳在后台打开失败 / 未核实时保留标记，
-            // 回前台重试仍可转跳 TurnOnData（P8-039）。
+            // 回前台重试仍可转跳单指令开蜂窝（P8-039）。
             // 标记只由应用内确认批次置位，前台恢复本身
             // 永不置位，隔离语义不变。
             let stillOwed = lock.withLock { () -> Bool in
@@ -299,7 +300,7 @@ public final class CellularDataToggleManager: CellularDataToggling, @unchecked S
             }
             if stillOwed {
                 logger.warning(
-                    "恢复数据未完成，转跳授权保留待回前台重试 TurnOnData",
+                    "恢复数据未完成，转跳授权保留待回前台重试单指令开蜂窝",
                     category: .refresh
                 )
             }
@@ -318,7 +319,7 @@ public final class CellularDataToggleManager: CellularDataToggling, @unchecked S
 
         // 打开 App / intent 批次不自动补转跳（srv
         // 2026-12-10）：只有本轮已转跳关数据的应用内确认
-        // 批次才转跳 TurnOnData 恢复；其余（前台恢复、
+        // 批次才转跳单指令开蜂窝恢复；其余（前台恢复、
         // 工作流会话已消失、陈旧镜像）先探针核实——蜂窝
         // 接口在列说明数据其实开着，清陈旧镜像不跳；真
         // 关着 / 不可知保留镜像记日志，等下一次用户确认
@@ -360,16 +361,16 @@ public final class CellularDataToggleManager: CellularDataToggling, @unchecked S
         }
         lock.withLock { shortcutRestoreJumpAttempted = true }
         logger.info(
-            "恢复数据：转跳 TurnOnData（\(isRetry ? "回前台重试" : "批次终局")）",
+            "恢复数据：转跳单指令开蜂窝（\(isRetry ? "回前台重试" : "批次终局")）",
             category: .refresh
         )
-        let success = await openShortcut(
-            name: configuration.turnOnDataShortcutName, fallback: "TurnOnData"
+        let success = await openControlShortcut(
+            action: .turnOnCellular
         )
         await sleep(turnOnBaseDelay)
         if success {
             // URL 打开成功不等于数据真开：核实蜂窝接口出现
-            // 才清镜像；未核实（仍无蜂窝 / 探测不可知）保留
+            // 才清镜像；未核实（仍无蜂窝/ 探测不可知）保留
             // 镜像并挂回前台恢复。
             let verification = await verifyCellularPresence(
                 desiredPresent: true, context: "shortcut-on"
@@ -378,16 +379,16 @@ public final class CellularDataToggleManager: CellularDataToggling, @unchecked S
                 markDataRestored()
             } else {
                 logger.warning(
-                    "TurnOnData 已打开但蜂窝接口未核实出现（\(verification.rawValue)），镜像保留，回前台重试恢复",
+                    "单指令开蜂窝已打开但蜂窝接口未核实出现（\(verification.rawValue)），镜像保留，回前台重试恢复",
                     category: .refresh
                 )
                 scheduleForegroundRestore()
             }
         } else {
-            // 打开失败多半是应用在后台（TurnOffData 后 Shortcuts 在
+            // 打开失败多半是应用在后台（单指令关蜂窝后 Shortcuts 在
             // 前台）。不把数据留在关闭状态：回前台重试一次，镜像
             // 保留，启动恢复也能兜底。
-            logger.warning("TurnOnData 打开失败，回前台重试恢复", category: .refresh)
+            logger.warning("单指令开蜂窝打开失败，回前台重试恢复", category: .refresh)
             scheduleForegroundRestore()
         }
     }
@@ -598,8 +599,22 @@ public final class CellularDataToggleManager: CellularDataToggling, @unchecked S
         return components.url ?? URL(string: "shortcuts://run-shortcut?name=\(fallback)")!
     }
 
-    private func openShortcut(name: String, fallback: String) async -> Bool {
-        let url = Self.shortcutURL(name: name, fallback: fallback)
+    /// 跳单指令回环控制（关 / 开蜂窝文本参数，无条件不受
+    /// 自动回环开关影响）。指令名被用户清空时不拿空名乱跳，
+    /// 记日志返回 false，管线据此诚实失败 / 保留恢复镜像。
+    private func openControlShortcut(
+        action: LoopbackControlAction
+    ) async -> Bool {
+        guard let url = LoopbackControlShortcut.url(
+            shortcutName: configuration.loopbackControlShortcutName,
+            action: action
+        ) else {
+            logger.warning(
+                "单指令名为空，未跳转（动作 \(action.rawValue)），请在设置中填写",
+                category: .refresh
+            )
+            return false
+        }
         logger.debug("打开快捷指令：\(url.absoluteString)", category: .refresh)
         return await shortcutOpener(url)
     }

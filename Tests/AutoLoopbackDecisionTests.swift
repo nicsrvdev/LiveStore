@@ -3,12 +3,10 @@
 // 覆盖 `AutoLoopbackDecision` 纯函数矩阵（开关关旧判定、
 // 开 + 全绿绿色线优先、开 + 配对已加载 + 网络可达黄色、
 // 配对未加载 / 网络不可达不放宽、蜂窝导入源不放宽、
-// Wi-Fi 放宽）、`AutoLoopbackFinishAction` 容错解析与
-// 原始值持久化往返，以及侧载门控放宽时跳过健康红锁、
+// Wi-Fi 放宽），以及侧载门控放宽时跳过健康红锁、
 // 保留 3 上限锁。
 //
-// 只测本层纯函数与解析，不依赖 Configuration 的自动
-// 回环新字段（持久化往返以 UserDefaults 存原始值模拟）。
+// 只测本层纯函数，不依赖 Configuration。
 
 import Foundation
 import XCTest
@@ -160,59 +158,6 @@ final class AutoLoopbackDecisionTests: XCTestCase {
                 "kind=\(kind)"
             )
         }
-    }
-
-    // MARK: - 结束动作解析与持久化往返
-
-    func testFinishActionParsingFallsBackToCloseLoopback() {
-        XCTAssertEqual(
-            AutoLoopbackFinishAction.parse(rawValue: "closeLoopback"),
-            .closeLoopback
-        )
-        XCTAssertEqual(
-            AutoLoopbackFinishAction.parse(rawValue: "openProxy"),
-            .openProxy
-        )
-        for raw in [nil, "", "unknown", "OpenProxy", "close"] {
-            XCTAssertEqual(
-                AutoLoopbackFinishAction.parse(rawValue: raw),
-                .closeLoopback,
-                "raw=\(String(describing: raw))"
-            )
-            XCTAssertEqual(
-                AutoLoopbackFinishAction(persistedRawValue: raw),
-                .closeLoopback,
-                "raw=\(String(describing: raw))"
-            )
-        }
-    }
-
-    func testFinishActionRawValuePersistenceRoundTrip() throws {
-        let suiteName = "livestore-auto-loopback-\(UUID().uuidString)"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
-        defer { defaults.removePersistentDomain(forName: suiteName) }
-        let key = "autoLoopbackFinishAction"
-
-        // 未写入（首次 / 旧版本无此键）→ 默认关闭回环。
-        XCTAssertEqual(
-            AutoLoopbackFinishAction.parse(rawValue: defaults.string(forKey: key)),
-            .closeLoopback
-        )
-        for action in AutoLoopbackFinishAction.allCases {
-            defaults.set(action.rawValue, forKey: key)
-            XCTAssertEqual(
-                AutoLoopbackFinishAction.parse(
-                    rawValue: defaults.string(forKey: key)
-                ),
-                action
-            )
-        }
-        // 损坏值 → 回落默认，不误开代理。
-        defaults.set("garbage", forKey: key)
-        XCTAssertEqual(
-            AutoLoopbackFinishAction.parse(rawValue: defaults.string(forKey: key)),
-            .closeLoopback
-        )
     }
 
     // MARK: - 侧载门控放宽

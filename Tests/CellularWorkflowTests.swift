@@ -1,7 +1,7 @@
 // CellularWorkflowTests.swift — LiveStore Phase 5 Wave 2 测试
 //
 // 覆盖：数据开关管理器（跳转打开
-// TurnOffData/TurnOnData、持久化镜像、蜂窝必转跳（旧 Silent 键
+// 单指令关 / 开蜂窝、持久化镜像、蜂窝必转跳（旧 Silent 键
 // 残留 / override 已设也不直刷）、工作流超时
 // 不回退打开 Shortcuts）。
 
@@ -188,7 +188,7 @@ final class CellularWorkflowTests: XCTestCase {
                 lock.withLock { opened.append(url.absoluteString) }
                 // 替身快捷指令真开关数据：蜂窝接口存在性随之
                 // 翻转，开关后核实才能通过。
-                probe.presence = url.absoluteString.contains("TurnOffData")
+                probe.presence = url.absoluteString.containsTurnOffCellularParameter
                     ? .absent : .present
                 return true
             },
@@ -206,14 +206,14 @@ final class CellularWorkflowTests: XCTestCase {
         await manager.turnOnDataIfNeeded()
         XCTAssertFalse(configuration.cellularRefreshDataTurnedOff, "恢复成功必须清镜像")
         XCTAssertEqual(opened.count, 2)
-        XCTAssertTrue(opened[0].contains("TurnOffData"))
-        XCTAssertTrue(opened[1].contains("TurnOnData"))
+        XCTAssertTrue(opened[0].containsTurnOffCellularParameter)
+        XCTAssertTrue(opened[1].containsTurnOnCellularParameter)
     }
 
     func testCellularAlwaysJumpsDespiteLegacySilentKeyAndOverridePeer() async {
         // srv 2026-12-08 决定：蜂窝不做直刷。旧 Silent 键残留在
         // defaults 里、override 对端已设（端点配置保留），应用内
-        // 蜂窝刷新仍必走 TurnOffData / TurnOnData 转跳。
+        // 蜂窝刷新仍必走 单指令关 / 开蜂窝 转跳。
         let (configuration, suiteName) = makeConfiguration()
         defer { UserDefaults(suiteName: suiteName)?.removePersistentDomain(forName: suiteName) }
         UserDefaults(suiteName: suiteName)?.set(true, forKey: "isCellularRefreshSilent")
@@ -231,7 +231,7 @@ final class CellularWorkflowTests: XCTestCase {
                 lock.withLock { opened.append(url.absoluteString) }
                 // 替身快捷指令真开关数据：蜂窝接口存在性随之
                 // 翻转，开关后核实才能通过。
-                probe.presence = url.absoluteString.contains("TurnOffData")
+                probe.presence = url.absoluteString.containsTurnOffCellularParameter
                     ? .absent : .present
                 return true
             },
@@ -246,8 +246,8 @@ final class CellularWorkflowTests: XCTestCase {
         XCTAssertTrue(turnedOff)
         await manager.turnOnDataIfNeeded()
         XCTAssertEqual(opened.count, 2)
-        XCTAssertTrue(opened[0].contains("TurnOffData"))
-        XCTAssertTrue(opened[1].contains("TurnOnData"))
+        XCTAssertTrue(opened[0].containsTurnOffCellularParameter)
+        XCTAssertTrue(opened[1].containsTurnOnCellularParameter)
         // override 对端配置本身保留（回环端点），只是不再据此直刷。
         XCTAssertEqual(configuration.tunnelOverridePeerIp, "10.7.0.1")
     }
@@ -269,7 +269,7 @@ final class CellularWorkflowTests: XCTestCase {
                 lock.withLock { opened.append(url.absoluteString) }
                 // 替身快捷指令真开关数据：蜂窝接口存在性随之
                 // 翻转，开关后核实才能通过。
-                probe.presence = url.absoluteString.contains("TurnOffData")
+                probe.presence = url.absoluteString.containsTurnOffCellularParameter
                     ? .absent : .present
                 return true
             },
@@ -280,7 +280,7 @@ final class CellularWorkflowTests: XCTestCase {
         )
         // 打开 App 不自动跳快捷指令（srv 2026-12-10）：
         // 探针蜂窝接口在列 = 数据其实开着，清陈旧镜像，
-        // 不转跳 TurnOnData。
+        // 不转跳 单指令开蜂窝。
         await manager.restoreDataIfLeftOff()
         XCTAssertTrue(opened.isEmpty, "前台恢复不得自动转跳")
         XCTAssertFalse(configuration.cellularRefreshDataTurnedOff)
@@ -305,7 +305,7 @@ final class CellularWorkflowTests: XCTestCase {
             shortcutOpener: { url in
                 opened.append(url.absoluteString)
                 if let opener { return opener(url) }
-                probe.presence = url.absoluteString.contains("TurnOffData")
+                probe.presence = url.absoluteString.containsTurnOffCellularParameter
                     ? .absent : .present
                 return true
             },
@@ -318,7 +318,7 @@ final class CellularWorkflowTests: XCTestCase {
 
     func testAlreadyOffVerifiedSkipsToggle() async {
         // 已关标记存在且核实蜂窝接口真消失：跳过重复关数据，
-        // 返回通过且不再打开 TurnOffData。
+        // 返回通过且不再打开 单指令关蜂窝。
         let (configuration, suiteName) = makeConfiguration()
         defer { UserDefaults(suiteName: suiteName)?.removePersistentDomain(forName: suiteName) }
         let probe = FakeToggleProbe()
@@ -353,18 +353,18 @@ final class CellularWorkflowTests: XCTestCase {
         let second = await manager.turnOffDataIfNeeded(mode: .shortcutJumps)
         XCTAssertTrue(second)
         XCTAssertEqual(opened.urls.count, 2, "标记陈旧必须重新转跳关数据")
-        XCTAssertTrue(opened.urls[1].contains("TurnOffData"))
+        XCTAssertTrue(opened.urls[1].containsTurnOffCellularParameter)
         XCTAssertTrue(configuration.cellularRefreshDataTurnedOff)
         await manager.turnOnDataIfNeeded()
         XCTAssertFalse(configuration.cellularRefreshDataTurnedOff)
     }
 
     func testShortcutTurnOffProbeMismatchStillConfirmed() async {
-        // TurnOffData 打开成功但探针蜂窝接口仍在：确认以
+        // 单指令关蜂窝 打开成功但探针蜂窝接口仍在：确认以
         // 打开成功为准（对齐一体版 LC），探针不匹配只
         // 告警、返回 true 继续注入，真失败由回环探活 /
         // 注入如实报出；镜像保留使恢复照常发出
-        // TurnOnData 并核实清镜像。
+        // 单指令开蜂窝 并核实清镜像。
         let (configuration, suiteName) = makeConfiguration()
         defer { UserDefaults(suiteName: suiteName)?.removePersistentDomain(forName: suiteName) }
         let probe = FakeToggleProbe()
@@ -378,12 +378,12 @@ final class CellularWorkflowTests: XCTestCase {
         XCTAssertTrue(configuration.cellularRefreshDataTurnedOff, "镜像必须保留待恢复")
         await manager.turnOnDataIfNeeded()
         XCTAssertEqual(opened.urls.count, 2)
-        XCTAssertTrue(opened.urls[1].contains("TurnOnData"))
+        XCTAssertTrue(opened.urls[1].containsTurnOnCellularParameter)
         XCTAssertFalse(configuration.cellularRefreshDataTurnedOff)
     }
 
     func testShortcutTurnOnUnverifiedKeepsMirror() async {
-        // TurnOnData 打开成功但蜂窝接口仍未出现：不清镜像，
+        // 单指令开蜂窝 打开成功但蜂窝接口仍未出现：不清镜像，
         // 挂回前台恢复（不误报已恢复）。
         let (configuration, suiteName) = makeConfiguration()
         defer { UserDefaults(suiteName: suiteName)?.removePersistentDomain(forName: suiteName) }
@@ -392,7 +392,7 @@ final class CellularWorkflowTests: XCTestCase {
         let manager = makeToggleManager(
             configuration: configuration, probe: probe, opened: opened,
             opener: { url in
-                if url.absoluteString.contains("TurnOffData") {
+                if url.absoluteString.containsTurnOffCellularParameter {
                     probe.presence = .absent
                 }
                 return true
@@ -401,7 +401,7 @@ final class CellularWorkflowTests: XCTestCase {
         let turnedOff = await manager.turnOffDataIfNeeded(mode: .shortcutJumps)
         XCTAssertTrue(turnedOff)
         await manager.turnOnDataIfNeeded()
-        XCTAssertTrue(opened.urls[1].contains("TurnOnData"))
+        XCTAssertTrue(opened.urls[1].containsTurnOnCellularParameter)
         XCTAssertTrue(
             configuration.cellularRefreshDataTurnedOff,
             "开数据未核实出现不得清镜像"
@@ -433,7 +433,7 @@ final class CellularWorkflowTests: XCTestCase {
     func testWorkflowToggleModeNeverJumpsOrFakesDataOff() async {
         // 快捷指令蜂窝会话进行中（workflowToggle）：开关
         // 由工头原生动作负责，应用内关数据防御性返回未
-        // 确认——不转跳 TurnOffData、不置镜像冒充已关，
+        // 确认——不转跳 单指令关蜂窝、不置镜像冒充已关，
         // 管线据此整批不注入（模式判定处已先拦截）。
         let (configuration, suiteName) = makeConfiguration()
         defer { UserDefaults(suiteName: suiteName)?.removePersistentDomain(forName: suiteName) }
@@ -444,7 +444,7 @@ final class CellularWorkflowTests: XCTestCase {
         )
         let turnedOff = await manager.turnOffDataIfNeeded(mode: .workflowToggle)
         XCTAssertFalse(turnedOff)
-        XCTAssertTrue(opened.urls.isEmpty, "蜂窝会话路径不得转跳 TurnOffData")
+        XCTAssertTrue(opened.urls.isEmpty, "蜂窝会话路径不得转跳 单指令关蜂窝")
         XCTAssertFalse(configuration.cellularRefreshDataTurnedOff,
                        "未真关数据不得置镜像")
     }
@@ -463,7 +463,7 @@ final class CellularWorkflowTests: XCTestCase {
         XCTAssertTrue(turnedOff)
         XCTAssertEqual(opened.urls.count, 1)
         await manager.restoreDataIfLeftOff()
-        XCTAssertEqual(opened.urls.count, 1, "批次进行中恢复不得抢先转跳 TurnOnData")
+        XCTAssertEqual(opened.urls.count, 1, "批次进行中恢复不得抢先转跳 单指令开蜂窝")
         XCTAssertTrue(configuration.cellularRefreshDataTurnedOff)
         // 批次恢复执行方照常开数据并解除守卫。
         await manager.turnOnDataIfNeeded()
@@ -474,7 +474,7 @@ final class CellularWorkflowTests: XCTestCase {
         configuration.cellularRefreshDataTurnedOff = true
         probe.presence = .present
         await manager.restoreDataIfLeftOff()
-        XCTAssertEqual(opened.urls.count, 2, "前台恢复不得补转跳 TurnOnData")
+        XCTAssertEqual(opened.urls.count, 2, "前台恢复不得补转跳 单指令开蜂窝")
         XCTAssertFalse(configuration.cellularRefreshDataTurnedOff)
     }
 
@@ -509,14 +509,14 @@ final class CellularWorkflowTests: XCTestCase {
 
     func testShortcutNameSanitization() {
         XCTAssertEqual(
-            CellularDataToggleManager.sanitizeShortcutName(" Turn\nOff ", fallback: "TurnOffData"),
+            CellularDataToggleManager.sanitizeShortcutName(" Turn\nOff ", fallback: "Fallback"),
             "TurnOff"
         )
         XCTAssertEqual(
-            CellularDataToggleManager.sanitizeShortcutName("  ", fallback: "TurnOffData"),
-            "TurnOffData"
+            CellularDataToggleManager.sanitizeShortcutName("  ", fallback: "Fallback"),
+            "Fallback"
         )
-        let url = CellularDataToggleManager.shortcutURL(name: "My Shortcut", fallback: "TurnOffData")
+        let url = CellularDataToggleManager.shortcutURL(name: "My Shortcut", fallback: "Fallback")
         XCTAssertTrue(url.absoluteString.contains("My%20Shortcut"))
     }
 
@@ -530,7 +530,7 @@ final class CellularWorkflowTests: XCTestCase {
             XCTAssertFalse(
                 ShortcutJumpGate.isJumpAllowed(
                     method: method, hasConfirmedAuthorization: true),
-                "\(method) 永不转跳 TurnOffData")
+                "\(method) 永不转跳 单指令关蜂窝")
         }
         XCTAssertFalse(ShortcutJumpGate.isJumpAllowed(
             method: .autoRefresh, hasConfirmedAuthorization: false))

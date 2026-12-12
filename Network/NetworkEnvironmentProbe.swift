@@ -10,7 +10,7 @@
 // - 快捷指令冷启动后台进程时，monitor 可能还没 start / 没收到
 //   首个 path 更新，`currentPath` 是默认 unsatisfied 快照，
 //   Wi-Fi 下也会误判成蜂窝，继而在后台 intent 里试图转跳
-//   TurnOffData（大概率失败 / 乱跳）。
+//   单指令关蜂窝（大概率失败 / 乱跳）。
 // - VPN 的 utun 隧道接口会遮蔽 `usesInterfaceType(.wifi)`
 //   （路径走隧道接口），Wi-Fi 底下开 VPN 也可能判 false。
 //
