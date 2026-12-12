@@ -10,6 +10,18 @@ import XCTest
 
 @testable import LiveStore
 
+extension String {
+    /// 单指令跳转 URL 是否带关蜂窝文本参数（URL 百分号编码，
+    /// 先解码再判）。
+    var containsTurnOffCellularParameter: Bool {
+        (removingPercentEncoding ?? self).contains("text=关蜂窝")
+    }
+    /// 单指令跳转 URL 是否带开蜂窝文本参数。
+    var containsTurnOnCellularParameter: Bool {
+        (removingPercentEncoding ?? self).contains("text=开蜂窝")
+    }
+}
+
 private final class FakeLoopbackProvider2: LoopbackProvider, @unchecked Sendable {
     let identifier = "fake"
     var loopbackEndpoint = LoopbackEndpoint.default
