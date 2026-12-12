@@ -321,7 +321,7 @@ final class SigningTests: XCTestCase {
 
         func record(appURL: URL, certificateIdentifier: String, identifier: String, teamIdentifier: String, profileBundleIdentifier: String) {
             lock.withLock {
-                calls.append((appURL, certificateIdentifier, hostBundleIdentifier, teamIdentifier, profileBundleIdentifier))
+                calls.append((appURL, certificateIdentifier, identifier, teamIdentifier, profileBundleIdentifier))
             }
         }
     }
@@ -403,7 +403,7 @@ final class SigningTests: XCTestCase {
 
         XCTAssertEqual(recorder.calls.count, 1)
         XCTAssertEqual(
-            recorder.calls.first?.hostBundleIdentifier,
+            recorder.calls.first?.identifier,
             "com.example.host.MPM5N98R49",
             "客人裸签 identifier 必须是宿主 bundle ID 原值"
         )
