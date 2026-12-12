@@ -1156,21 +1156,32 @@ private struct AnisetteServerRow: View {
     }
 
     var body: some View {
-        Text(anisetteServerRowText(
-            AnisetteServerDisplay.resolve(
-                mode: AnisetteEffectiveMode.resolve(
-                    configuration: configuration
+        // 点按重新测一次延迟（srv 2026-12-12）：测速中状态
+        // 由 measureAnisetteLatencies 先写入，行文案随之变
+        // 「测速中…」，测完刷新毫秒数，有可见反馈。
+        Button {
+            Task {
+                await settingsViewModel.measureAnisetteLatencies()
+            }
+        } label: {
+            Text(anisetteServerRowText(
+                AnisetteServerDisplay.resolve(
+                    mode: AnisetteEffectiveMode.resolve(
+                        configuration: configuration
+                    ),
+                    servers: settingsViewModel.anisetteServers,
+                    latencies: settingsViewModel.anisetteLatencies,
+                    defaultRemoteURL: AccountSessionService
+                        .defaultRemoteAnisetteURL()
                 ),
-                servers: settingsViewModel.anisetteServers,
-                latencies: settingsViewModel.anisetteLatencies,
-                defaultRemoteURL: AccountSessionService
-                    .defaultRemoteAnisetteURL()
-            ),
-            includeLatency: true
-        ))
-        .font(.caption)
-        .foregroundStyle(AppColors.secondaryLabel)
-        .frame(maxWidth: .infinity, alignment: .leading)
+                includeLatency: true
+            ))
+            .font(.caption)
+            .foregroundStyle(AppColors.secondaryLabel)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
         .padding(.leading, 4)
     }
 }
