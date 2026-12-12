@@ -877,18 +877,65 @@ public final class MinimuxerLoopbackProvider: LoopbackProvider, @unchecked Senda
     /// 第二次的错误。非连接类错误（配对、VPN 掉线等）立即抛错。
     /// internal 供测试直调（模拟器 `execute` 无设备短路，不走此路）。
     func installProvisioningProfileWithRecovery(profileData: Data) async throws {
+        // 注入前诊断 + 端点钉住（P8-068，2026-12-12 锁屏
+        // ProfileInstall 空详情）：gateway 的 deviceEndpointIp
+        // 由端点推导异步维护，锁屏/后台推导探针失败时会清成
+        // nil，注入随即以空 reason 失败（deviceEndpointIp-
+        // NotAvailable 被 catchAll 吞掉错误码），而就绪门靠
+        // 配置端点原始探针放行、看不出这一层。用户已配置
+        // 覆盖/远程对端时以配置为准钉住端点（override 独占
+        // 语义）；未配置时只记诊断，不臆测地址。
+        let host = effectiveHost.trimmingCharacters(
+            in: .whitespacesAndNewlines
+        )
+        logger.info(
+            "注入描述文件前：配对类型 \(Minimuxer.shared.core.pairingFileType)，配置对端 \(host.isEmpty ? "（未配置，靠推导）" : host)，覆盖 \(overridePeerIP ?? "无")，连接模式 \(configuration.useLocalVPN ? "localVPN" : "remoteServer")",
+            category: .network
+        )
+        #if !targetEnvironment(simulator)
+        if !host.isEmpty {
+            Minimuxer.shared.gateway.setDeviceEndpointIp(host)
+        }
+        #endif
         do {
             try await core.installProfile(profileData)
         } catch {
-            guard Self.isConnectionClassInstallError(error) else { throw error }
+            guard Self.isConnectionClassInstallError(error) else {
+                throw Self.filledProfileInstallDetail(error)
+            }
             logger.warning(
                 "注描述文件连接类失败（\(error.localizedDescription)），走一次重新发现 + 等待后重试",
                 category: .network
             )
             try Task.checkCancellation()
             try await ensureLoopbackReadyForInstall()
-            try await core.installProfile(profileData)
+            #if !targetEnvironment(simulator)
+            if !host.isEmpty {
+                Minimuxer.shared.gateway.setDeviceEndpointIp(host)
+            }
+            #endif
+            do {
+                try await core.installProfile(profileData)
+            } catch {
+                throw Self.filledProfileInstallDetail(error)
+            }
         }
+    }
+
+    /// 空 reason 的 profileInstall 补诚实详情（P8-068）：
+    /// gateway 空 reason 错误（端点 IP 未就绪/未初始化等）
+    /// 经 catchAll 映射后错误码丢失，记录里只剩裸
+    /// 「ProfileInstall:」无从判读；补上说明并指向日志诊断。
+    static func filledProfileInstallDetail(_ error: Error) -> Error {
+        guard let minimuxerError = error as? MinimuxerError,
+              case .profileInstall(let reason) = minimuxerError,
+              reason.trimmingCharacters(
+                  in: .whitespacesAndNewlines
+              ).isEmpty
+        else { return error }
+        return MinimuxerError.profileInstall(
+            LocalizedText.string("loopback.error.profileInstallEmptyDetail")
+        )
     }
 
     /// 连接类安装失败（核实 `MinimuxerError` 全集后取连接相关子集）：
@@ -903,7 +950,12 @@ public final class MinimuxerLoopbackProvider: LoopbackProvider, @unchecked Senda
         case .noDevice, .noConnection, .notReachable, .muxerNotListening, .connect:
             return true
         case .profileInstall(let reason):
-            return reason.contains("device socket io failed")
+            // 空 reason（P8-068）：gateway 端点未就绪/未初始化
+            // 类错误被 catchAll 吞掉错误码，属连接层未就绪，
+            // 走一次端点刷新重试而非直接判死。
+            return reason.trimmingCharacters(
+                in: .whitespacesAndNewlines
+            ).isEmpty || reason.contains("device socket io failed")
         default:
             return false
         }

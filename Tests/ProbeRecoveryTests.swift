@@ -269,6 +269,28 @@ final class ProbeRecoveryTests: XCTestCase {
             MinimuxerError.profileInstall("connect: device socket io failed")))
         XCTAssertFalse(MinimuxerLoopbackProvider.isConnectionClassInstallError(
             MinimuxerError.profileInstall("profile rejected")))
+        // P8-068：空 reason 是 gateway 端点未就绪类错误被
+        // catchAll 吞掉错误码，走连接类恢复重试。
+        XCTAssertTrue(MinimuxerLoopbackProvider.isConnectionClassInstallError(
+            MinimuxerError.profileInstall("")))
+        XCTAssertTrue(MinimuxerLoopbackProvider.isConnectionClassInstallError(
+            MinimuxerError.profileInstall("  ")))
+        // 空详情补文案，非空原样透传。
+        let filled = MinimuxerLoopbackProvider
+            .filledProfileInstallDetail(MinimuxerError.profileInstall(""))
+        guard case .profileInstall(let filledReason) =
+                filled as? MinimuxerError else {
+            return XCTFail("filled error should stay profileInstall")
+        }
+        XCTAssertFalse(filledReason.isEmpty)
+        let untouched = MinimuxerLoopbackProvider
+            .filledProfileInstallDetail(
+                MinimuxerError.profileInstall("profile rejected"))
+        guard case .profileInstall(let keptReason) =
+                untouched as? MinimuxerError else {
+            return XCTFail("non-empty error should stay profileInstall")
+        }
+        XCTAssertEqual(keptReason, "profile rejected")
         XCTAssertFalse(MinimuxerLoopbackProvider.isConnectionClassInstallError(
             MinimuxerError.invalidVPN("early eof")))
     }

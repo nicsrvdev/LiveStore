@@ -9473,6 +9473,23 @@
         }
       }
     },
+    "loopback.error.profileInstallEmptyDetail": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The device returned no error detail for the profile install (endpoint/pairing state is in the log)."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "设备未返回注入失败详情（端点/配对状态见日志）。"
+          }
+        }
+      }
+    },
     "loopback.error.installMissingIPAPath": {
       "localizations": {
         "en": {
