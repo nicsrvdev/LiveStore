@@ -26,6 +26,9 @@ struct OnboardingView: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var step: OnboardingStep = .disclaimer
     @State private var disclaimerScrolledToBottom = false
+    @State private var disclaimerBottomY: CGFloat =
+        .greatestFiniteMagnitude
+    @State private var disclaimerViewportHeight: CGFloat = 0
     @State private var disclaimerInput = ""
     @State private var locationRawValue: Int =
         Int(LocationKeepAlive.shared.authorizationStatus.rawValue)
@@ -146,13 +149,26 @@ struct OnboardingView: View {
             )
             .overlay(
                 GeometryReader { geometry in
-                    Color.clear.onPreferenceChange(
-                        DisclaimerBottomKey.self
-                    ) { bottomY in
-                        if bottomY <= geometry.size.height + 8 {
-                            disclaimerScrolledToBottom = true
+                    Color.clear
+                        .onPreferenceChange(
+                            DisclaimerBottomKey.self
+                        ) { bottomY in
+                            disclaimerBottomY = bottomY
+                            updateDisclaimerScrollState()
                         }
-                    }
+                        .onChange(of: geometry.size.height) { _, height in
+                            // 键盘弹起会缩短视口：哨兵位置不变
+                            // 时 preference 不再触发，必须在
+                            // 视口高度变化时重新判定（真机
+                            // 2026-12-12：已滚到底仍不放行）。
+                            disclaimerViewportHeight = height
+                            updateDisclaimerScrollState()
+                        }
+                        .onAppear {
+                            disclaimerViewportHeight =
+                                geometry.size.height
+                            updateDisclaimerScrollState()
+                        }
                 }
             )
             .padding(.top, 16)
@@ -187,6 +203,15 @@ struct OnboardingView: View {
             }
             .padding(.top, 16)
             .padding(.bottom, 16)
+        }
+    }
+
+    /// 免责滚动到底判定：哨兵进入视口（含容差）即放行，
+    /// 一旦放行不回退。哨兵位置与视口高度任一变化都重判。
+    private func updateDisclaimerScrollState() {
+        guard disclaimerViewportHeight > 0 else { return }
+        if disclaimerBottomY <= disclaimerViewportHeight + 24 {
+            disclaimerScrolledToBottom = true
         }
     }
 
