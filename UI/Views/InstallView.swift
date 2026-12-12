@@ -286,11 +286,12 @@ struct InstallView: View {
         entry: (icon: String, color: Color, titleKey: String)
     ) -> some View {
         if index == 1 {
-            // 「从源内安装」是唯一跳转行 → 源屏。
+            // 「从源内安装」是唯一跳转行 → 源屏。首页 + 是容器
+            // 入口，源内获取装容器、不判健康（P8-066）。
             // P8-058：与 P8-044 同根因——NavigationLink 的点按区同样由
             // label 自身的 contentShape 决定，Spacer 透明区不触发；
             // contentShape 须贴在 label 上。
-            NavigationLink(destination: SourcesView()) {
+            NavigationLink(destination: SourcesView(installTarget: .guest)) {
                 installRowContent(entry: entry, showsChevron: true)
                     .contentShape(Rectangle())
             }

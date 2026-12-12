@@ -8,10 +8,11 @@ import SwiftUI
 // ViewModel 按 sourceID + bundleIdentifier 实时取行，源刷新
 // 后本页随之更新；应用已不在源内时诚实空态，不展示过期快照。
 // 安装/更新与源行同一管线：有更新走 installUpdate，无更新走
-// install（恒直达侧载，P8-050 固定分流），健康红或免费帐户
-// 满 3 个时获取按钮变灰锁住（侧载门控）。P8-061：大按钮与
-// 源行共用 SourceAppActionButton 五态，已装无更新时显示
-// 「打开」走 openInstalledApp，不再显示「获取」重装。
+// install（目标由入口决定，P8-066：容器入口装容器不判健康，
+// 侧载入口装侧载且健康红或免费帐户满 3 个时获取按钮变灰
+// 锁住）。P8-061：大按钮与源行共用 SourceAppActionButton
+// 五态，已装无更新时显示「打开」走 openInstalledApp，不再
+// 显示「获取」重装。
 //
 // 权限/隐私：AltSource 的 appPermissions / privacy 字段当前
 // 模型与解析器均未保留（SourceApp 无对应字段），本页只做
@@ -20,6 +21,8 @@ import SwiftUI
 struct SourceAppDetailView: View {
     let sourceID: String
     let bundleIdentifier: String
+    /// 首次安装目标（入口决定，P8-066）。
+    let installTarget: InstallationTarget
 
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject private var viewModel: SourceManagerViewModel
@@ -61,12 +64,15 @@ struct SourceAppDetailView: View {
         .toolbar(.hidden, for: .navigationBar)
         // 侧载门控随健康结论与安装进行态刷新（安装完成计数
         // 变化时重算；门控未加载完成时放行，管线诚实报错兜底）。
+        // 容器入口不判健康，不查门控（P8-066）。
         .task(id: appState.healthVerdict) {
+            guard installTarget == .sideloaded else { return }
             sideloadGate = await viewModel.sideloadGate(
                 healthVerdict: appState.healthVerdict
             )
         }
         .task(id: viewModel.installingBundleIdentifiers) {
+            guard installTarget == .sideloaded else { return }
             sideloadGate = await viewModel.sideloadGate(
                 healthVerdict: appState.healthVerdict
             )
@@ -138,7 +144,12 @@ struct SourceAppDetailView: View {
                         state: viewModel.rowState(forBundleIdentifier: app.bundleIdentifier),
                         sideloadGate: sideloadGate,
                         onOpen: { viewModel.openInstalledApp(bundleIdentifier: app.bundleIdentifier) },
-                        onInstall: { viewModel.install(app: app, sourceID: sourceID) },
+                        onInstall: {
+                            viewModel.install(
+                                app: app, sourceID: sourceID,
+                                forcedTarget: installTarget == .guest ? .guest : nil
+                            )
+                        },
                         onUpdate: { update in viewModel.installUpdate(update) }
                     )
                     .padding(.top, 4)

@@ -936,7 +936,8 @@ struct MyAppsView: View {
     // MARK: - 导入 pill + 源按钮（服务不可用时禁用 + 门控说明；
     // P8-056：健康红锁导入——红了安装不了，没必要让导入；
     // P8-050：免费帐户侧载满 3 个同样锁导入。右侧「源」按钮
-    // 与导入 pill 平行对称，进软件源列表。）
+    // 与导入 pill 平行对称，进软件源列表；P8-066：源按钮同
+    // 口径变灰 + 提示，不让进源列表才发现获取被锁。）
 
     private var importSection: some View {
         let healthLocked = appState.healthVerdict == .unhealthy
@@ -956,14 +957,19 @@ struct MyAppsView: View {
             Spacer()
             AppPillButton(
                 title: LS("myapps.sources.button"),
-                systemImage: "globe"
+                systemImage: "globe",
+                isEnabled: installationService != nil && !healthLocked && !limitLocked,
+                gateNote: installationService == nil
+                    ? LS("myapps.sources.gate.note")
+                    : healthLocked ? LS("sources.detail.get.gate.health.note")
+                    : limitLocked ? LS("sources.detail.get.gate.limit.note") : nil
             ) {
                 showSources = true
             }
         }
         .padding(.top, 4)
         .navigationDestination(isPresented: $showSources) {
-            SourcesView()
+            SourcesView(installTarget: .sideloaded)
         }
     }
 }

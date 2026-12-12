@@ -8,8 +8,14 @@ import SwiftUI
 // 去重）、刷新全部、行进源详情。数据经 environmentObject 的
 // SourceManagerViewModel（协调者在 ContentRootView 注入）。
 // 失败诚实展示：单源刷新失败记在行副标题，动作失败弹窗。
+// P8-066 入口分流：首页 + 进来 installTarget = .guest，获取装
+// 容器、不判健康；侧载页「源」按钮进来 = .sideloaded，获取装
+// 侧载、受侧载门控（健康红 / 满 3 锁获取，按钮侧已先变灰）。
+// 更新两种入口都直达原安装目标覆盖，不受入口影响。
 
 struct SourcesView: View {
+    /// 首次安装目标（入口决定，P8-066）。
+    let installTarget: InstallationTarget
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject private var viewModel: SourceManagerViewModel
 
@@ -154,7 +160,9 @@ struct SourcesView: View {
 
     private func sourceRow(_ row: SourceRow, showsDivider: Bool) -> some View {
         HStack(spacing: 10) {
-            NavigationLink(destination: SourceDetailView(sourceID: row.id)) {
+            NavigationLink(destination: SourceDetailView(
+                sourceID: row.id, installTarget: installTarget
+            )) {
                 HStack(spacing: 10) {
                     sourceIcon(row)
                     VStack(alignment: .leading, spacing: 2) {

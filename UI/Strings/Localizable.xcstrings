@@ -10625,6 +10625,22 @@
         }
       }
     },
+    "myapps.sources.gate.note": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The install service is unavailable, so installing from sources is unavailable."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "安装服务不可用，暂时无法从源安装。"
+          }
+        }
+      }
+    },
     "myapps.title": {
       "localizations": {
         "en": {

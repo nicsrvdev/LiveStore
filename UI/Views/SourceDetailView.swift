@@ -4,10 +4,11 @@ import SwiftUI
 //
 // Phase 7 Wave 4b（P1）新增：源信息头（名称/副标题/地址/
 // 上次刷新/失败诚实展示）、应用列表（版本、更新徽章、
-// 源内安装按钮）、新闻条目。首次安装恒直达侧载（P8-050
-// 固定分流），健康红或免费帐户满 3 个时获取按钮变灰锁住
-// （侧载门控）；已有更新时走 installUpdate 直达原安装
-// 目标覆盖，不弹选择安装位置（与应用详情页同口径）。
+// 源内安装按钮）、新闻条目。首次安装目标由入口决定
+//（P8-066）：首页 + 进来装容器、不判健康；侧载页进来装侧载，
+// 健康红或免费帐户满 3 个时获取按钮变灰锁住（侧载门控）。
+// 已有更新时走 installUpdate 直达原安装目标覆盖，不弹选择
+// 安装位置（与应用详情页同口径）。
 // 批次 3 P10：应用行主体点按进 SourceAppDetailView。
 // P8-061：行按钮与详情页大按钮共用 SourceAppActionButton
 // 五态（排队中 / 正在安装… / 更新 / 打开 / 获取）；已装无
@@ -15,6 +16,8 @@ import SwiftUI
 
 struct SourceDetailView: View {
     let sourceID: String
+    /// 首次安装目标（入口决定，P8-066）。
+    let installTarget: InstallationTarget
 
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject private var viewModel: SourceManagerViewModel
@@ -50,12 +53,15 @@ struct SourceDetailView: View {
         .toolbar(.hidden, for: .navigationBar)
         // 侧载门控随健康结论与安装进行态刷新（安装完成计数
         // 变化时重算；门控未加载完成时放行，管线诚实报错兜底）。
+        // 容器入口不判健康，不查门控（P8-066）。
         .task(id: appState.healthVerdict) {
+            guard installTarget == .sideloaded else { return }
             sideloadGate = await viewModel.sideloadGate(
                 healthVerdict: appState.healthVerdict
             )
         }
         .task(id: viewModel.installingBundleIdentifiers) {
+            guard installTarget == .sideloaded else { return }
             sideloadGate = await viewModel.sideloadGate(
                 healthVerdict: appState.healthVerdict
             )
@@ -172,7 +178,8 @@ struct SourceDetailView: View {
             // 避免嵌套按钮与导航手势互相吞没。
             NavigationLink(destination: SourceAppDetailView(
                 sourceID: sourceID,
-                bundleIdentifier: app.bundleIdentifier
+                bundleIdentifier: app.bundleIdentifier,
+                installTarget: installTarget
             )) {
                 HStack(spacing: 10) {
                     appIcon(app)
@@ -212,13 +219,19 @@ struct SourceDetailView: View {
             } else {
                 // 五态按钮（P8-061）：标题 / 禁用 / 门控说明
                 // 全部由共用组件按 SourceRowState 决出；本处
-                // 只 resolve 状态与传回调。首次安装恒直达侧载，
+                // 只 resolve 状态与传回调。首次安装目标由入口
+                // 决定（P8-066：容器入口装容器，侧载入口装侧载），
                 // 更新直达原目标覆盖，已装无更新时打开应用。
                 SourceAppActionButton(
                     state: viewModel.rowState(forBundleIdentifier: app.bundleIdentifier),
                     sideloadGate: sideloadGate,
                     onOpen: { viewModel.openInstalledApp(bundleIdentifier: app.bundleIdentifier) },
-                    onInstall: { viewModel.install(app: app, sourceID: sourceID) },
+                    onInstall: {
+                        viewModel.install(
+                            app: app, sourceID: sourceID,
+                            forcedTarget: installTarget == .guest ? .guest : nil
+                        )
+                    },
                     onUpdate: { update in viewModel.installUpdate(update) }
                 )
             }

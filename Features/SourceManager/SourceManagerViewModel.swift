@@ -285,8 +285,9 @@ public final class SourceManagerViewModel: ObservableObject {
         await store.sideloadGate(healthVerdict: healthVerdict)
     }
 
-    /// 源内安装（P8-050 固定分流）：首次安装恒直达侧载，
-    /// 更新直达原安装目标覆盖；侧载门控在获取按钮上。
+    /// 源内安装：首次安装目标由入口决定（P8-066：容器入口
+    /// forcedTarget .guest，侧载入口不传恒直达侧载），更新
+    /// 直达原安装目标覆盖；侧载门控在侧载入口获取按钮上。
     public func install(
         app: SourceApp,
         sourceID: String,

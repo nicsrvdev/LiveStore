@@ -466,9 +466,10 @@ public final class SourceManagerStoreImpl: SourceManagerStore {
             .sideloadGate(healthVerdict: healthVerdict)
     }
 
-    /// 源内安装（P8-050 固定分流）：更新直达原安装目标覆盖；
-    /// 首次安装恒直达侧载，不弹选择。侧载门控（健康红 / 免费
-    /// 帐户满 3 个）在获取按钮上，调本方法前已锁住。
+    /// 源内安装：更新直达原安装目标覆盖；首次安装目标由入口
+    /// 决定（P8-066：首页 + 容器入口传 forcedTarget .guest，
+    /// 侧载入口不传、恒直达侧载），不弹选择。侧载门控（健康红 /
+    /// 免费帐户满 3 个）在侧载入口的获取按钮上，调本方法前已锁住。
     /// - Throws: 安装服务未接线、应用无可用版本、下载/安装
     ///   失败时抛 `AppError`（诚实报错）。
     public func beginInstall(
@@ -490,7 +491,7 @@ public final class SourceManagerStoreImpl: SourceManagerStore {
             sourceID: sourceID
         )
         // 更新已装应用（srv 2026-12-11）：直达其原安装目标
-        // 覆盖，不弹选择位置；首次安装恒直达侧载。
+        // 覆盖，不弹选择位置；首次安装目标由入口决定（P8-066）。
         try await install(pending, target: forcedTarget ?? .sideloaded)
     }
 
