@@ -28,6 +28,10 @@ public final class AppRouter: ObservableObject {
 
     private let automationService: any AutomationService
     private let logger = UnifiedLogger.shared
+    /// 同一 URL 短窗去重：onOpenURL 与 AppDelegate
+    /// application:open: 可能对同一打开各投递一次，
+    /// 安装 / 刷新不能跑两遍。
+    private var lastHandledURL: (url: URL, at: Date)?
 
     public init(automationService: any AutomationService) {
         self.automationService = automationService
@@ -53,6 +57,12 @@ public final class AppRouter: ObservableObject {
     /// 未知 scheme 返回 `false`；已知 scheme 的内部处理交给 deep link 处理器。
     @discardableResult
     public func handleURL(_ url: URL) async -> Bool {
+        if let last = lastHandledURL, last.url == url,
+           Date().timeIntervalSince(last.at) < 2 {
+            logger.debug("忽略重复投递的 URL：\(url.lastPathComponent)", category: .app)
+            return true
+        }
+        lastHandledURL = (url, Date())
         // 文件 URL（.ipa / .plist 经文档类型打开）不走 scheme 门，
         // 由自动化服务按扩展名分发。
         if url.isFileURL {

@@ -34,6 +34,15 @@ public struct LiveStoreApp: App {
                 // 原生窗口宿主（Wave 5a）：捕获真实 openWindow
                 // action + 维护 mainWindowOpened；只挂 Main 根内容。
                 .multitaskWindowActionRegistrar()
+                // 外部打开（分享 IPA / livestore:// 深链）：SwiftUI
+                // scene 生命周期下文档打开只经 onOpenURL 投递，
+                // AppDelegate 的 application:open: 不触发——此前
+                // 分享 IPA 跳进来后无人接文件（真机 2026-12-12）。
+                .onOpenURL { url in
+                    Task { @MainActor in
+                        _ = await container.router.handleURL(url)
+                    }
+                }
                 .task {
                     // 启动数据初始化（D-16，P1-3 + P1-4）：显性启动序列——先跑
                     // 数据库版本步骤（记录版本账本），再建运行时目录；失败只记
