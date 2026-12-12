@@ -1206,6 +1206,9 @@ struct HomeView: View {
     /// 重排；「完成」退出。直接长按拖动（不经此模式）
     /// 同样可用，手势优先级见 appCard。
     @State private var isReordering = false
+    /// 排列弹出面板（P8-065）：原系统 Menu 放不了滑块，
+    /// 图标大小被拆成灰字 + −/+ 三行；改面板后滑块可拖。
+    @State private var showArrangePanel = false
     /// 正在拖动的客人 Bundle ID（拖动预览出现置位；
     /// 松手 / 取消 / 落点 / 卡消失 / 上下文重置多路
     /// 清除，见 HomeDragDimState）：原位半透明占位，
@@ -1653,7 +1656,7 @@ struct HomeView: View {
                 }
                 .buttonStyle(.plain)
                 Spacer()
-                arrangeMenu
+                arrangeButton
                 NavigationLink(destination: SettingsView(
                     certificateService: certificateService,
                     accountViewModel: accountViewModel,
@@ -1729,24 +1732,44 @@ struct HomeView: View {
     /// 小，srv 2026-12-10）与排序二选（名称升序 /
     /// 降序——核实既有排序能力仅此维度，全部保留），
     /// 当前项带勾选，选择即持久化。
-    private var arrangeMenu: some View {
-        Menu {
-            Picker(selection: layoutBinding) {
-                Label(LS("home.arrange.layout.list"), systemImage: "list.bullet")
+    /// 排列按钮（P8-065）：点开弹出面板。原系统 Menu 放不了
+    /// 滑块，图标大小被拆成灰字 + −/+ 三行且拖不动；面板里
+    /// 滑块可拖、图标实时跟随。图标网格模式下不显示大/中/小
+    /// 档位（网格图标大小由列数与百分比决定，档位只影响圆角
+    /// 与名称字号，并列只会混淆）。
+    private var arrangeButton: some View {
+        Button {
+            showArrangePanel = true
+        } label: {
+            glassIcon(arrangeMenuIcon, label: LS("home.topbar.arrange"))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(LS("home.topbar.arrange"))
+        .popover(isPresented: $showArrangePanel) {
+            arrangePanel
+                .presentationCompactAdaptation(.popover)
+        }
+    }
+
+    private var arrangePanel: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            arrangeCaption(LS("home.arrange.layout"))
+            Picker(LS("home.arrange.layout"), selection: layoutBinding) {
+                Text(LS("home.arrange.layout.list"))
                     .tag(AppCard.Layout.list)
-                Label(LS("home.arrange.layout.grid"), systemImage: "square.grid.2x2")
+                Text(LS("home.arrange.layout.grid"))
                     .tag(AppCard.Layout.grid)
-                Label(LS("home.arrange.layout.icons"), systemImage: "square.grid.3x3")
+                Text(LS("home.arrange.layout.icons"))
                     .tag(AppCard.Layout.icons)
-            } label: {
-                Text(LS("home.arrange.layout"))
             }
-            .pickerStyle(.inline)
-            // 图标网格列数（P8-063）：仅图标网格布局时显示，
-            // 在布局 Picker 下方，3–7 列，默认 5 列；列数
-            // 与图标尺寸档位解耦。
+            .pickerStyle(.segmented)
+            .labelsHidden()
             if viewModel.layout == .icons {
-                Picker(selection: iconGridColumnsBinding) {
+                arrangeCaption(LS("home.arrange.icon.grid.columns"))
+                Picker(
+                    LS("home.arrange.icon.grid.columns"),
+                    selection: iconGridColumnsBinding
+                ) {
                     ForEach(3...7, id: \.self) { columns in
                         Text(String(
                             format: LS("home.arrange.icon.grid.columns.count"),
@@ -1754,14 +1777,10 @@ struct HomeView: View {
                         ))
                         .tag(columns)
                     }
-                } label: {
-                    Text(LS("home.arrange.icon.grid.columns"))
                 }
-                .pickerStyle(.inline)
-                // 图标网格图标大小滑块（P8-063）：仅图标网格
-                // 布局时显示，在列数 Picker 下方；左右拖动
-                // 0.7–1.0，默认 1.0（现尺寸），步进 0.05。
-                HStack {
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                HStack(spacing: 10) {
                     Text(LS("home.arrange.icon.grid.scale"))
                     Slider(
                         value: iconGridScaleBinding,
@@ -1775,34 +1794,43 @@ struct HomeView: View {
                         .monospacedDigit()
                         .frame(minWidth: 40, alignment: .trailing)
                 }
+            } else {
+                arrangeCaption(LS("home.arrange.icon.size"))
+                Picker(LS("home.arrange.icon.size"), selection: iconSizeBinding) {
+                    Text(LS("home.arrange.icon.size.large"))
+                        .tag(AppCard.IconSize.large)
+                    Text(LS("home.arrange.icon.size.medium"))
+                        .tag(AppCard.IconSize.medium)
+                    Text(LS("home.arrange.icon.size.small"))
+                        .tag(AppCard.IconSize.small)
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
             }
-            Picker(selection: iconSizeBinding) {
-                Text(LS("home.arrange.icon.size.large"))
-                    .tag(AppCard.IconSize.large)
-                Text(LS("home.arrange.icon.size.medium"))
-                    .tag(AppCard.IconSize.medium)
-                Text(LS("home.arrange.icon.size.small"))
-                    .tag(AppCard.IconSize.small)
-            } label: {
-                Text(LS("home.arrange.icon.size"))
+            arrangeCaption(LS("home.arrange.sort"))
+            VStack(alignment: .leading, spacing: 2) {
+                arrangeSortRow(
+                    .nameAscending,
+                    LS("home.arrange.sort.name.ascending"),
+                    "arrow.up"
+                )
+                arrangeSortRow(
+                    .nameDescending,
+                    LS("home.arrange.sort.name.descending"),
+                    "arrow.down"
+                )
+                arrangeSortRow(
+                    .manual,
+                    LS("home.arrange.sort.manual"),
+                    "hand.draw"
+                )
             }
-            .pickerStyle(.inline)
-            Picker(selection: sortBinding) {
-                Label(LS("home.arrange.sort.name.ascending"), systemImage: "arrow.up")
-                    .tag(HomeSortMode.nameAscending)
-                Label(LS("home.arrange.sort.name.descending"), systemImage: "arrow.down")
-                    .tag(HomeSortMode.nameDescending)
-                Label(LS("home.arrange.sort.manual"), systemImage: "hand.draw")
-                    .tag(HomeSortMode.manual)
-            } label: {
-                Text(LS("home.arrange.sort"))
-            }
-            .pickerStyle(.inline)
             Divider()
             // 重新排序模式入口（与直接长按拖动并存：
             // 长按菜单在场时拖动可能被菜单先行，此入口
             // 保证可达）。搜索中禁用，原因见状态行。
             Button {
+                showArrangePanel = false
                 isReordering = true
             } label: {
                 Label(
@@ -1811,14 +1839,38 @@ struct HomeView: View {
                 )
             }
             .disabled(!viewModel.canReorder || viewModel.apps.count < 2)
-        } label: {
-            glassIcon(arrangeMenuIcon, label: LS("home.topbar.arrange"))
         }
-        .buttonStyle(.plain)
-        .accessibilityLabel(LS("home.topbar.arrange"))
+        .padding(16)
+        .frame(width: 320)
     }
 
-    /// 合并菜单图标随当前布局变化，一眼可辨当前排列。
+    private func arrangeCaption(_ text: String) -> some View {
+        Text(text)
+            .font(.footnote)
+            .foregroundStyle(AppColors.secondaryLabel)
+    }
+
+    private func arrangeSortRow(
+        _ mode: HomeSortMode,
+        _ title: String,
+        _ systemImage: String
+    ) -> some View {
+        Button {
+            viewModel.setSortMode(mode)
+        } label: {
+            HStack(spacing: 8) {
+                Image(systemName: "checkmark")
+                    .opacity(viewModel.sortMode == mode ? 1 : 0)
+                    .frame(width: 16)
+                Label(title, systemImage: systemImage)
+                Spacer()
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    /// 排列按钮图标随当前布局变化，一眼可辨当前排列。
     private var arrangeMenuIcon: String {
         switch viewModel.layout {
         case .list: return "list.bullet"
@@ -1855,12 +1907,6 @@ struct HomeView: View {
         )
     }
 
-    private var sortBinding: Binding<HomeSortMode> {
-        Binding(
-            get: { viewModel.sortMode },
-            set: { viewModel.setSortMode($0) }
-        )
-    }
 
     /// 重新排序模式状态行：拖动提示 + 「完成」退出。
     private var reorderBar: some View {
