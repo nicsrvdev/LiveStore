@@ -16,7 +16,7 @@
 //  - `LCUtils.appGroupUserDefault` → `LiveStoreSharedDefaults.shared`
 //    (`Runtime/MultitaskSupport/DockSupport.swift`).
 //  - `SharedModel.isLiquidGlassEnabled` → `LiveStoreLiquidGlass.isEnabled`
-//    (same file; `SharedModel` itself is NOT vendored here — Phase 7).
+//    (same file; `SharedModel` itself is NOT vendored here
 //  - `MultitaskMode` (Int) → stored `LCMultitaskMode` int read
 //    directly (0 = virtual window, the only mode the dock serves).
 //  - the main-queue async call → `Task { @MainActor in }` (and the
@@ -25,7 +25,8 @@
 //  - Three `.loc` strings → `String(localized:)` + xcstrings keys
 //    (standard i18n, D-13).
 //  - `IconImageView` / `.liquidGlass` → `DockSupport.swift` (taken
-//    from base `ViewExtensions.swift`, nothing else from that file).
+//    from base `ViewExtensions.swift` (upstream, not in this repo),
+//    nothing else from that file).
 //  - `fatalError` in `required init?(coder:)` carries a Phase note
 import Foundation
 import SwiftUI
@@ -391,12 +392,16 @@ class AppInfoProvider {
     }
 
     private var safeAreaHeight: CGFloat {
-        keyWindow!.bounds.height - safeAreaInsets.top - safeAreaInsets.bottom
+        guard let keyWindow else { return 0 }
+        return keyWindow.bounds.height - safeAreaInsets.top - safeAreaInsets.bottom
     }
     
     override init() {
         super.init()
-        keyWindow!.rootViewController!.view.subviews.first!.addSubview(self.windowHostingView)
+        // 场景未就绪（无窗口/无根视图）时不挂载，不强解包崩溃。
+        if let hostView = keyWindow?.rootViewController?.view.subviews.first {
+            hostView.addSubview(self.windowHostingView)
+        }
         setupDockView()
         NotificationCenter.default.addObserver(
             self,

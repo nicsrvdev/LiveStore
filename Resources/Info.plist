@@ -239,7 +239,10 @@
 	<key>NSLocationDefaultAccuracyReduced</key>
 	<true/>
 	<key>NSLocationTemporaryUsageDescriptionDictionary</key>
-	<string>The guest app is requesting for this permission.</string>
+	<dict>
+		<key>GuestAppLocation</key>
+		<string>The guest app is requesting for this permission.</string>
+	</dict>
 	<key>NSLocationUsageDescription</key>
 	<string>LiveStore uses your location to keep apps running in the background. Guest apps may also request location access.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>

@@ -1,6 +1,6 @@
-// DownloadHelper.swift — LiveStore Phase 3 Wave 5：下载引擎（vendor）。
+// DownloadHelper.swift。
 //
-// 逐字移植 base（5620f55 / bba2709）`LCDownloadView.swift` 里的
+// 逐字移植 base（上游工程，不在本仓；5620f55 / bba2709）`LCDownloadView.swift` 里的
 // `DownloadHelper`（不含视图部分），只做边界适配：
 // - `LCDownloadStore.shared` → 注入的 `store`；`LCPath` 不直接用。
 // - session 由注入的 `URLSessionConfiguration` 创建（默认后台配置，
@@ -276,49 +276,12 @@ public final class DownloadHelper: NSObject, ObservableObject {
     /// 继续一条中断的库下载（下载页）：有 resume data 就续传，否则
     /// 对同一 URL 重新请求。无人等待 continuation——完成只把包登记
     /// 进库，不自动安装。
-    public func resumeDownload(record: LCDownloadedPackage) {
-        // 单槽在队列下载仅暂停时也被占用（它的等待者还在）。
-        guard downloadTask == nil, continuation == nil else { return }
-        activeError = nil
-        lastResumeData = nil
-        activeRecordID = record.id
-        activeDestination = store.fileURL(for: record)
-        activeURL = record.sourceURL.flatMap { URL(string: $0) }
-        pauseRequested = false
-        pausedResumeData = nil
-        isPaused = false
-        cancelled = false
-        downloadName = record.appName
-        downloadIconURL = record.iconURL.flatMap { URL(string: $0) }
-        downloadedSize = record.downloadedBytes
-        totalSize = record.totalBytes
-        downloadProgress = record.totalBytes > 0 ? Float(record.downloadedBytes) / Float(record.totalBytes) : 0
-        isDownloading = true
-        if record.hasResumeData,
-           let data = try? Data(contentsOf: store.resumeDataURL(for: record)) {
-            downloadTask = session.downloadTask(withResumeData: data)
-        } else if let sourceURL = record.sourceURL, let url = URL(string: sourceURL) {
-            downloadTask = session.downloadTask(with: url)
-        }
-        downloadTask?.resume()
-    }
-
+ 
     /// 暂停活动下载：用产生 resume data 的方式取消任务，但等待者不
     /// 放行、会话不死——完成回调认出是暂停后把 resume data 停好，
     /// `resumePausedDownload()` 再从它重建任务。库记录立即标未完成，
     /// 即使暂停中退出应用，下载页也能继续传。
-    public func pauseDownload() {
-        guard isDownloading, !isPaused, let downloadTask else { return }
-        pauseRequested = true
-        isPaused = true
-        downloadTask.cancel(byProducingResumeData: { [weak self] data in
-            if let data {
-                self?.pausedResumeData = data
-                self?.lastResumeData = data
-            }
-        })
-    }
-
+ 
     /// 从 resume data 重启暂停的下载；服务器没给 resume data 时从
     /// 原 URL 重来。`download()` 的等待者直接看到新任务的完成。
     public func resumePausedDownload() {

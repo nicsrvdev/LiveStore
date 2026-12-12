@@ -1,62 +1,37 @@
-// LiveStoreAutomationService.swift — LiveStore Phase 2 Wave 6
+// LiveStoreAutomationService.swift
 //
-// 自动化服务的真实实现：深链分发 + 快捷指令动作分发 + 蜂窝续签 Begin/Continue/Finish。
-// 替代 Phase 1 的 `NoopAutomationService`；DI 替换点在 Wave 7
-//（`DependencyContainer.makeDefault()`）。
+// 自动化服务的真实实现：深链分发（`handleDeepLink`）。
+// 快捷指令动作由 AppIntents 直接调用各服务与
+// `CellularWorkflowCoordinator`，不经本服务。
 //
-// 深链（`Automation/AutomationService.swift` 的 `handleDeepLink`）：
-// 先问已注册的 `URLSchemeHandler`（按注册顺序），无人认领时走内置路由
-//（见 `handleBuiltInDeepLink`）。内置路由认多宿主 scheme
-//（`livestore` / `livestore2` / `livestore3`，与 `AppRouter.isKnownScheme`
-// 同款）：生产者会把 launch URL 的 scheme 改写为正在运行该容器的宿主
-//（`LCSharedUtils.lcUrlSchemes` 三宿主；`UIKit+GuestHooks` 与
-// `LCBootstrap` 按 runningLC 拼 `%@://livestore-launch?...`，
-// `LCShowSwitchAppConfirmation` 亦改写 scheme 跳另一宿主），故三者
-// 同等处理；未知 scheme 返回 false，不静默成功。
+// 深链认多宿主 scheme（`livestore` / `livestore2` /
+// `livestore3`，与 `AppRouter.isKnownScheme` 同款）：生产者
+// 会把 launch URL 的 scheme 改写为正在运行该容器的宿主，
+// 故三者同等处理；未知 scheme 返回 false，不静默成功。
 // 深链形态（`livestore://`，host 语义沿用旧应用）：
 //   - `install?url=<ipa 链接>` / `.ipa` 文件 URL：恒直达容器
 //     （P8-050 固定分流，后台无 UI 可弹选择）。
 //   - `refresh[?bundle-id=<id>]`：刷新全部应用，或刷新指定应用。
-//   - `source?url=<源链接>`：打开软件源页。
+//   - `source?url=<源链接>`：添加软件源并打开软件源页。
 //   - `apps[/<bundleID>]`：打开我的应用页。
 //   - `history`：打开刷新记录页（续签完成通知点按直达）。
 //   - `settings[?category=<分类>]`：打开设置页（或指定设置分类）。
 //   - 空 host（`livestore://`）：打开首页。
 //   - `livestore-launch?bundle-name=…[&container-folder-name=…]`：
-//     桌面图标 / 跨宿主切换启动客人应用，转调
-//     `LCSharedUtils.launchToGuestAppWithURL:`（写 selected 并经典
-//     重启动），返回其结果。目标应用隐藏 / 锁定时先走与三击显示
-//     相同的设备主人验证门（P8-018 范围外缺口补齐），失败 / 取消
-//     不启动并写 `AppState.lastLaunchError` 弹窗反馈；普通应用
-//     深链不受影响。
-//   - `pairing?url=<file URL>`：导入配对文件（校验落盘 + core
-//     生效分流，同一导入路径）；`.plist` 文件 URL 同样导入。
-//   - `certificate` / `appbackupresponse` / `enable-jit`：
-//     对应服务尚未落地（证书导出、备份回调、JIT），
-//     返回 false 并记日志，不假装已处理。
-// 导航目标（`AutomationDestination`）由调用方（Wave 7 的路由层）经
+//     桌面图标 / 跨宿主切换启动客人应用；目标应用隐藏 /
+//     锁定时先走设备主人验证门，失败 / 取消不启动并写
+//     `AppState.lastLaunchError` 弹窗反馈。
+//   - `pairing?url=<file URL>`：导入配对文件；`.plist`
+//     文件 URL 同样导入。
+//   - `enable-jit?bundle-id=<id>`：为指定应用启用 JIT。
+// 导航目标（`AutomationDestination`）由路由层经
 // `setNavigator` 接线；未接线时导航类深链返回 false 并记日志。
-//
-// 快捷指令（`performShortcutAction`，9 个动作）：全部派发到真实服务，
-// 服务未接线时抛明确的 `AppError`，绝不静默成功；
-//   - refreshAll / refreshSelected / refreshMain → RefreshService；
-//   - installIPA / downloadIPA：本协议只带 bundleID、不带安装来源，
-//     无法凭空安装，抛明确错误（来源须由调用方经深链或安装服务传入）；
-//   - getRefreshStatus → RefreshService.refreshStatus；
-//   - getNetworkStatus → NetworkProvider.healthCheck；
-//   - getCertificateStatus → CertificateService（活动证书状态）；
-//   - cancelTask → RefreshService.cancelRefresh。
-//
-// 蜂窝续签（Begin / Continue / Finish + Step，97 版形态）：
-// 由 `CellularWorkflowCoordinator` 承载——Begin 取齐描述文件
-// 落盘会话、Continue 确认关数据后只注入、宣布开数据后终局、
-// Finish 写历史发通知。本服务只做委托。
 
 import Foundation
 
 /// 深链导航目标：自动化服务只描述“去哪”，实际跳转由路由层接线。
 ///
-/// 由 Wave 7 经 `setNavigator` 把每个目标映射到 `AppRouter.Route`。
+/// 路由层经 `setNavigator` 把每个目标映射到 `AppRouter.Route`。
 public enum AutomationDestination: Sendable, Equatable {
     /// 首页。
     case home
@@ -82,22 +57,19 @@ public enum AutomationDestination: Sendable, Equatable {
 
 /// 自动化服务的真实实现。
 ///
-/// 全部依赖均为可选注入：Wave 7 在 `DependencyContainer` 中传入真实服务；
+/// 全部依赖均为可选注入：`DependencyContainer` 传入真实服务；
 /// 任一依赖缺失时，对应动作抛明确的 `AppError`（服务尚未接线），绝不
 /// 静默成功、不写假结果。
 public final class LiveStoreAutomationService: AutomationService, @unchecked Sendable {
 
     private let refreshService: (any RefreshService)?
     private let installationService: (any InstallationService)?
-    private let certificateService: (any CertificateService)?
-    private let networkProvider: (any NetworkProvider)?
     private let database: DatabaseStack?
     private let appState: AppState?
     private let logger: UnifiedLogger
 
     /// 已注册的 URL Scheme 处理器（按注册顺序分发）。
-    private var schemeHandlers: [any URLSchemeHandler] = []
-    /// 导航回调（Wave 7 接线；为 nil 时导航类深链返回 false）。
+    /// 导航回调（路由层接线；为 nil 时导航类深链返回 false）。
     private var navigator: (@Sendable (AutomationDestination) -> Void)?
     /// 蜂窝续签协调员；为 nil 时蜂窝动作抛未接线。
     private let workflowCoordinator: CellularWorkflowCoordinator?
@@ -116,7 +88,11 @@ public final class LiveStoreAutomationService: AutomationService, @unchecked Sen
     /// 配对文件导入钩子（DI 接回环 Provider 的导入路径）；为 nil 时
     /// pairing 深链 / .plist 文件返回 false 并记日志，不假装已导入。
     private let pairingImportHandler: (@Sendable (URL) async throws -> Void)?
-    /// 保护 `schemeHandlers` / `navigator` 的锁。
+    /// `source?url=` 深链添加源钩子；nil 时该深链返回 false。
+    private let sourceAddHandler: (@Sendable (URL) async throws -> Void)?
+    /// `enable-jit?bundle-id=` 深链钩子；nil 时该深链返回 false。
+    private let jitEnableHandler: (@Sendable (String) async throws -> Void)?
+    /// 保护 `navigator` 的锁。
     private let stateLock = NSLock()
 
     /// 创建一个自动化服务。
@@ -124,8 +100,6 @@ public final class LiveStoreAutomationService: AutomationService, @unchecked Sen
     /// - Parameters:
     ///   - refreshService: 刷新服务；为 nil 时刷新类动作抛“服务尚未接线”。
     ///   - installationService: 安装服务；为 nil 时安装类深链返回 false。
-    ///   - certificateService: 证书服务；为 nil 时证书状态查询抛“服务尚未接线”。
-    ///   - networkProvider: 网络 Provider；为 nil 时网络状态查询抛“服务尚未接线”。
     ///   - database: 数据库栈；当前仅保留供后续深链（如应用详情）使用。
     ///   - appState: 全局 UI 状态；刷新结果写回此处（`refreshState` /
     ///     `lastRefreshDate` / `lastRefreshErrorCode`），为 nil 时不写回。
@@ -137,8 +111,6 @@ public final class LiveStoreAutomationService: AutomationService, @unchecked Sen
     public init(
         refreshService: (any RefreshService)? = nil,
         installationService: (any InstallationService)? = nil,
-        certificateService: (any CertificateService)? = nil,
-        networkProvider: (any NetworkProvider)? = nil,
         database: DatabaseStack? = nil,
         appState: AppState? = nil,
         workflowCoordinator: CellularWorkflowCoordinator? = nil,
@@ -146,12 +118,12 @@ public final class LiveStoreAutomationService: AutomationService, @unchecked Sen
         authenticator: any DeviceOwnerAuthenticating = LiveDeviceOwnerAuthenticator(),
         guestProtectionLookup: (@Sendable (String) async -> Bool)? = nil,
         pairingImportHandler: (@Sendable (URL) async throws -> Void)? = nil,
+        sourceAddHandler: (@Sendable (URL) async throws -> Void)? = nil,
+        jitEnableHandler: (@Sendable (String) async throws -> Void)? = nil,
         logger: UnifiedLogger = .shared
     ) {
         self.refreshService = refreshService
         self.installationService = installationService
-        self.certificateService = certificateService
-        self.networkProvider = networkProvider
         self.database = database
         self.appState = appState
         self.workflowCoordinator = workflowCoordinator
@@ -163,10 +135,12 @@ public final class LiveStoreAutomationService: AutomationService, @unchecked Sen
             await Self.isProtectedGuest(bundleName: bundleName, database: database)
         }
         self.pairingImportHandler = pairingImportHandler
+        self.sourceAddHandler = sourceAddHandler
+        self.jitEnableHandler = jitEnableHandler
         self.logger = logger
     }
 
-    /// 接线导航回调（Wave 7 由路由层调用；回调内需自行处理 actor 跳转，
+    /// 接线导航回调（由路由层调用；回调内需自行处理 actor 跳转，
     /// 路由器是 `@MainActor` 隔离的）。
     public func setNavigator(_ navigator: (@Sendable (AutomationDestination) -> Void)?) {
         stateLock.withLock {
@@ -178,97 +152,26 @@ public final class LiveStoreAutomationService: AutomationService, @unchecked Sen
 
     /// 处理一个深链 URL。
     ///
-    /// 已注册处理器优先（按注册顺序）；无人认领时走内置路由；
     /// 未知 scheme / 未知 host / 依赖缺失时返回 false 并记日志。
     public func handleDeepLink(_ url: URL) async -> Bool {
-        for handler in handlersSnapshot() {
-            if await handler.handleDeepLink(url) {
-                return true
-            }
-        }
-        return await handleBuiltInDeepLink(url)
+        await handleBuiltInDeepLink(url)
     }
 
     /// 执行一个快捷指令动作（9 个动作，见文件头）。
-    public func performShortcutAction(_ action: ShortcutAction, bundleID: String?) async throws {
-        switch action {
-        case .refreshAll:
-            _ = try await refreshAllApps()
-        case .refreshSelected:
-            guard let bundleID, !bundleID.isEmpty else {
-                throw AppError.validation(reason: LocalizedText.string("automation.error.refreshAppMissingBundleID"))
-            }
-            _ = try await refreshSingleApp(bundleID: bundleID)
-        case .refreshMain:
-            let mainBundleID = Bundle.main.bundleIdentifier ?? "com.livestore.app"
-            _ = try await refreshSingleApp(bundleID: mainBundleID)
-        case .installIPA:
-            throw AppError.validation(reason: LocalizedText.string("automation.error.installIPAMissingFile"))
-        case .downloadIPA:
-            throw AppError.validation(reason: LocalizedText.string("automation.error.downloadIPAMissingURL"))
-        case .getRefreshStatus:
-            try await queryRefreshStatus(bundleID: bundleID)
-        case .getNetworkStatus:
-            try await queryNetworkStatus()
-        case .getCertificateStatus:
-            try await queryCertificateStatus()
-        case .cancelTask:
-            guard let bundleID, !bundleID.isEmpty else {
-                throw AppError.validation(reason: LocalizedText.string("automation.error.cancelTaskMissingBundleID"))
-            }
-            try await cancelRefresh(bundleID: bundleID)
-        }
-    }
-
+ 
     /// 注册一个 URL Scheme 处理器（保留并按注册顺序分发）。
-    public func registerSchemeHandler(_ handler: any URLSchemeHandler) {
-        stateLock.withLock {
-            schemeHandlers.append(handler)
-        }
-    }
-
+ 
     // MARK: - 蜂窝续签 Begin / Continue / Finish
 
     /// 开始蜂窝续签：协调员建会话并点火取文件段，立即
     /// 返回首张纸条。协调员 / 刷新服务未接线时抛错。
-    public func beginCellularRenewal() async throws -> CellularRenewalStep {
-        guard let workflowCoordinator, let refreshService else {
-            throw AppError.runtime(reason: LocalizedText.string("automation.error.cellularWorkflowNotWired"))
-        }
-        await setRefreshState(.running)
-        return workflowCoordinator.beginCellular {
-            try await refreshService.prepareCellularRefreshAll()
-        }
-    }
-
+ 
     /// 继续蜂窝续签：调用即确认已按上一张纸条设定完
     /// 蜂窝数据，返回下一张纸条；终局时同步刷新状态。
-    public func continueCellularRenewal(continuation: String) async throws -> CellularRenewalStep {
-        guard let workflowCoordinator, let refreshService else {
-            throw AppError.runtime(reason: LocalizedText.string("automation.error.cellularWorkflowNotWired"))
-        }
-        let step = await workflowCoordinator.continueCellular(
-            continuation: continuation
-        ) { batch in
-            await refreshService.injectPreparedCellularRefresh(batch)
-        }
-        if step.finished {
-            await setRefreshState(step.state == "succeeded" ? .completed : .failed)
-        }
-        return step
-    }
-
+ 
     /// 结束蜂窝续签：写历史 + 发一次通知并清理会话，
     /// 返回是否已收尾；会话进行中返回 false 保留会话。
-    public func finishCellularRenewal(continuation: String) async -> Bool {
-        guard let workflowCoordinator, let refreshService else { return false }
-        return await workflowCoordinator.finishCellular(
-            continuation: continuation
-        ) { snapshots in
-            await refreshService.finalizeCellularRefresh(results: snapshots)
-        }
-    }
-
+ 
     // MARK: - 深链内置路由
 
     /// 内置深链路由（无注册处理器认领时）。
@@ -317,8 +220,20 @@ public final class LiveStoreAutomationService: AutomationService, @unchecked Sen
                 return false
             }
         case "source":
-            guard query["url"] != nil else {
+            guard let sourceURLString = query["url"],
+                  let sourceURL = URL(string: sourceURLString),
+                  sourceURL.scheme != nil else {
                 logger.debug("source 深链缺少 url 参数：\(url.absoluteString)", category: .automation)
+                return false
+            }
+            guard let sourceAddHandler else {
+                logger.debug("源管理尚未接线，无法处理 source 深链", category: .automation)
+                return false
+            }
+            do {
+                try await sourceAddHandler(sourceURL)
+            } catch {
+                logger.error(error, context: "source 深链添加源失败", category: .automation)
                 return false
             }
             return navigate(to: .sources)
@@ -359,11 +274,23 @@ public final class LiveStoreAutomationService: AutomationService, @unchecked Sen
                 return false
             }
             return await importPairingFile(from: fileURL)
-        case "certificate", "appbackupresponse", "enable-jit":
-            // 对应服务尚未落地（证书导出、备份回调、JIT），
-            // 不假装已处理。
-            logger.debug("深链暂不支持（对应服务尚未落地）：\(host)", category: .automation)
-            return false
+        case "enable-jit":
+            guard let bundleID = query["bundle-id"] ?? query["bundleId"],
+                  !bundleID.isEmpty else {
+                logger.debug("enable-jit 深链缺少 bundle-id 参数：\(url.absoluteString)", category: .automation)
+                return false
+            }
+            guard let jitEnableHandler else {
+                logger.debug("JIT 服务尚未接线，无法处理 enable-jit 深链", category: .automation)
+                return false
+            }
+            do {
+                try await jitEnableHandler(bundleID)
+                return true
+            } catch {
+                logger.error(error, context: "enable-jit 深链失败（\(bundleID)）", category: .automation)
+                return false
+            }
         default:
             logger.debug("未知深链 host：\(host)", category: .automation)
             return false
@@ -490,6 +417,12 @@ public final class LiveStoreAutomationService: AutomationService, @unchecked Sen
                 return false
             }
         }
+        // 暂存副本用完即删（成功失败都删），不靠系统清临时目录。
+        defer {
+            if effectiveURL != sourceURL {
+                try? FileManager.default.removeItem(at: effectiveURL)
+            }
+        }
         do {
             let record = try await installationService.install(
                 InstallationRequest(sourceURL: effectiveURL, target: .guest)
@@ -552,89 +485,15 @@ public final class LiveStoreAutomationService: AutomationService, @unchecked Sen
     }
 
     /// 取消一个应用的刷新任务。
-    private func cancelRefresh(bundleID: String) async throws {
-        guard let refreshService else {
-            throw AppError.runtime(reason: LocalizedText.string("automation.error.refreshServiceNotWiredForCancel"))
-        }
-        do {
-            try await refreshService.cancelRefresh(bundleID: bundleID)
-        } catch let error as AppError {
-            throw error
-        } catch {
-            throw AppError.runtime(reason: LocalizedText.string("automation.error.cancelTaskFailed", error.localizedDescription))
-        }
-    }
-
+ 
     /// 查询一个应用的刷新状态：无进行中任务时直接返回；任务失败时抛错；
     /// 其他状态视为正常，不抛错（本协议的动作无返回值）。
-    private func queryRefreshStatus(bundleID: String?) async throws {
-        guard let bundleID, !bundleID.isEmpty else {
-            throw AppError.validation(reason: LocalizedText.string("automation.error.refreshStatusMissingBundleID"))
-        }
-        guard let refreshService else {
-            throw AppError.runtime(reason: LocalizedText.string("automation.error.refreshServiceNotWiredForStatus"))
-        }
-        let task: UnifiedTask?
-        do {
-            task = try await refreshService.refreshStatus(bundleID: bundleID)
-        } catch let error as AppError {
-            throw error
-        } catch {
-            throw AppError.runtime(reason: LocalizedText.string("automation.error.refreshStatusQueryFailed", error.localizedDescription))
-        }
-        guard let task else { return }
-        if task.status == .failed {
-            let message: String
-            if case .failure(let failureMessage) = task.result {
-                message = failureMessage
-            } else {
-                message = LocalizedText.string("automation.error.refreshFailedWithCode", task.errorCode ?? LocalizedText.string("automation.error.unknownError"))
-            }
-            throw AppError.runtime(reason: message)
-        }
-    }
-
+ 
     /// 查询网络状态：已连接时直接返回；其他状态抛错（本协议的动作无返回值）。
-    private func queryNetworkStatus() async throws {
-        guard let networkProvider else {
-            throw AppError.network(reason: LocalizedText.string("automation.error.networkServiceNotWired"))
-        }
-        let status = await networkProvider.healthCheck()
-        guard status == .connected else {
-            throw AppError.network(reason: LocalizedText.string("automation.error.networkNotConnected", status.rawValue))
-        }
-    }
-
+ 
     /// 查询证书状态：活动证书有效时直接返回；无效或无证书时抛错
     ///（本协议的动作无返回值）。
-    private func queryCertificateStatus() async throws {
-        guard let certificateService else {
-            throw AppError.signing(reason: LocalizedText.string("automation.error.certificateServiceNotWired"))
-        }
-        let certificates: [CertificateRecord]
-        do {
-            certificates = try await certificateService.listCertificates()
-        } catch let error as AppError {
-            throw error
-        } catch {
-            throw AppError.signing(reason: LocalizedText.string("automation.error.listCertificatesFailed", error.localizedDescription))
-        }
-        guard let active = certificates.first(where: { $0.isActive }) else {
-            throw AppError.signing(reason: LocalizedText.string("cert.error.noActive"))
-        }
-        let status: CertificateStatus
-        do {
-            status = try await certificateService.certificateStatus(certificateID: active.id)
-        } catch let error as AppError {
-            throw error
-        } catch {
-            throw AppError.signing(reason: LocalizedText.string("automation.error.certificateStatusQueryFailed", error.localizedDescription))
-        }
-        guard status.isValid else {
-            throw AppError.signing(reason: status.reason ?? LocalizedText.string("automation.error.activeCertificateUnavailable"))
-        }
-    }
-
+ 
     // MARK: - 全局状态写回
 
     /// 设置全局刷新状态。
@@ -677,10 +536,7 @@ public final class LiveStoreAutomationService: AutomationService, @unchecked Sen
     // MARK: - 工具
 
     /// 已注册处理器的快照（锁内复制，锁外调用，避免持锁 await）。
-    private func handlersSnapshot() -> [any URLSchemeHandler] {
-        stateLock.withLock { schemeHandlers }
-    }
-
+ 
     /// 查询参数表（参数名小写化，便于大小写不敏感匹配）。
     private func queryItems(from components: URLComponents) -> [String: String] {
         components.queryItems?.reduce(into: [String: String]()) {

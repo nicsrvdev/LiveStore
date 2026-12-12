@@ -226,19 +226,8 @@ public struct GuestAppSettingsView: View {
                     Text(folder).tag(Optional(folder))
                 }
             }
-            // 转换共享 / 私有：无后端移动 API，诚实禁用。
-            Button(
-                viewModel.isShared
-                    ? String(localized: "Convert to Private App")
-                    : String(localized: "Convert to Shared App")
-            ) {}
-            .disabled(true)
         } header: {
             Text(String(localized: "Data"))
-        } footer: {
-            Text(String(
-                localized: "Converting between shared and private storage is not available yet: there is no backend move operation, so this action is disabled instead of moving files unsafely."
-            ))
         }
     }
 

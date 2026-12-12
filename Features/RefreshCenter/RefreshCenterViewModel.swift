@@ -1,4 +1,4 @@
-// RefreshCenterViewModel.swift — LiveStore Phase 7 Wave 2
+// RefreshCenterViewModel.swift
 //
 // 刷新中心 ViewModel：UI 层只依赖本类型（模块依赖方向：UI 不直接
 // 引用 Features Store 协议，与 AccountViewModel /

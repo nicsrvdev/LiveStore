@@ -1,4 +1,4 @@
-// TwoFactorBridge.swift — LiveStore Phase 7 Wave 1b
+// TwoFactorBridge.swift
 //
 // 双重验证 UI 桥：登录流程（后台任务）经 verificationHandler 挂起等待，
 // SwiftUI sheet 观察 `pendingRequest` 渲染验证码输入，用户决定经

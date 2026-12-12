@@ -1,4 +1,4 @@
-// GuestSigningBridge.swift — LiveStore Phase 3 Wave L (L3)
+// GuestSigningBridge.swift
 //
 // @objc bridge from the vendored ObjC guest model (`LCAppInfo`) to the
 // Phase 2 signing SPI (`SideSignServiceProvider`). ObjC cannot call the

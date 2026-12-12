@@ -1,4 +1,4 @@
-// main.swift — LiveStore Phase 3 Wave L (L1)
+// main.swift
 //
 // The app entry point. Before SwiftUI starts, the vendored launch core
 // checks the `selected` handoff: if a guest was selected (classic

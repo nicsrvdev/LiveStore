@@ -1,4 +1,4 @@
-// UIImage+Widget.swift — LiveStore Phase 7 Wave 5c（Widget）
+// UIImage+Widget.swift
 //
 // 图标缩放（base 的 `UIImage.resizing(to:)` 在 AltStore 侧，
 // 扩展自备同语义实现）：1024×1024 图标在小组件预览里超限，

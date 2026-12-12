@@ -15,7 +15,6 @@ import Foundation
 public final class DependencyContainer: ObservableObject {
 
     public let appState: AppState
-    public let eventBus: EventBus
     public let taskManager: any TaskManager
     public let configuration: Configuration
     public let logger: UnifiedLogger
@@ -194,17 +193,14 @@ public final class DependencyContainer: ObservableObject {
 
     /// 默认组装：真实实现。
     ///
-    /// 尚未接线的部分（诚实说明，不填占位）：
-    /// - 配对文件已接入（Wave 1a）：导入后 connect 幂等启动 core；
-    ///   未导入时描述文件注入明确失败，不假装续签成功。
-    /// 已接线：Apple ID 登录 / 门户会话（Wave 1b，AccountSessionService
-    /// 同一实例传适配器与证书服务，未登录时门户操作明确失败）。
-    /// 已接线：回环 Provider / 健康检查 / 网络中心（Phase 4）；统一
-    /// 刷新管线 / 四步工作流 / 数据开关 / 续签通知 / App Intents
-    /// （Phase 5）。
+    /// 全部真实接线：配对文件导入后 connect 幂等启动 core，
+    /// 未导入时描述文件注入明确失败，不假装续签成功；
+    /// Apple ID 登录 / 门户会话同一实例传适配器与证书服务，
+    /// 未登录时门户操作明确失败；回环 Provider / 健康检查 /
+    /// 网络中心 / 统一刷新管线 / 四步工作流 / 数据开关 /
+    /// 续签通知 / App Intents 均已接线。
     public static func makeDefault() -> DependencyContainer {
         let logger = UnifiedLogger.shared
-        let eventBus = EventBus()
         let appState = AppState()
         let configuration = Configuration()
 
@@ -604,17 +600,30 @@ public final class DependencyContainer: ObservableObject {
             }
         }
 
+        let sourceManagerStore = SourceManagerStoreImpl(
+            configuration: configuration,
+            database: databaseStack,
+            installationService: installationService,
+            downloadHelper: downloadHelper
+        )
         // 自动化：真实分发（深链 + 快捷指令动作 + 四步工作流委托）。
         let automation = LiveStoreAutomationService(
             refreshService: refreshService,
             installationService: installationService,
-            certificateService: certificateService,
-            networkProvider: loopbackProvider,
             database: databaseStack,
             appState: appState,
             workflowCoordinator: workflowCoordinator,
             pairingImportHandler: { url in
                 try await loopbackProvider.importPairingFile(from: url)
+            },
+            sourceAddHandler: { url in
+                try await sourceManagerStore.addSource(url: url)
+            },
+            jitEnableHandler: { bundleID in
+                let status = try await jitService.jitStatus(bundleID: bundleID)
+                if !status.isEnabled {
+                    try await jitService.enableJIT(bundleID: bundleID, tool: status.tool)
+                }
             },
             logger: logger
         )
@@ -642,12 +651,6 @@ public final class DependencyContainer: ObservableObject {
             certificateService: certificateService
         )
 
-        let sourceManagerStore = SourceManagerStoreImpl(
-            configuration: configuration,
-            database: databaseStack,
-            installationService: installationService,
-            downloadHelper: downloadHelper
-        )
         // 已装应用打开器（P8-061）：客人走 RuntimeService.launchGuest
         // （与首页点客人同一条路），侧载走 LSApplicationWorkspace
         // 动态桥接；runtimeService 在上方运行时图里已建好。
@@ -673,7 +676,6 @@ public final class DependencyContainer: ObservableObject {
 
         return DependencyContainer(
             appState: appState,
-            eventBus: eventBus,
             taskManager: taskManager,
             configuration: configuration,
             logger: logger,
@@ -723,7 +725,6 @@ public final class DependencyContainer: ObservableObject {
 
     public init(
         appState: AppState,
-        eventBus: EventBus,
         taskManager: any TaskManager,
         configuration: Configuration,
         logger: UnifiedLogger,
@@ -770,7 +771,6 @@ public final class DependencyContainer: ObservableObject {
         databaseError: String? = nil
     ) {
         self.appState = appState
-        self.eventBus = eventBus
         self.taskManager = taskManager
         self.configuration = configuration
         self.logger = logger

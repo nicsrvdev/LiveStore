@@ -1,8 +1,9 @@
-// DockSupport.swift — LiveStore Phase 3 Wave L (L3 blocks (c)+(d))
+// DockSupport.swift
 //
 // Shared helpers for the vendored multitask dock (`MultitaskDockView.swift`)
 // and fan (`LCFanQuickSwitch.swift`). Small pieces taken from base, kept
-// together so neither vendored file carries its own copy:
+// together so neither vendored file carries its own copy
+// ("base" = upstream project, not part of this repo):
 // - the App Group UserDefaults singleton (base `LCUtils.appGroupUserDefault`)
 // - the Liquid Glass probe (base `SharedModel.isLiquidGlassEnabled`)
 // - the `.liquidGlass` modifier and `IconImageView` (base

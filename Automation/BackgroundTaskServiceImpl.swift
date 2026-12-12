@@ -1,4 +1,4 @@
-// BackgroundTaskServiceImpl.swift — LiveStore Phase 5 Wave 4
+// BackgroundTaskServiceImpl.swift
 //
 // 后台任务服务实现：
 // - 持久化任务状态（App Group JSON）：每步落盘，进程被杀后

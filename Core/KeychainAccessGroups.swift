@@ -1,4 +1,4 @@
-// KeychainAccessGroups.swift — LiveStore Phase 8 (P8-021)
+// KeychainAccessGroups.swift
 //
 // Keychain 访问组的唯一事实来源。P8-021 根因：证书导入时
 // KeychainCertificateStore 不设 kSecAttrAccessGroup，条目落入

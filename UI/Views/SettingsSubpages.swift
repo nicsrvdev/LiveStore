@@ -45,20 +45,6 @@ func settingsByteText(_ bytes: Int64) -> String {
     ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
 }
 
-/// 错误行（VM errorMessage 非空时显示）。
-struct SettingsErrorRow: View {
-    let message: String?
-    var body: some View {
-        if let message {
-            Text(message)
-                .font(AppFont.secondary())
-                .foregroundStyle(AppColors.danger)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.top, 8)
-        }
-    }
-}
-
 /// 卡片旁就近反馈行（P8-013）：只显示属于本卡片动作的
 /// 进行中 / 完成 / 失败，状态不再只沉在页底脚注。
 struct SettingsFeedbackRow: View {

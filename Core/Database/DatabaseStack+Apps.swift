@@ -1,4 +1,4 @@
-// DatabaseStack+Apps.swift — LiveStore Phase 7 Wave 3
+// DatabaseStack+Apps.swift
 //
 // 已安装应用的显隐 / 停用 / 删除记录操作（首页长按菜单、
 // My Apps 长按菜单的真动作）。只动数据库记录：客人应用的

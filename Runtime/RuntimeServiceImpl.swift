@@ -1,4 +1,4 @@
-// RuntimeServiceImpl.swift — LiveStore Phase 3 Wave 2, Wave L (L1)
+// RuntimeServiceImpl.swift
 //
 // Guest launch / terminate / state, orchestrating the Phase 2 signing
 // engine and the Wave 3/4 services. Order mirrors base `LCAppModel.runApp`

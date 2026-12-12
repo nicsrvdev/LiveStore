@@ -1,11 +1,8 @@
-// IPAService.swift — LiveStore Phase 1 接口层
+// IPAService.swift
 //
-// IPA 服务接口。对应 FEATURE_INVENTORY §5 Runtime · IPA 解析 / 打包 / 导出已签名 IPA，
-// 以及 §4 Container · Guest 导入 IPA。
-// 本文件只定义协议与轻量值类型，不含实现；实现在 Phase 2。
+// 本文件只定义协议与轻量值类型，不含实现。
 // 依赖约定：错误类型为 Core 的 `AppError`（本文件不重定义）。
 // 全部方法均为 async / async throws，不用 completion 回调。
-// 状态：Pending。
 
 import Foundation
 

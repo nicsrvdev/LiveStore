@@ -1,4 +1,4 @@
-// WidgetLogging.swift — LiveStore Phase 7 Wave 5c（Widget）
+// WidgetLogging.swift
 //
 // 扩展日志：与 base AltWidgetLogging 同款——写 App Group 容器内
 // `widget.log`（主 App 诊断页可读同一文件），同时打到控制台。
@@ -79,13 +79,11 @@ private func widgetLogTimestamp() -> String {
 
 func widgetDebugLog(_ text: @autoclosure () -> String) {
     let formatted = "\(widgetLogTimestamp()) [D]: \(text())"
-    print(formatted)
     WidgetLogging.logToFile(formatted)
 }
 
 func widgetVerboseLog(_ text: @autoclosure () -> String) {
     guard WidgetLogging.isVerboseLoggingEnabled else { return }
     let formatted = "\(widgetLogTimestamp()) [V]: \(text())"
-    print(formatted)
     WidgetLogging.logToFile(formatted)
 }

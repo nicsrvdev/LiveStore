@@ -1,4 +1,4 @@
-// RefreshCenterStoreImpl.swift — LiveStore Phase 5 Wave 4 / Phase 7 Wave 2
+// RefreshCenterStoreImpl.swift
 //
 // 刷新中心 Store 实现：快照（健康结论 / 最近批次 / 刷新中）+ 历史
 // 头 + 单步进度卡状态，动作委托统一刷新管线与健康服务。

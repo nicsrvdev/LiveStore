@@ -1,4 +1,4 @@
-// WidgetUpdateIntent.swift — LiveStore Phase 7 Wave 5c（Widget）
+// WidgetUpdateIntent.swift
 //
 // 活动应用小组件的配置 intent：一个数字 ID 区分同一 kind 的
 // 多个小组件实例，各自记住翻页位置（见 PageInfoManager）。

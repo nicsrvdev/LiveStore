@@ -1,4 +1,4 @@
-// KeychainGroupRegistry.swift — LiveStore Phase 2 Wave 3
+// KeychainGroupRegistry.swift
 //
 // 钥匙串组注册表（审计 S5 修复）。
 // 映射表（Bundle ID → 钥匙串组 ID）存放在 App Group 内的宿主私有目录

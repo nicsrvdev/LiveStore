@@ -1,9 +1,9 @@
-// RefreshServiceImpl.swift — LiveStore Phase 5
+// RefreshServiceImpl.swift
 //
 // 统一刷新管线：
 // - 侧载应用：取新描述文件（门户）→ 数据开关判定 → 回环探针 →
 //   注入描述文件 → 恢复数据 → 落盘 + 历史。不重装、不本地重签冒充。
-// - 客人应用：就地重签 bundle + tweaks（Phase 2 SPI），不注入、
+// - 客人应用：就地重签 bundle + tweaks，不注入、
 //   不占侧载名额、不开关数据。
 // - refreshAll：活动侧载应用过期日升序串行；描述文件整批先取，
 //   数据开关整批只开关一次；单应用失败不中断其余。快捷指令

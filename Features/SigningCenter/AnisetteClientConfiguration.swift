@@ -1,4 +1,4 @@
-// AnisetteClientConfiguration.swift — LiveStore Phase 8 P8-009
+// AnisetteClientConfiguration.swift
 //
 // Anisette 客户端配置覆盖：与 SideStore AnisetteConfigManager 同语义。
 // 覆盖值存 Configuration（进备份键表），空值回落 SideSign Constants

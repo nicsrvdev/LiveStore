@@ -47,22 +47,21 @@ public final class AppRouter: ObservableObject {
         }
     }
 
-    public func popToRoot() {
-        path.removeLast(path.count)
-    }
-
+ 
     /// 分发外部 URL。接受多宿主 scheme：`livestore` / `livestore2` /
     /// `livestore3`（生产者按正在运行容器的宿主改写 launch URL 的
     /// scheme，见 `LiveStoreAutomationService` 文件头）。
     /// 未知 scheme 返回 `false`；已知 scheme 的内部处理交给 deep link 处理器。
     @discardableResult
     public func handleURL(_ url: URL) async -> Bool {
-        if let last = lastHandledURL, last.url == url,
+        if url.isFileURL, let last = lastHandledURL, last.url == url,
            Date().timeIntervalSince(last.at) < 2 {
             logger.debug("忽略重复投递的 URL：\(url.lastPathComponent)", category: .app)
             return true
         }
-        lastHandledURL = (url, Date())
+        if url.isFileURL {
+            lastHandledURL = (url, Date())
+        }
         // 文件 URL（.ipa / .plist 经文档类型打开）不走 scheme 门，
         // 由自动化服务按扩展名分发。
         if url.isFileURL {

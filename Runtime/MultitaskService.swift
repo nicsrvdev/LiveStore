@@ -1,15 +1,12 @@
-// MultitaskService.swift — LiveStore Phase 1 接口层
+// MultitaskService.swift
 //
-// 多任务服务接口。对应 FEATURE_INVENTORY §5 Runtime · 多任务模式 /
 // 多任务 Dock / 浮动窗口 / PiP / 三阶段风扇快速切换，
-// 以及 §7 Settings · LC 多任务设置。
 // 注意区分：这里的 virtual / native 是 LCMultitaskMode 的窗口模式
 // （虚拟窗口 vs 原生窗口），与网络层无关——网络没有 Native 模式，
 // 网络只走回环（见 Network/NetworkProvider.swift 的决策）。
-// 本文件只定义协议与轻量值类型，不含实现；实现在 Phase 2。
+// 本文件只定义协议与轻量值类型，不含实现。
 // 依赖约定：错误类型为 Core 的 `AppError`（本文件不重定义）。
 // 全部方法均为 async / async throws，不用 completion 回调。
-// 状态：Pending.
 
 import Foundation
 

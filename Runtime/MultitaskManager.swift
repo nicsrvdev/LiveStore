@@ -1,4 +1,4 @@
-// MultitaskManager.swift — LiveStore Phase 3 Wave 3
+// MultitaskManager.swift
 //
 // Vendored from base
 // `LiveContainerSwiftUI/MultitaskSupport/MultitaskManager.swift`

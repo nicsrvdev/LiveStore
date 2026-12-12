@@ -1,4 +1,4 @@
-// PageInfoManager.swift — LiveStore Phase 7 Wave 5c（Widget）
+// PageInfoManager.swift
 //
 // 活动应用小组件各实例的翻页状态（进程内内存，与 base 一致：
 // 扩展进程重启后回到第一页，不持久化——翻页位置不是用户数据）。

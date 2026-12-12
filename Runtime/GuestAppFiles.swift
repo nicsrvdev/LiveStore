@@ -1,4 +1,4 @@
-// GuestAppFiles.swift — LiveStore Phase 7 Wave 3
+// GuestAppFiles.swift
 //
 // 客人应用 bundle 的文件级操作：图标读取、LCAppInfo.plist
 // 显隐同步、bundle 删除。首页列表以数据库记录为准（显隐字段
@@ -19,10 +19,7 @@ import Foundation
 public enum GuestAppFiles {
 
     /// 两个客人 bundle 根目录（沙盒 + App Group）。
-    public static func bundleRoots(paths: RuntimePaths) -> [URL] {
-        [paths.bundlePath, paths.lcGroupBundlePath]
-    }
-
+ 
     /// 按 Bundle ID 找客人 bundle（扫描两个根目录，读
     /// LCAppInfo.plist / Info.plist 的 Bundle ID 匹配，
     /// 与 `GuestAppRecord.load` 同口径）。找不到返回 nil。

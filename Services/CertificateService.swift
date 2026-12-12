@@ -1,12 +1,10 @@
-// CertificateService.swift — LiveStore Phase 1 接口层
+// CertificateService.swift
 //
-// 证书服务接口。对应 FEATURE_INVENTORY §1 Signing · 证书列表 / 导入 / 导出 /
 // 详情 / 删除 / 吊销 / 有效期跟踪。
-// 本文件只定义协议与轻量值类型，不含实现；实现在 Phase 2。
+// 本文件只定义协议与轻量值类型，不含实现。
 // 依赖约定：错误类型为 Core 的 `AppError`（本文件不重定义）。
 // `CertificateStatus` 的正式定义在 `Services/SigningService.swift`，此处只引用。
 // 全部方法均为 async / async throws，不用 completion 回调。
-// 状态：Pending。
 
 import Foundation
 

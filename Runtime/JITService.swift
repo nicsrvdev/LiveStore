@@ -1,11 +1,9 @@
-// JITService.swift — LiveStore Phase 1 接口层
+// JITService.swift
 //
-// JIT 服务接口。对应 FEATURE_INVENTORY §5 Runtime · JIT 启用方式选择 /
 // JIT-less 启动 / JIT-less 诊断页，以及 §7 Settings · SideJITServer 配置页。
-// 本文件只定义协议与轻量值类型，不含实现；实现在 Phase 2。
+// 本文件只定义协议与轻量值类型，不含实现。
 // 依赖约定：错误类型为 Core 的 `AppError`（本文件不重定义）。
 // 全部方法均为 async / async throws，不用 completion 回调。
-// 状态：Pending.
 
 import Foundation
 

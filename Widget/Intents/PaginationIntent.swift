@@ -1,4 +1,4 @@
-// PaginationIntent.swift — LiveStore Phase 7 Wave 5c（Widget）
+// PaginationIntent.swift
 //
 // 活动应用小组件上下翻页按钮的 intent：在扩展进程内把翻页事件
 // 投递到 PageInfoManager，再请 WidgetKit 重载该 kind 的时间线，

@@ -1,4 +1,4 @@
-// LockScreenWidget.swift — LiveStore Phase 7 Wave 5c（Widget）
+// LockScreenWidget.swift
 //
 // 锁屏小组件（accessoryCircular，文字 / 图标两种）：环形进度 +
 // 剩余天数，可配置选应用（与应用状态小组件共用 SelectAppIntent）。

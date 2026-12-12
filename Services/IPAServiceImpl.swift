@@ -1,4 +1,4 @@
-// IPAServiceImpl.swift — LiveStore Phase 2 Wave 3
+// IPAServiceImpl.swift
 //
 // IPA 解析 / 打包 / 导出已签名 IPA 的实现。
 // 解压只走 SecureArchive（S3），一切由 Bundle ID 派生的路径都先经

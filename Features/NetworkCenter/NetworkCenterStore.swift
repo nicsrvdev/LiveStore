@@ -1,29 +1,12 @@
-// NetworkCenterStore.swift — LiveStore Phase 1 接口层
+// NetworkCenterStore.swift
 //
 // 网络中心（NetworkCenter）Store 协议。只暴露读状态快照 + 触发动作的方法签名，
-// 不含 SwiftUI View，不含方法实现；实现见 `NetworkCenterStoreImpl`（Phase 4）。
+// 不含 SwiftUI View，不含方法实现；实现见 `NetworkCenterStoreImpl`。
 // Features 之间只通过 Services 协议通信，本文件不引用其他 Features 的类型。
 // 依赖约定：错误类型为 Core 的 `AppError`（本文件不重定义）。
 // 全部方法均为 async / async throws，不用 completion 回调。
-// 状态：Implemented（NetworkCenterStoreImpl，Phase 4）。
+// 实现：NetworkCenterStoreImpl。
 //
-// 对应 FEATURE_INVENTORY 行：
-// - FEATURE_INVENTORY §3 Network · Minimuxer 启动 / 停止 / 重启 / 配对数据重初始化
-// - FEATURE_INVENTORY §3 Network · 设备就绪检测（Lockdown 会话：UDID 握手、网络检查、DDI 挂载检查）
-// - FEATURE_INVENTORY §3 Network · 连接模式判定 / 连接配置绑定（LocalVPN / USB / 无线）
-// - FEATURE_INVENTORY §3 Network · DDI（开发者磁盘映像）挂载 / 挂载状态查询
-// - FEATURE_INVENTORY §3 Network · AFC 文件传输：发送 IPA / 应用包 / 安装 / 删除应用 / 清容器
-// - FEATURE_INVENTORY §3 Network · 描述文件批量注入 / 单个注入 / 删除 / 导出
-// - FEATURE_INVENTORY §3 Network · 设备调试：debugApp / attach debugger
-// - FEATURE_INVENTORY §3 Network · 配对文件解析 / 保存 / 导入 / 删除 / 全部重置 / 元数据
-// - FEATURE_INVENTORY §3 Network · 配对文件导出（分享 / 对话）
-// - FEATURE_INVENTORY §3 Network · 无线配对（Bonjour 广播 + 配对触发）
-// - FEATURE_INVENTORY §3 Network · 网络发现 mDNS（Bonjour 扫描设备服务）
-// - FEATURE_INVENTORY §3 Network · 本地网络权限检查
-// - FEATURE_INVENTORY §3 Network · 连接配置页（对端 IP / 远端服务器 / WireGuard / 是否用本地 VPN）
-// - FEATURE_INVENTORY §3 Network · 设备端点探测 / 网络接口扫描 / 网络变化监听
-// - FEATURE_INVENTORY §3 Network · usbmuxd 代理服务器 / EMProxy（设备网关）
-// - FEATURE_INVENTORY §3 Network · tvOS 配对网页上传 / 文件传输服务器
 
 import Combine
 import Foundation

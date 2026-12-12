@@ -1,4 +1,4 @@
-// SecureArchive.swift — LiveStore Phase 2 Wave 3
+// SecureArchive.swift
 //
 // 安全解压（审计 S3 修复）。归档解压只走这里：
 // 逐条目校验（绝对路径、".." 穿越、符号链接、非常规文件）后再写入，

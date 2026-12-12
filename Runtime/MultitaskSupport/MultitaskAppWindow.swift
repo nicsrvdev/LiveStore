@@ -1,4 +1,4 @@
-// MultitaskAppWindow.swift — LiveStore Phase 7 Wave 5a (native window host)
+// MultitaskAppWindow.swift
 //
 // Vendored from base
 // `LiveContainerSwiftUI/MultitaskSupport/MultitaskAppWindow.swift`

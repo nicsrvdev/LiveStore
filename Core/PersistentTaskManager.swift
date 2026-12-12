@@ -1,4 +1,4 @@
-// PersistentTaskManager.swift — LiveStore Phase 2 Wave 4
+// PersistentTaskManager.swift
 //
 // 持久化任务管理器：与 `InMemoryTaskManager` 同一协议（`TaskManager`），
 // 任务以 JSON 落盘（每个任务一个文件），进程重启后可恢复。

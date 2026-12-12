@@ -449,29 +449,4 @@ final class GuestBackendTests: XCTestCase {
         XCTAssertEqual(reloaded, settings)
     }
 
-    func testTweakFolderCatalog() throws {
-        for name in ["Alpha", "Beta.disabled", ".hidden"] {
-            try FileManager.default.createDirectory(
-                at: paths.tweakPath.appendingPathComponent(name, isDirectory: true),
-                withIntermediateDirectories: true
-            )
-        }
-        try FileManager.default.createDirectory(
-            at: paths.lcGroupTweakPath.appendingPathComponent("Alpha", isDirectory: true),
-            withIntermediateDirectories: true
-        )
-        try FileManager.default.createDirectory(
-            at: paths.lcGroupTweakPath.appendingPathComponent("Gamma", isDirectory: true),
-            withIntermediateDirectories: true
-        )
-        // A plain file is not a tweak folder.
-        try FileManager.default.createDirectory(
-            at: paths.tweakPath, withIntermediateDirectories: true
-        )
-        try Data().write(to: paths.tweakPath.appendingPathComponent("file.txt"))
-        XCTAssertEqual(
-            TweakFolderCatalog.listTweakFolders(paths: paths),
-            ["Alpha", "Beta", "Gamma"]
-        )
-    }
-}
+ }

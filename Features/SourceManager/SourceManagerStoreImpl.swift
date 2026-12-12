@@ -1,4 +1,4 @@
-// SourceManagerStoreImpl.swift — LiveStore Phase 7 Wave 4b（P1）
+// SourceManagerStoreImpl.swift
 //
 // 源管理实现：持久化、官方源种子、添加（fetch+parse+校验+
 // 去重）、删除（官方源不可删）、刷新、更新检测、外来 feed

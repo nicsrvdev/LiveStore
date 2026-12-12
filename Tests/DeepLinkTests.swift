@@ -57,9 +57,7 @@ private final class RecordingAutomationService: AutomationService, @unchecked Se
         return true
     }
 
-    func performShortcutAction(_ action: ShortcutAction, bundleID: String?) async throws {}
 
-    func registerSchemeHandler(_ handler: any URLSchemeHandler) {}
 }
 
 /// 记录导航目的地的替身（线程安全）。

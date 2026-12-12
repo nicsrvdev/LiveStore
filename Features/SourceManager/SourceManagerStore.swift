@@ -1,4 +1,4 @@
-// SourceManagerStore.swift — LiveStore Phase 7 Wave 4b（P1 源服务）
+// SourceManagerStore.swift
 //
 // 源管理模型 + Store 协议 + 自身 feed 白名单（P2-9）。
 //
@@ -17,7 +17,6 @@
 // `Source.sourceID(from:)` 语义：忽略 scheme、去 www.、小写、
 // 去尾斜杠、非默认端口保留、丢 query/fragment）。
 //
-// 对应 FEATURE_INVENTORY §6 SourceManager 全部行（源列表 / 添加 /
 // 删除 / 详情 / 抓取刷新 / 更新检测 / 新闻流数据随源解析保留）。
 
 import Combine

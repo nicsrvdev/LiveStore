@@ -667,7 +667,7 @@ struct AppCard: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(
                 LinearGradient(
-                    colors: iconGradient.count > 1 ? iconGradient : [iconGradient[0], iconGradient[0]],
+                    colors: iconGradient.count > 1 ? iconGradient : [iconGradient.first ?? .gray, iconGradient.first ?? .gray],
                     startPoint: .topLeading,
                     endPoint: .bottomTrailing
                 )

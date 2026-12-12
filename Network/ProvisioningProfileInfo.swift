@@ -1,4 +1,4 @@
-// ProvisioningProfileInfo.swift — LiveStore Phase 7 Wave 4a
+// ProvisioningProfileInfo.swift
 //
 // 设备上已装描述文件的只读投影（设置 · 描述文件管理）。
 // .mobileprovision 是 CMS 签名包裹的 plist：解析时在字节流里

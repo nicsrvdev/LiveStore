@@ -1,4 +1,4 @@
-// InstallTargetDecision.swift — LiveStore Phase 7 Wave 3（D-11）→ P8-050 固定分流
+// InstallTargetDecision.swift→ P8-050 固定分流
 //
 // 2026-12-12 P8-050：询问安装位置已去除，固定分流取代 D-11 弹选择：
 // - 首页 + 安装（文件 / 链接）→ 容器（.guest），恒直达；

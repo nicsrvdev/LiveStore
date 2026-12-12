@@ -1,9 +1,9 @@
-// ContainerServiceImpl.swift — LiveStore Phase 3 Wave 1
+// ContainerServiceImpl.swift
 //
 // Filesystem-backed container service. Containers are folders under
 // `Data/Application/<folderName>` (private) or the App Group equivalent
 // (shared), marked by `LCContainerInfo.plist` (base `LCContainer`).
-// No Core Data, no migration (D-12), no signing (Phase 2 owns that).
+// No Core Data, no migration (D-12), no signing .
 //
 // Security notes:
 // - Container IDs are folder names; they are validated to a strict

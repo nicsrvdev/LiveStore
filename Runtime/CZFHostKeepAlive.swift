@@ -1,4 +1,4 @@
-// CZFHostKeepAlive.swift — LiveStore Phase 3 Wave 6：宿主侧无声音频保活（vendor）。
+// CZFHostKeepAlive.swift。
 //
 // 逐字移植 base（5620f55 / bba2709）`CZFHostKeepAlive.swift`，只做边界适配：
 // - `LCPath` → 注入的 `RuntimePaths`（日志/状态目录在 App Group 内，
@@ -474,39 +474,13 @@ public final class CZFHostKeepAlive: @unchecked Sendable {
     // MARK: - 开关与游客模块部署
 
     /// 保活总开关：写键 + 同步游客 dylib + 刷新宿主保活。
-    public static func setEnabled(_ enabled: Bool, configuration: Configuration, paths: RuntimePaths) {
-        configuration.lcKeepAliveEnabled = enabled
-        shared.log.event("LC", "keep-alive-setting", ["enabled": "\(enabled)"])
-        syncGuestModule(enabled: enabled, paths: paths, configuration: configuration)
-        shared.refresh()
-    }
-
+ 
     /// 保活上限（分钟）。
-    public static func setLimitMinutes(_ minutes: Int, configuration: Configuration, paths: RuntimePaths) {
-        configuration.lcKeepAliveLimitMinutes = minutes
-        shared.log.event("LC", "keep-alive-setting", ["limitMinutes": "\(minutes)"])
-        writeGuestConfig(logDirectory: paths.lcGroupDocPath.appendingPathComponent("CZFKeepAlive", isDirectory: true), configuration: configuration)
-        // 正在播且已超过新上限时，refresh 里的闸会立刻停掉。
-        shared.refresh()
-    }
-
-    public static func setLogEnabled(_ enabled: Bool, configuration: Configuration, paths: RuntimePaths) {
-        configuration.lcKeepAliveLogEnabled = enabled
-        writeGuestConfig(logDirectory: paths.lcGroupDocPath.appendingPathComponent("CZFKeepAlive", isDirectory: true), configuration: configuration)
-        if enabled {
-            shared.log.event("LC", "keep-alive-setting", ["logEnabled": "true"])
-        }
-    }
-
+ 
+ 
     /// 看门狗开关：关掉时宿主立刻撤下自己的看门狗；
     /// 游客在下一次起播/轮次读到新配置后跟随。
-    public static func setWatchdogEnabled(_ enabled: Bool, configuration: Configuration, paths: RuntimePaths) {
-        configuration.lcKeepAliveWatchdogEnabled = enabled
-        shared.log.event("LC", "keep-alive-setting", ["watchdogEnabled": "\(enabled)"])
-        writeGuestConfig(logDirectory: paths.lcGroupDocPath.appendingPathComponent("CZFKeepAlive", isDirectory: true), configuration: configuration)
-        shared.writeState()
-    }
-
+ 
     /// 游客侧配置：写进与日志同目录的 config.plist，游客 dylib 在
     /// 加载、起播和看门狗轮次里读（上限秒数 + 日志开关 + 看门狗
     /// 开关）——游客进程读不到宿主的 defaults，只能走文件。

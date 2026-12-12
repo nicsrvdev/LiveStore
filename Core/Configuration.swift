@@ -365,7 +365,6 @@ public final class Configuration: @unchecked Sendable {
         public static let lcCertificateUpdateDate = "LCCertificateUpdateDate"
 
         // MARK: - App Group suite：其他
-        public static let lcInstallURLHistory = "LCInstallURLHistory"
 
         // MARK: - 标准 suite：首页偏好（Phase 7 Wave 3 新增）
         public static let homeAppLayout = "homeAppLayout"

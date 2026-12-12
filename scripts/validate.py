@@ -662,13 +662,11 @@ check("ObjC #import 的框架均有链接来源", not _fw_bad,
 # ---------------------------------------------------------------- 模块依赖方向
 CORE_TYPES = ["AppError", "UnifiedTask", "TaskState", "TaskStage",
               "TaskManager", "UnifiedLogger", "Configuration",
-              "EventBus", "AppState", "DatabaseStack", "MigrationRunner",
+              "AppState", "DatabaseStack", "MigrationRunner",
               "MigrationStep"]
-FEATURE_TYPES = ["DashboardStore", "AppLibraryStore", "SigningCenterStore",
-                 "CertificateCenterStore", "RefreshCenterStore",
-                 "ContainerManagerStore", "RuntimeManagerStore",
-                 "NetworkCenterStore", "SourceManagerStore",
-                 "AutomationStore", "SettingsStore"]
+FEATURE_TYPES = ["SigningCenterStore", "RefreshCenterStore",
+                 "RuntimeManagerStore", "NetworkCenterStore",
+                 "SourceManagerStore"]
 
 
 def references(text, names):

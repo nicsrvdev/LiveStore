@@ -1,10 +1,8 @@
-// SigningService.swift — LiveStore Phase 1 接口层
+// SigningService.swift
 //
-// 签名引擎对外接口。对应 FEATURE_INVENTORY §1 Signing。
-// 本文件只定义协议与轻量值类型，不含实现；实现在 Phase 2。
+// 本文件只定义协议与轻量值类型，不含实现。
 // 依赖约定：错误类型为 Core 的 `AppError`（本文件不重定义）。
 // 全部方法均为 async / async throws，不用 completion 回调。
-// 状态：Pending。
 
 import Foundation
 
@@ -24,7 +22,6 @@ public struct SigningOptions: Sendable, Equatable {
     public var displayName: String?
     /// 是否在签名时改写 Entitlements。
     public var customizeEntitlements: Bool
-    /// 是否移除应用扩展（扩展处理见 FEATURE_INVENTORY §5 扩展处理）。
     public var removeAppExtensions: Bool
     /// 是否更换应用图标。
     public var replaceAppIcon: Bool
@@ -90,7 +87,6 @@ public struct CertificateStatus: Sendable, Equatable {
 
 /// 签名引擎协议。
 ///
-/// 对应 FEATURE_INVENTORY §1 Signing · 证书生成 / 证书导入 / 代码签名验证，
 /// 以及 §5 Runtime · IPA 安装 pipeline 中的重签步骤。
 /// 底层实现（SideSign / ZSign 能力）由 `Signing/SideSignAdapter.swift` 的 SPI 承载，
 /// 本协议是其上层门面；Phase 2 负责接线。

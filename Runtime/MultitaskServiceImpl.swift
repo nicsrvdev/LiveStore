@@ -1,4 +1,4 @@
-// MultitaskServiceImpl.swift — LiveStore Phase 3 Wave 3, Wave L (L3 block (e))
+// MultitaskServiceImpl.swift
 //
 // Multitask stage bookkeeping on top of the vendored `MultitaskManager`
 // registry. Window-mode persistence uses the frozen `LCMultitaskMode` key

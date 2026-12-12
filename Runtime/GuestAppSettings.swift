@@ -212,36 +212,3 @@ public enum GuestAppSettingsStore {
         return record
     }
 }
-
-/// Tweak folder catalog for the per-app settings picker.
-public enum TweakFolderCatalog {
-
-    /// Tweak folder names available for assignment: directories
-    /// under the private and shared `Tweaks` roots, deduplicated
-    /// and sorted. A `.disabled` suffix is stripped (base
-    /// `tweakFolderNames` loading: `Foo.disabled` is folder
-    /// `Foo`, currently disabled). Hidden entries are skipped.
-    public static func listTweakFolders(
-        paths: RuntimePaths = .standard
-    ) -> [String] {
-        var names: Set<String> = []
-        for root in [paths.tweakPath, paths.lcGroupTweakPath] {
-            guard let entries = try? FileManager.default.contentsOfDirectory(
-                at: root, includingPropertiesForKeys: [.isDirectoryKey],
-                options: [.skipsHiddenFiles]
-            ) else { continue }
-            for entry in entries {
-                guard (try? entry.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true
-                else { continue }
-                var name = entry.lastPathComponent
-                if name.hasSuffix(".disabled") {
-                    name = String(name.dropLast(".disabled".count))
-                }
-                if !name.isEmpty {
-                    names.insert(name)
-                }
-            }
-        }
-        return names.sorted()
-    }
-}

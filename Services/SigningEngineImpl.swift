@@ -1,4 +1,4 @@
-// SigningEngineImpl.swift — LiveStore Phase 2
+// SigningEngineImpl.swift
 //
 // 签名引擎的实现：`SigningEngine` 门面， over 底层 SPI 与证书服务。
 // 输入 IPA 或 .app，输出签名后的 IPA；刷新已安装应用时重签磁盘上的 .app。
@@ -7,7 +7,7 @@
 // 属于安装流程的定制步骤（Wave 4），此处收到相关选项时明确失败，
 // 不静默忽略。安装前检查同样由安装流程负责，`skipPreflightChecks`
 // 在本引擎是无操作开关。
-// 设备重装不在本引擎范围内（Phase 4 的步骤）；`refreshApplication`
+// 设备重装不在本引擎范围内；`refreshApplication`
 // 只做本地重签。
 
 import Foundation

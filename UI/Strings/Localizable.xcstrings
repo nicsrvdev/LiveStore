@@ -1201,54 +1201,6 @@
         }
       }
     },
-    "automation.error.activeCertificateUnavailable": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "The active certificate is unavailable."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "活动证书不可用。"
-          }
-        }
-      }
-    },
-    "automation.error.cancelTaskFailed": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Failed to cancel the task: %1$@"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "取消任务失败：%1$@"
-          }
-        }
-      }
-    },
-    "automation.error.cancelTaskMissingBundleID": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Cancelling a task requires a Bundle ID, which this action did not provide."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "取消任务需要提供 Bundle ID，当前动作未携带。"
-          }
-        }
-      }
-    },
     "automation.error.cellularWorkflowNotWired": {
       "localizations": {
         "en": {
@@ -1261,54 +1213,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "蜂窝续签工作流不可用。"
-          }
-        }
-      }
-    },
-    "automation.error.certificateServiceNotWired": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "The certificate service is unavailable, so certificate status cannot be queried."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "证书服务不可用，无法查询证书状态。"
-          }
-        }
-      }
-    },
-    "automation.error.certificateStatusQueryFailed": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Could not query the active certificate status: %1$@"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "无法查询活动证书状态：%1$@"
-          }
-        }
-      }
-    },
-    "automation.error.downloadIPAMissingURL": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Downloading an IPA requires a download link: the shortcut action did not provide an install source. Use a deep link (install?url=) or enter a link in the app instead."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "下载 IPA 需要提供下载链接：快捷指令动作未携带安装来源，请改用深链（install?url=）或在应用内输入链接安装。"
           }
         }
       }
@@ -1329,22 +1233,6 @@
         }
       }
     },
-    "automation.error.installIPAMissingFile": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Installing an IPA requires an IPA file: the shortcut action did not provide an install source. Use a deep link (install?url=) or choose a file in the app instead."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "安装 IPA 需要提供 IPA 文件：快捷指令动作未携带安装来源，请改用深链（install?url=）或在应用内选择文件安装。"
-          }
-        }
-      }
-    },
     "automation.error.installationServiceNotWired": {
       "localizations": {
         "en": {
@@ -1357,86 +1245,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "安装服务不可用。"
-          }
-        }
-      }
-    },
-    "automation.error.listCertificatesFailed": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Could not list certificates: %1$@"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "无法列出证书：%1$@"
-          }
-        }
-      }
-    },
-    "automation.error.networkNotConnected": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "The device network is not connected (current status: %1$@)."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "设备网络未连接（当前状态：%1$@）。"
-          }
-        }
-      }
-    },
-    "automation.error.networkServiceNotWired": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "The network service is unavailable, so network status cannot be queried."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "网络服务不可用，无法查询网络状态。"
-          }
-        }
-      }
-    },
-    "automation.error.refreshAppMissingBundleID": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Refreshing a specific app requires a Bundle ID, which this action did not provide."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "刷新指定应用需要提供 Bundle ID，当前动作未携带。"
-          }
-        }
-      }
-    },
-    "automation.error.refreshFailedWithCode": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Refresh failed (%1$@)."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "刷新失败（%1$@）。"
           }
         }
       }
@@ -1457,22 +1265,6 @@
         }
       }
     },
-    "automation.error.refreshServiceNotWiredForCancel": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "The refresh service is unavailable, so the task cannot be cancelled."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "刷新服务不可用，无法取消任务。"
-          }
-        }
-      }
-    },
     "automation.error.refreshServiceNotWiredForRefresh": {
       "localizations": {
         "en": {
@@ -1485,70 +1277,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "刷新服务不可用，无法刷新应用。"
-          }
-        }
-      }
-    },
-    "automation.error.refreshServiceNotWiredForStatus": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "The refresh service is unavailable, so refresh status cannot be queried."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "刷新服务不可用，无法查询刷新状态。"
-          }
-        }
-      }
-    },
-    "automation.error.refreshStatusMissingBundleID": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Querying refresh status requires a Bundle ID, which this action did not provide."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "查询刷新状态需要提供 Bundle ID，当前动作未携带。"
-          }
-        }
-      }
-    },
-    "automation.error.refreshStatusQueryFailed": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Failed to query refresh status: %1$@"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "查询刷新状态失败：%1$@"
-          }
-        }
-      }
-    },
-    "automation.error.unknownError": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Unknown error"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "未知错误"
           }
         }
       }
@@ -1921,22 +1649,6 @@
         }
       }
     },
-    "cat.account.verify": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Account Verification"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "账户验证"
-          }
-        }
-      }
-    },
     "cat.advanced.anisette": {
       "localizations": {
         "en": {
@@ -1965,22 +1677,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "备份与恢复"
-          }
-        }
-      }
-    },
-    "cat.advanced.certmgmt": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Certificate Management"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "证书管理"
           }
         }
       }
@@ -3297,22 +2993,6 @@
         }
       }
     },
-    "cat.renew.interval": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Renewal interval"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "续签间隔"
-          }
-        }
-      }
-    },
     "cat.renew.notification.enabled": {
       "localizations": {
         "en": {
@@ -3581,22 +3261,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "删除临时文件和已卸载应用备份，释放存储空间。"
-          }
-        }
-      }
-    },
-    "cat.tech.health": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Health Check"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "健康检查"
           }
         }
       }
@@ -4173,22 +3837,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "证书密码"
-          }
-        }
-      }
-    },
-    "cert.import.success": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Imported: %@"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "已导入：%@"
           }
         }
       }
@@ -6337,38 +5985,6 @@
         }
       }
     },
-    "history.batch.apps": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%lld apps"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%lld 个应用"
-          }
-        }
-      }
-    },
-    "history.batch.summary": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%1$lld succeeded · %2$lld failed"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "成功 %1$lld · 失败 %2$lld"
-          }
-        }
-      }
-    },
     "history.empty.detail": {
       "localizations": {
         "en": {
@@ -6561,22 +6177,6 @@
         }
       }
     },
-    "home.bottom.hidden.count": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%lld hidden apps"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%lld 个隐藏应用"
-          }
-        }
-      }
-    },
     "home.card.launch.hint": {
       "localizations": {
         "en": {
@@ -6589,38 +6189,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "点按启动，长按查看更多操作。"
-          }
-        }
-      }
-    },
-    "home.delete.confirm.message": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%@ will be removed from the container. Its data is kept."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "将从容器中删除 %@，其数据会保留。"
-          }
-        }
-      }
-    },
-    "home.delete.confirm.title": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Delete this app?"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "删除这个应用？"
           }
         }
       }
@@ -6769,38 +6337,6 @@
         }
       }
     },
-    "home.menu.hide": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Hide"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "隐藏"
-          }
-        }
-      }
-    },
-    "home.menu.launch": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Launch"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "启动"
-          }
-        }
-      }
-    },
     "home.menu.open.data.folder.unavailable": {
       "localizations": {
         "en": {
@@ -6893,22 +6429,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "应用已卸载，但容器服务不可用，数据文件夹未能删除。"
-          }
-        }
-      }
-    },
-    "home.menu.unhide": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Unhide"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "取消隐藏"
           }
         }
       }
@@ -7041,22 +6561,6 @@
         }
       }
     },
-    "home.topbar.layout": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Toggle layout"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "切换布局"
-          }
-        }
-      }
-    },
     "home.topbar.settings": {
       "localizations": {
         "en": {
@@ -7073,38 +6577,6 @@
         }
       }
     },
-    "home.topbar.sort": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Toggle sort order"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "切换排序"
-          }
-        }
-      }
-    },
-    "install.cert.import.title": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Import Certificate"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "导入证书"
-          }
-        }
-      }
-    },
     "install.entry.file": {
       "localizations": {
         "en": {
@@ -7117,38 +6589,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "导入安装文件"
-          }
-        }
-      }
-    },
-    "install.entry.idsign": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Sideload Install"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "侧载安装"
-          }
-        }
-      }
-    },
-    "install.entry.module": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Import Module"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "导入模块"
           }
         }
       }
@@ -7649,22 +7089,6 @@
         }
       }
     },
-    "install.error.notSignedIn": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Not signed in with an Apple ID: Sideload installation requires signing in first (no portal session). Sign in and import a certificate in Sideload settings first."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "未登录 Apple ID：侧载安装需要先登录账号（无门户会话），请先在侧载设置中登录并导入证书。"
-          }
-        }
-      }
-    },
     "install.error.parseFailed": {
       "localizations": {
         "en": {
@@ -8065,166 +7489,6 @@
         }
       }
     },
-    "install.note.file.body": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Choose an .ipa install package from the Files app; it will be added to the container app list after import. The package is verified before import."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "从「文件」App 选择 .ipa 安装包，导入后进入容器应用列表；导入前会校验安装包完整性。"
-          }
-        }
-      }
-    },
-    "install.note.file.title": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Import Install File"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "导入安装文件"
-          }
-        }
-      }
-    },
-    "install.note.idsign.body": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Sign in with your Apple ID to sideload. It counts toward the 3-app limit for sideloaded installs; see the signed-in account under Settings → Sideload Settings → Account."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "使用 Apple ID 登录后侧载安装，计入「侧载安装」的 3 个应用上限；已登录账户见「设置 → 侧载设置 → 账户」。"
-          }
-        }
-      }
-    },
-    "install.note.idsign.title": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Sideload Install"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "侧载安装"
-          }
-        }
-      }
-    },
-    "install.note.module.body": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Import .dylib / .deb modules (plug-ins). Imported modules can be managed under “Modules” and injected into specific apps."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "导入 .dylib / .deb 模块（插件），导入后可在「模块」中管理并注入到指定应用。"
-          }
-        }
-      }
-    },
-    "install.note.module.title": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Import Module"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "导入模块"
-          }
-        }
-      }
-    },
-    "install.note.source.body": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Browse apps from a source and install them."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "从软件源内浏览并安装应用。"
-          }
-        }
-      }
-    },
-    "install.note.source.title": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Install from Source"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "从源内安装"
-          }
-        }
-      }
-    },
-    "install.note.url.body": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Paste a direct .ipa download link to download and install it. Only direct download links are supported; installation starts automatically after the download finishes."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "粘贴 .ipa 的直链地址后下载安装；仅支持可直接下载的链接，下载完成后自动开始安装。"
-          }
-        }
-      }
-    },
-    "install.note.url.title": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Install from Web Link"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "从网络链接安装"
-          }
-        }
-      }
-    },
     "install.progress.running": {
       "localizations": {
         "en": {
@@ -8493,38 +7757,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "蜂窝"
-          }
-        }
-      }
-    },
-    "settings.custom.shortcut.guide.title": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Shortcut Setup"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "快捷指令搭建"
-          }
-        }
-      }
-    },
-    "settings.custom.shortcut.guide": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tap above to import — no need to build it yourself. The auto-renewal shortcut first reads the Wi-Fi name: on Wi-Fi it runs Begin Wi-Fi Renewal and polls until finished; without Wi-Fi it runs Begin Cellular Renewal, then repeats 20 times — each time turning cellular data on or off as the step's Cellular Enabled says, then running Continue Cellular Renewal with the step's Continuation and saving the result back; when the loop ends it turns data back on and runs Finish Cellular Renewal. For cellular renewal, keep Cellular Jump Refresh on in the app, import the two data-toggle shortcuts above as well, and make sure their names match the Turn Off / Turn On Data Shortcut Name fields. Afterwards, check Succeeded, Failed and Error Message for the result."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "上面点按即可导入，不用自己搭：自动续签快捷指令先取 Wi-Fi 名称，有 Wi-Fi 走「开始 Wi-Fi 续签」并重复轮询到已结束；无 Wi-Fi 走蜂窝，先「开始蜂窝续签」，再重复 20 次——每次按纸条的「开启蜂窝」打开或关闭蜂窝数据，然后运行「继续蜂窝续签」（接续标识取纸条的「接续标识」），结果存回纸条；循环结束打开蜂窝数据，再「结束蜂窝续签」。蜂窝续签时应用内「蜂窝转跳刷新」须开着，并把上面两个数据开关快捷指令也导入，名字要和「关闭数据快捷指令名」「开启数据快捷指令名」里填的一致。结束后可用「成功数」「失败数」「错误信息」判断结果。"
           }
         }
       }
@@ -9875,22 +9107,6 @@
         }
       }
     },
-    "loopback.pairing.title": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Pairing file"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "配对文件"
-          }
-        }
-      }
-    },
     "loopback.port.label": {
       "localizations": {
         "en": {
@@ -10255,22 +9471,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "侧载应用已满 3 个，无法再导入侧载。"
-          }
-        }
-      }
-    },
-    "myapps.import.running": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Installing…"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "正在安装…"
           }
         }
       }
@@ -10703,22 +9903,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "安装服务不可用，暂时无法从源安装。"
-          }
-        }
-      }
-    },
-    "myapps.title": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "My Apps"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "我的应用"
           }
         }
       }
@@ -12035,22 +11219,6 @@
         }
       }
     },
-    "settings.anisette.mode.custom": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Custom Server"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "自定义服务器"
-          }
-        }
-      }
-    },
     "settings.anisette.mode.default": {
       "localizations": {
         "en": {
@@ -12387,22 +11555,6 @@
         }
       }
     },
-    "settings.category.collapsed": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Collapsed"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "已折叠"
-          }
-        }
-      }
-    },
     "settings.category.container": {
       "localizations": {
         "en": {
@@ -12415,22 +11567,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "容器设置"
-          }
-        }
-      }
-    },
-    "settings.category.expanded": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Expanded"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "已展开"
           }
         }
       }
@@ -12467,22 +11603,6 @@
         }
       }
     },
-    "settings.common.done": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Done"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "完成"
-          }
-        }
-      }
-    },
     "settings.common.expired": {
       "localizations": {
         "en": {
@@ -12495,54 +11615,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "已过期"
-          }
-        }
-      }
-    },
-    "settings.common.export": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Export"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "导出"
-          }
-        }
-      }
-    },
-    "settings.common.import": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Import"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "导入"
-          }
-        }
-      }
-    },
-    "settings.common.loading": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Loading…"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "加载中…"
           }
         }
       }
@@ -13107,22 +12179,6 @@
         }
       }
     },
-    "settings.error.title": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Something Went Wrong"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "操作失败"
-          }
-        }
-      }
-    },
     "settings.jitless.active.cert": {
       "localizations": {
         "en": {
@@ -13427,22 +12483,6 @@
         }
       }
     },
-    "settings.multi.multiple.move.up": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Move Up"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "上移"
-          }
-        }
-      }
-    },
     "settings.multi.multiple.not.detected": {
       "localizations": {
         "en": {
@@ -13663,38 +12703,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "配对文件已导入并应用。"
-          }
-        }
-      }
-    },
-    "settings.pairing.imported": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Imported"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "已导入"
-          }
-        }
-      }
-    },
-    "settings.pairing.not.imported": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Not Imported"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "未导入"
           }
         }
       }
@@ -15155,22 +14163,6 @@
         }
       }
     },
-    "sources.add.gate.note": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Adding a source is unavailable right now."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "暂时无法添加软件源。"
-          }
-        }
-      }
-    },
     "sources.add.invalid": {
       "localizations": {
         "en": {
@@ -16559,22 +15551,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "更新中…"
-          }
-        }
-      }
-    },
-    "sources.updates.count": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%d updates available"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%d 个可用更新"
           }
         }
       }
@@ -19107,22 +18083,6 @@
         }
       }
     },
-    "\"Don't Sign\" is on for this app. Force re-signing will turn it off and sign the app now.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "\"Don't Sign\" is on for this app. Force re-signing will turn it off and sign the app now."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "此应用已开启「不签名」。强制重新签名将关闭它并立即签名。"
-          }
-        }
-      }
-    },
     "%lld preference item(s) use unsupported types and are not shown.": {
       "localizations": {
         "en": {
@@ -19411,22 +18371,6 @@
         }
       }
     },
-    "Container \"%@\" created": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Container \"%@\" created"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "容器「%@」已创建"
-          }
-        }
-      }
-    },
     "Container Name": {
       "localizations": {
         "en": {
@@ -19551,54 +18495,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "继续"
-          }
-        }
-      }
-    },
-    "Convert to Private App": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Convert to Private App"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "转换为私有应用"
-          }
-        }
-      }
-    },
-    "Convert to Shared App": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Convert to Shared App"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "转换为共享应用"
-          }
-        }
-      }
-    },
-    "Converting between shared and private storage is not available yet: there is no backend move operation, so this action is disabled instead of moving files unsafely.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Converting between shared and private storage is not available yet: there is no backend move operation, so this action is disabled instead of moving files unsafely."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "共享与私有存储互转尚不可用：后端暂无移动操作，为避免不安全地移动文件，此操作已禁用。"
           }
         }
       }
@@ -19779,22 +18675,6 @@
         }
       }
     },
-    "Delete %@ from LiveStore?": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Delete %@ from LiveStore?"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "从 LiveStore 删除 %@？"
-          }
-        }
-      }
-    },
     "Delete App Data?": {
       "localizations": {
         "en": {
@@ -19935,22 +18815,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "外部"
-          }
-        }
-      }
-    },
-    "External container \"%@\" added": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "External container \"%@\" added"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "外部容器「%@」已添加"
           }
         }
       }
@@ -21827,22 +20691,6 @@
         }
       }
     },
-    "Modules in the global Tweaks folder load into guest apps. Sign modules after importing or changing certificates.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Modules in the global Tweaks folder load into guest apps. Sign modules after importing or changing certificates."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "全局 Tweaks 文件夹中的模块会加载到客人应用。导入或更换证书后请签名模块。"
-          }
-        }
-      }
-    },
     "“%@” is not a module file. Import a .dylib file.": {
       "localizations": {
         "en": {
@@ -22303,22 +21151,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "自动续签已跳过"
-          }
-        }
-      }
-    },
-    "autoRenew.skipped.detail": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "The auto-renew interval has been reached, but every app expires later than the set remaining-days threshold, so this run was skipped."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "已达应用内自动续签天数，但所有应用到期时间均大于设置剩余天数，已跳过本次执行"
           }
         }
       }
@@ -24111,22 +22943,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "当前为「使用期间」。保活需要「始终」；点按请求升级，或去系统设置修改。"
-          }
-        }
-      }
-    },
-    "onboarding.permission.denied.detail": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Denied. You can enable it later in system Settings; this only affects its feature."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "已拒绝。之后可在系统设置中开启，只影响对应功能。"
           }
         }
       }

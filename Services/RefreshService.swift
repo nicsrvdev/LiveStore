@@ -1,8 +1,7 @@
-// RefreshService.swift — LiveStore Phase 1 接口层 / Phase 5 实现
+// RefreshService.swift
 //
-// 刷新 / 续签服务接口。对应 FEATURE_INVENTORY §2 Refresh。
 // 本文件只定义协议与轻量值类型；实现在 `RefreshServiceImpl.swift`
-//（Phase 5）。`RefreshMethod` 已移到 Core（数据层刷新历史要用）。
+//。`RefreshMethod` 已移到 Core（数据层刷新历史要用）。
 // 依赖约定：任务类型为 Core 的 `UnifiedTask` / `TaskManager`，错误为 Core 的 `AppError`
 // （本文件不重定义）。全部方法均为 async / async throws，不用 completion 回调。
 // 状态：Implemented（未真机验收）。

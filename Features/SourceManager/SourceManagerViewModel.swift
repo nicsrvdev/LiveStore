@@ -1,4 +1,4 @@
-// SourceManagerViewModel.swift — LiveStore Phase 7 Wave 4b（P1）
+// SourceManagerViewModel.swift
 //
 // 源管理 UI 状态层：SourcesView / SourceDetailView 经
 // environmentObject 读取本 ViewModel（协调者在

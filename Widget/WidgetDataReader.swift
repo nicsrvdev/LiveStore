@@ -1,4 +1,4 @@
-// WidgetDataReader.swift — LiveStore Phase 7 Wave 5c（Widget 读取侧）
+// WidgetDataReader.swift
 //
 // 扩展只读 App Group 容器里主 App 发布侧写下的快照与图标缓存
 // （路径 / 编解码与发布侧共用 `WidgetDataModels.swift`）。

@@ -1,4 +1,4 @@
-// MinimuxerLoopbackProviderManager.swift — LiveStore Phase 4 网络实现
+// MinimuxerLoopbackProviderManager.swift
 //
 // 回环 Provider 管理器（D-17）：当前只管理一个回环 Provider
 //（`MinimuxerLoopbackProvider`，标识 "loopback"）；回环工具可替换

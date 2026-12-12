@@ -1,4 +1,4 @@
-// SideSignAdapterImpl.swift — LiveStore Phase 2
+// SideSignAdapterImpl.swift
 //
 // 底层签名 SPI 的实现：把 `SideSignServiceProvider` 的调用翻译为 SideSign
 //（`AppBundleSigner` / `PKCS12Parser` / `CertificateParser`）的操作。
@@ -763,129 +763,6 @@ public enum SigningErrorMapping {
             ))
         }
         return failedRetryAppError(detail: underlyingDetail(error))
-    }
-}
-
-/// 客人签名诊断：签名校验（`F_CHECK_LV`）失败时定位真实原因所需
-/// 的身份信息。只含团队 / 标识等非敏感元数据，不含证书字节。
-public struct GuestSigningDiagnostics: Sendable, Equatable {
-    /// 活动证书的团队（证书本体 subject OU）；证书无 OU 时为 nil。
-    public let certificateTeamIdentifier: String?
-    /// 活动证书的签发者 CN（能从证书本体解析时）；否则为 nil。
-    public let certificateIssuerCommonName: String?
-    /// 活动证书的 subject CN（designated requirement 里
-    /// leaf[subject.CN] 的比对值）；解析不到时为 nil。
-    public let certificateCommonName: String?
-    /// 宿主描述文件的团队（宿主进程的团队，LV 的比对基准）。
-    public let hostProfileTeamIdentifier: String
-    /// 宿主描述文件的 application-identifier。
-    public let hostProfileApplicationIdentifier: String?
-    /// 宿主进程的 bundle ID（客人每个 Mach-O 的签名 identifier，
-    /// 原值含重签后缀）；取不到时为 nil。
-    public let hostBundleIdentifier: String?
-    /// 客人包的 bundle ID（Info.plist 值，不是签名 identifier）。
-    public let guestBundleIdentifier: String
-    /// 客人主可执行 entitlements 的 application-identifier。
-    /// 裸签不带 entitlements，正常为 nil（无）。
-    public let guestApplicationIdentifier: String?
-    /// 证书团队与宿主团队是否一致；不一致时 LV 必然失败，
-    /// 签名会直接以团队不一致报错，不会签出不可加载的客人。
-    public let teamsMatch: Bool
-    /// 客人主可执行现有签名的结构自检（未签名 / 不可解析时 nil）。
-    public let signatureStructure: GuestSignatureStructure?
-
-    public init(
-        certificateTeamIdentifier: String?,
-        certificateIssuerCommonName: String? = nil,
-        certificateCommonName: String? = nil,
-        hostProfileTeamIdentifier: String,
-        hostProfileApplicationIdentifier: String?,
-        hostBundleIdentifier: String? = nil,
-        guestBundleIdentifier: String,
-        guestApplicationIdentifier: String?,
-        teamsMatch: Bool,
-        signatureStructure: GuestSignatureStructure? = nil
-    ) {
-        self.certificateTeamIdentifier = certificateTeamIdentifier
-        self.certificateIssuerCommonName = certificateIssuerCommonName
-        self.certificateCommonName = certificateCommonName
-        self.hostProfileTeamIdentifier = hostProfileTeamIdentifier
-        self.hostProfileApplicationIdentifier = hostProfileApplicationIdentifier
-        self.hostBundleIdentifier = hostBundleIdentifier
-        self.guestBundleIdentifier = guestBundleIdentifier
-        self.guestApplicationIdentifier = guestApplicationIdentifier
-        self.teamsMatch = teamsMatch
-        self.signatureStructure = signatureStructure
-    }
-}
-
-/// 客人签名 blob / 结构自检的转发入口（实现在 SideSign 的
-/// `GuestSignatureBlobs` / `GuestMachOSigner` /
-/// `GuestSignatureInspector`；本层转发使诊断与单测不必直链
-/// SideSign 静态库）。
-public enum GuestSignatureSupport {
-    /// 指定要求（designated requirement）superblob，条目类型 3，
-    /// ZSign 形态：identifier + anchor apple generic +
-    /// leaf[subject.CN] = 证书 CN（matchEqual）+
-    /// 中间证书扩展存在条款。
-    public static func designatedRequirementsBlob(
-        identifier: String,
-        subjectCommonName: String
-    ) -> Data {
-        GuestSignatureBlobs.designatedRequirements(
-            identifier: identifier, subjectCommonName: subjectCommonName
-        )
-    }
-
-    /// CMS SignerInfo 签名算法 OID 归一化
-    /// （sha256WithRSAEncryption → rsaEncryption，与
-    /// ZSign/OpenSSL、codesign 一致）。
-    public static func normalizingCMSSignatureAlgorithm(_ cmsBlob: Data) -> Data {
-        GuestSignatureBlobs.normalizingCMSSignatureAlgorithm(cmsBlob)
-    }
-
-    /// 裸签一个 Mach-O（identifier 为宿主 bundle ID、无
-    /// entitlements）；CMS 由调用方闭包提供，单测可用固定 blob
-    /// 断言产出的签名结构。
-    public static func signGuestMachO(
-        binaryData: Data,
-        hostBundleIdentifier: String,
-        teamIdentifier: String,
-        subjectCommonName: String? = nil,
-        cmsSign: (Data) throws -> Data
-    ) throws -> Data {
-        try GuestMachOSigner.sign(
-            binaryData: binaryData,
-            identifier: hostBundleIdentifier,
-            teamIdentifier: teamIdentifier,
-            subjectCommonName: subjectCommonName,
-            cmsSign: cmsSign
-        )
-    }
-
-    /// 解析一个 Mach-O 现有签名的结构自检信息。
-    public static func inspectSignature(binaryData: Data) -> GuestSignatureStructure? {
-        GuestSignatureInspector.inspect(binaryData: binaryData)
-    }
-
-    /// 证书本体（DER）的签发者 CN。
-    public static func issuerCommonName(certificateDER: Data) -> String? {
-        GuestSignatureInspector.issuerCommonName(certificateDER: certificateDER)
-    }
-
-    /// 证书本体（DER）的 subject CN / OU（tag 感知解码，
-    /// 与客人签名写入 requirements / CodeDirectory 的取值
-    /// 同源）。
-    public static func subjectCommonName(certificateDER: Data) -> String? {
-        GuestSignatureInspector.subjectCommonName(certificateDER: certificateDER)
-    }
-
-    public static func subjectOrganizationalUnit(
-        certificateDER: Data
-    ) -> String? {
-        GuestSignatureInspector.subjectOrganizationalUnit(
-            certificateDER: certificateDER
-        )
     }
 }
 
@@ -1815,36 +1692,7 @@ public final class SideSignAdapterImpl: SideSignServiceProvider, Sendable {
     /// 签发者 CN、宿主描述文件团队 / application-identifier、
     /// 宿主 bundle ID、客人主可执行现有签名的结构自检，以及
     /// 团队是否一致。不签名、不改动客人包；证书字节不离开本层。
-    public func guestSigningDiagnostics(
-        appURL: URL,
-        certificateIdentifier: String
-    ) async throws -> GuestSigningDiagnostics {
-        guard let appBundle = AppBundle(fileURL: appURL) else {
-            throw AppError.signing(reason: LocalizedText.string("signing.error.appBundleParseFailed", appURL.lastPathComponent))
-        }
-        let hostProfile = try resolveHostProvisioningProfile()
-        let keyStore = try await loadKeyStore(identifier: certificateIdentifier)
-        let certificateTeam = keyStore.certificate.organizationalUnit
-        let structure = guestSignatureStructure(appBundle: appBundle)
-        return GuestSigningDiagnostics(
-            certificateTeamIdentifier: certificateTeam,
-            certificateIssuerCommonName: keyStore.certificate.data.flatMap {
-                GuestSignatureInspector.issuerCommonName(certificateDER: $0)
-            },
-            certificateCommonName: keyStore.certificate.data.flatMap {
-                GuestSignatureInspector.subjectCommonName(certificateDER: $0)
-            } ?? keyStore.certificate.commonName,
-            hostProfileTeamIdentifier: hostProfile.teamIdentifier,
-            hostProfileApplicationIdentifier:
-                hostProfile.entitlements["application-identifier"] as? String,
-            hostBundleIdentifier: hostBundleIdentifierProvider(),
-            guestBundleIdentifier: appBundle.bundleIdentifier,
-            guestApplicationIdentifier: structure?.entitlementsApplicationIdentifier,
-            teamsMatch: certificateTeam == hostProfile.teamIdentifier,
-            signatureStructure: structure
-        )
-    }
-
+ 
     /// 客人主可执行现有签名的结构自检（只读解析，不校验）。
     private func guestSignatureStructure(appBundle: AppBundle) -> GuestSignatureStructure? {
         guard let executableURL = appBundle.executableURL,
