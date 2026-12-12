@@ -2,7 +2,9 @@
 //
 // 账号会话存储：SideSign.AuthSession + 团队列表 + 选中团队、ADI blob、
 // Anisette 标识与上次 Anisette 头，分条目存宿主专属 Keychain
-//（generic password、WhenUnlockedThisDeviceOnly）。
+//（generic password、AfterFirstUnlockThisDeviceOnly——锁屏 / 后台续签
+// 要读会话，WhenUnlocked 锁屏读不到会报「读取登录会话失败」P8-064；
+// 原版 SideStore 的 Keychain 同为 afterFirstUnlock）。
 // 访问组（P8-021）：规范组 `<TEAM>.com.nicsrvdev.livestore`（仅主 App
 // 授权，见 Core/KeychainAccessGroups.swift）。此前不设访问组，条目实际
 // 落入 entitlements 首项 shared 组——客人 keychain 组 0 可读会话令牌，
@@ -197,13 +199,16 @@ final class KeychainAccountSessionStorage: AccountSessionStorage, Sendable {
     ) -> OSStatus {
         var attributes = baseQuery(account: account, accessGroup: accessGroup)
         attributes[kSecValueData as String] = data
-        attributes[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+        // AfterFirstUnlock：锁屏 / 后台续签要读（P8-064）。
+        attributes[kSecAttrAccessible as String] =
+            kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
 
         var status = SecItemAdd(attributes as CFDictionary, nil)
         if status == errSecDuplicateItem {
             let update: [String: Any] = [
                 kSecValueData as String: data,
-                kSecAttrAccessible as String: kSecAttrAccessibleWhenUnlockedThisDeviceOnly,
+                kSecAttrAccessible as String:
+                    kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly,
             ]
             status = SecItemUpdate(
                 baseQuery(account: account, accessGroup: accessGroup) as CFDictionary,
@@ -225,6 +230,7 @@ final class KeychainAccountSessionStorage: AccountSessionStorage, Sendable {
     ) throws -> Data? {
         var query = baseQuery(account: account, accessGroup: accessGroup)
         query[kSecReturnData as String] = true
+        query[kSecReturnAttributes as String] = true
         query[kSecMatchLimit as String] = kSecMatchLimitOne
 
         var result: CFTypeRef?
@@ -232,11 +238,50 @@ final class KeychainAccountSessionStorage: AccountSessionStorage, Sendable {
         if status == errSecItemNotFound || status == errSecMissingEntitlement {
             return nil
         }
-        guard status == errSecSuccess, let data = result as? Data else {
+        if status == errSecInteractionNotAllowed {
+            // 设备重启后尚未首次解锁：AfterFirstUnlock 条目也读不到。
+            // 如实报，不要冒充普通读取失败让人重试。
+            logger.debug("账号会话 Keychain 读取被锁：OSStatus \(status)", category: .signing)
+            throw AppError.storage(
+                reason: LocalizedText.string("account.session.error.deviceLocked")
+            )
+        }
+        guard status == errSecSuccess,
+              let item = result as? [String: Any],
+              let data = item[kSecValueData as String] as? Data else {
             logger.debug("账号会话 Keychain 读取失败：OSStatus \(status)", category: .signing)
             throw AppError.storage(reason: LocalizedText.string("account.session.error.readFailed"))
         }
+        migrateAccessibilityIfNeeded(item: item, account: account, accessGroup: accessGroup)
         return data
+    }
+
+    /// 旧版条目是 WhenUnlockedThisDeviceOnly，锁屏 / 后台读不到，
+    /// 锁屏续签与后台刷新都会失败（P8-064）。读成功说明当前可达，
+    /// 顺手把可达性升级为 AfterFirstUnlockThisDeviceOnly 自愈；
+    /// 升级失败不阻断本次读取，下次解锁读再试。
+    private func migrateAccessibilityIfNeeded(
+        item: [String: Any],
+        account: ItemAccount,
+        accessGroup: String?
+    ) {
+        let current = item[kSecAttrAccessible as String] as? String
+        guard current != (kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly as String)
+        else { return }
+        let update: [String: Any] = [
+            kSecAttrAccessible as String:
+                kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly,
+        ]
+        let status = SecItemUpdate(
+            baseQuery(account: account, accessGroup: accessGroup) as CFDictionary,
+            update as CFDictionary
+        )
+        if status != errSecSuccess {
+            logger.debug(
+                "账号会话 Keychain 可达性升级失败：OSStatus \(status)",
+                category: .signing
+            )
+        }
     }
 
     private func deleteItem(account: ItemAccount) throws {

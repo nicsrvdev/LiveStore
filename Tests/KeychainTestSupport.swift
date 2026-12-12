@@ -31,3 +31,41 @@ func requireKeychainAvailable() throws {
         throw XCTSkip("Keychain unavailable on this host (OSStatus \(status)); needs a signed host")
     }
 }
+
+/// 可达性原始值（断言用，免得每个测试文件都 import Security）。
+let keychainAfterFirstUnlock =
+    kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly as String
+let keychainWhenUnlocked =
+    kSecAttrAccessibleWhenUnlockedThisDeviceOnly as String
+
+/// 读一条目当前的可达性（kSecAttrAccessible 原始值）；未命中返回 nil。
+/// 查询不带访问组：搜应用可达的全部组，只用于断言可达性本身（P8-064）。
+func keychainItemAccessibility(service: String, account: String) -> String? {
+    let query: [String: Any] = [
+        kSecClass as String: kSecClassGenericPassword,
+        kSecAttrService as String: service,
+        kSecAttrAccount as String: account,
+        kSecReturnAttributes as String: true,
+        kSecMatchLimit as String: kSecMatchLimitOne,
+    ]
+    var result: CFTypeRef?
+    guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess,
+          let item = result as? [String: Any] else { return nil }
+    return item[kSecAttrAccessible as String] as? String
+}
+
+/// 把一条目的可达性改成指定值（模拟旧版写入的条目，测自愈迁移）。
+@discardableResult
+func setKeychainItemAccessibility(
+    service: String, account: String, accessible: String
+) -> OSStatus {
+    let query: [String: Any] = [
+        kSecClass as String: kSecClassGenericPassword,
+        kSecAttrService as String: service,
+        kSecAttrAccount as String: account,
+    ]
+    let update: [String: Any] = [
+        kSecAttrAccessible as String: accessible,
+    ]
+    return SecItemUpdate(query as CFDictionary, update as CFDictionary)
+}

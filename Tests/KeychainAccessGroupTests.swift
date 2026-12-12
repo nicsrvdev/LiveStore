@@ -139,6 +139,49 @@ final class KeychainAccessGroupTests: XCTestCase {
         XCTAssertFalse(afterDelete.contains(identifier))
     }
 
+    /// P8-064：证书与密码条目必须 AfterFirstUnlock（锁屏 / 后台续签
+    /// 要读，WhenUnlocked 锁屏读不到）；旧版 WhenUnlocked 条目解锁读时
+    /// 自愈升级。
+    func testCertificateItemsAccessibilityAndSelfHeal() async throws {
+        try requireKeychainAvailable()
+        let store = KeychainCertificateStore(teamIdentifierProvider: { nil })
+        let identifier = "test-\(UUID().uuidString)"
+
+        try await store.saveCertificate(
+            p12Data: Data([0x01, 0x02]), password: "pw", identifier: identifier
+        )
+        XCTAssertEqual(
+            keychainItemAccessibility(
+                service: KeychainAccessGroups.certificateService, account: identifier
+            ),
+            keychainAfterFirstUnlock
+        )
+        XCTAssertEqual(
+            keychainItemAccessibility(
+                service: KeychainAccessGroups.certificatePasswordService,
+                account: identifier
+            ),
+            keychainAfterFirstUnlock
+        )
+        // 模拟旧版写入：证书条目降回 WhenUnlocked，解锁读后应自愈升级。
+        XCTAssertEqual(
+            setKeychainItemAccessibility(
+                service: KeychainAccessGroups.certificateService,
+                account: identifier,
+                accessible: keychainWhenUnlocked
+            ),
+            errSecSuccess
+        )
+        _ = try await store.loadCertificate(identifier: identifier)
+        XCTAssertEqual(
+            keychainItemAccessibility(
+                service: KeychainAccessGroups.certificateService, account: identifier
+            ),
+            keychainAfterFirstUnlock
+        )
+        try await store.deleteCertificate(identifier: identifier)
+    }
+
     /// 规范组独占：规范组外的密码条目（无组写入落入默认组）不被
     /// 读取、诊断也报不可读——不搜索其它组。
     func testPasswordItemOutsideCanonicalGroupIsNotRead() async throws {

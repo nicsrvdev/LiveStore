@@ -737,6 +737,22 @@
         }
       }
     },
+    "account.session.error.deviceLocked": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The device hasn't been unlocked since it restarted, so the sign-in session can't be read. Unlock it once and try again."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "设备重启后尚未解锁，无法读取登录会话。解锁一次后重试。"
+          }
+        }
+      }
+    },
     "account.session.error.encodeFailed": {
       "localizations": {
         "en": {
@@ -3757,6 +3773,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "删除证书失败，请重试。"
+          }
+        }
+      }
+    },
+    "cert.error.deviceLocked": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The device hasn't been unlocked since it restarted, so the certificate can't be read. Unlock it once and try again."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "设备重启后尚未解锁，无法读取证书。解锁一次后重试。"
           }
         }
       }

@@ -6,6 +6,7 @@
 // 探针测试，签名宿主才跑）。
 
 import Foundation
+import Security
 import XCTest
 
 @testable import LiveStore
@@ -853,6 +854,53 @@ final class AccountSessionTests: XCTestCase {
         XCTAssertEqual(try keychain.loadAdiBlob(), Data([0x03]))
         try keychain.deleteRecord()
         XCTAssertNil(try keychain.loadRecord())
+    }
+
+    /// P8-064：会话条目必须 AfterFirstUnlock（锁屏 / 后台续签要读，
+    /// WhenUnlocked 锁屏读不到）；旧版 WhenUnlocked 条目解锁读时自愈升级。
+    @MainActor
+    func testKeychainSessionItemAccessibilityAndSelfHeal() throws {
+        try requireKeychainAvailable()
+        let keychain = KeychainAccountSessionStorage()
+        defer {
+            try? keychain.deleteRecord()
+        }
+        let account = SideSign.Account(
+            appleID: "user@example.com", identifier: "dsid-1", firstName: "Test", lastName: "User"
+        )
+        let record = StoredAccountRecord(
+            authSession: SideSign.AuthSession(
+                account: account,
+                session: SideSign.Session(
+                    dsid: "dsid-1",
+                    authToken: "token",
+                    anisetteData: makeAnisetteData(),
+                    xcodeVersion: "26.0",
+                    expirationDate: Date().addingTimeInterval(3600)
+                )
+            ),
+            teams: [SideSign.Team(identifier: "FREE1", name: "Free", type: .free, account: account)],
+            selectedTeamID: "FREE1"
+        )
+        try keychain.saveRecord(record)
+        let service = KeychainAccessGroups.accountSessionService
+        XCTAssertEqual(
+            keychainItemAccessibility(service: service, account: "auth-session"),
+            keychainAfterFirstUnlock
+        )
+        // 模拟旧版写入：降回 WhenUnlocked，解锁读后应自愈升级。
+        XCTAssertEqual(
+            setKeychainItemAccessibility(
+                service: service, account: "auth-session",
+                accessible: keychainWhenUnlocked
+            ),
+            errSecSuccess
+        )
+        XCTAssertNotNil(try keychain.loadRecord())
+        XCTAssertEqual(
+            keychainItemAccessibility(service: service, account: "auth-session"),
+            keychainAfterFirstUnlock
+        )
     }
 
     // MARK: - 开发者门户总览（Wave 4a，只读）

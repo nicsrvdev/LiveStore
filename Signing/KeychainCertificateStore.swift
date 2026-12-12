@@ -15,6 +15,8 @@
 // 组名为 nil，查询不带组键。
 // 标识：以证书序列号作 `kSecAttrAccount`；`listCertificateIdentifiers`
 // 只取属性（`kSecReturnAttributes`），不读任何秘密内容。
+// 可达性 AfterFirstUnlockThisDeviceOnly：锁屏 / 后台续签要读证书，
+// WhenUnlocked 锁屏读不到（P8-064，原版 SideStore 同为 afterFirstUnlock）。
 
 import Foundation
 import Security
@@ -245,8 +247,9 @@ public final class KeychainCertificateStore: CertificateStore, Sendable {
             service: service, account: account, accessGroup: accessGroup
         )
         attributes[kSecValueData as String] = data
+        // AfterFirstUnlock：锁屏 / 后台续签要读（P8-064）。
         attributes[kSecAttrAccessible as String] =
-            kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+            kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
 
         var status = SecItemAdd(attributes as CFDictionary, nil)
         if status == errSecDuplicateItem {
@@ -256,7 +259,7 @@ public final class KeychainCertificateStore: CertificateStore, Sendable {
             let update: [String: Any] = [
                 kSecValueData as String: data,
                 kSecAttrAccessible as String:
-                    kSecAttrAccessibleWhenUnlockedThisDeviceOnly,
+                    kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly,
             ]
             status = SecItemUpdate(query as CFDictionary, update as CFDictionary)
         }
@@ -265,7 +268,7 @@ public final class KeychainCertificateStore: CertificateStore, Sendable {
 
     /// 从规范组读回一条目的秘密内容；未命中报“找不到证书”。
     private func loadItem(service: String, account: String) throws -> Data {
-        guard let data = copyItem(
+        guard let data = try copyItem(
             service: service, account: account, accessGroup: canonicalGroup
         ) else {
             throw AppError.storage(
@@ -275,22 +278,71 @@ public final class KeychainCertificateStore: CertificateStore, Sendable {
         return data
     }
 
-    /// 读一条目数据；未命中 / 出错返回 nil。
+    /// 读一条目数据；未命中返回 nil，读不到抛诚实错误
+    ///（设备未首次解锁 / 其它读取失败），不再一律冒充“找不到证书”。
     private func copyItem(
         service: String,
         account: String,
         accessGroup: String?
-    ) -> Data? {
+    ) throws -> Data? {
         var query = baseQuery(service: service, account: account, accessGroup: accessGroup)
         query[kSecReturnData as String] = true
+        query[kSecReturnAttributes as String] = true
         query[kSecMatchLimit as String] = kSecMatchLimitOne
 
         var result: CFTypeRef?
         let status = SecItemCopyMatching(query as CFDictionary, &result)
-        guard status == errSecSuccess, let data = result as? Data else {
+        if status == errSecItemNotFound || status == errSecMissingEntitlement {
             return nil
         }
+        if status == errSecInteractionNotAllowed {
+            // 设备重启后尚未首次解锁：AfterFirstUnlock 条目也读不到。
+            logger.debug("Keychain 读取被锁：OSStatus \(status)", category: .signing)
+            throw AppError.storage(
+                reason: LocalizedText.string("cert.error.deviceLocked")
+            )
+        }
+        guard status == errSecSuccess,
+              let item = result as? [String: Any],
+              let data = item[kSecValueData as String] as? Data else {
+            logger.debug("Keychain 读取失败：OSStatus \(status)", category: .signing)
+            throw AppError.storage(
+                reason: LocalizedText.string("cert.error.readFailed")
+            )
+        }
+        migrateAccessibilityIfNeeded(
+            item: item, service: service, account: account, accessGroup: accessGroup
+        )
         return data
+    }
+
+    /// 旧版条目是 WhenUnlockedThisDeviceOnly，锁屏 / 后台读不到，
+    /// 锁屏续签与后台刷新都会失败（P8-064）。读成功说明当前可达，
+    /// 顺手把可达性升级为 AfterFirstUnlockThisDeviceOnly 自愈；
+    /// 升级失败不阻断本次读取，下次解锁读再试。
+    private func migrateAccessibilityIfNeeded(
+        item: [String: Any],
+        service: String,
+        account: String,
+        accessGroup: String?
+    ) {
+        let current = item[kSecAttrAccessible as String] as? String
+        guard current != (kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly as String)
+        else { return }
+        let update: [String: Any] = [
+            kSecAttrAccessible as String:
+                kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly,
+        ]
+        let status = SecItemUpdate(
+            baseQuery(service: service, account: account, accessGroup: accessGroup)
+                as CFDictionary,
+            update as CFDictionary
+        )
+        if status != errSecSuccess {
+            logger.debug(
+                "Keychain 可达性升级失败：OSStatus \(status)", category: .signing
+            )
+        }
     }
 
     /// 删除规范组内一条目；不存在时不报错。
